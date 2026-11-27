@@ -1251,6 +1251,9 @@ impl<'a> Model<'a> {
                             if let Some(result) = self.call_user_function(name, args, cell) {
                                 return result;
                             }
+                            // a call the engine does not compute, on record for the cell
+                            // (Veredas fork change 45)
+                            self.record_unknown_call(cell);
                             return CalcResult::new_error(
                                 Error::NAME,
                                 cell,

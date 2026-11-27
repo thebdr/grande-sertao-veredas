@@ -361,3 +361,61 @@ fn a_recursion_computes_the_same_whoever_reads_its_cell_first() {
         .join()
         .unwrap();
 }
+
+// Veredas fork change 45: a run calling a function the engine does not
+// compute is on record, and what a run reached that is on record (gone too
+// deep, such a call) is on the record of every formula reading its cell,
+// whatever it made of the value: a lookup, a criterion, `IFERROR`, an array's
+// element.
+#[test]
+fn a_reader_of_a_cell_on_record_is_on_record() {
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            let mut model = new_empty_model();
+            model
+                .new_defined_name(DefinedNameEntry::new("Soma", "=LAMBDA(n,IF(n<=0,0,n+Soma(n-1)))"))
+                .unwrap();
+            model._set("A1", "1");
+            model._set("C1", "=Soma(5000)");
+            model._set("C2", "1");
+            for (cell, formula) in [
+                ("D1", "=VLOOKUP(1,C1:C2,1,FALSE)"),
+                ("D2", "=COUNTIF(C1:C2,\">0\")"),
+                ("D3", "=IFERROR(C1,0)"),
+                ("D4", "=SUM(C1:C2)"),
+                ("D5", "=D3+1"),
+                ("E1", "=IF(A1>0,1,NOPE(1))"),
+                ("E2", "=IFERROR(E1,0)"),
+                ("F1", "=MAP(SEQUENCE(2),LAMBDA(k,IF(k=2,Soma(5000),k)))"),
+                ("G1", "=IFERROR(F2,0)"),
+                ("G2", "=C2+1"),
+            ] {
+                model._set(cell, formula);
+            }
+            model.evaluate();
+            let cells = |names: &[&str]| -> Vec<(u32, i32, i32)> {
+                let mut v: Vec<(u32, i32, i32)> = names
+                    .iter()
+                    .map(|c| {
+                        let col = c.as_bytes()[0] as i32 - b'A' as i32 + 1;
+                        (0, c[1..].parse::<i32>().unwrap(), col)
+                    })
+                    .collect();
+                v.sort_unstable();
+                v
+            };
+            assert_eq!(model.too_deep_cells(), cells(&["C1", "D1", "D2", "D3", "D4", "D5", "F1", "G1"]));
+            assert_eq!(model.unknown_call_cells(), Vec::<(u32, i32, i32)>::new());
+            assert_eq!(model._get_text("E1"), *"1");
+            // the run the edit steers to the call is on record, and its reader
+            model._set("A1", "-1");
+            model.evaluate();
+            assert_eq!(model._get_text("E1"), *"#NAME?");
+            assert_eq!(model._get_text("E2"), *"0");
+            assert_eq!(model.unknown_call_cells(), cells(&["E1", "E2"]));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

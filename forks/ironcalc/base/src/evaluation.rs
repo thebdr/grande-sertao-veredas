@@ -433,8 +433,12 @@ pub(crate) struct Evaluation {
     /// Where the stack was when the outermost of them started.
     pub(crate) nested_base: usize,
     /// The formula cells whose last run went deeper in them than
-    /// `MAX_NESTED_STACK` allows.
+    /// `MAX_NESTED_STACK` allows, or read a cell on this record (Veredas fork
+    /// change 45).
     pub(crate) too_deep: HashSet<CellKey, KeyBuild>,
+    /// The formula cells whose last run called a function the engine does
+    /// not compute, or read a cell on this record (Veredas fork change 45).
+    pub(crate) unknown_calls: HashSet<CellKey, KeyBuild>,
 }
 
 /// How deep the recursion may go when nobody has said otherwise, in formulas
@@ -503,6 +507,7 @@ impl Default for Evaluation {
             nested: 0,
             nested_base: 0,
             too_deep: HashSet::default(),
+            unknown_calls: HashSet::default(),
         }
     }
 }
@@ -548,6 +553,7 @@ impl<'a> Model<'a> {
     pub fn evaluate(&mut self) {
         // which runs go too deep is this evaluation's to say (Veredas fork change 44)
         self.evaluation.too_deep.clear();
+        self.evaluation.unknown_calls.clear();
         let Survey {
             formulas,
             dynamic_anchors,
@@ -644,10 +650,10 @@ impl<'a> Model<'a> {
     /// The formula cells the last evaluation left `#NUM!` because LAMBDA calls
     /// or defined names' formulas went deeper inside one another than it
     /// computes (Veredas fork change 44): those whose own run went that deep,
-    /// and those that hold such a run's error, by (sheet, row, column), in
-    /// order. A cell that caught the error (`IFERROR`) in another's run is
-    /// not among them, nor one that read it from an array's element, which
-    /// keeps an error's kind alone.
+    /// those that read a cell on this record, whatever they made of it (a
+    /// lookup, a criterion, `IFERROR`, an array's element: Veredas fork change
+    /// 45), and those that hold such a run's error, by (sheet, row, column),
+    /// in order.
     pub fn too_deep_cells(&self) -> Vec<(u32, i32, i32)> {
         use crate::types::FormulaValue;
         let mut cells: Vec<CellKey> = self.evaluation.too_deep.iter().copied().collect();
@@ -856,17 +862,82 @@ impl<'a> Model<'a> {
                 None => Found::Constant(self.get_cell_value(cell, cell_reference)),
             },
         };
-        match found {
+        let (value, ran) = match found {
             Found::Nothing => {
                 self.record_seen(cell_reference, Seen::Empty);
-                CalcResult::EmptyCell
+                (CalcResult::EmptyCell, None)
             }
-            Found::Spill(anchor) => self.evaluate_spill_cell(cell_reference, anchor),
-            Found::Formula(formula_cell) => {
-                self.evaluate_formula_cell(cell_reference, formula_cell)
+            Found::Spill(anchor) => {
+                let anchor_reference = CellReferenceIndex {
+                    sheet: cell_reference.sheet,
+                    row: anchor.0,
+                    column: anchor.1,
+                };
+                (
+                    self.evaluate_spill_cell(cell_reference, anchor),
+                    Some(anchor_reference),
+                )
             }
-            Found::Constant(value) => value,
+            Found::Formula(formula_cell) => (
+                self.evaluate_formula_cell(cell_reference, formula_cell),
+                Some(cell_reference),
+            ),
+            Found::Constant(value) => (value, None),
+        };
+        if let Some(ran) = ran {
+            self.carry_records(ran);
         }
+        value
+    }
+
+    /// What the run of the formula at `read` reached that the evaluation
+    /// keeps on record (gone too deep, a call the engine does not compute) is
+    /// the record of the formula reading it too, whatever it made of the
+    /// value: a lookup, a criterion or `IFERROR` (Veredas fork change 45).
+    /// Read outside a formula's run, or in a run the evaluation abandons, it
+    /// is nobody's.
+    fn carry_records(&mut self, read: CellReferenceIndex) {
+        if self.evaluation.depth == 0
+            || self.evaluation.unwinding
+            || self.evaluation.restart.is_some()
+        {
+            return;
+        }
+        let Some(reader) = self.evaluation.stack.last().copied() else {
+            return;
+        };
+        let (read, reader) = (key(read), key(reader));
+        if read == reader {
+            return;
+        }
+        if self.evaluation.too_deep.contains(&read) {
+            self.evaluation.too_deep.insert(reader);
+        }
+        if self.evaluation.unknown_calls.contains(&read) {
+            self.evaluation.unknown_calls.insert(reader);
+        }
+    }
+
+    /// Puts the formula cell `cell` on record as calling a function the
+    /// engine does not compute (Veredas fork change 45), unless no formula's
+    /// run is under way or the evaluation abandons it.
+    pub(crate) fn record_unknown_call(&mut self, cell: CellReferenceIndex) {
+        if self.evaluation.depth > 0
+            && !self.evaluation.unwinding
+            && self.evaluation.restart.is_none()
+        {
+            self.evaluation.unknown_calls.insert(key(cell));
+        }
+    }
+
+    /// The formula cells whose run in the last evaluation called a function
+    /// the engine does not compute, or read a cell that did, by (sheet, row,
+    /// column), in order (Veredas fork change 45): their values are the
+    /// engine's `#NAME?` or what a formula made of it, where Excel computes.
+    pub fn unknown_call_cells(&self) -> Vec<(u32, i32, i32)> {
+        let mut cells: Vec<CellKey> = self.evaluation.unknown_calls.iter().copied().collect();
+        cells.sort_unstable();
+        cells
     }
 
     /// A spill cell holds what its anchor wrote. Only a value written by the
@@ -1036,6 +1107,7 @@ impl<'a> Model<'a> {
         crate::model::begin_cell_draws(&cell_reference);
         // and whether it goes too deep in LAMBDA calls (Veredas fork change 44)
         self.evaluation.too_deep.remove(&key);
+        self.evaluation.unknown_calls.remove(&key);
         self.evaluation.depth += 1;
         // Its LAMBDA calls and names' formulas counted from its own run, whichever
         // cell reads it first and through how many (Veredas fork change 44,
