@@ -28,6 +28,17 @@ thread_local! {
     static NO_HARD_LINKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// A test's failure of the second name (`"second name"`, a copy cut short) or of the last rename
+/// (`"last rename"`) turned on or off, for the patcher's commit's tests.
+#[cfg(test)]
+pub(crate) fn fail_for_a_test(seam: &str, on: bool) {
+    match seam {
+        "second name" => SECOND_NAME_FAILS.with(|f| f.set(on)),
+        "last rename" => LAST_RENAME_FAILS.with(|f| f.set(on)),
+        _ => panic!("no seam {seam}"),
+    }
+}
+
 /// A hard link, as the file system (or a test's) makes one.
 fn hard_link(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(test)]
@@ -103,19 +114,34 @@ fn earlier_aside(bak: &Path, dir: &Path) -> std::io::Result<std::path::PathBuf> 
 /// `.bak` as they were and removes the files of its own. Two writes of one destination at once are
 /// not serialised (a limit).
 pub fn atomic_write(path: &Path, write: impl FnOnce(std::fs::File) -> Result<(), String>) -> Result<(), String> {
-    let file_name = path.file_name().ok_or_else(|| format!("{}: not a file path", path.display()))?;
+    replace(path, write, |_, _| Ok(()), |e| e)
+}
+
+/// Where [`atomic_write`] keeps the version a write of `path` replaces: `<name>.bak` beside it.
+pub fn bak_of(path: &Path) -> Option<std::path::PathBuf> {
+    let mut name = path.file_name()?.to_os_string();
+    name.push(".bak");
+    Some(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).join(name))
+}
+
+/// [`atomic_write`], `ready` run right before the last rename on the new file's temporary name and
+/// the `.bak` just made (none where no destination stood): an `Err` of it, as any failure, leaves
+/// the destination and an earlier `.bak` as they were and nothing beside them. `err` gives the
+/// write's own failures as an `E` (the patcher's commit compares its source again in `ready`).
+pub fn replace<E>(
+    path: &Path,
+    write: impl FnOnce(std::fs::File) -> Result<(), E>,
+    ready: impl FnOnce(&Path, Option<&Path>) -> Result<(), E>,
+    err: impl Fn(String) -> E,
+) -> Result<(), E> {
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let bak = {
-        let mut name = file_name.to_os_string();
-        name.push(".bak");
-        dir.join(name)
-    };
+    let bak = bak_of(path).ok_or_else(|| err(format!("{}: not a file path", path.display())))?;
     let (tmp, file) = loop {
         let tmp = own_name(dir);
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("{}: {e}", tmp.display())),
+            Err(e) => return Err(err(format!("{}: {e}", tmp.display()))),
         }
     };
     let placed = write(file).and_then(|()| {
@@ -125,12 +151,13 @@ pub fn atomic_write(path: &Path, write: impl FnOnce(std::fs::File) -> Result<(),
         // the old or the new (refute round 18: renamed to `.bak` first, a kill between the two
         // renames left no destination)
         if path.symlink_metadata().is_err() {
-            return last_rename(&tmp, path);
+            ready(&tmp, None)?;
+            return last_rename(&tmp, path).map_err(&err);
         }
         // the second name made beside under a name of its own, then given `.bak`'s in one rename:
         // a link or a copy that fails partway leaves an earlier `.bak` as it was and nothing of its
         // own (refute round 19: a copy cut short left a truncated `.bak`)
-        let keep = second_name(path, dir).map_err(|e| format!("{}: {e}", bak.display()))?;
+        let keep = second_name(path, dir).map_err(|e| err(format!("{}: {e}", bak.display())))?;
         // an earlier `.bak` kept aside until the new file has the destination's name, put back if
         // it does not (refute round 20: a last rename that failed removed the `.bak` and an earlier
         // one with it); a folder there is no `.bak` to replace, and the rename onto it fails
@@ -139,7 +166,7 @@ pub fn atomic_write(path: &Path, write: impl FnOnce(std::fs::File) -> Result<(),
                 Ok(aside) => Some(aside),
                 Err(e) => {
                     let _ = std::fs::remove_file(&keep);
-                    return Err(format!("{}: {e}", bak.display()));
+                    return Err(err(format!("{}: {e}", bak.display())));
                 }
             }
         } else {
@@ -162,9 +189,9 @@ pub fn atomic_write(path: &Path, write: impl FnOnce(std::fs::File) -> Result<(),
             } else if let Some(aside) = &earlier {
                 let _ = std::fs::remove_file(aside);
             }
-            return Err(format!("{}: {e}", bak.display()));
+            return Err(err(format!("{}: {e}", bak.display())));
         }
-        match last_rename(&tmp, path) {
+        match ready(&tmp, Some(&bak)).and_then(|()| last_rename(&tmp, path).map_err(&err)) {
             Ok(()) => {
                 if let Some(aside) = &earlier {
                     let _ = std::fs::remove_file(aside);

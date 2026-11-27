@@ -991,7 +991,19 @@ struct Calls<'a> {
     walking: Vec<(usize, usize)>,
     /// The LAMBDA bodies open around the node.
     lambdas: usize,
+    /// Each name's verdict once walked whole from this sheet, read again rather than walked again
+    /// (the round at c06b2734: names reading two others each took time doubling with every one).
+    memo: std::collections::HashMap<usize, Option<Unknown>>,
+    /// The shallowest place on `walking` a name walked below the current one read again (a
+    /// recursion): a verdict that turned on a name above it is not kept.
+    low: usize,
 }
+
+/// How many defined names deep [`Calls`] follows one name read inside another: past that, the
+/// first is one it does not judge (the round at c06b2734: a file's chain of a thousand names
+/// overflowed the stack walking it). Above the chains the engine computes (fork change 44: 41 in a
+/// debug build, 184 in a release one).
+const NAMES_DEEP: usize = 256;
 
 /// What [`Calls`] finds in a formula that the engine cannot compute.
 #[derive(Debug, Clone, PartialEq)]
@@ -1000,6 +1012,8 @@ enum Unknown {
     Call(String),
     /// A defined name read inside its own formula with no LAMBDA between.
     ReadInsideItself(String),
+    /// A defined name heading a chain of names deeper than [`NAMES_DEEP`].
+    TooDeep(String),
 }
 
 impl std::fmt::Display for Unknown {
@@ -1009,26 +1023,54 @@ impl std::fmt::Display for Unknown {
             Unknown::ReadInsideItself(name) => {
                 write!(f, "{name} is a defined name read inside its own formula with no LAMBDA between, an evaluation that never ends")
             }
+            Unknown::TooDeep(name) => write!(f, "{name} reads a chain of defined names more than {NAMES_DEEP} deep, which the patcher does not follow"),
         }
     }
 }
 
 impl Calls<'_> {
     fn new(names: &ParsedNames, sheet: Option<u32>) -> Calls<'_> {
-        Calls { names, sheet, bound: Vec::new(), in_lambdas: Vec::new(), walking: Vec::new(), lambdas: 0 }
+        Calls { names, sheet, bound: Vec::new(), in_lambdas: Vec::new(), walking: Vec::new(), lambdas: 0, memo: std::collections::HashMap::new(), low: usize::MAX }
+    }
+
+    /// A formula's verdict, as the engine evaluates it from the sheet; the names' verdicts kept
+    /// for the next formula of the sheet.
+    fn judge(&mut self, node: &Node) -> Option<Unknown> {
+        self.bound.clear();
+        self.in_lambdas.clear();
+        self.walking.clear();
+        self.lambdas = 0;
+        self.low = usize::MAX;
+        self.first_unknown(node)
     }
 
     /// The `i`-th defined name's formula walked as the engine evaluates it for this cell: from its
     /// sheet, with no binding of the cell's; `None` when it is being walked already, a recursion.
     fn walk_name(&mut self, i: usize, name: &str) -> Option<Unknown> {
-        if let Some((_, open)) = self.walking.iter().find(|(j, _)| *j == i) {
-            return (*open == self.lambdas).then(|| Unknown::ReadInsideItself(name.to_string()));
+        if let Some(at) = self.walking.iter().position(|(j, _)| *j == i) {
+            self.low = self.low.min(at);
+            return (self.walking[at].1 == self.lambdas).then(|| Unknown::ReadInsideItself(name.to_string()));
         }
+        if let Some(found) = self.memo.get(&i) {
+            return found.clone();
+        }
+        if self.walking.len() >= NAMES_DEEP {
+            // a verdict cut by depth turns on how deep it came: none above it is kept
+            self.low = 0;
+            return Some(Unknown::TooDeep(name.to_string()));
+        }
+        let at = self.walking.len();
+        let outer_low = std::mem::replace(&mut self.low, usize::MAX);
         self.walking.push((i, self.lambdas));
         let (bound, in_lambdas) = (std::mem::take(&mut self.bound), std::mem::take(&mut self.in_lambdas));
         let found = self.first_unknown(&self.names.0[i].2);
         (self.bound, self.in_lambdas) = (bound, in_lambdas);
         self.walking.pop();
+        // kept where nothing below read a name above it again
+        if self.low >= at {
+            self.memo.insert(i, found.clone());
+        }
+        self.low = outer_low.min(self.low);
         found
     }
 
@@ -1051,11 +1093,8 @@ impl Calls<'_> {
                     return Some(Unknown::Call(bare.to_uppercase()));
                 };
                 // its arguments, then its body as the engine runs it for this cell (a LAMBDA that
-                // calls itself, or one calling it, walked once: a recursion)
-                args.iter().find_map(|a| self.first_unknown(a)).or_else(|| {
-                    let walked = self.walking.iter().any(|(j, _)| *j == i);
-                    if walked { None } else { self.walk_name(i, name) }
-                })
+                // calls itself, or one calling it, walked once: a recursion, its LAMBDA between)
+                args.iter().find_map(|a| self.first_unknown(a)).or_else(|| self.walk_name(i, name))
             }
             Node::DefinedNameKind { name, scope, .. } => {
                 // a name read: its formula as the engine evaluates it, from this cell's sheet, with
@@ -1137,10 +1176,11 @@ fn unknown_cells(wb: &Workbook) -> Vec<std::collections::HashMap<(i32, i32), Unk
         .iter()
         .enumerate()
         .map(|(i, ws)| {
+            let mut calls = Calls::new(&names, Some(i as u32));
             let verdicts: Vec<Option<Unknown>> = model
                 .parsed_formulas
                 .get(i)
-                .map(|parsed| parsed.iter().map(|p| Calls::new(&names, Some(i as u32)).first_unknown(p.0.as_ref())).collect())
+                .map(|parsed| parsed.iter().map(|p| calls.judge(p.0.as_ref())).collect())
                 .unwrap_or_default();
             if verdicts.iter().all(Option::is_none) {
                 return std::collections::HashMap::new();
@@ -1193,6 +1233,46 @@ fn engine_only_error(formula: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Excel's limit on the levels a formula nests its functions (the round at c06b2734: an edit's 65
+/// were written, Excel reading none past 64, and some hundreds overflowed the stack of the engine's
+/// parser before any refusal).
+const MAX_NESTING: usize = 64;
+
+/// How many levels of parentheses a formula opens one inside another, read on its text before any
+/// parser recurses into it: outside strings, quoted sheet names and a structured reference's
+/// brackets (as `engine_only_error` reads them).
+fn nesting(formula: &str) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    let mut quote: Option<char> = None;
+    let mut brackets = 0usize;
+    let mut escaped = false;
+    for c in formula.chars() {
+        if brackets > 0 {
+            match c {
+                _ if escaped => escaped = false,
+                '\'' => escaped = true,
+                '[' => brackets += 1,
+                ']' => brackets -= 1,
+                _ => {}
+            }
+            continue;
+        }
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '[' => brackets = 1,
+            None if c == '(' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            None if c == ')' => depth = depth.saturating_sub(1),
+            None => {}
+        }
+    }
+    deepest
 }
 
 /// The first 3-D reference a formula states (`Janeiro:Dezembro!A1`, `'Jan:Dez'!A1:A3`), which the
@@ -1462,6 +1542,18 @@ pub fn patch(
     edits: &[Edit],
     options: &PatchOptions,
 ) -> Result<PatchReport, PatchError> {
+    // a source the destination's `.bak` is: the patch keeps the destination's previous version
+    // there, which would replace the source (the round at c06b2734: `book.xlsx.bak` patched into
+    // `book.xlsx` lost its bytes, the error saying nothing was written)
+    if let Some(bak) = crate::files::bak_of(dest)
+        && same_file(source, &bak)
+    {
+        return Err(PatchError::Unsupported(format!(
+            "{} is {}'s .bak, where the patch keeps its previous version: copy it elsewhere and patch the copy",
+            source.display(),
+            dest.display()
+        )));
+    }
     let bytes = std::fs::read(source).map_err(|e| io_err(source, e))?;
     // what the source held when it was read: it must hold the same before the rename
     let fingerprint = bytes.clone();
@@ -1500,6 +1592,7 @@ pub fn patch(
     // what the engine cannot compute in the file as it stands: the file's own, where it is
     let unknown_before = unknown_cells(&wb);
     let too_deep_before = wb.model().too_deep_cells();
+    let unknown_calls_before = wb.model().unknown_call_cells();
     // the sheets as they stood, which key each cell's draws after the edits
     let original_order = wb.sheet_names();
 
@@ -1572,6 +1665,11 @@ pub fn patch(
                     }
                 }
                 let (target, is_formula) = value_or_formula(edit);
+                if is_formula && nesting(&target) > MAX_NESTING {
+                    return Err(PatchError::Unsupported(format!(
+                        "{canonical}!{a}: the formula nests more than {MAX_NESTING} levels, Excel's limit (the patcher writes no formula Excel would not read)"
+                    )));
+                }
                 // already there?
                 let already = if is_formula {
                     let want = file_spelling(&wb, s, a, &target)
@@ -1756,6 +1854,11 @@ pub fn patch(
                     None => None,
                 };
                 let body = formula.trim().trim_start_matches('=');
+                if nesting(body) > MAX_NESTING {
+                    return Err(PatchError::Unsupported(format!(
+                        "name {name}: the formula nests more than {MAX_NESTING} levels, Excel's limit (the patcher writes no formula Excel would not read)"
+                    )));
+                }
                 let at = scope.as_deref().and_then(|sc| wb.sheet_index(sc).ok()).unwrap_or(0);
                 if let Some(error) = engine_only_error(body) {
                     return Err(PatchError::Unsupported(format!(
@@ -1940,12 +2043,15 @@ pub fn patch(
             let a = Addr::new(row, col);
             let written = written_by_an_edit(&shifts, &writes, &sheet, a);
             let was = original_order.get(i).filter(|n| **n == sheet).and_then(|_| backward(&shifts, &sheet, row, col));
-            if !written && was.is_some_and(|w| unknown_before.get(i).is_some_and(|b| b.contains_key(&w))) {
+            // the file's own only where it found the same before (the round at c06b2734: `Foo(1)`,
+            // unknown, became a LAMBDA the edits set calling a cell)
+            if !written && was.is_some_and(|w| unknown_before.get(i).is_some_and(|b| b.get(&w) == Some(what))) {
                 continue;
             }
             let why = match (written, what) {
                 (true, Unknown::Call(_)) => "the patcher writes no formula it would cache as #NAME?",
                 (true, Unknown::ReadInsideItself(_)) => "the patcher writes no formula whose evaluation never ends",
+                (true, Unknown::TooDeep(_)) => "the patcher writes no formula it cannot judge",
                 (false, _) => "a formula of the file's, once the edits are in: the patcher writes no cache the engine cannot compute",
             };
             return Err(PatchError::Unsupported(format!("{sheet}!{a}: {what} ({why})")));
@@ -1981,6 +2087,22 @@ pub fn patch(
         }
         return Err(PatchError::Unsupported(format!(
             "{sheet}!{a}: LAMBDA calls or defined names nest deeper there than the engine computes (the patcher writes no #NUM! of its own where Excel computes a value)"
+        )));
+    }
+    // a run the edits bring to a function the engine does not compute, or to a cell whose run
+    // calls one (fork change 45): `IF(A1>0,1,AGGREGATE(…))` the edits steer to its call, a value
+    // written `#NAME?` or `IFERROR`'s 0 where Excel computes (the round at c06b2734); a cell of the
+    // file whose run called one before them, where it stood, is the file's own
+    for (i, row, col) in wb.model().unknown_call_cells() {
+        let sheet = wb.sheet_name(i).map_err(|e| PatchError::Malformed(e.to_string()))?;
+        let a = Addr::new(row, col);
+        let written = written_by_an_edit(&shifts, &writes, &sheet, a);
+        let was = original_order.get(i as usize).filter(|n| **n == sheet).and_then(|_| backward(&shifts, &sheet, row, col));
+        if !written && was.is_some_and(|(r, c)| unknown_calls_before.contains(&(i, r, c))) {
+            continue;
+        }
+        return Err(PatchError::Unsupported(format!(
+            "{sheet}!{a}: the edits bring its evaluation to a function the engine does not compute (the patcher writes no cache the engine cannot compute)"
         )));
     }
 
@@ -2659,9 +2781,10 @@ thread_local! {
 /// own under the system's temporary folder (a short UTF-8 path, the engine's loader taking no other
 /// whatever `dest`'s folder and name); then, the source still holding `fingerprint`, the bytes go
 /// into a temporary file of their own beside `dest` (`.veredas-<process>-<n>.tmp`, made new), a
-/// `dest` already there is kept as `<name>.bak` (its name as the system gives it) and the new file
-/// is renamed over it. A failing check, a source changed since it was read, or any failure after
-/// leaves `dest` as it was and nothing beside it.
+/// `dest` already there is kept as `<name>.bak` (its name as the system gives it, made whole aside
+/// as `files::replace` makes one) and the new file is renamed over it. A failing check, a source
+/// changed since it was read, or any failure after leaves `dest` and an earlier `.bak` as they were
+/// and nothing beside them.
 fn commit(
     source: &Path,
     fingerprint: &[u8],
@@ -2672,8 +2795,6 @@ fn commit(
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let next = || format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-    let dir = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let file_name = dest.file_name().ok_or_else(|| PatchError::Malformed(format!("{}: not a file path", dest.display())))?;
     // the check, on a copy at a short UTF-8 path
     let probe = loop {
         let probe = std::env::temp_dir().join(format!("veredas-patch-{}", next()));
@@ -2690,67 +2811,48 @@ fn commit(
     if crate::files::contents(source).map_err(|e| io_err(source, e))? != fingerprint {
         return Err(PatchError::SourceMoved(source.to_path_buf()));
     }
-    // then beside the destination
-    let (tmp, mut file) = loop {
-        let tmp = dir.join(format!(".veredas-{}.tmp", next()));
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
-            Ok(file) => break (tmp, file),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(io_err(&tmp, e)),
-        }
-    };
-    let placed = (|| {
-        use std::io::Write as _;
-        file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| io_err(&tmp, e))?;
-        drop(file);
-        // the destination's previous version kept as `.bak` (a previous `.bak` replaced, read-only
-        // or not), the destination's own permissions kept on its new version
-        let permissions = dest.exists().then(|| std::fs::metadata(dest).map(|m| m.permissions())).transpose().map_err(|e| io_err(dest, e))?;
-        // the source itself patched in place: its `.bak` is to hold what was read
-        let in_place = same_file(source, dest);
-        let mut kept = None;
-        if dest.exists() {
-            let mut bak = file_name.to_os_string();
-            bak.push(".bak");
-            let bak = dir.join(bak);
-            if bak.exists() {
-                std::fs::remove_file(&bak).map_err(|e| io_err(&bak, e))?;
+    // then beside the destination, as `files::replace` writes one: the replaced version's `.bak`
+    // made whole aside, an earlier `.bak` kept aside until the new file has the destination's name
+    // (the round at c06b2734: removed and copied over, a copy cut short left a truncated `.bak`
+    // and no earlier one)
+    let permissions = dest.exists().then(|| std::fs::metadata(dest).map(|m| m.permissions())).transpose().map_err(|e| io_err(dest, e))?;
+    // the source itself patched in place: its `.bak` is to hold what was read
+    let in_place = same_file(source, dest);
+    crate::files::replace(
+        dest,
+        |mut file| {
+            use std::io::Write as _;
+            file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| io_err(dest, e))
+        },
+        |tmp, bak| {
+            // the destination's permissions on the new version before it takes the name, so no
+            // moment holds it with others (a kill between the rename and a chmod after it left
+            // the umask's: the round at 01ea89f9)
+            if let Some(p) = &permissions {
+                std::fs::set_permissions(tmp, p.clone()).map_err(|e| io_err(tmp, e))?;
             }
-            std::fs::copy(dest, &bak).map_err(|e| io_err(&bak, e))?;
-            if in_place {
-                kept = Some(bak);
+            #[cfg(test)]
+            BEFORE_RENAME.with(|hook| {
+                if let Some(hook) = hook.borrow().as_ref() {
+                    hook(tmp);
+                }
+            });
+            // the source compared again at the last moment before the rename, and a `.bak` of
+            // the source itself (patched in place) holding what was read: a save landing while
+            // the bytes were written is no version the rename would lose (the round at 32f391f5)
+            if crate::files::contents(source).map_err(|e| io_err(source, e))? != fingerprint {
+                return Err(PatchError::SourceMoved(source.to_path_buf()));
             }
-        }
-        // the destination's permissions on the new version before it takes the name, so no moment
-        // holds it with others (a kill between the rename and a chmod after it left the umask's:
-        // the round at 01ea89f9)
-        if let Some(p) = permissions {
-            std::fs::set_permissions(&tmp, p).map_err(|e| io_err(&tmp, e))?;
-        }
-        #[cfg(test)]
-        BEFORE_RENAME.with(|hook| {
-            if let Some(hook) = hook.borrow().as_ref() {
-                hook(&tmp);
+            if in_place
+                && let Some(bak) = bak
+                && crate::files::contents(bak).map_err(|e| io_err(bak, e))? != fingerprint
+            {
+                return Err(PatchError::SourceMoved(source.to_path_buf()));
             }
-        });
-        // the source compared again at the last moment before the rename, and a `.bak` of the
-        // source itself (patched in place) holding what was read: a save landing while the bytes
-        // were written is no version the rename would lose (the round at 32f391f5)
-        if crate::files::contents(source).map_err(|e| io_err(source, e))? != fingerprint {
-            return Err(PatchError::SourceMoved(source.to_path_buf()));
-        }
-        if let Some(bak) = &kept
-            && crate::files::contents(bak).map_err(|e| io_err(bak, e))? != fingerprint
-        {
-            return Err(PatchError::SourceMoved(source.to_path_buf()));
-        }
-        std::fs::rename(&tmp, dest).map_err(|e| io_err(dest, e))?;
-        Ok(())
-    })();
-    if placed.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    placed
+            Ok(())
+        },
+        |message| io_err(dest, message),
+    )
 }
 
 /// Whether two paths name one file: on Unix one device's one inode (a hard link, a symbolic one,
@@ -3652,11 +3754,15 @@ mod tests {
         let e = commit(&book, b"read", &book, b"patched", |_| Ok(())).unwrap_err();
         assert!(matches!(e, PatchError::SourceMoved(_)), "{e}");
         assert_eq!(std::fs::read(&book).unwrap(), b"someone else's save");
-        assert_eq!(std::fs::read(dir.path().join("book.xlsx.bak")).unwrap(), b"read");
-        // a `.bak` that does not hold what was read (a save there and back before the copy)
+        // and no `.bak` made by it, none having been there
+        assert!(!dir.path().join("book.xlsx.bak").exists());
+        // a `.bak` that does not hold what was read (a copy of a save there and back)
         std::fs::write(&book, b"read").unwrap();
         let bak = dir.path().join("book.xlsx.bak");
-        hook(Box::new(move |_| std::fs::write(&bak, b"a save undone").unwrap()));
+        hook(Box::new(move |_| {
+            std::fs::remove_file(&bak).unwrap();
+            std::fs::write(&bak, b"a save undone").unwrap();
+        }));
         let e = commit(&book, b"read", &book, b"patched", |_| Ok(())).unwrap_err();
         assert!(matches!(e, PatchError::SourceMoved(_)), "{e}");
         assert_eq!(std::fs::read(&book).unwrap(), b"read");
@@ -3671,6 +3777,26 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), b"before");
         // and no temporary file left beside them
         BEFORE_RENAME.with(|h| *h.borrow_mut() = None);
-        assert_eq!(listing(dir.path()), ["book.xlsx", "book.xlsx.bak", "in.xlsx", "out.xlsx", "out.xlsx.bak"]);
+        assert_eq!(listing(dir.path()), ["book.xlsx", "in.xlsx", "out.xlsx"]);
+    }
+
+    #[test]
+    fn a_bak_cut_short_or_a_last_rename_refused_leaves_an_earlier_bak_as_it_was() {
+        // the round at c06b2734: the `.bak` removed and copied over, a copy cut short by a file-size
+        // limit left a truncated `.bak` and no earlier one
+        for seam in ["second name", "last rename"] {
+            let dir = tempfile::tempdir().unwrap();
+            let (source, dest) = (dir.path().join("in.xlsx"), dir.path().join("out.xlsx"));
+            std::fs::write(&source, b"source").unwrap();
+            std::fs::write(&dest, b"before").unwrap();
+            std::fs::write(dir.path().join("out.xlsx.bak"), b"OLD-BAK").unwrap();
+            crate::files::fail_for_a_test(seam, true);
+            let got = commit(&source, b"source", &dest, b"after", |_| Ok(()));
+            crate::files::fail_for_a_test(seam, false);
+            assert!(got.is_err(), "{seam}");
+            assert_eq!(std::fs::read(&dest).unwrap(), b"before", "{seam}");
+            assert_eq!(std::fs::read(dir.path().join("out.xlsx.bak")).unwrap(), b"OLD-BAK", "{seam}");
+            assert_eq!(listing(dir.path()), ["in.xlsx", "out.xlsx", "out.xlsx.bak"], "{seam}");
+        }
     }
 }

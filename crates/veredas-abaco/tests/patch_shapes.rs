@@ -3679,3 +3679,103 @@ fn a_prefix_inside_a_quoted_sheet_name_is_the_sheets() {
         assert!(wb.contains(r#"<definedName name="Dois">'Q1 _xlpm.X'!$A$1</definedName>"#), "{wb}");
     }
 }
+
+#[test]
+fn the_twenty_seventh_round_s_books_are_judged_whole_and_refused_with_nothing_written() {
+    // the round at c06b2734
+    let dir = tempfile::tempdir().unwrap();
+    let dst = dir.path().join("out.xlsx");
+    let formula = |sheet: &str, cell: &str, f: &str| Edit::Formula { sheet: sheet.into(), cell: cell.into(), formula: f.into(), expect: None };
+    let applied = |src: &Path, edits: &[Edit]| {
+        for options in [verified(), PatchOptions { verify: false, ..Default::default() }] {
+            let _ = std::fs::remove_file(&dst);
+            let report = patch(src, &dst, edits, &options).unwrap_or_else(|e| panic!("{edits:?}: {e}"));
+            assert!(report.outcomes.iter().all(|o| o.status == Status::Applied), "{edits:?}: {:?}", report.outcomes);
+        }
+    };
+    let refused = |src: &Path, edits: &[Edit], said: &str| {
+        for options in [verified(), PatchOptions { verify: false, ..Default::default() }] {
+            let _ = std::fs::remove_file(&dst);
+            match patch(src, &dst, edits, &options) {
+                Err(PatchError::Unsupported(m)) => assert!(m.contains(said), "{edits:?}: {m}"),
+                other => panic!("{edits:?}: {other:?}"),
+            }
+            assert!(!dst.exists(), "{edits:?}");
+        }
+    };
+
+    // a file's chain of 5 000 names read by a cell, and 30 names each reading the next twice: an
+    // unrelated edit applied, the caches kept, no stack overflowed and no walk doubling a name
+    let mut names: String = (1..5000).map(|i| format!(r#"<definedName name="Nx_{i}">Nx_{}+1</definedName>"#, i + 1)).collect();
+    names.push_str(r#"<definedName name="Nx_5000">1</definedName>"#);
+    for i in 1..30 {
+        names.push_str(&format!(r#"<definedName name="Br_{i}">IF(S!$A$1&gt;0,Br_{0},Br_{0}+1)</definedName>"#, i + 1));
+    }
+    names.push_str(r#"<definedName name="Br_30">1</definedName>"#);
+    let chain = dir.path().join("chain.xlsx");
+    let data = r#"<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>Nx_1</f><v>5000</v></c><c r="C1"><f>Br_1</f><v>1</v></c></row>"#;
+    plain_book(&chain, &[("S", worksheet(data, ""))], &names, &[]);
+    applied(&chain, &[value("S", "A1", serde_json::json!(2))]);
+    let sheet = part(&dst, "xl/worksheets/sheet1.xml");
+    assert_eq!(element(&sheet, "B1"), Some(r#"<c r="B1"><f>Nx_1</f><v>5000</v></c>"#));
+    assert_eq!(element(&sheet, "C1"), Some(r#"<c r="C1"><f>Br_1</f><v>1</v></c>"#));
+
+    // a value edit steering a file's cell to a function the engine does not compute: refused, the
+    // cell named, `IFERROR` around it too; a value keeping it off the call applied
+    let steer = dir.path().join("steer.xlsx");
+    let data = concat!(
+        r#"<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>IF(A1&gt;0,1,_xlfn.AGGREGATE(9,6,C1:C3))</f><v>1</v></c><c r="C1"><v>1</v></c></row>"#,
+        r#"<row r="2"><c r="C2"><v>2</v></c><c r="D2"><f>IFERROR(IF(A1&gt;0,1,_xlfn.AGGREGATE(9,6,C1:C3)),0)</f><v>1</v></c></row>"#,
+        r#"<row r="3"><c r="C3"><v>3</v></c></row>"#,
+    );
+    plain_book(&steer, &[("S", worksheet(data, ""))], "", &[]);
+    refused(&steer, &[value("S", "A1", serde_json::json!(-1))], "S!B1: the edits bring its evaluation to a function the engine does not compute");
+    applied(&steer, &[value("S", "A1", serde_json::json!(5))]);
+
+    // a file's cell whose unknown call a LAMBDA the edits set turns into another (T's `Dobro` a
+    // cell): refused naming it; a LAMBDA the engine computes applied, the cell then computed
+    let lambdas = dir.path().join("lambdas.xlsx");
+    let names = concat!(
+        r#"<definedName name="Dobro">_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)</definedName>"#,
+        r#"<definedName name="Dobro" localSheetId="1">T!$A$1</definedName>"#,
+    );
+    let t_data = r#"<row r="1"><c r="A1"><v>5</v></c><c r="B1" t="e"><f>Foo(1)</f><v>#NAME?</v></c><c r="C1"><f>IFERROR(Foo(1),A1)</f><v>5</v></c></row>"#;
+    plain_book(&lambdas, &[("S", worksheet("", "")), ("T", worksheet(t_data, ""))], names, &[]);
+    let set = |f: &str| Edit::SetName { name: "Foo".into(), formula: f.into(), scope: None };
+    refused(&lambdas, &[set("=LAMBDA(x,Dobro(x))")], "T!B1: DOBRO is a function the engine does not compute");
+    applied(&lambdas, &[set("=LAMBDA(x,x*2)")]);
+    assert_eq!(read_back(&dst, "T", "B1"), Value::Number(2.0));
+
+    // a new cell reading a file's cell gone too deep through a lookup or a criterion: refused
+    let deep = dir.path().join("deep.xlsx");
+    let names = r#"<definedName name="Soma">_xlfn.LAMBDA(_xlpm.n,IF(_xlpm.n&lt;=0,0,_xlpm.n+Soma(_xlpm.n-1)))</definedName>"#;
+    let data = r#"<row r="1"><c r="A1"><v>1000</v></c><c r="C1"><f>Soma(A1)</f><v>500500</v></c></row><row r="2"><c r="C2"><v>1</v></c></row>"#;
+    plain_book(&deep, &[("S", worksheet(data, ""))], names, &[]);
+    for reader in ["=VLOOKUP(500500,C1:C2,1,FALSE)", "=MATCH(500500,C1:C2,0)", "=COUNTIF(C1:C2,\">0\")", "=SUMIF(C1:C2,\">0\")", "=IFERROR(C1,0)"] {
+        refused(&deep, &[formula("S", "D1", reader)], "S!D1: LAMBDA calls or defined names nest deeper there than the engine computes");
+    }
+    applied(&deep, &[formula("S", "D1", "=C2+1")]);
+
+    // a formula past Excel's 64 levels of nesting refused before any parser reads it, ten thousand
+    // levels too (the parser's stack overflowed at some hundreds); 64 applied
+    let nest = |n: usize| format!("={}A1{}", "ABS(".repeat(n), ")".repeat(n));
+    applied(&deep, &[formula("S", "D1", &nest(64))]);
+    for n in [65, 10_000] {
+        refused(&deep, &[formula("S", "D1", &nest(n))], "S!D1: the formula nests more than 64 levels, Excel's limit");
+    }
+    refused(&deep, &[Edit::SetName { name: "Fundo".into(), formula: nest(65), scope: None }], "name Fundo: the formula nests more than 64 levels");
+
+    // a source that is the destination's `.bak`: refused, its bytes and the destination's whole
+    let book = dir.path().join("book.xlsx");
+    plain_book(&book, &[("S", worksheet(r#"<row r="1"><c r="A1"><v>1</v></c></row>"#, ""))], "", &[]);
+    let bak = dir.path().join("book.xlsx.bak");
+    std::fs::copy(&book, &bak).unwrap();
+    std::fs::write(&book, b"the destination as it is").unwrap();
+    let kept = std::fs::read(&bak).unwrap();
+    match patch(&bak, &book, &[value("S", "B1", serde_json::json!(9))], &verified()) {
+        Err(PatchError::Unsupported(m)) => assert!(m.contains("book.xlsx's .bak"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(std::fs::read(&bak).unwrap(), kept);
+    assert_eq!(std::fs::read(&book).unwrap(), b"the destination as it is");
+}
