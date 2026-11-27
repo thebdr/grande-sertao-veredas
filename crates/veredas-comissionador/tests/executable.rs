@@ -575,6 +575,80 @@ fn a_family_s_backfill_holds_its_table_from_the_first_row_it_stored() {
     assert_eq!((code, kept, stderr), (4, false, vec![format!("the run is refused: the window opens at {from}, before the session's store holds `readings.temp`, from {start_text}")]));
 }
 
+// ---- refute round 9 ------------------------------------------------------------------------
+
+#[test]
+fn a_family_written_while_its_first_values_are_read_is_still_held_from_them() {
+    // The first values were read by offsets from the newest row, so the family's lines written
+    // meanwhile shifted the pages and its first `temp` was missed, the column then held from the
+    // start: a window between passed on a file's stale value (4 of 10, kept). Each of eight replays,
+    // the family written every 10 ms throughout, is refused with `readings.temp` held from it.
+    let t = (veredas_portal::serve::store_now_ms() - 7_200_000) / 1000 * 1000;
+    let start = veredas_comissionador::eval::time_text(t);
+    let start = &start[..19];
+    let first = t + 3_600_000;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("fam")).unwrap();
+    let mut family = stamped(t - 60_000, "30.0") + &stamped(first, "31.0");
+    for k in 0..50_000 {
+        family.push_str(&stamped(first + 1_000 + k * 10, "x").replace("temp=x", "pres=5.0"));
+    }
+    std::fs::write(dir.path().join("fam/plant1.log"), family).unwrap();
+    std::fs::write(dir.path().join("a.log"), stamped(t - 1_800_000, "10.0")).unwrap();
+    let timestamp = "timestamp = { pattern = \"^(?P<ts>\\\\S+ \\\\S+)\", formats = [\"%Y-%m-%d %H:%M:%S%.3f\"] }";
+    let project = format!(
+        "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\nstart = \"{start}\"\n\n[[log]]\nid = \"plant\"\ndir = \"fam\"\npattern = \"plant(?P<idx>\\\\d+)\\\\.log\"\n{timestamp}\n\n[[log]]\nid = \"other\"\nfile = \"a.log\"\n{timestamp}\n\n[[rule]]\nname = \"readings\"\npattern = \"(?:temp=(?P<temp>[0-9.]+)|pres=(?P<pres>[0-9.]+))\"\ntypes = {{ temp = \"float\", pres = \"float\" }}\n"
+    );
+    std::fs::write(dir.path().join("project.toml"), project).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step c check readings.temp < 20.0\n")).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let (stop, log) = (stop.clone(), dir.path().join("fam/plant1.log"));
+        std::thread::spawn(move || {
+            use std::io::Write;
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                let line = stamped(veredas_portal::serve::store_now_ms(), "x").replace("temp=x", "pres=6.0");
+                std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(line.as_bytes()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        })
+    };
+    let (from, to) = (veredas_comissionador::eval::time_text(t + 60_000), veredas_comissionador::eval::time_text(t + 600_000));
+    let held = veredas_comissionador::eval::time_text(first);
+    let codes: Vec<(i32, Vec<String>)> = (0..8)
+        .map(|k| {
+            let runs = format!("runs{k}");
+            let (code, _, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "project.toml", "--from", &from, "--to", &to, "--runs", &runs]));
+            (code, stderr)
+        })
+        .collect();
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    writer.join().unwrap();
+    let refused = format!("the run is refused: the window opens at {from}, before the session's store holds `readings.temp`, from {held}");
+    for (code, stderr) in &codes {
+        assert_eq!((code, stderr.first()), (&4, Some(&refused)), "{codes:?}");
+    }
+}
+
+#[test]
+fn a_window_past_the_store_s_present_is_refused_and_a_second_of_60_is_no_moment() {
+    // A window reaching past the store's present was replayed at once over rows not stored yet,
+    // kept as passed; a second of 60 was read as the next minute.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 60_000, "10.0")).unwrap();
+    std::fs::write(dir.path().join("project.toml"), log_project("file = \"plant.log\"")).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step c check readings.temp < 20.0\n")).unwrap();
+    let now = veredas_portal::serve::store_now_ms();
+    let (from, to) = (veredas_comissionador::eval::time_text(now + 15_000), veredas_comissionador::eval::time_text(now + 25_000));
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "project.toml", "--from", &from, "--to", &to]));
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    assert_eq!(stderr, [format!("the run is refused: the window ends at {to}, past the store's present")]);
+    for m in ["2026-11-27 10:30:60", "2026-11-27 23:59:60.500", "2026-11-27 10:30:99"] {
+        let (code, _, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "project.toml", "--from", m, "--to", m]));
+        assert_eq!((code, stderr[0].as_str()), (2, "a moment is `YYYY-MM-DD HH:MM[:SS[.mmm]]` on the plant's clock"), "{m}");
+    }
+}
+
 #[test]
 fn the_folders_made_for_a_refused_run_are_removed_and_no_other() {
     let dir = tempfile::tempdir().unwrap();

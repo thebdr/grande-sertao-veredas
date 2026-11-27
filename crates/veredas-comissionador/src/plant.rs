@@ -160,24 +160,35 @@ impl LivePlant {
     /// For each column of `table`, the stamp of the oldest row `source` gave holding a value of it,
     /// read from the oldest page up until every column has one; a column it gave no value of left
     /// out.
+    ///
+    /// The walk keeps to the rows stamped up to the present it began at, which rows written after
+    /// do not shift (pages count from the newest), and is walked again when that set's count moved
+    /// meanwhile (a late line among it); a set that keeps moving is a fault, never a looser answer.
     pub fn first_values(&self, table: &Table, source: &str) -> Result<BTreeMap<String, i64>, PlantError> {
-        let mut first = BTreeMap::new();
-        let (_, total) = self.page(table, &RowsQuery { from_ms: None, to_ms: None, limit: 1, offset: 0 })?;
-        let mut end = usize::try_from(total).unwrap_or(usize::MAX);
-        while end > 0 && first.len() < table.columns.len() {
-            let start = end.saturating_sub(PAGE);
-            let (rows, _) = self.page(table, &RowsQuery { from_ms: None, to_ms: None, limit: end - start, offset: start })?;
-            // A page newest first: its rows walked from the last, the oldest.
-            for r in rows.iter().rev().filter(|r| r.source == source) {
-                for (column, value) in &r.columns {
-                    if value.is_some() && !first.contains_key(column) {
-                        first.insert(column.clone(), r.time_ms);
+        let bound = self.now_ms();
+        let count = RowsQuery { from_ms: None, to_ms: Some(bound), limit: 1, offset: 0 };
+        for _ in 0..3 {
+            let mut first = BTreeMap::new();
+            let (_, total) = self.page(table, &count)?;
+            let mut end = usize::try_from(total).unwrap_or(usize::MAX);
+            while end > 0 && first.len() < table.columns.len() {
+                let start = end.saturating_sub(PAGE);
+                let (rows, _) = self.page(table, &RowsQuery { from_ms: None, to_ms: Some(bound), limit: end - start, offset: start })?;
+                // A page newest first: its rows walked from the last, the oldest.
+                for r in rows.iter().rev().filter(|r| r.source == source) {
+                    for (column, value) in &r.columns {
+                        if value.is_some() && !first.contains_key(column) {
+                            first.insert(column.clone(), r.time_ms);
+                        }
                     }
                 }
+                end = start;
             }
-            end = start;
+            if self.page(table, &count)?.1 == total {
+                return Ok(first);
+            }
         }
-        Ok(first)
+        Err(PlantError::Store(format!("`{}` kept changing below the present while its first values were read", table.name)))
     }
 
     /// The plant told from which moment the session's store holds each table's rows whole (the

@@ -137,7 +137,8 @@ fn moment(text: &str) -> Option<i64> {
     let b = t.as_bytes();
     let form = |pattern: &[u8], at: &[u8]| pattern.len() == at.len() && pattern.iter().zip(at).all(|(p, c)| if *p == b'd' { c.is_ascii_digit() } else { p == c });
     let rest = b.get(16..)?;
-    let rest_ok = rest.is_empty() || (rest.len() >= 3 && form(b":dd", &rest[..3]) && (rest.len() == 3 || (rest[3] == b'.' && rest.len() > 4 && rest[4..].iter().all(u8::is_ascii_digit))));
+    // Seconds of 60 or more are no moment of the plant's clock (chrono reads 60 as the next minute).
+    let rest_ok = rest.is_empty() || (rest.len() >= 3 && form(b":dd", &rest[..3]) && rest[1] < b'6' && (rest.len() == 3 || (rest[3] == b'.' && rest.len() > 4 && rest[4..].iter().all(u8::is_ascii_digit))));
     if !form(b"dddd-dd-dd dd:dd", &b[..16]) || !rest_ok {
         return None;
     }
@@ -388,9 +389,11 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
     // A family backfilled from the start holds its rows from the start, and each column's latest
     // value from its first row holding one (a value before it lies in a line the start did not
     // read); a family that gave none of a column, from the start.
+    // A replay's alone; a store that cannot be read for it refuses the replay, never loosening it.
     let mut rows_from: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
     let mut values_from: std::collections::BTreeMap<(String, String), i64> = std::collections::BTreeMap::new();
-    for table in plant.tables().unwrap_or_default() {
+    let replaying = matches!(mode.mode, RunMode::Replay { .. });
+    for table in if replaying { plant.tables().unwrap_or_default() } else { Vec::new() } {
         let name = table.name.to_ascii_lowercase();
         if !bases.contains(&name) {
             continue;
@@ -402,8 +405,16 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
         let start = start_ms.unwrap_or(begun_ms);
         let rows = read.iter().map(|(_, at)| at.unwrap_or(start)).max().unwrap_or(i64::MIN);
         rows_from.insert(name.clone(), rows);
-        let families: Vec<std::collections::BTreeMap<String, i64>> =
-            read.iter().filter(|(_, at)| at.is_none()).map(|(id, _)| plant.first_values(&table, id).unwrap_or_default()).collect();
+        let mut families: Vec<std::collections::BTreeMap<String, i64>> = Vec::new();
+        for (id, _) in read.iter().filter(|(_, at)| at.is_none()) {
+            match plant.first_values(&table, id) {
+                Ok(f) => families.push(f),
+                Err(e) => {
+                    tell!("the store could not be read for the replay: {e}");
+                    return 4;
+                }
+            }
+        }
         if families.is_empty() {
             continue;
         }

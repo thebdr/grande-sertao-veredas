@@ -413,6 +413,12 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     {
         problems.push("the window ends before it starts".to_string());
     }
+    // A window the store does not hold yet: its end past the store's present.
+    if let RunMode::Replay { to_ms, .. } = mode
+        && *to_ms > plant.now_ms()
+    {
+        problems.push(format!("the window ends at {}, past the store's present", eval::time_text(*to_ms)));
+    }
     let tables: HashMap<String, Table> = match plant.tables() {
         Ok(ts) => ts.into_iter().map(|t| (t.name.clone(), t)).collect(),
         Err(e) => return Err(Refused(vec![e.to_string()])),
@@ -739,6 +745,13 @@ struct Runner<'a> {
 /// by step until a step ends it or it runs past its last step.
 pub fn run(c: &Checked, plant: &dyn Plant, opts: &RunOptions, listener: &mut dyn FnMut(&Event)) -> Result<RunResult, Refused> {
     let Bound { tables, read, arm } = bind(c, plant, &opts.mode, opts.confirmed.as_deref())?;
+    // A window ending just now read once its last rows are stored, as a live read waits: its end
+    // the settle past.
+    if let RunMode::Replay { to_ms, .. } = opts.mode {
+        while plant.now_ms() < to_ms.saturating_add(SETTLE_MS) && !opts.stop.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     let (start, horizon) = match opts.mode {
         RunMode::Live => (plant.now_ms(), i64::MAX),
         RunMode::Replay { from_ms, to_ms } => (from_ms, to_ms),
