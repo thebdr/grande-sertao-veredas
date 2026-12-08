@@ -1,18 +1,18 @@
 {
   "clause": "C-047",
   "verdict": "holds",
-  "ranAt": "2026-11-15T23:53:18.853Z",
-  "headCommit": "f4b81cd02c907a83d9c19c472ed612dda7bbeff4",
+  "ranAt": "2026-12-08T23:43:56.555Z",
+  "headCommit": "c3d2f9116e2ee3d78111003b388a3e82ccdb1c17",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "symbolSha": "2af9517808c330e8723153f62d74624b78bf08efc7a0e2349764abd9a20e0678"
+      "symbolSha": "00be23c4fb3620a36fbb81067bc6382cebd113cf26f5b79ec401c9aef7fde687"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
       "file": "tools/leis/tests/real_tree.rs",
-      "symbolSha": "1d0099b3c3b1a8ed9531a55c85d6bb7c17c72dce5443d2c1054a5fd589d7c839"
+      "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
   ]
 }
