@@ -12,11 +12,17 @@
 //! names, under the key its `key_env` variable holds (a key that does not open the entries already
 //! there is refused, nothing written), and exits; the value is never printed.
 //!
+//! The shared instance (C-099): `--instance <project.toml> [--instances <folder>]` runs the
+//! project's one session for every user of it on this host, on the loopback behind its token,
+//! until its last member has left (`veredas_portal::instance`); its users start it through
+//! `veredas_portal::shared::open`, never by hand. The folder of instances is the user's
+//! `~/.local/state/veredas/portal` unless named.
+//!
 //! Exit codes: 0 when the project ran and stopped, the check passed, the version, a key was printed
 //! or an entry sealed; 2
 //! when the file, a referenced file or a Veredas 1 folder is refused, the secrets file or the key
-//! is refused, or the session or the server could not start, with the reason on stderr; 1 on a
-//! usage error.
+//! is refused, or the session or the server could not start, with the reason on stderr; 3 when an
+//! instance found another serving its project; 1 on a usage error.
 
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
@@ -27,7 +33,7 @@ use veredas_portal::secrets::{Key256, SecretsFile};
 use veredas_portal::serve;
 use veredas_portal::session::{HealthState, Session};
 
-const USAGE: &str = "usage: veredas-portal <project.toml> [--check] | veredas-portal --from-v1 <folder> | veredas-portal --new-key | veredas-portal --secret <project.toml> <entry> | veredas-portal --version";
+const USAGE: &str = "usage: veredas-portal <project.toml> [--check] | veredas-portal --instance <project.toml> [--instances <folder>] | veredas-portal --from-v1 <folder> | veredas-portal --new-key | veredas-portal --secret <project.toml> <entry> | veredas-portal --version";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,10 +46,25 @@ fn main() {
     let mut new_key = false;
     let mut secret: Option<String> = None;
     let mut file: Option<PathBuf> = None;
+    let mut instance = false;
+    let mut instances: Option<PathBuf> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--check" => check = true,
+            "--instance" if instance || file.is_some() => usage("`--instance` once, with the project file"),
+            "--instance" => match it.next() {
+                Some(path) if !path.starts_with("--") => {
+                    instance = true;
+                    file = Some(PathBuf::from(path));
+                }
+                _ => usage("`--instance` names a project file"),
+            },
+            "--instances" if instances.is_some() => usage("`--instances` once"),
+            "--instances" => match it.next() {
+                Some(dir) if !dir.starts_with("--") => instances = Some(PathBuf::from(dir)),
+                _ => usage("`--instances` names a folder"),
+            },
             "--new-key" if new_key => usage("`--new-key` stands alone"),
             "--new-key" => new_key = true,
             "--secret" if secret.is_some() || file.is_some() => usage("`--secret` once, with the project file and the entry alone"),
@@ -97,7 +118,16 @@ fn main() {
             }
         }
     }
+    if instances.is_some() && !instance {
+        usage("`--instances` goes with `--instance`");
+    }
     let Some(file) = file else { usage("a project file is needed") };
+    if instance {
+        if check || secret.is_some() || from_v1.is_some() || new_key {
+            usage("`--instance` takes the project file and `--instances` alone");
+        }
+        run_instance(&file, instances);
+    }
     let project = match project::load_file(&file) {
         Ok(p) => p,
         Err(e) => {
@@ -305,6 +335,45 @@ fn run(project: Project) {
     for (id, r) in session.stop() {
         if let Err(e) = r {
             eprintln!("{id}: {e}");
+        }
+    }
+}
+
+/// Run the project's shared instance until it stops (C-099), on SIGTERM or SIGINT too.
+fn run_instance(file: &std::path::Path, dir: Option<PathBuf>) -> ! {
+    use veredas_portal::instance::{self, InstanceConfig, InstanceError};
+    let Some(dir) = dir.or_else(veredas_portal::shared::default_dir) else {
+        eprintln!("no home folder to keep the instances' files in: name one with `--instances`");
+        std::process::exit(2);
+    };
+    #[cfg(unix)]
+    let signals = stop_signals();
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    #[cfg(unix)]
+    if let Some(signals) = signals {
+        std::thread::spawn(move || {
+            if signals.recv().is_ok() {
+                let _ = tx.send(());
+            }
+        });
+    }
+    #[cfg(not(unix))]
+    std::mem::forget(tx);
+    let stop = async move {
+        // A sender dropped without a signal is no stop.
+        if rx.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    match instance::run(file, &InstanceConfig::new(dir), stop) {
+        Ok(_) => std::process::exit(0),
+        Err(InstanceError::Held(project)) => {
+            eprintln!("another instance serves {}", project.display());
+            std::process::exit(veredas_portal::instance::EXIT_HELD);
+        }
+        Err(e) => {
+            eprintln!("{}: {e}", file.display());
+            std::process::exit(2);
         }
     }
 }

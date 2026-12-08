@@ -10,8 +10,14 @@
 //! The write surface is a whitelist, not a passthrough: a request names a source and a tag or a
 //! message, and only what a rule marks writable resolves. The gates are the handles' own
 //! ([`OpcHandle::write_tags`], [`ChannelHandle::send`]), below every caller; this layer checks
-//! early for a better answer and maps a refusal onto a status code. There is no endpoint that
-//! arms the switch: the shell or the project does that, in process.
+//! early for a better answer and maps a refusal onto a status code. There is no endpoint in
+//! [`router`] that arms the switch: the shell or the project does that, in process, and the shared
+//! instance through its members' holds (C-099, `crate::instance`).
+//!
+//! Two pieces stand beside [`router`], for the shared instance: [`sql_router`], the read-only SQL
+//! route (C-100), kept out of [`router`] because a SELECT reads what the host's user may read; and
+//! [`guarded`], the guard that admits a request only with the instance's token, its loopback as
+//! the host and no page's origin (C-101).
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -20,7 +26,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use serde::Deserialize;
@@ -34,7 +40,7 @@ use veredas_core::{SeriesRef, SeriesType, now_unix_ms};
 
 use crate::channel::SendError;
 use crate::session::{HealthState, Live};
-use crate::store::{RowsQuery, StoreError};
+use crate::store::{RowsQuery, SQL_TIME_LIMIT, StoreError};
 
 pub mod lttb;
 
@@ -46,9 +52,9 @@ pub const POINTS_DEFAULT: usize = 1_000;
 /// Rows per page when the client names no limit.
 pub const ROWS_DEFAULT: usize = 200;
 
-type ApiError = (StatusCode, Json<Json_>);
+pub(crate) type ApiError = (StatusCode, Json<Json_>);
 
-fn err(status: StatusCode, message: impl Into<String>) -> ApiError {
+pub(crate) fn err(status: StatusCode, message: impl Into<String>) -> ApiError {
     (status, Json(json!({ "error": message.into() })))
 }
 
@@ -421,7 +427,7 @@ const BODY_LIMIT: usize = 64 * 1024;
 /// is no JSON, or not the shape, is 400 in the same error form as every other refusal, one over
 /// the limit 413 in it, never the framework's text (its extractor would have answered before
 /// the switch, in plain text).
-async fn read_body<T: serde::de::DeserializeOwned>(req: axum::extract::Request, what: &str) -> Result<T, ApiError> {
+pub(crate) async fn read_body<T: serde::de::DeserializeOwned>(req: axum::extract::Request, what: &str) -> Result<T, ApiError> {
     let bytes = axum::body::to_bytes(req.into_body(), BODY_LIMIT).await.map_err(|e| {
         if over_limit(&e) {
             err(StatusCode::PAYLOAD_TOO_LARGE, format!("the body is not {what}: over {BODY_LIMIT} bytes"))
@@ -511,6 +517,111 @@ async fn channel_send(State(live): State<Arc<Live>>, req: axum::extract::Request
         .map_err(|_| query_failed())?
         .map_err(send_refused)?;
     Ok(Json(json!({ "ok": true })))
+}
+
+// ---- the read-only SQL route (C-100) ----------------------------------------------------------
+
+/// A query someone wrote: one SELECT, a page of its rows (`limit`, 200 when none, at most 2 000,
+/// after `offset`), and the time it may run, at most and by default 30 s.
+#[derive(Debug, Deserialize)]
+pub struct SqlRequest {
+    pub sql: String,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+    pub time_limit_ms: Option<u64>,
+}
+
+/// The read-only SQL route (C-100), `POST /api/sql`, a router of its own: not in [`router`], which
+/// supervisão nests for its page, because a SELECT reads whatever the engine's table functions
+/// reach (the host user's files, the network through the engine's HTTP reader). The shared
+/// instance serves it behind its guard (C-101).
+pub fn sql_router(live: Arc<Live>) -> Router {
+    Router::new().route("/api/sql", post(sql_query)).with_state(live)
+}
+
+/// A refusal of the SQL route: the engine's own refusal or error 400 in its text (a statement
+/// that is no single SELECT among them), a query stopped at its time 504.
+fn sql_refused(e: StoreError) -> ApiError {
+    match e {
+        StoreError::Interrupted { .. } => err(StatusCode::GATEWAY_TIMEOUT, e.to_string()),
+        StoreError::Duck(e) => err(StatusCode::BAD_REQUEST, e.to_string()),
+        other => err(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
+    }
+}
+
+/// One SELECT's page of rows, typed like a table's page, with whether more follow.
+async fn sql_query(State(live): State<Arc<Live>>, req: axum::extract::Request) -> Result<Json<Json_>, ApiError> {
+    let body: SqlRequest = read_body(req, "a query (sql, an optional limit, offset and time_limit_ms)").await?;
+    let limit = body.limit.unwrap_or(ROWS_DEFAULT);
+    let offset = body.offset.unwrap_or(0);
+    let time = body.time_limit_ms.map(std::time::Duration::from_millis).unwrap_or(SQL_TIME_LIMIT).min(SQL_TIME_LIMIT);
+    let store = Arc::clone(&live.store);
+    let page = tokio::task::spawn_blocking(move || store.query_sql(&body.sql, limit, offset, time))
+        .await
+        .map_err(|_| query_failed())?
+        .map_err(sql_refused)?;
+    Ok(Json(json!({
+        "schema": page.columns.iter().map(|c| json!({ "name": c.name, "type": c.data_type })).collect::<Vec<_>>(),
+        "rows": page.rows,
+        "truncated": page.truncated,
+    })))
+}
+
+// ---- the guard (C-101) -------------------------------------------------------------------------
+
+/// What a request to the shared instance must carry: its token, and its loopback address as the
+/// host it names.
+#[derive(Clone)]
+pub struct Guard {
+    token: Arc<str>,
+    hosts: Arc<[String]>,
+}
+
+impl Guard {
+    /// A guard for a server on the loopback at `port`: the host a request names is
+    /// `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>`, and it carries `token`.
+    pub fn loopback(token: impl Into<String>, port: u16) -> Guard {
+        let hosts = vec![format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")];
+        Guard { token: Arc::from(token.into()), hosts: Arc::from(hosts) }
+    }
+}
+
+/// `router` behind the guard (C-101): a request is admitted only when it names one host of the
+/// guard's (its one `Host` header, and the authority of a request line in absolute form), carries
+/// no `Origin` (the instance serves no page, so a request a page makes is none of its users'), and
+/// carries the token as `Authorization: Bearer <token>`, compared in constant time. Refused: a
+/// host or an origin 403, the token missing or wrong 401; nothing of the request is read.
+pub fn guarded(router: Router, guard: Guard) -> Router {
+    router.layer(axum::middleware::from_fn_with_state(guard, admit))
+}
+
+async fn admit(State(guard): State<Guard>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let headers = req.headers();
+    let mut hosts = headers.get_all(axum::http::header::HOST).iter();
+    let host = match (hosts.next().map(|h| h.to_str()), hosts.next()) {
+        (Some(Ok(h)), None) => h.to_string(),
+        _ => return err(StatusCode::FORBIDDEN, "a request names one host, this instance's").into_response(),
+    };
+    let ours = |h: &str| guard.hosts.iter().any(|ok| ok.eq_ignore_ascii_case(h));
+    let authority_ok = req.uri().authority().is_none_or(|a| ours(a.as_str()));
+    if !ours(&host) || !authority_ok {
+        return err(StatusCode::FORBIDDEN, format!("the host `{host}` is not this instance's")).into_response();
+    }
+    if headers.contains_key(axum::http::header::ORIGIN) {
+        return err(StatusCode::FORBIDDEN, "a request a page makes is refused: the instance serves no page").into_response();
+    }
+    let presented = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    if !presented.is_some_and(|t| same_text(t.as_bytes(), guard.token.as_bytes())) {
+        let mut refused = err(StatusCode::UNAUTHORIZED, "the request carries no token of this instance's").into_response();
+        refused.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, axum::http::HeaderValue::from_static("Bearer"));
+        return refused;
+    }
+    next.run(req).await
+}
+
+/// Two texts compared in a time that does not depend on where they differ.
+fn same_text(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 impl IntoResponse for crate::session::SessionError {

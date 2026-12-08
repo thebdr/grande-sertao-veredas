@@ -17,11 +17,13 @@ default = ["store", "serve", "peer"]
 store = ["dep:duckdb", "dep:serde_json", "dep:tokio"]
 # The server over a session: the live stream, windowed REST, the gated write surface. Needs the
 # store it serves.
-serve = ["store", "dep:axum", "dep:tokio-stream", "dep:http-body-util"]
-# Portal to portal, the reading side: another portal's HTTP interface read over a socket (the
-# event stream, the snapshot, the windowed reads), HTTP/1.1 spoken over tokio itself. Needs no
-# store of its own.
-peer = ["dep:tokio", "dep:serde_json"]
+# With it the shared instance (C-099), which writes and reads its rendezvous as its users do.
+serve = ["store", "peer", "dep:axum", "dep:tokio-stream", "dep:http-body-util"]
+# The client, with no store and no engine: another portal's HTTP interface read over a socket (the
+# event stream, the snapshot, the windowed reads), HTTP/1.1 spoken over tokio itself; and a
+# project's shared instance found, started and joined (C-099), with its token, its SQL route, its
+# writes and its arming holds. What Oficina links.
+peer = ["dep:tokio", "dep:serde_json", "dep:sha2"]
 
 # A library first, one executable on top (docs/portal-plan.md, "Rules"; tests/component.rs asks
 # cargo what it would build). Depends on core alone (law L5, the map); its tests dev-depend on the
@@ -52,6 +54,9 @@ serde = { workspace = true }
 duckdb = { workspace = true, optional = true }
 # Typed row pages are JSON cells (the store).
 serde_json = { workspace = true, optional = true }
+# A shared instance's file is named by a digest of the project's path, and the project it runs is
+# known by the digest of its files (C-099).
+sha2 = { workspace = true, optional = true }
 # A file's identity (volume and index), so a renamed file is still the one being read.
 same-file = { workspace = true }
 thiserror = { workspace = true }
@@ -142,3 +147,15 @@ required-features = ["store"]
 [[test]]
 name = "fault_copy"
 required-features = ["store", "serve"]
+
+[[test]]
+name = "sql"
+required-features = ["serve"]
+
+[[test]]
+name = "guard"
+required-features = ["serve"]
+
+[[test]]
+name = "instance"
+required-features = ["serve"]

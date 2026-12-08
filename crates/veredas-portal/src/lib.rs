@@ -18,6 +18,11 @@
 //!   the series listing and the vitals kept by the ingest.
 //! - [`serve`] (feature `serve`): the live stream, windowed REST and the gated write surface over
 //!   a session.
+//! - [`peer`] (feature `peer`): another portal's HTTP interface read over a socket, and a shared
+//!   instance's joined (C-095, C-099); the client, with no store and no engine.
+//! - [`shared`] (feature `peer`): a project's shared instance found, started and joined (C-099).
+//! - [`instance`] (feature `serve`): the shared instance itself, the one session a host's users
+//!   of a project share (C-099), behind its token (C-101), with the read-only SQL route (C-100).
 //! - [`project`]: the project file, `veredas-project`, checked whole before anything starts, and
 //!   Veredas 1's folder read into it.
 //!
@@ -30,11 +35,15 @@ pub mod encoding;
 pub mod family;
 pub mod grep;
 pub mod opc;
+#[cfg(feature = "serve")]
+pub mod instance;
 #[cfg(feature = "peer")]
 pub mod peer;
 pub mod source;
 pub mod project;
 pub mod secrets;
+#[cfg(feature = "peer")]
+pub mod shared;
 #[cfg(feature = "store")]
 pub mod session;
 #[cfg(feature = "serve")]

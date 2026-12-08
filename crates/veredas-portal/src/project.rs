@@ -188,6 +188,10 @@ pub struct Project {
     pub channels: Vec<ChannelConfig>,
     /// The project's views: a name and its SELECT.
     pub tables: Vec<(String, String)>,
+    /// The files the project's text names and its load read (each channel's channel file and
+    /// catalog), in the order it read them: what a shared instance's digest covers with the
+    /// project file (C-099).
+    pub(crate) referenced: Vec<PathBuf>,
 }
 
 /// Why a project file was refused. The header's refusals read like every other file's.
@@ -802,6 +806,7 @@ pub fn load(text: &str, base: &Path) -> Result<Project, ProjectError> {
     // The channels: the channel file and the catalog read from beside the project, the reply
     // rules checked against the catalog.
     let mut channels: Vec<ChannelConfig> = Vec::new();
+    let mut referenced: Vec<PathBuf> = Vec::new();
     for c in &file.channel {
         let id = claims.source("channel", &c.source_id).map_err(claimed)?;
         let place = format!("channel `{id}`");
@@ -827,8 +832,10 @@ pub fn load(text: &str, base: &Path) -> Result<Project, ProjectError> {
             Ok((path, text))
         };
         let (channel_path, channel_text) = read("channel file", &c.channel)?;
+        referenced.push(channel_path.clone());
         let spec = channel_schema::load(&channel_text).map_err(|e| ProjectError::Referenced { place: format!("{place}: its channel file"), path: channel_path, reason: e.to_string() })?;
         let (catalog_path, catalog_text) = read("catalog", &c.catalog)?;
+        referenced.push(catalog_path.clone());
         let cat = catalog::load(&catalog_text).map_err(|e| ProjectError::Referenced { place: format!("{place}: its catalog"), path: catalog_path, reason: e.to_string() })?;
         for reply in &c.replies {
             for (what, message) in [("on", &reply.on), ("send", &reply.send)] {
@@ -877,7 +884,7 @@ pub fn load(text: &str, base: &Path) -> Result<Project, ProjectError> {
         }
     };
 
-    Ok(Project { name, start, store, recording, secrets, writes_armed: session.writes_armed, idle_after_ms: session.idle_after_ms, server, logs, rules, opc: opcs, channels, tables: views })
+    Ok(Project { name, start, store, recording, secrets, writes_armed: session.writes_armed, idle_after_ms: session.idle_after_ms, server, logs, rules, opc: opcs, channels, tables: views, referenced })
 }
 
 /// Read a project file from disk; its folder is where its references live.
@@ -892,6 +899,12 @@ impl Project {
     /// set by nothing but the file.
     pub fn writes_armed(&self) -> bool {
         self.writes_armed
+    }
+
+    /// The files the project's text names and its load read, beside the project file itself
+    /// (each channel's channel file and catalog), in the order they were read.
+    pub fn referenced_files(&self) -> &[PathBuf] {
+        &self.referenced
     }
 }
 

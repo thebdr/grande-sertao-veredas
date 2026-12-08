@@ -1,0 +1,419 @@
+//! The shared instance (contract C-099): one portal process per project on a host, started by the
+//! first user to open the project, found and joined by the others through its rendezvous, its
+//! switch armed by its members' holds, stopped when its last member has left. Through the real
+//! executable, against the bench's plant.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use common::plant::*;
+use serde_json::json;
+use veredas_core::opc::Variant;
+use veredas_maquinar::bench::Bench;
+use veredas_portal::instance::{self, InstanceConfig, InstanceError, Stopped};
+use veredas_portal::peer::{PeerClient, PeerError, SqlQuery};
+use veredas_portal::shared::{self, Joined, OpenOptions, Place, Rendezvous, SharedError};
+
+const EXE: &str = env!("CARGO_BIN_EXE_veredas-portal");
+
+fn exe() -> &'static Path {
+    Path::new(EXE)
+}
+
+/// A project over a log beside it (and the bench's OPC server, its word writable, when given),
+/// written to `project.toml`.
+fn project(dir: &Path, bench: Option<&Bench>, armed: bool) -> PathBuf {
+    let mut text = format!(
+        "format = \"veredas-project\"\nversion = 1\nname = \"the shared hall\"\n\n[session]\nwrites_armed = {armed}\n\n\
+         [[log]]\nid = \"log\"\nfile = \"plant.log\"\ntimestamp = {{ pattern = \"^(?P<ts>\\\\d{{4}}-\\\\d{{2}}-\\\\d{{2}} \\\\d{{2}}:\\\\d{{2}}:\\\\d{{2}})\", formats = [\"%Y-%m-%d %H:%M:%S\"] }}\n\n\
+         [[rule]]\nname = \"readings\"\npattern = \"temp=(?P<temp>[0-9.]+) item=(?P<item>\\\\w+) state=(?P<state>\\\\w+)\"\ntypes = {{ temp = \"float\" }}\nkey = \"item\"\n"
+    );
+    if let Some(bench) = bench {
+        let url = &bench.server("plc").unwrap().endpoint_url;
+        let word = node(bench, "word");
+        text.push_str(&format!(
+            "\n[[opc]]\nsource_id = \"plc\"\nendpoint_url = \"{url}\"\npoll_ms = 50\nrules = [ {{ name = \"plc_main\", tags = [ {{ node_id = \"{word}\", series = \"word\", type = \"int\" }}, {{ node_id = \"{word}\", series = \"word_cmd\", type = \"int\", writable = true }} ] }} ]\n"
+        ));
+        // The machine's channel, its files written beside the project by `plant`.
+        text.push_str(&format!(
+            "\n[[channel]]\nsource_id = \"sorter\"\nrole = \"connect\"\nhost = \"127.0.0.1\"\nport = {}\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\n",
+            machine_port(bench)
+        ));
+    }
+    std::fs::write(dir.join("plant.log"), "").unwrap();
+    let path = dir.join("project.toml");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn rt() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()
+}
+
+fn options(name: &str, dir: &Path) -> OpenOptions {
+    let mut o = OpenOptions::new(name);
+    o.dir = Some(dir.to_path_buf());
+    o
+}
+
+fn alive(pid: u32) -> bool {
+    // A process that ended and was waited for is gone from /proc; a zombie says so in its state.
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with('Z')))
+}
+
+fn place(instances: &Path, project: &Path) -> Place {
+    Place::new(instances, &std::fs::canonicalize(project).unwrap())
+}
+
+fn count(rt: &tokio::runtime::Runtime, j: &Joined, table: &str) -> i64 {
+    rt.block_on(j.client.sql(&SqlQuery { sql: &format!("SELECT count(*) FROM {table}"), ..SqlQuery::default() }))
+        .ok()
+        .and_then(|r| r.rows.first().and_then(|row| row[0].as_i64()))
+        .unwrap_or(-1)
+}
+
+/// The instance's process ends, its rendezvous gone with it.
+fn ended(pid: u32, rendezvous: &Path, within: Duration) -> bool {
+    wait(within, || !alive(pid) && !rendezvous.exists())
+}
+
+#[test]
+fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, false);
+    let rt = rt();
+
+    let a = rt.block_on(shared::open(&project, exe(), &options("supervisão", &instances))).unwrap();
+    let b = rt.block_on(shared::open(&project, exe(), &options("comissionador", &instances))).unwrap();
+    // One instance: the first started it, the second found it.
+    assert!(a.started_here && !b.started_here);
+    assert_eq!((a.instance.pid, a.client.peer_addr()), (b.instance.pid, b.client.peer_addr()));
+    let pid = a.instance.pid;
+    assert_ne!(pid, std::process::id());
+    // Its own process group, away from the terminal of the user that started it.
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let pgrp: u32 = stat.rsplit_once(") ").unwrap().1.split_whitespace().nth(2).unwrap().parse().unwrap();
+    assert_eq!(pgrp, pid);
+
+    // The rendezvous: the user's folder alone, its file 0600, the format and every field.
+    use std::os::unix::fs::PermissionsExt;
+    let place = place(&instances, &project);
+    assert_eq!(std::fs::metadata(&instances).unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(std::fs::metadata(place.rendezvous_file()).unwrap().permissions().mode() & 0o777, 0o600);
+    let text = std::fs::read_to_string(place.rendezvous_file()).unwrap();
+    assert!(text.starts_with("format = \"veredas-portal-instance\"\nversion = 1\n"), "{text}");
+    let r: Rendezvous = shared::read_rendezvous(&place.rendezvous_file()).unwrap().unwrap();
+    let canonical = std::fs::canonicalize(&project).unwrap();
+    let (_, loaded, digest) = shared::read_project(&project).unwrap();
+    assert_eq!((r.pid, r.project_file.clone(), r.digest.clone(), r.portal_version.as_str()), (pid, canonical.clone(), digest.clone(), shared::PORTAL_VERSION));
+    assert_eq!(digest, shared::project_digest(&canonical, &loaded).unwrap());
+    assert_eq!(r.address, a.client.peer_addr());
+    assert!(r.address.starts_with("127.0.0.1:"));
+    assert!(r.token.len() == 64 && r.token.bytes().all(|c| c.is_ascii_hexdigit()), "{}", r.token);
+    assert_eq!(place.id.len(), 32);
+
+    // The instance lists both, by name; its interface answers its token alone.
+    let listed = rt.block_on(a.client.instance()).unwrap();
+    assert_eq!(listed.members.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), vec!["supervisão", "comissionador"]);
+    assert_eq!((listed.project_file, listed.digest, listed.stopping), (canonical.clone(), digest.clone(), false));
+    let stranger = PeerClient::new(r.address.clone());
+    assert!(matches!(rt.block_on(stranger.snapshot()), Err(PeerError::Status { code: 401, .. })));
+
+    // One session: what one member reads, the other reads.
+    write_lines(&dir.path().join("plant.log"), 0..40);
+    assert!(wait(Duration::from_secs(15), || count(&rt, &a, "readings") == 40), "{}", count(&rt, &a, "readings"));
+    assert_eq!(count(&rt, &b, "readings"), 40);
+    let snap = rt.block_on(b.client.snapshot()).unwrap();
+    assert_eq!(snap.session_name, "the shared hall");
+    assert!(wait(Duration::from_secs(5), || rt.block_on(b.client.snapshot()).unwrap().as_served["health"]["log"]["count"] == json!(40)));
+
+    // The first leaves: the other stays, the instance runs on.
+    drop(a);
+    assert!(wait(Duration::from_secs(5), || rt.block_on(b.client.instance()).is_ok_and(|i| i.members.len() == 1)));
+    assert!(alive(pid) && b.membership.is_held());
+    // The last leaves: after its grace the instance stops, its rendezvous removed, its lock free.
+    let left = Instant::now();
+    drop(b);
+    assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(12)), "the instance stopped after its last member left");
+    assert!(left.elapsed() >= shared::LAST_LEAVE_GRACE, "{:?}", left.elapsed());
+    let log = std::fs::read_to_string(place.log_file()).unwrap();
+    assert!(log.contains("stopped: LastLeft"), "{log}");
+    assert!(!log.contains(&r.token), "the token is in no log");
+
+    // The next user starts the next instance.
+    let c = rt.block_on(shared::open(&project, exe(), &options("oficina", &instances))).unwrap();
+    assert!(c.started_here && c.instance.pid != pid);
+    let next = c.instance.pid;
+    drop(c);
+    assert!(ended(next, &place.rendezvous_file(), Duration::from_secs(12)));
+}
+
+#[test]
+fn members_hold_the_one_switch_armed_and_a_member_that_leaves_releases_its_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let bench = plant(dir.path());
+    let plc = bench.server("plc").unwrap();
+    let word = node(&bench, "word");
+    let project = project(dir.path(), Some(&bench), false);
+    let rt = rt();
+    let a = rt.block_on(shared::open(&project, exe(), &options("run 1", &instances))).unwrap();
+    let b = rt.block_on(shared::open(&project, exe(), &options("run 2", &instances))).unwrap();
+    assert!(wait(Duration::from_secs(15), || count(&rt, &a, "plc_main") >= 1 && count(&rt, &a, "announce") >= 1));
+    let armed = |j: &Joined| rt.block_on(j.client.snapshot()).unwrap().writes_armed;
+    let write = |j: &Joined, v: &str| rt.block_on(j.client.tag_write("plc", &word, v));
+    let stop = |j: &Joined| rt.block_on(j.client.send("sorter", None, "command", &stop_command()));
+
+    // Off, as the project says: a member's write and send are refused by the one switch.
+    assert!(!armed(&a) && !armed(&b));
+    assert!(matches!(write(&b, "9"), Err(PeerError::Status { code: 403, text }) if text == "writes are turned off for this project"));
+    assert!(matches!(stop(&b), Err(PeerError::Status { code: 403, .. })));
+    assert_eq!(plc.get("word"), Some(Variant::Int32(5)));
+    assert_eq!(machine_status(&bench).stats.commands, 0);
+    // A's hold arms it for every member, the answer saying it was off.
+    let held = rt.block_on(a.client.arm(a.membership.id(), true)).unwrap();
+    assert_eq!((held.armed, held.was_armed, held.held_by), (true, false, vec!["run 1".to_string()]));
+    assert!(armed(&b));
+    assert!(write(&b, "9").unwrap().good);
+    assert!(wait(Duration::from_secs(3), || plc.get("word") == Some(Variant::Int32(9))));
+    stop(&b).unwrap();
+    assert!(wait(Duration::from_secs(5), || machine_status(&bench).registers["running"] == 0));
+    // B finds it armed (Q320 2 (a)), and A's release leaves it so: B holds.
+    let held = rt.block_on(b.client.arm(b.membership.id(), true)).unwrap();
+    assert_eq!((held.armed, held.was_armed, held.held_by), (true, true, vec!["run 1".to_string(), "run 2".to_string()]));
+    let released = rt.block_on(a.client.arm(a.membership.id(), false)).unwrap();
+    assert_eq!((released.armed, released.was_armed, released.held_by), (true, true, vec!["run 2".to_string()]));
+    assert!(write(&a, "7").unwrap().good);
+    assert!(wait(Duration::from_secs(3), || plc.get("word") == Some(Variant::Int32(7))));
+    // A hold names a member: one that never joined, or left, is none.
+    assert!(matches!(rt.block_on(a.client.arm("m99", true)), Err(PeerError::Status { code: 404, text }) if text == "no member `m99` here: it left, or never joined"));
+    // B goes without releasing (its connection closed, as its process's end closes it): its hold
+    // goes with it, the switch off for A.
+    let instance_pid = b.instance.pid;
+    drop(b);
+    assert!(wait(Duration::from_secs(5), || !armed(&a)), "the switch off once its holder left");
+    assert!(matches!(write(&a, "1"), Err(PeerError::Status { code: 403, .. })));
+    assert_eq!(plc.get("word"), Some(Variant::Int32(7)));
+    assert_eq!(rt.block_on(a.client.instance()).unwrap().members.len(), 1);
+    drop(a);
+    assert!(ended(instance_pid, &place(&instances, &project).rendezvous_file(), Duration::from_secs(12)));
+}
+
+#[test]
+fn a_project_armed_by_its_file_stays_armed_under_the_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, true);
+    let rt = rt();
+    let a = rt.block_on(shared::open(&project, exe(), &options("run", &instances))).unwrap();
+    let i = rt.block_on(a.client.instance()).unwrap();
+    assert!(i.base_armed && i.writes_armed);
+    let held = rt.block_on(a.client.arm(a.membership.id(), true)).unwrap();
+    assert_eq!((held.armed, held.was_armed), (true, true));
+    let released = rt.block_on(a.client.arm(a.membership.id(), false)).unwrap();
+    assert_eq!((released.armed, released.held_by.len()), (true, 0));
+    let pid = a.instance.pid;
+    drop(a);
+    assert!(ended(pid, &place(&instances, &project).rendezvous_file(), Duration::from_secs(12)));
+}
+
+#[test]
+fn an_edited_project_is_joined_only_by_choice_and_the_digest_covers_what_it_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, false);
+    let rt = rt();
+    let a = rt.block_on(shared::open(&project, exe(), &options("supervisão", &instances))).unwrap();
+    let running = a.instance.digest.clone();
+    let text = std::fs::read_to_string(&project).unwrap();
+    std::fs::write(&project, format!("{text}\n# edited\n")).unwrap();
+    let (_, _, edited) = shared::read_project(&project).unwrap();
+    assert_ne!(edited, running);
+    match rt.block_on(shared::open(&project, exe(), &options("oficina", &instances))) {
+        Err(SharedError::Edited { theirs, ours, .. }) => assert_eq!((theirs, ours), (running.clone(), edited.clone())),
+        other => panic!("refused as edited, not {other:?}"),
+    }
+    let mut choice = options("oficina", &instances);
+    choice.join_edited = true;
+    let b = rt.block_on(shared::open(&project, exe(), &choice)).unwrap();
+    assert_eq!((b.instance.pid, b.started_here, b.instance.digest.clone()), (a.instance.pid, false, running));
+    let pid = a.instance.pid;
+    drop((a, b));
+    assert!(ended(pid, &place(&instances, &project).rendezvous_file(), Duration::from_secs(12)));
+
+    // A channel's file and catalog are in the digest: an edit to either is an edit to the project.
+    let other = tempfile::tempdir().unwrap();
+    std::fs::write(other.path().join("channel.toml"), channel_text()).unwrap();
+    std::fs::write(other.path().join("catalog.toml"), catalog_text()).unwrap();
+    let with_channel = other.path().join("project.toml");
+    std::fs::write(
+        &with_channel,
+        "format = \"veredas-project\"\nversion = 1\nname = \"c\"\n\n[[channel]]\nsource_id = \"sorter\"\nrole = \"connect\"\nhost = \"127.0.0.1\"\nport = 5020\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\n",
+    )
+    .unwrap();
+    let (_, loaded, before) = shared::read_project(&with_channel).unwrap();
+    assert_eq!(loaded.referenced_files(), [other.path().join("channel.toml"), other.path().join("catalog.toml")].map(|p| std::fs::canonicalize(p).unwrap()));
+    std::fs::write(other.path().join("catalog.toml"), format!("{}\n# edited\n", catalog_text())).unwrap();
+    let (_, _, after_catalog) = shared::read_project(&with_channel).unwrap();
+    std::fs::write(other.path().join("channel.toml"), format!("{}\n# edited\n", channel_text())).unwrap();
+    let (_, _, after_channel) = shared::read_project(&with_channel).unwrap();
+    assert!(before != after_catalog && after_catalog != after_channel && before != after_channel);
+}
+
+#[test]
+fn a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instance() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, false);
+    let canonical = std::fs::canonicalize(&project).unwrap();
+    let place = place(&instances, &project);
+    shared::ensure_dir(&instances).unwrap();
+    // A rendezvous an instance left as it died: its port answers nobody.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let (_, _, digest) = shared::read_project(&project).unwrap();
+    let stale = Rendezvous {
+        format: shared::FORMAT.into(),
+        format_version: shared::VERSION,
+        pid: 999_999,
+        address: dead.to_string(),
+        token: "00".repeat(32),
+        project_file: canonical.clone(),
+        digest,
+        portal_version: shared::PORTAL_VERSION.into(),
+        started_ms: 0,
+    };
+    shared::write_rendezvous(&place, &stale).unwrap();
+
+    let rt = rt();
+    let (one, two) = (options("one", &instances), options("two", &instances));
+    let (a, b) = rt.block_on(async { tokio::join!(shared::open(&project, exe(), &one), shared::open(&project, exe(), &two)) });
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(a.instance.pid, b.instance.pid);
+    assert!(a.started_here ^ b.started_here, "exactly one of the two started the one that serves");
+    let now = shared::read_rendezvous(&place.rendezvous_file()).unwrap().unwrap();
+    assert_eq!(now.pid, a.instance.pid);
+    assert_ne!(now.token, stale.token);
+    // The other one started found the lock held and went.
+    let log = std::fs::read_to_string(place.log_file()).unwrap();
+    assert!(log.contains("another instance serves"), "{log}");
+    // A second instance by hand finds it held too, at once, and starts nothing.
+    let started = Instant::now();
+    let out = std::process::Command::new(EXE).arg("--instance").arg(&project).arg("--instances").arg(&instances).output().unwrap();
+    assert_eq!(out.status.code(), Some(shared::EXIT_HELD));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), format!("another instance serves {}", canonical.display()));
+    let pid = a.instance.pid;
+    drop((a, b));
+    assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(12)));
+}
+
+#[test]
+fn what_cannot_be_joined_is_refused_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, false);
+    let canonical = std::fs::canonicalize(&project).unwrap();
+    let place = place(&instances, &project);
+    shared::ensure_dir(&instances).unwrap();
+    let rt = rt();
+
+    // A rendezvous of another version: refused, never guessed.
+    std::fs::write(place.rendezvous_file(), "format = \"veredas-portal-instance\"\nversion = 2\n").unwrap();
+    match rt.block_on(shared::open(&project, exe(), &options("x", &instances))) {
+        Err(e @ SharedError::Rendezvous { version: 2, .. }) => assert!(e.to_string().contains("version 2 is not `veredas-portal-instance` version 1"), "{e}"),
+        other => panic!("{other:?}"),
+    }
+    // An instance of another release: refused with both named.
+    let fake = rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let fake_addr = fake.local_addr().unwrap();
+    let body = json!({ "pid": 1, "portal_version": "9.9.9", "project_file": canonical, "digest": "d", "started_ms": 0, "stopping": false, "writes_armed": false, "base_armed": false, "members": [] }).to_string();
+    rt.spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut s, _)) = fake.accept().await else { return };
+            let mut head = [0u8; 4096];
+            let _ = s.read(&mut head).await;
+            let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            let _ = s.write_all(answer.as_bytes()).await;
+        }
+    });
+    let (_, _, digest) = shared::read_project(&project).unwrap();
+    let r = Rendezvous { format: shared::FORMAT.into(), format_version: 1, pid: 1, address: fake_addr.to_string(), token: "ab".repeat(32), project_file: canonical.clone(), digest, portal_version: "9.9.9".into(), started_ms: 0 };
+    shared::write_rendezvous(&place, &r).unwrap();
+    match rt.block_on(shared::open(&project, exe(), &options("x", &instances))) {
+        Err(SharedError::Release { theirs, ours, .. }) => assert_eq!((theirs.as_str(), ours.as_str()), ("9.9.9", shared::PORTAL_VERSION)),
+        other => panic!("{other:?}"),
+    }
+    std::fs::remove_file(place.rendezvous_file()).unwrap();
+    // A project the file reader takes and the session cannot start (its secret's key not set):
+    // the instance's start fails, said with its status and its log's reason.
+    let keyless = dir.path().join("keyless.toml");
+    std::fs::write(
+        &keyless,
+        "format = \"veredas-project\"\nversion = 1\nname = \"k\"\n\n[secrets]\nkey_env = \"VEREDAS_C099_NO_SUCH_KEY\"\n\n[[opc]]\nsource_id = \"plc\"\nendpoint_url = \"opc.tcp://127.0.0.1:1/\"\nuser = \"u\"\nsecret = \"plc\"\nrules = [ { name = \"m\", tags = [ { node_id = \"ns=2;s=x\", series = \"x\", type = \"int\" } ] } ]\n",
+    )
+    .unwrap();
+    let mut quick = options("x", &instances);
+    quick.wait = Duration::from_secs(10);
+    match rt.block_on(shared::open(&keyless, exe(), &quick)) {
+        Err(SharedError::Failed { status, log, .. }) => {
+            assert_eq!(status, "exit status: 2");
+            assert!(log.contains("the session did not start"), "{log}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let missing = dir.path().join("missing.toml");
+    assert!(matches!(rt.block_on(shared::open(&missing, exe(), &quick)), Err(SharedError::Io { what: "find the project", .. })));
+    let not_a_project = dir.path().join("not.toml");
+    std::fs::write(&not_a_project, "format = \"veredas-project\"\nversion = 1\nname = \"n\"\n").unwrap();
+    assert!(matches!(rt.block_on(shared::open(&not_a_project, exe(), &quick)), Err(SharedError::Project { .. })));
+    // An executable that is no portal: the start fails with its status.
+    let mut never = options("x", &instances);
+    never.wait = Duration::from_secs(5);
+    match rt.block_on(shared::open(&project, Path::new("/bin/false"), &never)) {
+        Err(SharedError::Failed { status, .. }) => assert!(status.contains('1'), "{status}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_instance_stops_with_no_member_on_its_signal_and_ends_its_memberships() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, false);
+    let place = place(&instances, &project);
+
+    // No member within its first wait: it stops, its rendezvous gone, its lock free for the next.
+    let mut cfg = InstanceConfig::new(instances.clone());
+    cfg.first_member = Duration::from_millis(500);
+    let started = Instant::now();
+    let why = instance::run(&project, &cfg, std::future::pending::<()>()).unwrap();
+    assert_eq!(why, Stopped::NoMember);
+    assert!(started.elapsed() >= Duration::from_millis(500) && started.elapsed() < Duration::from_secs(10));
+    assert!(!place.rendezvous_file().exists());
+    assert_eq!(instance::run(&project, &cfg, std::future::pending::<()>()).unwrap(), Stopped::NoMember);
+    // Held by another (here, in this process), a second finds it so.
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let held = {
+        let (project, cfg) = (project.clone(), InstanceConfig::new(instances.clone()));
+        std::thread::spawn(move || instance::run(&project, &cfg, async move { let _ = rx.await; }))
+    };
+    assert!(wait(Duration::from_secs(10), || place.rendezvous_file().exists()));
+    assert!(matches!(instance::run(&project, &cfg, std::future::pending::<()>()), Err(InstanceError::Held(_))));
+    let _ = tx.send(());
+    assert_eq!(held.join().unwrap().unwrap(), Stopped::Asked);
+    assert!(!place.rendezvous_file().exists());
+
+    // SIGTERM stops the executable's instance; its members see the end of their membership.
+    let rt = rt();
+    let a = rt.block_on(shared::open(&project, exe(), &options("run", &instances))).unwrap();
+    let pid = a.instance.pid;
+    assert!(std::process::Command::new("kill").arg("-TERM").arg(pid.to_string()).status().unwrap().success());
+    let seen = rt.block_on(async { tokio::time::timeout(Duration::from_secs(10), a.membership.ended()).await });
+    assert!(seen.is_ok() && !a.membership.is_held());
+    assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(10)));
+    assert!(std::fs::read_to_string(place.log_file()).unwrap().contains("stopped: Asked"));
+}

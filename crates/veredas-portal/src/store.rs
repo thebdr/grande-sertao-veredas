@@ -9,15 +9,17 @@
 //! export the archive, and a CSV the operator keeps beside the plant is read live through a
 //! view, never held open.
 //!
-//! Threading: one database, three connections behind their own mutexes: `ingest` (the session's
-//! appends), `ui` (a shell's snapshot), `api` (the server's queries), so a slow query never
-//! stalls the ingest and reads never block on the writer. The store is `Send + Sync`, shared as
+//! Threading: one database, four connections behind their own mutexes: `ingest` (the session's
+//! appends), `ui` (a shell's snapshot), `api` (the server's queries), `sql` (the queries a person
+//! writes, C-100), so a slow query never stalls the ingest, reads never block on the writer, and a
+//! heavy query someone wrote holds no page of the server's behind it. The store is `Send + Sync`, shared as
 //! an `Arc`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 use duckdb::types::{TimeUnit, Value as DuckValue};
 use duckdb::{Connection, ToSql};
@@ -41,6 +43,9 @@ pub const MAX_PAGE: usize = 2_000;
 /// The table of a page's own transaction that holds a view's window while the page reads it.
 const PAGE_HELD: &str = "\"__veredas_page\"";
 
+/// The longest a query someone wrote (C-100) runs before the engine is told to stop it.
+pub const SQL_TIME_LIMIT: Duration = Duration::from_secs(30);
+
 /// Typed store errors: no panic on any SQL or I/O path.
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -56,6 +61,9 @@ pub enum StoreError {
     UnknownTable(String),
     #[error("{0}")]
     Open(String),
+    /// A query someone wrote ran past its time and the engine stopped it (C-100).
+    #[error("the query ran past {ms} ms and was stopped")]
+    Interrupted { ms: u128 },
 }
 
 /// Where the session database lives.
@@ -231,6 +239,7 @@ pub struct DuckStore {
     ingest: Mutex<Connection>,
     ui: Mutex<Connection>,
     api: Mutex<Connection>,
+    sql: Mutex<Connection>,
     bases: Vec<BaseTable>,
     /// A series name to the base-table columns that produce it; the `samples` table is always
     /// consulted too.
@@ -312,10 +321,12 @@ impl DuckStore {
 
         let ui = conn.try_clone()?;
         let api = conn.try_clone()?;
+        let sql = conn.try_clone()?;
         Ok(DuckStore {
             ingest: Mutex::new(conn),
             ui: Mutex::new(ui),
             api: Mutex::new(api),
+            sql: Mutex::new(sql),
             bases,
             registry,
             total: AtomicU64::new(0),
@@ -1013,6 +1024,58 @@ impl DuckStore {
         Ok(rows.flatten().collect())
     }
 
+    /// A page of the rows one SELECT someone wrote yields (C-100): `limit` of them (clamped to
+    /// 1..=[`MAX_PAGE`]) after `offset`, in the order the query gives them, with whether more
+    /// follow. The text goes whole to the engine's `query()` table function as one string, which
+    /// parses it and refuses anything but a single SELECT before any of it runs (a second
+    /// statement, an `EXPLAIN ANALYZE` that would run what it explains, a `COPY`, an `ATTACH`, a
+    /// `SET`, a write of any kind, a CTE around one): the engine's refusal is the `Err`, its text
+    /// as it says it. A column the driver cannot read as it is, is read as [`read_as`] says. The
+    /// query runs on a connection of its own and is stopped past `time_limit`
+    /// ([`StoreError::Interrupted`]). A SELECT reads whatever the engine's table functions reach,
+    /// the files the host's user may read and, through its bundled HTTP reader, the network: the
+    /// route that serves this is the shared instance's alone, behind its token (C-101), never one
+    /// a page reaches.
+    pub fn query_sql(&self, sql: &str, limit: usize, offset: usize, time_limit: Duration) -> Result<SqlPage, StoreError> {
+        let conn = recover(self.sql.lock());
+        let watch = Watch::start(&conn, time_limit);
+        let page = Self::sql_page_on(&conn, sql, limit, offset);
+        let fired = watch.stop();
+        match page {
+            Err(_) if fired => Err(StoreError::Interrupted { ms: time_limit.as_millis() }),
+            other => other,
+        }
+    }
+
+    fn sql_page_on(conn: &Connection, sql: &str, limit: usize, offset: usize) -> Result<SqlPage, StoreError> {
+        let scan = format!("query('{}')", sql_str(sql));
+        let mut casts = Vec::new();
+        let columns: Vec<ColumnInfo> = describe_types(conn, &scan)?
+            .into_iter()
+            .map(|(name, data_type)| match read_as(&data_type) {
+                Some(read) => {
+                    casts.push(format!("CAST({q} AS {read}) AS {q}", q = quote_ident(&name)));
+                    ColumnInfo { name, data_type: read.to_string() }
+                }
+                None => ColumnInfo { name, data_type },
+            })
+            .collect();
+        let select = if casts.is_empty() { "*".to_string() } else { format!("* REPLACE ({})", casts.join(", ")) };
+        let limit = limit.clamp(1, MAX_PAGE);
+        // One row past the page says whether more follow, never a count of the whole result.
+        let mut stmt = conn.prepare(&format!("SELECT {select} FROM {scan} LIMIT {} OFFSET {offset}", limit + 1))?;
+        let mut rows = stmt.query([])?;
+        let (mut out, mut truncated) = (Vec::new(), false);
+        while let Some(row) = rows.next()? {
+            if out.len() == limit {
+                truncated = true;
+                break;
+            }
+            out.push((0..columns.len()).map(|i| duck_to_json(&row.get::<_, DuckValue>(i).unwrap_or(DuckValue::Null))).collect());
+        }
+        Ok(SqlPage { columns, rows: out, truncated })
+    }
+
     /// The column names and types a SELECT would yield, without running it or anything else in its
     /// text (one SELECT, as [`one_select`] hands it): a definition's validation. `Err` carries the
     /// engine's message (a second statement: "Expected a single SELECT statement").
@@ -1202,6 +1265,83 @@ fn is_numeric_type(t: &str) -> bool {
             t.as_str(),
             "TINYINT" | "SMALLINT" | "INTEGER" | "BIGINT" | "HUGEINT" | "UTINYINT" | "USMALLINT" | "UINTEGER" | "UBIGINT" | "FLOAT" | "DOUBLE" | "REAL"
         )
+}
+
+/// The type a column of the engine's is read as where the driver cannot read it as it is, none
+/// where it can: a time of day in nanoseconds, on which the driver panics, as one in microseconds,
+/// its last three digits dropped (docs/questions.md Q130, (c)); the types it reads wrong (an
+/// unsigned 128-bit integer, wrapped; a bit string and a big number, as their inner bytes; a time
+/// with its zone, without the zone) and a nested type holding a nanosecond time as the engine's
+/// own text.
+pub fn read_as(data_type: &str) -> Option<&'static str> {
+    match data_type {
+        "TIME_NS" => Some("TIME"),
+        "UHUGEINT" | "BIT" | "BIGNUM" | "VARINT" | "TIME WITH TIME ZONE" => Some("VARCHAR"),
+        t if t.contains("TIME_NS") => Some("VARCHAR"),
+        _ => None,
+    }
+}
+
+/// A page of the rows a query someone wrote yields (C-100).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SqlPage {
+    pub columns: Vec<ColumnInfo>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+    /// More rows follow this page.
+    pub truncated: bool,
+}
+
+/// The clock of one query: past its time, the engine is told to stop what its connection runs.
+/// An interrupt that lands on an idle connection is lost (probed on the pinned engine), so one
+/// fired as the query ended stops nothing after it.
+struct Watch {
+    done: Arc<(Mutex<bool>, Condvar)>,
+    fired: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Watch {
+    fn start(conn: &Connection, limit: Duration) -> Watch {
+        let handle = conn.interrupt_handle();
+        let done = Arc::new((Mutex::new(false), Condvar::new()));
+        let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (d, f) = (Arc::clone(&done), Arc::clone(&fired));
+        let thread = std::thread::Builder::new()
+            .name("sql-watch".into())
+            .spawn(move || {
+                let (lock, cv) = &*d;
+                let guard = recover(lock.lock());
+                let (guard, _) = cv.wait_timeout_while(guard, limit, |done| !*done).unwrap_or_else(|e| e.into_inner());
+                if !*guard {
+                    f.store(true, Ordering::SeqCst);
+                    handle.interrupt();
+                }
+            })
+            .ok();
+        Watch { done, fired, thread }
+    }
+
+    /// Whether the clock fired, the watcher ended.
+    fn stop(mut self) -> bool {
+        self.finish();
+        self.fired.load(Ordering::SeqCst)
+    }
+
+    fn finish(&mut self) {
+        let (lock, cv) = &*self.done;
+        *recover(lock.lock()) = true;
+        cv.notify_all();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for Watch {
+    /// A query that panicked ends its clock too.
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 /// `(name, type)` for every column a scan expression yields.

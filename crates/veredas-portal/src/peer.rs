@@ -1,8 +1,14 @@
 //! Portal to portal, the reading side (P-019, C-095): another portal's own HTTP interface (C-044)
 //! read over a socket, the way Oficina's portal reads the one embedded in a controller through
 //! SSH's tunnel on the controller's loopback. The event stream, the snapshot, the listing and the
-//! windowed reads, typed; of the gated surface, its one read (a tag on demand). No command: what
-//! alters the controller waits for docs/questions.md Q37.
+//! windowed reads, typed; of the gated surface, its one read (a tag on demand). No command to a
+//! controller: what alters one waits for docs/questions.md Q37.
+//!
+//! The shared instance's users (C-099) reach it through the same client, given the instance's
+//! token (C-101): beside the reads, the read-only SQL route (C-100), a tag's write and a message's
+//! send through the instance's one switch, the instance's own state, a member's arming hold, and
+//! the membership itself ([`PeerClient::join_as`]), a streamed answer held open for as long as the
+//! member stays.
 //!
 //! Every call opens a connection of its own and speaks HTTP/1.1 itself over a tokio socket (a GET
 //! closing its connection; an answer framed by its length, by chunks or by the connection's end),
@@ -12,7 +18,9 @@
 //! Not hyper's client: turning its client side on moves the build of every crate that shares
 //! hyper, the database engine's build script among them (docs/portal-plan.md, the traps).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
@@ -259,21 +267,94 @@ pub struct TableChart<'a> {
     pub points: Option<usize>,
 }
 
+/// A page of the rows a query yields through the SQL route (C-100), in the order the query gives
+/// them, with whether more follow.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PeerRows {
+    #[serde(rename = "schema")]
+    pub columns: Vec<PeerColumn>,
+    pub rows: Vec<Vec<Value>>,
+    pub truncated: bool,
+}
+
+/// A query for the SQL route: one SELECT, a page of its rows (`limit`, the instance's default of
+/// 200 and its cap of 2 000, after `offset`), and the time it may run (at most and by default 30 s).
+#[derive(Debug, Clone, Default)]
+pub struct SqlQuery<'a> {
+    pub sql: &'a str,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+    pub time_limit_ms: Option<u64>,
+}
+
+/// A tag written through the instance's switch: whether the plant's status for it is good, and
+/// the status.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PeerWrite {
+    #[serde(rename = "ok")]
+    pub good: bool,
+    #[serde(deserialize_with = "present")]
+    pub status: Option<String>,
+}
+
+/// A member of a shared instance, as the instance lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PeerMember {
+    pub id: String,
+    pub name: String,
+    /// The member holds an arm of the switch.
+    pub holds_arm: bool,
+    pub joined_ms: i64,
+}
+
+/// A shared instance's own state (C-099): who serves, at which release, which project as which
+/// digest, its members and its switch.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PeerInstance {
+    pub pid: u32,
+    pub portal_version: String,
+    pub project_file: PathBuf,
+    pub digest: String,
+    pub started_ms: i64,
+    /// The instance has decided to stop: it takes no member.
+    pub stopping: bool,
+    pub writes_armed: bool,
+    /// The project's own position of the switch, under the members' holds.
+    pub base_armed: bool,
+    pub members: Vec<PeerMember>,
+}
+
+/// The answer to a member's arming hold: the switch now, the switch before the hold, and the
+/// members holding it now.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PeerArming {
+    pub armed: bool,
+    pub was_armed: bool,
+    pub held_by: Vec<String>,
+}
+
 /// A reader of another portal at `addr` (`host:port`, the tunnel's end on this machine).
 #[derive(Debug, Clone)]
 pub struct PeerClient {
     addr: String,
     timeout: Duration,
+    token: Option<Arc<str>>,
 }
 
 impl PeerClient {
     pub fn new(addr: impl Into<String>) -> Self {
-        PeerClient { addr: addr.into(), timeout: DEFAULT_TIMEOUT }
+        PeerClient { addr: addr.into(), timeout: DEFAULT_TIMEOUT, token: None }
     }
 
     /// The time every call waits for its whole answer, and an event stream for its opening.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// The token every request carries (`Authorization: Bearer`), a shared instance's (C-101).
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(Arc::from(token.into()));
         self
     }
 
@@ -323,6 +404,84 @@ impl PeerClient {
         shaped(self.get_json(&q.0).await?, "the tag read")
     }
 
+    /// One SELECT's page of rows through the read-only SQL route (C-100); a statement that is no
+    /// single SELECT is refused by the peer with the engine's text.
+    pub async fn sql(&self, q: &SqlQuery<'_>) -> Result<PeerRows, PeerError> {
+        let mut body = serde_json::json!({ "sql": q.sql });
+        for (name, v) in [("limit", q.limit.map(|v| v as u64)), ("offset", q.offset.map(|v| v as u64)), ("time_limit_ms", q.time_limit_ms)] {
+            if let Some(v) = v {
+                body[name] = Value::from(v);
+            }
+        }
+        shaped(self.post_json("/api/sql", &body).await?, "the rows")
+    }
+
+    /// Write one writable tag through the peer's switch and whitelist, the value as text coerced
+    /// to the tag's type by the peer. Refused by the peer (403 the switch off or the tag not
+    /// writable, 503 never sent, 504 maybe seen) as its own error.
+    pub async fn tag_write(&self, source: &str, tag: &str, value: &str) -> Result<PeerWrite, PeerError> {
+        let body = serde_json::json!({ "source": source, "tag": tag, "value": value });
+        shaped(self.post_json("/api/opc/write", &body).await?, "the write")
+    }
+
+    /// Compose and send one catalog message on a channel through the peer's switch; `to` a peer of
+    /// the channel's, none for its one peer.
+    pub async fn send(&self, source: &str, to: Option<u64>, message: &str, fields: &HashMap<String, String>) -> Result<(), PeerError> {
+        let body = serde_json::json!({ "source": source, "to": to, "message": message, "fields": fields });
+        self.post_json("/api/channels/send", &body).await.map(|_| ())
+    }
+
+    /// A shared instance's own state (C-099).
+    pub async fn instance(&self) -> Result<PeerInstance, PeerError> {
+        shaped(self.get_json("/api/instance").await?, "the instance")
+    }
+
+    /// A member's arming hold on a shared instance's switch (C-099): placed with `armed`,
+    /// released without it. The switch is armed while the project arms it or any member holds.
+    pub async fn arm(&self, member: &str, armed: bool) -> Result<PeerArming, PeerError> {
+        let body = serde_json::json!({ "member": member, "armed": armed });
+        shaped(self.post_json("/api/arming", &body).await?, "the arming")
+    }
+
+    /// Join a shared instance as a member named `name` (C-099): the membership is the answer the
+    /// instance streams and this side holds open; it ends when the [`Membership`] is dropped, this
+    /// process ends, or the instance goes. Needs a tokio runtime, whose task reads the stream.
+    pub async fn join_as(&self, name: &str) -> Result<Membership, PeerError> {
+        let body = serde_json::json!({ "name": name }).to_string();
+        let (id, rest, body) = self
+            .bounded(async {
+                let mut answer = refused(self.request("POST", "/api/members", "application/x-ndjson", Some(body.as_bytes())).await?).await?;
+                // The first line names the member; what came with it stays for the stream.
+                let mut held = Vec::new();
+                let newline = loop {
+                    if let Some(i) = held.iter().position(|&b| b == b'\n') {
+                        break i;
+                    }
+                    if held.len() > HEAD_LIMIT {
+                        return Err(PeerError::TooLarge { limit: HEAD_LIMIT });
+                    }
+                    match answer.body.piece().await? {
+                        Some(p) => held.extend_from_slice(&p),
+                        None => return Err(PeerError::Closed),
+                    }
+                };
+                let first = read_json(&held[..newline]).map_err(|e| PeerError::Shape(format!("the membership's first line: {e}")))?;
+                let id = first.get("member").and_then(Value::as_str).ok_or_else(|| PeerError::Shape("the membership's first line names no member".into()))?.to_string();
+                Ok((id, held.split_off(newline + 1), answer.body))
+            })
+            .await?;
+        let (tx, rx) = tokio::sync::watch::channel(true);
+        let task = tokio::spawn(async move {
+            let mut body = body;
+            drop(rest);
+            // Every line the instance sends is a beat; silence past the limit, or the end, is the
+            // instance gone.
+            while let Ok(Ok(Some(_))) = tokio::time::timeout(MEMBER_SILENCE, body.piece()).await {}
+            let _ = tx.send(false);
+        });
+        Ok(Membership { id, held: rx, task })
+    }
+
     /// The peer's event stream, opened: its hello comes first.
     pub async fn event_stream(&self) -> Result<PeerEvents, PeerError> {
         let answer = self.bounded(async { refused(self.open("/events", "text/event-stream").await?).await }).await?;
@@ -341,6 +500,16 @@ impl PeerClient {
         .await
     }
 
+    async fn post_json(&self, path: &str, body: &Value) -> Result<Value, PeerError> {
+        let bytes = body.to_string();
+        self.bounded(async {
+            let mut answer = refused(self.request("POST", path, "application/json", Some(bytes.as_bytes())).await?).await?;
+            let bytes = answer.body.whole().await?;
+            read_json(&bytes).map_err(|e| PeerError::Shape(format!("{path}: {e}")))
+        })
+        .await
+    }
+
     async fn bounded<T>(&self, call: impl std::future::Future<Output = Result<T, PeerError>>) -> Result<T, PeerError> {
         tokio::time::timeout(self.timeout, call).await.map_err(|_| PeerError::Timeout { addr: self.addr.clone(), ms: self.timeout.as_millis() })?
     }
@@ -348,10 +517,25 @@ impl PeerClient {
     /// A GET of `path` on a connection of its own, its answer's head read and its body left on
     /// the socket.
     async fn open(&self, path: &str, accept: &str) -> Result<Answer, PeerError> {
+        self.request("GET", path, accept, None).await
+    }
+
+    /// A request on a connection of its own, a JSON body with it when given, the token when the
+    /// client has one; its answer's head read and its body left on the socket.
+    async fn request(&self, method: &str, path: &str, accept: &str, body: Option<&[u8]>) -> Result<Answer, PeerError> {
         let mut stream = TcpStream::connect(&self.addr).await.map_err(|source| PeerError::Connect { addr: self.addr.clone(), source })?;
         let _ = stream.set_nodelay(true);
-        let request = format!("GET {path} HTTP/1.1\r\nHost: {}\r\nAccept: {accept}\r\nConnection: close\r\n\r\n", self.addr);
-        stream.write_all(request.as_bytes()).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
+        let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nAccept: {accept}\r\nConnection: close\r\n", self.addr);
+        if let Some(token) = &self.token {
+            request.push_str(&format!("Authorization: Bearer {token}\r\n"));
+        }
+        if let Some(b) = body {
+            request.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
+        }
+        request.push_str("\r\n");
+        let mut bytes = request.into_bytes();
+        bytes.extend_from_slice(body.unwrap_or_default());
+        stream.write_all(&bytes).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
         let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(stream), framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
         let status_line = body.line().await?;
         let mut parts = status_line.splitn(3, ' ');
@@ -392,6 +576,49 @@ impl PeerClient {
             (false, None) => body.framing = Framing::ToEnd,
         }
         Ok(Answer { status, content_type, body })
+    }
+}
+
+/// The longest a membership's stream may stay silent: the instance beats every second, so five
+/// silent seconds mean it is gone.
+pub const MEMBER_SILENCE: Duration = Duration::from_secs(5);
+
+/// A member's hold on a shared instance (C-099): the streamed answer held open. Dropping it
+/// closes the connection, which is leaving: the instance releases the member's arming hold and,
+/// when it was the last member, stops after its grace.
+pub struct Membership {
+    id: String,
+    held: tokio::sync::watch::Receiver<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Membership {
+    /// The member's id, which its arming hold names.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The instance still beats on the membership.
+    pub fn is_held(&self) -> bool {
+        *self.held.borrow()
+    }
+
+    /// Resolves once the instance has gone: its stream ended, broke, or fell silent.
+    pub async fn ended(&self) {
+        let mut held = self.held.clone();
+        let _ = held.wait_for(|h| !*h).await;
+    }
+}
+
+impl Drop for Membership {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl std::fmt::Debug for Membership {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Membership").field("id", &self.id).field("held", &self.is_held()).finish()
     }
 }
 

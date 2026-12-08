@@ -152,10 +152,14 @@ veredas_portal
   opc         an OPC source compiled from the project, core's worker polled into rows
   store       the DuckDB session store: base tables, samples, views, windows, snapshots, CSV
   session     a project's sources running, pumped into the store and the feed; health
-  serve       SSE, windowed REST, the gated write surface (feature "serve")
-  peer        another portal read over its HTTP interface: stream, snapshot, windows (feature "peer")
+  serve       SSE, windowed REST, the gated write surface; the SQL route and the guard apart
+              (feature "serve")
+  peer        another portal read over its HTTP interface: stream, snapshot, windows; a shared
+              instance's token, SQL, writes, holds and membership (feature "peer", the client)
+  shared      a project's shared instance found, started and joined (feature "peer")
+  instance    the shared instance itself: the one session, its members, its holds (feature "serve")
   project     the project file (veredas-project), migration, Veredas 1's folder read in
-  main.rs     veredas-portal <project.toml> [--check]
+  main.rs     veredas-portal <project.toml> [--check] | --instance <project.toml>
 veredas_core (added for portal, kept for every member)
   schema      one header reader: format and version read before the body, refused or migrated
 ```
@@ -163,7 +167,10 @@ veredas_core (added for portal, kept for every member)
 Features: `store`, `serve` and `peer`, all on by default; without them the crate holds the data
 plane, the channels, the OPC sources and the project file, nothing persisted and nothing served
 (no consumer named today; controlador embeds the full build, P-019). `peer` needs no store: a
-light portal reads a full one.
+light portal reads a full one, and it is the client a user of a shared instance links, Oficina
+among them (`default-features = false, features = ["peer"]`: no store, no server, no database
+engine in its graph). `serve` brings `peer` with it: the instance writes the rendezvous its users
+read.
 
 ## Phases
 1. **The crate and the data plane.** `crates/veredas-portal` at `2.0.0-alpha.1`, listed; the
@@ -258,13 +265,16 @@ where they differ.
   says applied, then saved. The numbered, digested requests of Q37 are the Oficina link's, which
   portal carries.
 - **One portal instance per project on a host that runs Oficina and supervisão** (Q31 entry 22,
-  ruled 2026-11-25; not built): the first of them to need the project starts it, the other joins,
-  it stops when the last leaves (Q19 amended for such a host); SQL over a running session's store
-  goes through a read-only route of portal's.
-- **A token on every request** (Q31 entry 33, ruled 2026-11-25; not built): a random token per
-  session, handed over SSH and required on every request to the HTTP interface, with Host and
-  Origin checks, for portal and supervisão; controlador's engineering channel is its own (Unix
-  sockets, named pipes on Windows). Q29 and P-014's two items are answered by it.
+  ruled 2026-11-25): the first of them to need the project starts it, the other joins, it stops
+  when the last leaves (Q19 amended for such a host); SQL over a running session's store goes
+  through a read-only route of portal's. **Built on Linux (C-099, C-100)**: "The shared instance"
+  below; Windows is P-024.
+- **A token on every request** (Q31 entry 33, ruled 2026-11-25): a random token per session,
+  handed over SSH and required on every request to the HTTP interface, with Host and Origin
+  checks, for portal and supervisão; controlador's engineering channel is its own (Unix sockets,
+  named pipes on Windows). Q29 and P-014's two items are answered by it. **Built for the shared
+  instance (C-101)**; the standalone executable's `[server]` and the router supervisão nests are
+  as they were, P-014 standing for them.
 - **The grep engine** over logs at rest is on Oficina's first-release list. **Built (C-094)** as
   the library module `grep` (the light build keeps it): Veredas 1's engine without `fancy-regex`
   and without ripgrep's crates, every file decoded by portal's own decoder in the tail's own slices
@@ -293,6 +303,89 @@ where they differ.
   manifest, the copyright holder thebdr.
 - Open: the rest of the security round (Q43, P-014); how the window is built so that it hands
   memory back, portal's to prove (Q41).
+
+## The shared instance (C-099, C-100, C-101)
+
+Built 2026-12-08 for the first deliveries for testing (docs/veredas-plan.md, the decision of
+2026-12-08): supervisão's host, comissionador and Oficina each started a session of their own in
+their own process, so a plant was polled once per process and a test's writes passed through a
+session the page did not show. Now one process per project and host owns the session, its store
+and its plant connections, and every user reaches it over portal's own HTTP interface on the
+loopback. Designed with its three users before it was built (the orchestrator's notes folder,
+`portal-shared-instance-design-2026-12-08.md`).
+
+- **The instance** is the executable, `veredas-portal --instance <project.toml>`
+  (`instance::run`): the project's lock taken first (held: exit 3, nothing started), the
+  session, the server on `127.0.0.1` at a port the system picks, the rendezvous written. Its
+  process belongs to none of its users: the first starts it in a process group of its own, its
+  input from nothing and its messages to `<id>.log`, and waits for it (no zombie while it lives).
+  The project's `[server]` is the standalone executable's and the instance ignores it.
+- **The folder of instances** is `<home>/.local/state/veredas/portal/` (0700), the home the
+  process's own, whatever the environment says of a runtime folder: a system unit run as a user
+  gets no `$XDG_RUNTIME_DIR`, and `/run/user/<uid>` exists only while the user has a login session
+  (logind removes it at the last logout, a running instance's file with it), so the desktop's
+  Oficina and the tester machine's `veredas-supervisao.service` (`User=` the desktop's user) meet
+  in the one place both compute. A file is named by the first 32 hexadecimal digits of SHA-256
+  over the project file's canonical path: `<id>.toml` the rendezvous (0600, written whole: to a
+  name of its own, then renamed), `<id>.lock` the lock (std's file lock, `flock` on Linux, held by
+  the instance for its whole life and never renamed, so the lock and the file it guards are one
+  inode), `<id>.log` the instances' messages, appended. A stale rendezvous (its instance died) is
+  harmless: nobody answers at its address, and the next instance writes over it.
+
+```toml
+format = "veredas-portal-instance"
+version = 1
+pid = 41207
+address = "127.0.0.1:38411"
+token = "<64 hexadecimal digits>"
+project_file = "/home/veredas/plants/conveyor/project.toml"
+digest = "<SHA-256 of the project file and every file it references>"
+portal_version = "2.0.0-alpha.1"
+started_ms = 1796731200000
+```
+
+- **Opening** (`shared::open(project, portal_exe, options)`): the rendezvous read, the instance
+  asked who it is (`GET /api/instance` with the token), and refused unless it is this release
+  and runs the project as the file reads now (the digest covers the project file and each
+  channel's channel file and catalog, `Project::referenced_files`); joining an edited project's
+  instance is `join_edited`, a choice, never a default. Nobody answering, an instance is started
+  and waited for (30 s by default); two users starting at once both spawn, one instance takes the
+  lock, the other exits 3, and both join the winner. A started instance that fails says why: its
+  exit status and its log's last lines.
+- **The membership** is `POST /api/members {name}`: the answer streams, its first line the
+  member's id, then `{}` every second; the user's side reads it in a task of its own and drops it
+  to leave, which its process's end does as well. The instance takes the connection's end as the
+  member's leaving (the beat's write fails within a second or two). Nothing to renew, nothing
+  stale when a user dies.
+- **The switch** is armed while the project arms it (its `writes_armed`) or any member holds an
+  arm (`POST /api/arming {member, armed}`); the answer gives the switch before and after and who
+  holds it, so a run that finds it armed leaves it so and says so (Q320 2 (a)), and a member's
+  leaving releases its hold: a run that dies mid-test never leaves the plant armed. A page never
+  arms: the route answers the instance's token, which supervisão's host keeps on its side.
+- **It stops** when no member joined in its first 30 s, when its last member left and none joined
+  in the next 5 s, or on SIGTERM or SIGINT: the decision taken under the members' lock, after
+  which a join is refused (503) and its opener starts the next instance; the rendezvous removed
+  first, then the server, then the session (sources joined, store and recording closed as a
+  standalone stop closes them), the lock last.
+- **The SQL route** (C-100), `POST /api/sql {sql, limit, offset, time_limit_ms}`: the text goes
+  whole, as one string, to the engine's `query()` table function, which refuses anything but a
+  single SELECT before any of it runs; a column the driver cannot read is cast (Q130 (c) for a
+  nanosecond time; an unsigned 128-bit integer, a bit string, a big number, a time with its zone
+  and a nested nanosecond time as the engine's text); a page of 200 rows by default, 2 000 at
+  most, one row past it saying more follow; a connection of its own, stopped at 30 s. It is a
+  router of its own (`serve::sql_router`), not in `serve::router`, which supervisão nests for its
+  page: a SELECT reads what the engine's table functions reach, every file the host's user may
+  read and the network through the bundled HTTP reader.
+- **The guard** (C-101, `serve::guarded`): `Authorization: Bearer <token>` (constant-time), the
+  one `Host` (and an absolute request line's authority) one of `127.0.0.1:<port>`,
+  `localhost:<port>`, `[::1]:<port>`, and no `Origin`; refused 403 for the host or the origin, 401
+  for the token, before the request is read further.
+- **What each user changes** (theirs to build): supervisão's host opens the instance per session
+  and reads it through the client (the stream, the snapshot, the windows), passing its routes
+  through to the page with the token added, the arming and the SQL routes excepted; comissionador
+  drives a plant over the client (reads by the windows and the SQL route, writes by the routes,
+  arming by its hold); Oficina's session control is opening and leaving, its explorer the SQL
+  route.
 
 ## Traps
 Recorded as the port meets them.
