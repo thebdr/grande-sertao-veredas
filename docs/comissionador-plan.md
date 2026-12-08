@@ -170,6 +170,21 @@ here, so Oficina's tests drive its interface and not the engine's logic:
 - **The runs of a test**: listed newest first with mode, verdict and duration; one read back
   whole; a note added; a report signed, and frozen once signed.
 
+**For the first delivery** (2026-12-08). Oficina runs no session and drives comissionador as its
+executable (`docs/oficina-plan.md`, "How Oficina meets the others"). What the executable gives a
+screen today, and what is to build:
+- **The gated writes, to confirm**: a run without `--arm` lists the test's gated writes and the
+  session's replies with their fingerprint, as text on standard error, once the session started
+  (Q320, Q321). To build: a command printing them for a test and a project as JSON, nothing run.
+- **A run confirmed**: `--arm <fingerprint>`, built.
+- **A run followed**: every step printed as it ends, for a person. To build: the library's events
+  (C-202) as one JSON object a line, the record's folder at the end; nothing is printed while a
+  wait waits, so the value last read and the time left are to add if the screen shows them.
+- **Its record**: read by Oficina against `docs/report-schema.md`. To build: `note` and `sign` as
+  commands (the library's `record::note`, `record::sign`).
+- **A refusal** is plain text (`Refused`); a screen telling the switch off from a binding
+  problem needs its kind.
+
 ## Module map
 ```
 veredas_comissionador
@@ -206,6 +221,10 @@ veredas_comissionador
    code. Clause C-205.
 6. **For the designer.** The flow graph and the edits as text, when Oficina's designer starts
    (P-015); clauses then.
+7. **The tester's first test** (2026-12-08, the first deliveries for testing):
+   `docs/comissionador-conveyor.md`, a conveyor over OPC UA with its logs beside it, named by the
+   tester machine's conveyor contract (`docs/alforge-plan.md`), copied from its page and run with
+   the executable against the bench in the suite. Clause C-206.
 
 Each phase ends with `cargo nextest run --workspace -E 'rdeps(veredas-comissionador) |
 package(leis)'` green, its clauses recorded, refuted and verified, and a push.
