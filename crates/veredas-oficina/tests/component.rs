@@ -123,17 +123,30 @@ fn oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature()
         .collect();
     targets.sort();
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-    assert_eq!(
-        targets,
-        vec![
-            ("bin".to_string(), "veredas-oficina".to_string(), s(&["shell"])),
-            ("custom-build".to_string(), "build-script-build".to_string(), vec![]),
-            ("lib".to_string(), "veredas_oficina".to_string(), vec![]),
-            ("test".to_string(), "component".to_string(), s(&["driver"])),
-            ("test".to_string(), "tree".to_string(), s(&["driver"])),
-            ("test".to_string(), "tree_model".to_string(), vec![]),
-        ]
-    );
+    // The tests: one for each file under `tests/`, and one that starts the window (it declares the
+    // driver's module, `mod common;`) requires `driver`, one that does not requires nothing.
+    let mut tests = Vec::new();
+    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("the tests' folder") {
+        let path = entry.expect("an entry").path();
+        if path.extension().is_some_and(|e| e == "rs") {
+            let source = std::fs::read_to_string(&path).expect("a test's source");
+            let drives = source.lines().any(|l| l.trim() == "mod common;");
+            let name = path.file_stem().and_then(|n| n.to_str()).expect("a UTF-8 name").to_string();
+            tests.push(("test".to_string(), name, if drives { s(&["driver"]) } else { vec![] }));
+        }
+    }
+    assert!(tests.len() >= 3, "the tests' files: {tests:?}");
+    let mut expected = vec![
+        ("bin".to_string(), "veredas-oficina".to_string(), s(&["shell"])),
+        ("custom-build".to_string(), "build-script-build".to_string(), vec![]),
+        ("lib".to_string(), "veredas_oficina".to_string(), vec![]),
+    ];
+    expected.extend(tests);
+    expected.sort();
+    assert_eq!(targets, expected);
+    for (name, drives) in [("component", true), ("tree", true), ("tree_model", false)] {
+        assert!(targets.contains(&("test".to_string(), name.to_string(), if drives { s(&["driver"]) } else { vec![] })), "{name}: {targets:?}");
+    }
     let features = p["features"].as_object().expect("features");
     let feature = |name: &str| strings(&features[name]);
     assert_eq!(features.len(), 3, "{features:?}");

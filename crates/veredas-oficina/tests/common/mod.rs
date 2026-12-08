@@ -165,6 +165,12 @@ impl Shell {
     /// Start the shell with `args` on Qt's `offscreen` platform, or on the one
     /// `OFICINA_TEST_PLATFORM` names, and wait until its test server answers.
     pub fn start(args: &[&str], envs: &[(&str, &str)]) -> Shell {
+        Shell::start_with(args, envs, &[])
+    }
+
+    /// [`Shell::start`], the variables `unset` taken out of the shell's environment last (the
+    /// platform's own among them, for a test that names it otherwise or not at all).
+    pub fn start_with(args: &[&str], envs: &[(&str, &str)], unset: &[&str]) -> Shell {
         let port = free_port();
         let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-{port}.log"));
         let out = std::fs::File::create(&log).expect("the log");
@@ -185,6 +191,9 @@ impl Shell {
             .stderr(out);
         for (k, v) in envs {
             cmd.env(k, v);
+        }
+        for k in unset {
+            cmd.env_remove(k);
         }
         let child = cmd.spawn().expect("the shell starts");
         let shell = Shell { child, port, log };

@@ -20,6 +20,18 @@
     std::vector<std::string> owned;
     for (const auto &a : args)
         owned.emplace_back(a.data(), a.size());
+    if (owned.empty())
+        owned.emplace_back("veredas-oficina");
+#if defined(Q_OS_LINUX)
+    // The platform (C-252; docs/questions.md Q372, ruled 2026-12-08, "X11 itself, Wayland later"):
+    // X11 unless the person names one. Left alone, Qt 6.12 tries Wayland first wherever a
+    // compositor answers, which Oficina does not claim until its window's tests run on a headless
+    // Wayland compositor. The name goes first on the command line Qt reads, so a `-platform` the
+    // person writes, read after it, still wins; and only when `QT_QPA_PLATFORM` names nothing
+    // (unset or empty, as Qt reads it), since Qt puts the command line above that variable.
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        owned.insert(owned.begin() + 1, {std::string("-platform"), std::string("xcb")});
+#endif
     std::vector<char *> argv;
     for (auto &a : owned)
         argv.push_back(a.data());

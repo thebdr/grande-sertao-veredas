@@ -32,7 +32,9 @@ users, the PLC programmer, the commissioning technician and the software enginee
   6.12.0 today. On Linux Oficina chooses X11 itself unless the person names a platform (Qt's
   `-platform` or `QT_QPA_PLATFORM`), so on a Wayland desktop it runs through XWayland, as its
   tests ran; Wayland is claimed once the window's tests run on a headless Wayland compositor (Q372,
-  ruled 2026-12-08, "X11 itself, Wayland later").
+  ruled 2026-12-08, "X11 itself, Wayland later"; C-252: left alone, Qt 6.12 tries Wayland first
+  wherever a compositor answers, so Oficina puts `-platform xcb` first on Qt's command line when
+  `QT_QPA_PLATFORM` names nothing, and a `-platform` the person writes still wins).
 - **Hosts without a GPU are virtual machines only** (Hyper-V, VMware, VirtualBox, Linux guests).
   There everything except 3D works: Oficina detects software drawing before its first window, runs
   with Qt Quick's software backend, switches effects off, starts the embedded browser in software
@@ -386,7 +388,10 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   unless `OFICINA_TEST_PLATFORM` names another (`xcb` for X11, `windows`):
   `QMAKE=$HOME/.local/opt/Qt/6.12.0/gcc_64/bin/qmake cargo nextest run -p veredas-oficina --features driver`.
   The model's own tests (`tests/tree_model.rs`) run in the suite's default build and prove no
-  clause. The whole-suite run holds the window's tests with `--features veredas-oficina/driver`.
+  clause. Each test file that starts the window declares the driver's module (`mod common;`) and
+  requires `driver` (C-250 holds that rule, not a list of names). The platform's test (C-252) is
+  itself the X server and the Wayland compositor (two sockets that only listen), so it needs no
+  display. The whole-suite run holds the window's tests with `--features veredas-oficina/driver`.
   On Linux the component test builds the model inside bubblewrap (`bwrap`, no root needed), Qt and
   the C++ libraries hidden, as a machine without them would; GitHub's run builds it before Qt is
   installed.
