@@ -299,12 +299,14 @@ It holds:
   commit, dated at the commit;
 - one entry per component at the commit: name, version, licence expression, its folder, the
   executables it ships;
-- one per package the components' builds compile for the release's target with every feature of
-  theirs on, as cargo's own feature resolver has it (`cargo tree -e normal,build --target
-  --no-dedupe`, offline, locked): what cargo's unit graph for the components holds, package by
-  package and edge by edge, and a subset of the lock entries their versions name (C-290). A
-  dependency of another platform alone, a feature only a test's dependency turns on and a weak
-  feature (`dep?/f`) nothing else turns on list nothing; `cargo metadata`'s resolve would list them
+- one per package the components' builds compile for the release's target, each component
+  alone with the builder's own features (its defaults and those its shipped executables require),
+  as cargo's own feature resolver has it (`cargo tree -e normal,build --target --no-dedupe`,
+  offline, locked): what cargo's unit graph of the builder's builds holds, package by package and
+  edge by edge, and a subset of the lock entries their versions name (C-290). A dependency of
+  another platform alone, a feature only a test's dependency turns on, a weak feature (`dep?/f`)
+  nothing else turns on, and a feature no shipped executable needs (core's `modbus`, round 9) list
+  nothing; `cargo metadata`'s resolve would list them
   (C-295's first refute round). Nor does what `cargo tree` prints and no build compiles, and what
   lies below it: a build-dependency of a package with no build script, a dependency on a package
   with no library (rounds 2 and 3). The caller's cargo configuration steers it in nothing: its

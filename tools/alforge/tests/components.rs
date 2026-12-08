@@ -75,22 +75,24 @@ fn suite() -> (Repo, String) {
 type Package = (String, String);
 
 /// What cargo's own build of `packages` in the workspace at `dir` compiles for the release's target
-/// with every feature on, as its unit graph has it (`cargo build --unit-graph`, which compiles
+/// with the features and targets given (the builder's: its defaults, `--bins` with the features its
+/// executables require, or `--lib`), as its unit graph has it (`cargo build --unit-graph`, which compiles
 /// nothing; an unstable flag, taken under `RUSTC_BOOTSTRAP` for this check alone), with `envs` set:
 /// each package by its name and version, and each edge from a package to another one of its units
 /// uses (a library's, a build script's, an executable's).
 fn cargo_builds(dir: &Path, packages: &[&str], envs: &[(&str, &Path)]) -> (BTreeSet<Package>, BTreeSet<(Package, Package)>) {
     let target = tempfile::tempdir().unwrap();
     let mut c = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    c.args(["build", "--unit-graph", "-Z", "unstable-options", "--offline", "--all-features", "--target", alforge::components::TARGET, "--target-dir"]).arg(target.path());
+    c.args(["build", "--unit-graph", "-Z", "unstable-options", "--offline", "--target", alforge::components::TARGET, "--target-dir"]).arg(target.path());
     if dir.join("Cargo.lock").is_file() {
         c.arg("--locked");
     }
     for p in packages {
-        // A package named by its spec, or `--features <f>` passed as it stands.
-        match p.strip_prefix("--features ") {
-            Some(f) => c.args(["--features", f]),
-            None => c.args(["-p", p]),
+        // A package named by its spec, or flags (`--bins --features <f>`, `--lib`) passed as they
+        // stand.
+        match p.starts_with("--") {
+            true => c.args(p.split_whitespace()),
+            false => c.args(["-p", p]),
         };
     }
     for (k, v) in envs {
@@ -304,13 +306,19 @@ fn this_repositorys_head_lists_every_component_and_every_crate_its_versions_name
     std::fs::create_dir_all(&tmp).unwrap();
     let tree = tempfile::Builder::new().prefix("alforge-units-").tempdir_in(&tmp).unwrap();
     alforge::git::export_tree(&root, &head, &[], tree.path()).unwrap();
-    // Each component's own, as the builder builds them one at a time, and their union.
+    // Each component's own, as the builder's script builds them one at a time (`--bins` with the
+    // features its shipped executables require, its own named `<package>/<feature>`; `--lib` for
+    // one shipping none), and their union.
     let mut built = BTreeSet::new();
     let mut edges = BTreeSet::new();
     for h in held.values().filter(|h| h.lib.is_some() || !h.bins.is_empty()) {
         let spec = format!("{}@{}", h.name, h.version);
-        let mut args: Vec<String> = vec![spec];
-        args.extend(h.features.iter().filter(|f| f.contains('/')).map(|f| format!("--features {f}")));
+        let flags = if h.bins.is_empty() {
+            "--lib".to_string()
+        } else {
+            std::iter::once("--bins".to_string()).chain(h.features.iter().map(|f| format!("--features {}", if f.contains('/') { f.clone() } else { format!("{}/{f}", h.name) }))).collect::<Vec<_>>().join(" ")
+        };
+        let args: Vec<String> = vec![spec, flags];
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         let (b, e) = cargo_builds(tree.path(), &words, &[]);
         built.extend(b);
@@ -318,6 +326,11 @@ fn this_repositorys_head_lists_every_component_and_every_crate_its_versions_name
     }
     let (packages, dependencies) = self::listed(&doc);
     assert!(built.len() > 300, "{}", built.len());
+    // Core's `modbus` and `enip` features, which no shipped executable turns on, build nothing the
+    // release holds (round 9: the list had them under `--all-features`).
+    for gone in ["tokio-modbus", "ethernetip-core", "ethernetip-connections"] {
+        assert!(!packages.iter().any(|(n, _)| n == gone), "{gone} is compiled by no build of the builder's");
+    }
     assert_eq!(packages.symmetric_difference(&built).collect::<Vec<_>>(), Vec::<&Package>::new(), "the list against cargo's unit graph");
     assert_eq!(dependencies.symmetric_difference(&edges).collect::<Vec<_>>(), Vec::<&(Package, Package)>::new(), "the list's edges against cargo's unit graph");
 }
@@ -673,7 +686,9 @@ fn a_crate_of_a_named_registry_beside_its_crates_io_twin() {
 /// preserve_order`, which `--all-features` never turns on), listed with what the builder's own
 /// build of it compiles; a component of examples or tests alone, which the builder builds nothing
 /// of, listed itself and nothing below it; and the caller's toolchain variables (`RUSTUP_TOOLCHAIN`
-/// naming no installed toolchain, `CARGO` naming no cargo) reading the commit no other way.
+/// naming no installed toolchain, `CARGO` naming no cargo) reading the commit no other way. Round
+/// 9's: a feature of its own a shipped executable requires (`shell`) listed with what it builds,
+/// and one no shipped executable needs (`modbus`) listing nothing.
 #[test]
 fn a_dependencys_feature_a_component_of_examples_alone_and_the_callers_toolchain() {
     let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
@@ -681,7 +696,9 @@ fn a_dependencys_feature_a_component_of_examples_alone_and_the_callers_toolchain
     r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\", \"tools/*\"]\n");
     r.write(
         "crates/veredas-core/Cargo.toml",
-        "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nserde_json = \"=1.0.154\"\n\n[[bin]]\nname = \"veredas-core\"\npath = \"src/main.rs\"\nrequired-features = [\"serde_json/preserve_order\"]\n",
+        "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nserde_json = \"=1.0.154\"\n\
+         hex = { version = \"=0.4.3\", optional = true }\nfnv = { version = \"=1.0.7\", optional = true }\n\n[features]\nmodbus = [\"dep:hex\"]\nshell = [\"dep:fnv\"]\n\n\
+         [[bin]]\nname = \"veredas-core\"\npath = \"src/main.rs\"\nrequired-features = [\"serde_json/preserve_order\", \"shell\"]\n",
     );
     r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
     r.write("crates/veredas-exemplos/Cargo.toml", "[package]\nname = \"veredas-exemplos\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nitoa = \"=1.0.19\"\n\n[build-dependencies]\nryu = \"1\"\n");
@@ -695,9 +712,12 @@ fn a_dependencys_feature_a_component_of_examples_alone_and_the_callers_toolchain
     let c = r.commit("a dependency's feature and examples alone");
     let doc: Value = serde_json::from_str(&alforge::components::list(r.path(), &c, None).unwrap()).unwrap();
     // The builder's own build of core's executable (`-p veredas-core@2.1.0 --bins --features
-    // serde_json/preserve_order`) as cargo's unit graph has it: indexmap and its own among it.
-    let (built, edges) = cargo_builds(r.path(), &["veredas-core@2.1.0", "--features serde_json/preserve_order"], &[]);
+    // serde_json/preserve_order --features veredas-core/shell`) as cargo's unit graph has it:
+    // indexmap and its own among it, fnv by `shell`, and no hex, which `modbus` alone would build.
+    let (built, edges) = cargo_builds(r.path(), &["veredas-core@2.1.0", "--bins --features serde_json/preserve_order --features veredas-core/shell"], &[]);
     assert!(built.iter().any(|(n, _)| n == "indexmap"), "{built:?}");
+    assert!(built.iter().any(|(n, _)| n == "fnv"), "{built:?}");
+    assert!(!built.iter().any(|(n, _)| n == "hex"), "{built:?}");
     let (mut packages, dependencies) = listed(&doc);
     // The component of examples alone is listed, itself and nothing it depends on.
     assert!(packages.remove(&("veredas-exemplos".to_string(), "2.0.0".to_string())));

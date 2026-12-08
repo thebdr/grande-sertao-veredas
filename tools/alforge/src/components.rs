@@ -171,11 +171,13 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     // build-dependencies (`[build-dependencies]`, at the depth of its children).
     // Each component alone, as the builder builds it (docs/questions.md Q444: cargo unifies features
     // within its own inputs, never across components, so a weak feature one turns on and an
-    // optional dependency another does make nothing there), every feature of its own on and the
-    // dependencies' features its executables need (`serde_json/preserve_order`, which
-    // `--all-features` never turns on; crate::builder::feature_args).
+    // optional dependency another does make nothing there), with the builder's own features: its
+    // defaults and those its shipped executables require, its own and its dependencies'
+    // (`serde_json/preserve_order`; crate::builder::feature_args), none else. A feature no shipped
+    // executable needs (core's `modbus`, an unshipped executable's `driver`, Q449) builds nothing
+    // the release holds.
     let mut runs: Vec<Vec<String>> = Vec::new();
-    let base_argv: Vec<String> = ["cargo", "tree", "--offline", "--all-features", "--target", target, "-e", "normal,build", "--no-dedupe", "--charset", "ascii", "--format", "{p}", "--manifest-path", &manifest].iter().map(|s| s.to_string()).collect();
+    let base_argv: Vec<String> = ["cargo", "tree", "--offline", "--target", target, "-e", "normal,build", "--no-dedupe", "--charset", "ascii", "--format", "{p}", "--manifest-path", &manifest].iter().map(|s| s.to_string()).collect();
     let locked = argv.contains(&"--locked");
     for (spec, needs) in components {
         let mut one = base_argv.clone();
@@ -418,12 +420,12 @@ pub fn list(root: &Path, commit: &str, release: Option<&str>) -> Result<String, 
     // Each by its name and version (`-p veredas-core@2.1.0`): a package by path of the same name at
     // another version may share the graph. Only one the builder builds something of (its library,
     // or executables it ships): one of examples, tests or benches alone compiles nothing, nor what
-    // it depends on; it is listed itself all the same. With the dependencies' features its
-    // executables need.
+    // it depends on; it is listed itself all the same. With the features its executables need, as
+    // the builder passes them (`<package>/<feature>`, a dependency's as it is).
     let specs: Vec<(String, Vec<String>)> = held
         .values()
         .filter(|h| h.lib.is_some() || !h.bins.is_empty())
-        .map(|h| (format!("{}@{}", h.name, h.version), h.features.iter().filter(|f| f.contains('/')).cloned().collect()))
+        .map(|h| (format!("{}@{}", h.name, h.version), crate::builder::feature_args(&h.name, &h.features.iter().cloned().collect::<Vec<_>>()).into_iter().filter(|w| w != "--features").collect()))
         .collect();
     let packages = resolve_packages(root, commit, TARGET, &specs)?;
     let lock_text = git::show(root, commit, "Cargo.lock").map_err(|e| refused(e.to_string()))?.unwrap_or_default();
