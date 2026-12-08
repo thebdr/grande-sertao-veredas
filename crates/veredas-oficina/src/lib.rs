@@ -6,11 +6,13 @@
 //! - [`tree`]: a project folder as the tree the workbench shows, read lazily, one folder at a time,
 //!   each TOML file named by its stamp through core's one header reader.
 //! - [`formats`]: which component reads each `veredas-*` format.
+//! - [`document`]: one file as the editor's document, a TOML file's form and text two views of it.
 //!
 //! The window is behind the `shell` feature: Qt Quick, its logic in Rust through the cxx-qt bridge,
 //! and the one seam between them, a private module nothing else names ("One seam for the bridge").
 //! [`run`] starts it.
 
+pub mod document;
 pub mod formats;
 pub mod tree;
 

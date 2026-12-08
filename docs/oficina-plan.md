@@ -441,8 +441,9 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
 - **Its tests.** A clause's test drives the window through Spix, on Qt's `offscreen` platform
   unless `OFICINA_TEST_PLATFORM` names another (`xcb` for X11, `windows`):
   `QMAKE=$HOME/.local/opt/Qt/6.12.0/gcc_64/bin/qmake cargo nextest run -p veredas-oficina --features driver`.
-  The model's own tests (`tests/tree_model.rs`) run in the suite's default build and prove no
-  clause. Each test file that starts the window declares the driver's module (`mod common;`) and
+  The model's own tests (`tests/tree_model.rs`, `tests/document_model.rs`) run in every build of
+  the suite, Qt or none; a clause names them beside its window's test where they prove a breadth
+  no window run can (C-253: every TOML text the suite holds, edited value by value). Each test file that starts the window declares the driver's module (`mod common;`) and
   requires `driver` (C-250 holds that rule, not a list of names). The platform's test (C-252) is
   itself the X server and every Wayland compositor the window could find (sockets that only
   listen, and one handed over by `WAYLAND_SOCKET`), in each session where Qt left alone would try
@@ -451,9 +452,16 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   the C++ libraries hidden, as a machine without them would; GitHub's run builds it before Qt is
   installed.
 - **Brought from the spike**, as its verdict kept them: the project tree (its model and its bridge),
-  the formats' table, the window's docking and the test driver. The TOML document, the code editor
-  and its language-server client, the table, the embedded pages and the drawing probe come over
-  with their clauses; the spike's folder stays as its record.
+  the formats' table, the window's docking and the test driver; the TOML document with C-253 (any
+  text file, a save that refuses a file changed on disk, the editors' docks and the window's close
+  added). The code editor and its language-server client, the table, the embedded pages and the
+  drawing probe come over with their clauses; the spike's folder stays as its record.
+- **Closing guards what is unsaved.** KDDockWidgets filters the window's close event and closes
+  every dock before QML's `onClosing` runs, so Oficina's own filter on the window, installed after
+  it and so run first, asks the window (`mayClose()`) and swallows the close while an editor is
+  unsaved. A dock's `DockWidgetOption_NotClosable` turns off its title bar's close button (the
+  group's, for docks tabbed together); `close()` from code and the title bar's `onCloseClicked()`
+  ignore it, so nothing in Oficina closes an editor by code.
 - **What its terminal shows is Oficina's.** The architect's first run (2026-11-26, on Wayland)
   printed two kinds of others' lines: Qt's warning category `qt.qpa.wayland.textinput` (its
   text-input surface "Trying to disable" one surface while none is focused), and `qml: -2x`, a

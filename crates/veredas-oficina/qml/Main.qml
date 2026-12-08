@@ -1,5 +1,6 @@
-// Oficina's window: the workbench, its panes docked by KDDockWidgets. The project pane first; the
-// editors, the inspector and the rest arrive with their clauses (docs/oficina-plan.md).
+// Oficina's window: the workbench, its panes docked by KDDockWidgets. The project pane first, and
+// an editor for each file opened from it (C-253); the inspector and the rest arrive with their
+// clauses (docs/oficina-plan.md).
 import QtQuick
 import QtQuick.Controls
 import com.kdab.dockwidgets 2.0 as KDDW
@@ -16,11 +17,58 @@ ApplicationWindow {
     // The platform Qt runs the window on (C-252), for a test to read.
     readonly property string platform: Qt.platform.pluginName
 
+    // What the window has to say that belongs to no pane: why it did not close.
+    property string message: ""
+
+    // A window holding unsaved editors does not close: each is saved or reopened from the disk
+    // first, so nothing typed is lost by closing the window. Asked by the window's close guard
+    // (cpp/shell.cpp) before the docks are touched.
+    function mayClose() {
+        const unsaved = area.editors.filter((d) => d.editor.modified).map((d) => d.editor.path);
+        if (unsaved.length > 0) {
+            message = qsTr("Not closed: %1 unsaved. Save each, or reopen it from the disk.").arg(unsaved.join(", "));
+            return false;
+        }
+        return true;
+    }
+
+    Text {
+        id: status
+        objectName: "status"
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 4 }
+        height: window.message.length > 0 ? 22 : 0
+        text: window.message
+        textFormat: Text.PlainText
+        color: "#FFC864"
+        elide: Text.ElideRight
+    }
+
+    // An editor's dock: closable only while its file holds nothing unsaved.
+    Component {
+        id: editorDock
+        KDDW.DockWidget {
+            id: dock
+            property string file
+            readonly property alias editor: pane
+            title: pane.title
+            options: pane.modified ? KDDW.KDDockWidgets.DockWidgetOption_NotClosable : KDDW.KDDockWidgets.DockWidgetOption_None
+            EditorPane {
+                id: pane
+                anchors.fill: parent
+            }
+        }
+    }
+
     KDDW.DockingArea {
         id: area
         objectName: "area"
-        anchors.fill: parent
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: status.top }
         uniqueName: "workbench"
+
+        // The editors' docks, in the order their files were first opened; a closed one is kept,
+        // and opened again for its file.
+        property var editors: []
+        property int opened: 0
 
         // The docks as they stand, for a test to read (the tests' driver reaches items, not the
         // docks themselves): each dock's name, open, floating, whether its pane sits inside this
@@ -37,19 +85,56 @@ ApplicationWindow {
 
         // What a person does with a dock's title bar and the window's menu: close it, open it.
         function closeDock(name) {
-            dockNamed(name).close();
+            return dockNamed(name).close();
         }
 
         function openDock(name) {
             dockNamed(name).open();
         }
 
+        // A dock's close button, as its title bar draws it (the group's, for docks tabbed
+        // together): whether it is enabled, and what pressing it does.
+        function closeButtonEnabled(name) {
+            return dockNamed(name).actualTitleBar.closeButtonEnabled;
+        }
+
+        function pressClose(name) {
+            dockNamed(name).actualTitleBar.onCloseClicked();
+        }
+
         function dockNamed(name) {
-            return [projectDock].find((d) => d.uniqueName === name);
+            return [projectDock].concat(editors).find((d) => d.uniqueName === name);
         }
 
         function describeDocks() {
-            docks = JSON.stringify([[projectDock, projectPane]].map(([dock, pane]) => [dock.uniqueName, dock.isOpen, dock.isFloating, inside(pane, area), pane.Window.window === window]));
+            const all = [[projectDock, projectPane]].concat(editors.map((d) => [d, d.editor]));
+            docks = JSON.stringify(all.map(([dock, pane]) => [dock.uniqueName, dock.isOpen, dock.isFloating, inside(pane, area), pane.Window.window === window]));
+        }
+
+        // A file picked in the tree: its editor, made the first time (a tab beside the other
+        // editors, or to the right of the project), opened again and brought forward after.
+        function openEditor(path) {
+            let dock = editors.find((d) => d.file === path);
+            if (dock) {
+                if (!dock.isOpen) {
+                    dock.editor.refreshIfClean();
+                    openDock(dock.uniqueName);
+                }
+                dock.setAsCurrentTab();
+                return;
+            }
+            const n = opened;
+            opened = n + 1;
+            dock = editorDock.createObject(area, { uniqueName: "editor" + n, file: path });
+            dock.editor.objectName = "editor" + n;
+            dock.editor.load(path);
+            const beside = editors.find((d) => d.isOpen);
+            if (beside)
+                beside.addDockWidgetAsTab(dock);
+            else
+                addDockWidget(dock, KDDW.KDDockWidgets.Location_OnRight, null, Qt.size(900, 800));
+            editors = editors.concat([dock]);
+            dock.setAsCurrentTab();
         }
 
         KDDW.DockWidget {
@@ -60,6 +145,7 @@ ApplicationWindow {
                 id: projectPane
                 objectName: "projectPane"
                 anchors.fill: parent
+                onOpenFile: (path) => area.openEditor(path)
             }
         }
 

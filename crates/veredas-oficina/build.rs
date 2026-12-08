@@ -34,12 +34,12 @@ mod shell {
         let lib = deps.join("lib");
         let include = deps.join("include");
 
-        let qml = QmlModule::new("Oficina").qml_files(["qml/Main.qml", "qml/ProjectPane.qml"]);
+        let qml = QmlModule::new("Oficina").qml_files(["qml/Main.qml", "qml/ProjectPane.qml", "qml/EditorPane.qml"]);
         let builder = CxxQtBuilder::new_qml_module(qml)
             .qt_module("Gui")
             .qt_module("Quick")
             .qt_module("QuickControls2")
-            .files(["src/shell/glue.rs", "src/shell/tree.rs"])
+            .files(["src/shell/glue.rs", "src/shell/tree.rs", "src/shell/document.rs"])
             .cpp_file("cpp/shell.cpp");
         // SAFETY: the closure only adds include folders, definitions and flags to the C++ build.
         let builder = unsafe {

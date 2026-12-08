@@ -119,6 +119,8 @@ tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "io-util", "sync"] }
 toml = "1"
+# A TOML document that keeps every comment, space and quote of its text (Oficina's editor, C-253).
+toml_edit = "0.25"
 # The server (portal): SSE and windowed REST over the session.
 axum = "0.8"
 http-body-util = "0.1"

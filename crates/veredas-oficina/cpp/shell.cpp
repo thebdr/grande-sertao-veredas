@@ -4,8 +4,11 @@
 #include <string>
 #include <vector>
 
+#include <QEvent>
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QQmlApplicationEngine>
+#include <QVariant>
 
 #include <kddockwidgets/Config.h>
 #include <kddockwidgets/qtquick/Platform.h>
@@ -14,6 +17,41 @@
 #include <Spix/AnyRpcServer.h>
 #include <Spix/QtQmlBot.h>
 #endif
+
+namespace {
+
+// The window's close, asked of the window before KDDockWidgets sees it (C-253). KDDockWidgets
+// filters the window's close event to close every dock, an unsaved editor's among them, before
+// QML's own `onClosing` could refuse; this filter, installed after its own, runs first, and lets
+// the close through only when the window's `mayClose()` says nothing unsaved stands in the way.
+class CloseGuard : public QObject
+{
+public:
+    explicit CloseGuard(QObject *window)
+        : QObject(window)
+        , m_window(window)
+    {
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *ev) override
+    {
+        if (watched == m_window && ev->type() == QEvent::Close) {
+            QVariant may;
+            const bool asked = QMetaObject::invokeMethod(m_window, "mayClose", Q_RETURN_ARG(QVariant, may));
+            if (asked && !may.toBool()) {
+                ev->ignore();
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, ev);
+    }
+
+private:
+    QObject *m_window;
+};
+
+} // namespace
 
 ::std::int32_t oficina_run(::rust::Vec<::rust::String> args)
 {
@@ -64,5 +102,7 @@
     engine.loadFromModule("Oficina", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
+    QObject *window = engine.rootObjects().constFirst();
+    window->installEventFilter(new CloseGuard(window));
     return app.exec();
 }

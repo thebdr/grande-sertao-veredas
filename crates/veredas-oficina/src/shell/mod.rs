@@ -4,6 +4,7 @@
 // cxx-qt-lib registers its own types through an initialiser the crate must be linked for.
 extern crate cxx_qt_lib;
 
+mod document;
 mod glue;
 mod tree;
 

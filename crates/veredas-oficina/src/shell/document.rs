@@ -1,0 +1,289 @@
+//! One file behind the editor's views (C-253): the model's [`Document`] as a list model whose rows
+//! are the form's fields, and whose properties carry the text view's text, where a refused text
+//! fails, whether the file is TOML (and so has a form), whether it differs from the disk, and
+//! whether the last save found the disk changed.
+
+use std::path::PathBuf;
+use std::pin::Pin;
+
+use cxx_qt::CxxQtType;
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant};
+
+use crate::document::{Document, Field, SaveError, Scalar};
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qmodelindex.h");
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qhash.h");
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qlist.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!(<QtCore/QAbstractListModel>);
+        type QAbstractListModel;
+    }
+
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[base = QAbstractListModel]
+        #[qproperty(QString, path)]
+        #[qproperty(QString, name)]
+        #[qproperty(QString, text)]
+        #[qproperty(QString, stamp)]
+        #[qproperty(bool, toml)]
+        #[qproperty(i32, revision)]
+        #[qproperty(bool, modified)]
+        #[qproperty(QString, error)]
+        #[qproperty(i32, error_line, cxx_name = "errorLine")]
+        #[qproperty(i32, error_column, cxx_name = "errorColumn")]
+        #[qproperty(i32, error_offset, cxx_name = "errorOffset")]
+        #[qproperty(bool, stale)]
+        #[qproperty(bool, changed_on_disk, cxx_name = "changedOnDisk")]
+        type EditorDocument = super::EditorDocumentRust;
+
+        #[cxx_override]
+        #[cxx_name = "rowCount"]
+        fn row_count(self: &EditorDocument, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        fn data(self: &EditorDocument, index: &QModelIndex, role: i32) -> QVariant;
+        #[cxx_override]
+        #[cxx_name = "roleNames"]
+        fn role_names(self: &EditorDocument) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        #[cxx_name = "beginResetModel"]
+        unsafe fn begin_reset_model(self: Pin<&mut EditorDocument>);
+        #[inherit]
+        #[cxx_name = "endResetModel"]
+        unsafe fn end_reset_model(self: Pin<&mut EditorDocument>);
+        #[inherit]
+        fn index(self: &EditorDocument, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
+        #[qsignal]
+        #[inherit]
+        #[cxx_name = "dataChanged"]
+        fn data_changed(self: Pin<&mut EditorDocument>, top_left: &QModelIndex, bottom_right: &QModelIndex, roles: &QList_i32);
+
+        /// Read the file at `path`; false, with `error` set, if it does not open.
+        #[qinvokable]
+        fn open(self: Pin<&mut EditorDocument>, path: &QString) -> bool;
+        /// The form's edit: the field at `row` takes the value its text says.
+        #[qinvokable]
+        #[cxx_name = "setField"]
+        fn set_field(self: Pin<&mut EditorDocument>, row: i32, text: &QString) -> bool;
+        /// The text view's edit: the whole text. A TOML text that does not parse leaves the
+        /// document and the form as they were, `stale` set and the error placed.
+        #[qinvokable]
+        #[cxx_name = "editText"]
+        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString) -> bool;
+        /// Write the file whole over itself, unless the disk changed since it was read or saved.
+        #[qinvokable]
+        fn save(self: Pin<&mut EditorDocument>) -> bool;
+        /// Write it whatever the disk holds now: the person's choice once a save found it changed.
+        #[qinvokable]
+        fn overwrite(self: Pin<&mut EditorDocument>) -> bool;
+        /// Read the file again from the disk, this document's changes dropped.
+        #[qinvokable]
+        fn reload(self: Pin<&mut EditorDocument>) -> bool;
+    }
+}
+
+const PATH: i32 = 256;
+const KIND: i32 = 257;
+const VALUE: i32 = 258;
+const RAW: i32 = 259;
+const LINE: i32 = 260;
+const COMMENT: i32 = 261;
+const STAMP: i32 = 262;
+
+#[derive(Default)]
+pub struct EditorDocumentRust {
+    doc: Option<Document>,
+    file: PathBuf,
+    fields: Vec<Field>,
+    path: QString,
+    name: QString,
+    text: QString,
+    stamp: QString,
+    toml: bool,
+    revision: i32,
+    modified: bool,
+    error: QString,
+    error_line: i32,
+    error_column: i32,
+    error_offset: i32,
+    stale: bool,
+    changed_on_disk: bool,
+}
+
+fn qs(s: &str) -> QString {
+    QString::from(s)
+}
+
+impl qobject::EditorDocument {
+    fn row_count(&self, _parent: &QModelIndex) -> i32 {
+        i32::try_from(self.fields.len()).unwrap_or(i32::MAX)
+    }
+
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        let Some(f) = usize::try_from(index.row()).ok().and_then(|r| self.fields.get(r)) else { return QVariant::default() };
+        match role {
+            0 | PATH => QVariant::from(&qs(&f.path.to_string())),
+            KIND => QVariant::from(&qs(f.value.kind().name())),
+            VALUE => QVariant::from(&qs(&f.value.to_text())),
+            RAW => QVariant::from(&qs(&f.raw)),
+            LINE => QVariant::from(&i32::try_from(f.line).unwrap_or(i32::MAX)),
+            COMMENT => QVariant::from(&qs(f.comment.as_deref().unwrap_or(""))),
+            STAMP => QVariant::from(&f.stamp),
+            _ => QVariant::default(),
+        }
+    }
+
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
+        for (role, name) in [(PATH, "path"), (KIND, "kind"), (VALUE, "value"), (RAW, "raw"), (LINE, "line"), (COMMENT, "comment"), (STAMP, "stamp")] {
+            roles.insert(role, QByteArray::from(name));
+        }
+        roles
+    }
+
+    fn fail(mut self: Pin<&mut Self>, why: &str) -> bool {
+        self.as_mut().set_error(qs(why));
+        false
+    }
+
+    /// The properties and the rows, from the document as it now stands. The rows are reset for a
+    /// new file or when their number changed, and announced as changed otherwise, so a form keeps
+    /// its place.
+    fn show(mut self: Pin<&mut Self>, reset: bool) {
+        let Some(doc) = self.doc.as_ref() else { return };
+        let fields = doc.fields();
+        let text = qs(doc.text());
+        let stamp = if doc.is_toml() { doc.stamp().map(|s| format!("{} {}", s.format, s.version)).unwrap_or_default() } else { String::new() };
+        let (toml, modified, revision) = (doc.is_toml(), doc.modified(), i32::try_from(doc.revision()).unwrap_or(i32::MAX));
+        if !reset && fields.len() == self.fields.len() {
+            self.as_mut().rust_mut().fields = fields;
+            if !self.fields.is_empty() {
+                let last = i32::try_from(self.fields.len() - 1).unwrap_or(i32::MAX);
+                let top = self.index(0, 0, &QModelIndex::default());
+                let bottom = self.index(last, 0, &QModelIndex::default());
+                self.as_mut().data_changed(&top, &bottom, &QList::default());
+            }
+        } else {
+            // SAFETY: the rows change whole between the two calls.
+            unsafe { self.as_mut().begin_reset_model() };
+            self.as_mut().rust_mut().fields = fields;
+            unsafe { self.as_mut().end_reset_model() };
+        }
+        self.as_mut().set_toml(toml);
+        self.as_mut().set_stamp(qs(&stamp));
+        self.as_mut().set_text(text);
+        self.as_mut().set_revision(revision);
+        self.as_mut().set_modified(modified);
+        self.as_mut().set_error(QString::default());
+        self.as_mut().set_error_line(0);
+        self.as_mut().set_error_column(0);
+        self.as_mut().set_error_offset(0);
+        self.as_mut().set_stale(false);
+    }
+
+    fn open(mut self: Pin<&mut Self>, path: &QString) -> bool {
+        let file = PathBuf::from(path.to_string());
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.as_mut().set_path(path.clone());
+        self.as_mut().set_name(qs(&name));
+        self.as_mut().rust_mut().file = file;
+        self.reload()
+    }
+
+    fn reload(mut self: Pin<&mut Self>) -> bool {
+        match Document::read(&self.file) {
+            Ok(doc) => {
+                self.as_mut().rust_mut().doc = Some(doc);
+                self.as_mut().set_changed_on_disk(false);
+                self.as_mut().show(true);
+                true
+            }
+            Err(e) => self.fail(&e.to_string()),
+        }
+    }
+
+    fn set_field(mut self: Pin<&mut Self>, row: i32, text: &QString) -> bool {
+        let Some(f) = usize::try_from(row).ok().and_then(|r| self.fields.get(r)).cloned() else { return self.fail("no such field") };
+        let value = match Scalar::parse(f.value.kind(), &text.to_string()) {
+            Ok(v) => v,
+            Err(why) => return self.fail(&format!("`{}`: {why}", f.path)),
+        };
+        let set = match self.as_mut().rust_mut().doc.as_mut() {
+            Some(doc) => doc.set(&f.path, value),
+            None => return self.fail("no file is open"),
+        };
+        match set {
+            Ok(()) => {
+                self.as_mut().show(false);
+                true
+            }
+            Err(e) => self.fail(&e.to_string()),
+        }
+    }
+
+    fn set_text_view(mut self: Pin<&mut Self>, text: &QString) -> bool {
+        let set = match self.as_mut().rust_mut().doc.as_mut() {
+            Some(doc) => doc.set_text(&text.to_string()),
+            None => return self.fail("no file is open"),
+        };
+        match set {
+            Ok(()) => {
+                self.as_mut().show(false);
+                true
+            }
+            Err(e) => {
+                // Where the view's cursor counts it: UTF-16 units into the text it holds.
+                let typed = text.to_string().replace("\r\n", "\n");
+                let offset = typed.get(..e.offset).map_or(0, |b| b.encode_utf16().count());
+                self.as_mut().set_error_offset(i32::try_from(offset).unwrap_or(i32::MAX));
+                self.as_mut().set_error_line(i32::try_from(e.line).unwrap_or(i32::MAX));
+                self.as_mut().set_error_column(i32::try_from(e.column).unwrap_or(i32::MAX));
+                self.as_mut().set_stale(true);
+                self.fail(&e.to_string())
+            }
+        }
+    }
+
+    fn write(mut self: Pin<&mut Self>, over: bool) -> bool {
+        if self.stale {
+            return self.fail("the text does not parse: mend it before saving");
+        }
+        let file = self.file.clone();
+        let written = match self.as_mut().rust_mut().doc.as_mut() {
+            Some(doc) if over => doc.save_over(&file),
+            Some(doc) => doc.save(&file),
+            None => return self.fail("no file is open"),
+        };
+        match written {
+            Ok(()) => {
+                self.as_mut().set_changed_on_disk(false);
+                self.as_mut().set_modified(false);
+                self.as_mut().set_error(QString::default());
+                true
+            }
+            Err(e) => {
+                self.as_mut().set_changed_on_disk(e == SaveError::Changed);
+                self.fail(&e.to_string())
+            }
+        }
+    }
+
+    fn save(self: Pin<&mut Self>) -> bool {
+        self.write(false)
+    }
+
+    fn overwrite(self: Pin<&mut Self>) -> bool {
+        self.write(true)
+    }
+}

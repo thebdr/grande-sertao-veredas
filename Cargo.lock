@@ -4387,6 +4387,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 
@@ -4719,11 +4720,13 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "leis",
  "libc",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
+ "toml_edit",
  "veredas-core",
 ]
 
