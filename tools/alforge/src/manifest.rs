@@ -522,9 +522,17 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
             // outside it, even under `--locked`. The builder's own build of its executables (every
             // feature it passes, crate::builder::feature_args, so a weak feature they make together
             // is on), as cargo trees it: each crate it compiles is the version's input, and one the
-            // lock does not pin is refused.
+            // lock does not pin is refused. Read whatever the lock's walk found, so a refusal says
+            // the tree's reasons beside the walk's (C-290's thirty-ninth round); a reason joins any
+            // refusal already there.
             let dep_features: Vec<&String> = features.iter().filter(|f| f.contains('/')).collect();
-            if inputs.is_ok() && !dep_features.is_empty() {
+            let refuse = |inputs: &mut Result<inputs::Inputs, String>, reason: String| {
+                *inputs = Err(match &*inputs {
+                    Err(earlier) => format!("{earlier}; and {reason}"),
+                    Ok(_) => reason,
+                });
+            };
+            if !dep_features.is_empty() {
                 let spec = format!("{name}@{version}");
                 let passed = crate::builder::feature_args(&name, &features.iter().cloned().collect::<Vec<_>>());
                 let mut argv = vec!["cargo", "tree", "--offline", "--target", crate::components::TARGET, "-e", "normal,build", "--prefix", "depth", "--format", "{p}", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str()];
@@ -537,7 +545,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 let out = run(&argv)?;
                 if !out.status.success() {
                     let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
-                    inputs = Err(format!("cargo cannot tree {name}'s executables with what they need offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ")));
+                    refuse(&mut inputs, format!("cargo cannot tree {name}'s executables with what they need offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ")));
                 } else {
                     let mut unpinned: BTreeSet<String> = BTreeSet::new();
                     let mut unreached: BTreeSet<String> = BTreeSet::new();
@@ -595,9 +603,9 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         // of the registry lies in a folder another covers, its library elsewhere,
                         // or in a folder a package leaves out, its `examples/`, whose key says it is
                         // no input, C-290's thirty-sixth round); a crate by its lock entry.
+                        // Judged wherever the version's inputs read, a node the lock pins or not.
                         if by_path {
-                            if !entries.is_empty()
-                                && let (Ok(named), Some(folder)) = (inputs.as_ref(), folder)
+                            if let (Ok(named), Some(folder)) = (inputs.as_ref(), folder)
                                 && !named.0.get(&if folder.is_empty() { String::new() } else { format!("{folder}/") }).is_some_and(|v| v != inputs::LEFT_OUT)
                             {
                                 unreached.insert(format!("{n} {v} ({folder})"));
@@ -630,7 +638,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         ));
                     }
                     if !why.is_empty() {
-                        inputs = Err(format!("its executables need `{}`, under which {}", dep_features.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("`, `"), why.join("; and ")));
+                        refuse(&mut inputs, format!("its executables need `{}`, under which {}", dep_features.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("`, `"), why.join("; and ")));
                     } else if let Ok(named) = inputs.as_mut() {
                         for l in charged {
                             named.0.entry(l.named()).or_insert_with(|| l.checksum.clone().unwrap_or_default());

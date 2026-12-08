@@ -3116,15 +3116,50 @@ fn round_thirty_eight_every_reason_a_node_is_refused_is_said_an_unpinned_crate_h
         let why = held["veredas-core"].inputs.as_ref().unwrap_err();
         let behind = "cargo builds a package by path through a crate of the registry or git (foldhash 0.1.5 (forks/foldhash) through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged";
         match case {
-            "beside an unpinned crate" => {
-                assert!(why.starts_with("its executables need `hashbrown/default-hasher`, `hashbrown/equivalent`, under which cargo builds equivalent 1."), "{case}: {why}");
-                assert!(why.ends_with(&format!(" that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; and {behind}")), "{case}: {why}");
-            }
+            "beside an unpinned crate" => assert_eq!(
+                why,
+                &format!("its executables need `hashbrown/default-hasher`, `hashbrown/equivalent`, under which cargo builds equivalent 1.0.3 that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; and {behind}"),
+                "{case}"
+            ),
             _ => assert_eq!(
                 why,
-                &format!("its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (forks/foldhash) that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; and {behind}"),
+                &format!(
+                    "its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (forks/foldhash) that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; and {behind}; \
+                     and cargo builds foldhash 0.1.5 (forks/foldhash) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"
+                ),
                 "{case}"
             ),
         }
     }
+}
+
+/// Round 39's form: the lock's walk refusing a component (round 37's fork, its feature on the
+/// dependency) hid what the builder's tree under its executables' own dependency feature
+/// (`hashbrown/equivalent`) builds unpinned: both said, the walk's reason first.
+#[test]
+fn round_thirty_nine_the_lock_walks_refusal_hides_none_of_the_builders_tree() {
+    let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\nexclude = [\"forks\"]\n\n[patch.crates-io]\nfoldhash = { path = \"forks/foldhash\" }\n");
+    r.write(
+        "crates/veredas-core/Cargo.toml",
+        "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfoldhash = { path = \"../../forks/foldhash\" }\n\n\
+         [build-dependencies]\nhashbrown = { version = \"=0.15.5\", default-features = false, features = [\"default-hasher\"] }\n\n\
+         [[bin]]\nname = \"veredas-core\"\npath = \"src/main.rs\"\nrequired-features = [\"hashbrown/equivalent\"]\n",
+    );
+    r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
+    r.write("crates/veredas-core/build.rs", "fn main() {}\n");
+    r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+    r.write("forks/foldhash/src/lib.rs", "pub const ARBITRARY0: u64 = 1;\n");
+    let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = r.commit("the walk refuses, the tree builds more");
+    let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+    let why = held["veredas-core"].inputs.as_ref().unwrap_err();
+    assert_eq!(
+        why,
+        "its Cargo.lock reaches a package by path through a crate of the registry or git (foldhash 0.1.5 through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged; \
+         and its executables need `hashbrown/equivalent`, under which cargo builds equivalent 1.0.3 that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; \
+         and cargo builds a package by path through a crate of the registry or git (foldhash 0.1.5 (forks/foldhash) through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged"
+    );
 }
