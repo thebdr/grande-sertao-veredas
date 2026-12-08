@@ -567,15 +567,16 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         // A package by path is charged by its folder, as a package the version
                         // reads by path (its own folder among the inputs, its sources and what they
                         // name read: a fork patched in for a crate the feature reaches behind one
-                        // of the registry lies in a folder another covers, its library elsewhere);
-                        // a crate by its lock entry.
+                        // of the registry lies in a folder another covers, its library elsewhere,
+                        // or in a folder a package leaves out, its `examples/`, whose key says it is
+                        // no input, C-290's thirty-sixth round); a crate by its lock entry.
                         if by_path {
                             let printed = Path::new(rest.trim_start_matches('(').trim_end_matches(')'));
                             let canonical = tree.canonicalize().unwrap_or_else(|_| tree.clone());
                             let folder: Option<String> = printed.strip_prefix(&tree).or_else(|_| printed.strip_prefix(&canonical)).ok().map(|p| p.display().to_string());
                             if !entries.is_empty()
                                 && let (Ok(named), Some(folder)) = (inputs.as_ref(), folder)
-                                && !named.0.contains_key(&if folder.is_empty() { String::new() } else { format!("{folder}/") })
+                                && !named.0.get(&if folder.is_empty() { String::new() } else { format!("{folder}/") }).is_some_and(|v| v != inputs::LEFT_OUT)
                             {
                                 unreached.insert(format!("{n} {v} ({folder})"));
                             }

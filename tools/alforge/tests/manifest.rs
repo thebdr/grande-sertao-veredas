@@ -3007,3 +3007,32 @@ fn round_thirty_five_a_patched_fork_behind_a_crate_of_the_registry_is_refused() 
         "its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (forks/garfo/foldhash) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"
     );
 }
+
+/// Round 36's form: the same fork patched in behind hashbrown's `default-hasher`, lying at a used
+/// package's own `examples/` (excluded from the workspace, as L1 asks), a folder the package leaves
+/// out, which no key names as an input: refused, never read as a package the version reads by path.
+#[test]
+fn round_thirty_six_a_patched_fork_in_a_folder_a_package_leaves_out_is_refused() {
+    let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    for folder in ["examples", "tests", "benches"] {
+        let r = Repo::new();
+        r.write("Cargo.toml", &format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\nexclude = [\"crates/veredas-core/{folder}\"]\n\n[patch.crates-io]\nfoldhash = {{ path = \"crates/veredas-core/{folder}\" }}\n"));
+        r.write(
+            "crates/veredas-core/Cargo.toml",
+            "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhashbrown = { version = \"=0.15.5\", default-features = false }\n\n\
+             [dev-dependencies]\nfoldhash = \"0.1\"\n\n[[bin]]\nname = \"veredas-core\"\npath = \"src/main.rs\"\nrequired-features = [\"hashbrown/default-hasher\"]\n",
+        );
+        r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
+        r.write(&format!("crates/veredas-core/{folder}/Cargo.toml"), "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+        r.write(&format!("crates/veredas-core/{folder}/src/lib.rs"), "pub const ARBITRARY0: u64 = 1;\n");
+        let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+        assert!(out.status.success(), "{folder}: {}", String::from_utf8_lossy(&out.stderr));
+        let c = r.commit("a patched fork in a folder core leaves out");
+        let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+        assert_eq!(
+            held["veredas-core"].inputs.as_ref().unwrap_err(),
+            &format!("its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (crates/veredas-core/{folder}) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"),
+            "{folder}"
+        );
+    }
+}
