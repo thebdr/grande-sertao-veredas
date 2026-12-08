@@ -414,6 +414,16 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
             ("src/3rdparty/foo/qt_attribution.json", "[{\"Id\": \"foo\", \"Comment\": \"a\tb\", \"LicenseFile\": \"LICENSE.FOO\"}]"),
             ("src/3rdparty/foo/LICENSE.FOO", "Copyright 2002 the foo authors, HPND-sell-variant\n"),
             ("src/3rdparty/foo/foo.c", "int x;\n"),
+            // A part naming two files (`LicenseFiles`), as libjpeg's does; Qt's comment names none.
+            ("src/3rdparty/jpeg/qt_attribution.json", "{\"Id\": \"jpeg\", \"LicenseFiles\": [\"LICENSE\", \"ijg.txt\"]}"),
+            ("src/3rdparty/jpeg/LICENSE", "the jpeg holders\n"),
+            ("src/3rdparty/jpeg/ijg.txt", "the IJG licence\n"),
+            // Two entries in one file, the second's file in the folder above.
+            ("src/3rdparty/two/qt_attribution.json", "[{\"Id\": \"two-a\", \"LicenseFile\": \"A.txt\"}, {\"Id\": \"two-b\", \"LicenseFile\": \"../COMMON\"}]"),
+            ("src/3rdparty/two/A.txt", "two-a's licence\n"),
+            ("src/3rdparty/COMMON", "the common licence\n"),
+            // An entry naming a file its sources do not hold.
+            ("src/3rdparty/gone/qt_attribution.json", "{\"Id\": \"gone\", \"LicenseFile\": \"LICENSE.GONE\"}"),
             ("src/other.c", "int y;\n"),
         ],
         "qtx-everywhere-src-1.0.tar.xz",
@@ -445,13 +455,34 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
             "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/LGPL-3.0-only.txt",
             "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/MIT.txt",
             "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/Qt-GPL-exception-1.0.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/COMMON",
             "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/foo/LICENSE.FOO",
             "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/foo/qt_attribution.json",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/gone/qt_attribution.json",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/jpeg/LICENSE",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/jpeg/ijg.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/jpeg/qt_attribution.json",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/two/A.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/two/qt_attribution.json",
         ]
     );
+    // What an earlier recipe's sources left for this version (another ICU, a half-made folder) is
+    // removed when the cache answers.
+    std::fs::create_dir_all(texts.join("icu4c-0-src/icu")).unwrap();
+    std::fs::write(texts.join("icu4c-0-src/icu/LICENSE"), "older terms\n").unwrap();
+    std::fs::create_dir_all(texts.join("qtx-everywhere-src-1.0.part")).unwrap();
     // Downloaded once: the sources gone, the cache answers.
     std::fs::remove_file(&qt).unwrap();
     assert_eq!(alforge::cache::qt_licence_texts_in(&cache, &q).unwrap(), texts);
+    let mut left: Vec<String> = std::fs::read_dir(&texts).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["icu4c-1-src", "qtx-everywhere-src-1.0"]);
+    // A download whose digest is not the one pinned is refused and not kept.
+    let fresh = d.path().join("fresh");
+    let bad = alforge::machine::Qt { licences: vec![alforge::machine::Source { sha256: "0".repeat(64), ..source(&icu) }], ..q.clone() };
+    let e = alforge::cache::qt_licence_texts_in(&fresh, &bad).unwrap_err().to_string();
+    assert!(e.contains("icu4c-1-src.tgz.part has SHA-256 ") && e.contains(&format!("the recipe pins {}", "0".repeat(64))), "{e}");
+    assert_eq!(std::fs::read_dir(fresh.join("qt-licences")).unwrap().count(), 0, "nothing kept");
     // An archive that is not the one pinned is refused, both digests named.
     let mut wrong = q.clone();
     wrong.licences[1].sha256 = "0".repeat(64);
@@ -462,15 +493,18 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
     let e = alforge::cache::qt_licence_texts_in(&cache, &none).unwrap_err().to_string();
     assert!(e.contains("`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)"), "{e}");
 
-    // Qt's documents: a module's own licence, a third-party part naming a licence only its own file
-    // holds the text of, a file under MIT.
+    // Qt's documents, their comments as Qt writes them: a module's own licence, a third-party part
+    // naming a licence only its own file holds the text of, a part naming two files (no `License
+    // file:` line), an entry found by its index alone, a file under MIT.
     let doc = d.path().join("qtx-1.0.spdx.json");
     let write_doc = |extra: &str| {
         std::fs::write(
             &doc,
             format!(
                 "{{\"packages\": [{{\"name\": \"qtx\", \"licenseConcluded\": \"LGPL-3.0-only OR (GPL-3.0-only WITH Qt-GPL-exception-1.0)\", \"licenseDeclared\": \"NOASSERTION\"}}, \
-                  {{\"name\": \"Gui_Attribution_foo\", \"licenseConcluded\": \"HPND-sell-variant\", \"comment\": \"\\nInformation extracted from:\\n     /src_dir/qtx/src/3rdparty/foo/qt_attribution.json\\n    License file: LICENSE.FOO\\n\"}}{extra}], \
+                  {{\"name\": \"Gui_Attribution_foo\", \"licenseConcluded\": \"HPND-sell-variant\", \"comment\": \"\\nInformation extracted from:\\n     /src_dir/qtx/src/3rdparty/foo/qt_attribution.json\\n    Entry index: 0\\n    Id: foo\\n    License file: LICENSE.FOO\\n\"}}, \
+                  {{\"name\": \"BundledJpeg\", \"licenseConcluded\": \"IJG AND BSD-3-Clause\", \"comment\": \"\\nInformation extracted from:\\n     /src_dir/qtx/src/3rdparty/jpeg/qt_attribution.json\\n    Entry index: 0\\n    Id: jpeg\\n    License: Independent JPEG Group License\\n\"}}, \
+                  {{\"name\": \"Gui_Attribution_two-b\", \"licenseConcluded\": \"MIT\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/two/qt_attribution.json\\n    Entry index: 1\\n\"}}{extra}], \
                   \"files\": [{{\"fileName\": \"./lib/libQtx.so.1\", \"licenseConcluded\": \"MIT\"}}]}}"
             ),
         )
@@ -485,15 +519,27 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
             "texts/LGPL-3.0-only.txt the LGPL text",
             "texts/MIT.txt the MIT text",
             "texts/Qt-GPL-exception-1.0.txt the exception",
+            "attributions/qtx/src/3rdparty/COMMON the common licence",
             "attributions/qtx/src/3rdparty/foo/LICENSE.FOO Copyright 2002 the foo authors, HPND-sell-variant",
+            "attributions/qtx/src/3rdparty/jpeg/LICENSE the jpeg holders",
+            "attributions/qtx/src/3rdparty/jpeg/ijg.txt the IJG licence",
             "icu/LICENSE ICU's terms",
         ]
     );
-    // A licence whose text no source holds, and a part whose licence file is not there (its licence
-    // then wanting a text of `LICENSES/` too): refused.
-    write_doc(", {\"name\": \"zl\", \"licenseConcluded\": \"Zlib\"}, {\"name\": \"Gui_Attribution_bar\", \"licenseConcluded\": \"BSD-3-Clause\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/bar/qt_attribution.json\\n License file: LICENSE.BAR\"}");
+    // A licence whose text no source holds; a part whose attribution file is not there (its licence
+    // then wanting a text of `LICENSES/` too), one whose licence file is not, one whose entry its file
+    // holds by neither its `Id` nor its index: refused, each named.
+    write_doc(
+        ", {\"name\": \"zl\", \"licenseConcluded\": \"Zlib\"}, \
+         {\"name\": \"Gui_Attribution_bar\", \"licenseConcluded\": \"BSD-3-Clause\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/bar/qt_attribution.json\\n License file: LICENSE.BAR\"}, \
+         {\"name\": \"Gui_Attribution_gone\", \"licenseConcluded\": \"MIT\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/gone/qt_attribution.json\\n Entry index: 0\\n Id: gone\"}, \
+         {\"name\": \"Gui_Attribution_nope\", \"licenseConcluded\": \"MIT\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/two/qt_attribution.json\\n Entry index: 0\\n Id: nope\"}, \
+         {\"name\": \"Gui_Attribution_far\", \"licenseConcluded\": \"MIT\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/two/qt_attribution.json\\n Entry index: 5\"}",
+    );
     assert_eq!(
         alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts).unwrap_err(),
-        "Qt's documents name what its sources hold not: Gui_Attribution_bar's licence file qtx/src/3rdparty/bar/LICENSE.BAR, the text of BSD-3-Clause, the text of Zlib (docs/questions.md Q450)"
+        "Qt's documents name what its sources hold not: Gui_Attribution_bar's attribution file qtx/src/3rdparty/bar/qt_attribution.json, \
+         Gui_Attribution_gone's licence file qtx/src/3rdparty/gone/LICENSE.GONE, Gui_Attribution_nope's entry nope of qtx/src/3rdparty/two/qt_attribution.json, \
+         Gui_Attribution_far's entry 5 of qtx/src/3rdparty/two/qt_attribution.json, the text of BSD-3-Clause, the text of Zlib (docs/questions.md Q450)"
     );
 }

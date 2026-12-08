@@ -193,13 +193,15 @@ pub fn qt_documents(sbom_dir: &Path, staged: &Path) -> std::io::Result<Vec<std::
 /// - every identifier of the documents' packages' and files' licence expressions (`NOASSERTION`
 ///   and `NONE` aside, `WITH`'s exceptions among them) as the `<id>.txt` of a `LICENSES/` folder,
 ///   carried as `texts/<id>.txt`;
-/// - every third-party part's own licence files, which carry its holders' notices, where its
-///   package's comment names them (`Information extracted from: /src_dir/<module>/<folder>/
-///   qt_attribution.json`, `License file: <files>`), carried as `attributions/<module>/<path>`;
+/// - every third-party part's own licence files, which carry its holders' notices, as the
+///   attribution file its package's comment names lists them (`Information extracted from:
+///   /src_dir/<module>/<folder>/qt_attribution.json`, its entry by `Id`, else `Entry index`;
+///   `LicenseFile` and `LicenseFiles`), carried as `attributions/<module>/<path>`;
 /// - every top-level `LICENSE` (ICU's terms) as `<its folder>/LICENSE`.
 ///
 /// A licence named whose text is in no `LICENSES/` folder passes only where the packages naming it
-/// each carry their own licence files; else it is refused, as a part's licence file not found is.
+/// each carry their own licence files; else it is refused, as a part's attribution file, its entry
+/// or a licence file it names not found is.
 pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
     let read_dir = |p: &Path| -> Vec<std::path::PathBuf> {
         let mut v: Vec<_> = std::fs::read_dir(p).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect();
@@ -239,33 +241,51 @@ pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String
             for x in p["licenseInfoFromFiles"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
                 ids.extend(words(x));
             }
-            // A third-party part: its own licence files, from its attribution's folder.
+            // A third-party part: its own licence files, as the attribution file its comment names
+            // lists them (`LicenseFile`, `LicenseFiles`: Qt's comment says the first alone), its
+            // entry found by the comment's `Id`, else by its `Entry index`.
             let comment = p["comment"].as_str().unwrap_or_default();
+            let field = |key: &str| comment.lines().find_map(|l| l.trim().strip_prefix(key)).map(str::trim);
             let folder = comment.split("Information extracted from:").nth(1).and_then(|r| r.split_whitespace().next()).and_then(|f| f.strip_prefix("/src_dir/")).and_then(|f| f.strip_suffix("/qt_attribution.json"));
-            let files: Vec<String> = comment
-                .lines()
-                .filter_map(|l| l.trim().strip_prefix("License file:").or_else(|| l.trim().strip_prefix("License files:")))
-                .flat_map(|l| l.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect::<Vec<_>>())
-                .collect();
-            let mut carried = !files.is_empty();
+            let mut carried = false;
             if let Some(folder) = folder {
+                let name = p["name"].as_str().unwrap_or_default();
                 let (module, rest) = folder.split_once('/').unwrap_or((folder, ""));
-                for f in &files {
-                    let rel = crate::inputs::landed(&format!("/{rest}/{f}")).display().to_string();
-                    let rel = rel.trim_start_matches('/');
-                    let found = tops.iter().filter(|t| t.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&format!("{module}-")))).map(|t| t.join(rel)).find(|p| p.is_file());
-                    match found {
-                        Some(path) => {
-                            parts.insert(format!("attributions/{module}/{rel}"), path);
-                        }
-                        None => {
-                            carried = false;
-                            missing.push(format!("{}'s licence file {module}/{rel}", p["name"].as_str().unwrap_or_default()));
+                let in_module = |rel: &str| tops.iter().filter(|t| t.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&format!("{module}-")))).map(|t| t.join(rel)).find(|p| p.is_file());
+                let attribution = format!("{rest}/qt_attribution.json");
+                let entries = in_module(&attribution).and_then(|a| std::fs::read_to_string(a).ok()).and_then(|t| attribution_entries(&t));
+                let index = field("Entry index:").and_then(|i| i.parse::<usize>().ok()).unwrap_or(0);
+                let entry = match (&entries, field("Id:")) {
+                    (None, _) => {
+                        missing.push(format!("{name}'s attribution file {module}/{attribution}"));
+                        None
+                    }
+                    (Some(v), Some(id)) => v.iter().find(|e| e["Id"].as_str() == Some(id)).or_else(|| {
+                        missing.push(format!("{name}'s entry {id} of {module}/{attribution}"));
+                        None
+                    }),
+                    (Some(v), None) => v.get(index).or_else(|| {
+                        missing.push(format!("{name}'s entry {index} of {module}/{attribution}"));
+                        None
+                    }),
+                };
+                if let Some(e) = entry {
+                    let files = attribution_files(e);
+                    carried = !files.is_empty();
+                    for f in &files {
+                        let rel = crate::inputs::landed(&format!("/{rest}/{f}")).display().to_string();
+                        let rel = rel.trim_start_matches('/');
+                        match in_module(rel) {
+                            Some(path) => {
+                                parts.insert(format!("attributions/{module}/{rel}"), path);
+                            }
+                            None => {
+                                carried = false;
+                                missing.push(format!("{name}'s licence file {module}/{rel}"));
+                            }
                         }
                     }
                 }
-            } else {
-                carried = false;
             }
             for id in ids {
                 if carried {
@@ -290,6 +310,24 @@ pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String
     out.extend(parts);
     out.extend(terms);
     Ok(out)
+}
+
+/// The entries of a `qt_attribution.json`, one object or an array of them. Qt's attribution files
+/// hold raw tabs and line breaks inside their strings, which its own reader takes and strict JSON
+/// does not: every control character is read as a space. None when it does not read.
+pub fn attribution_entries(text: &str) -> Option<Vec<Value>> {
+    let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    match serde_json::from_str::<Value>(&text).ok()? {
+        Value::Array(v) => Some(v),
+        o @ Value::Object(_) => Some(vec![o]),
+        _ => None,
+    }
+}
+
+/// The licence files an attribution entry names, from its own folder: its `LicenseFile`, then
+/// every one of its `LicenseFiles`.
+pub fn attribution_files(e: &Value) -> Vec<String> {
+    e["LicenseFile"].as_str().into_iter().chain(e["LicenseFiles"].as_array().into_iter().flatten().filter_map(|f| f.as_str())).map(str::to_string).collect()
 }
 
 /// Where the sources of what the bundle carries beside the crates lie: Qt's and KDDockWidgets'.

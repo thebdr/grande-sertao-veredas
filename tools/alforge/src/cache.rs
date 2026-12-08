@@ -96,6 +96,11 @@ pub fn qt_licence_texts(q: &crate::machine::Qt) -> Result<PathBuf, VmError> {
     qt_licence_texts_in(&dir()?, q)
 }
 
+/// An archive's name without its ending: the folder its licence material is taken into.
+fn archive_stem(name: &str) -> &str {
+    [".tar.xz", ".tar.gz", ".tgz"].iter().find_map(|e| name.strip_suffix(e)).unwrap_or(name)
+}
+
 /// [`qt_licence_texts`] with its cache at `cache`.
 pub fn qt_licence_texts_in(cache: &Path, q: &crate::machine::Qt) -> Result<PathBuf, VmError> {
     let folder = cache.join("qt-licences");
@@ -104,21 +109,28 @@ pub fn qt_licence_texts_in(cache: &Path, q: &crate::machine::Qt) -> Result<PathB
     let sources = q.licence_sources().map_err(|e| VmError::Failed { program: "the recipe".into(), status: "refused".into(), stderr: e })?;
     for s in sources {
         let file = folder.join(s.file_name());
+        let differs = |f: &Path, got: &str| VmError::Failed {
+            program: "a licence source's check".into(),
+            status: "refused".into(),
+            stderr: format!("{} has SHA-256 {got}, the recipe pins {}", f.display(), s.sha256),
+        };
         if !file.exists() {
+            // Downloaded beside, and kept only once its digest is the one pinned.
             let part = folder.join(format!("{}.part", s.file_name()));
             eprintln!("alforge: downloading {} once into {}", s.url, file.display());
             vm::run("curl", &["-sSfL", "--retry", "3", "-o", &part.display().to_string(), &s.url], None)?;
+            let got = sha256(&part)?;
+            if got != s.sha256 {
+                let _ = std::fs::remove_file(&part);
+                return Err(differs(&part, &got));
+            }
             std::fs::rename(&part, &file)?;
         }
         let got = sha256(&file)?;
         if got != s.sha256 {
-            return Err(VmError::Failed {
-                program: "a licence source's check".into(),
-                status: "refused".into(),
-                stderr: format!("{} has SHA-256 {got}, the recipe pins {}", file.display(), s.sha256),
-            });
+            return Err(differs(&file, &got));
         }
-        let stem = [".tar.xz", ".tar.gz", ".tgz"].iter().find_map(|e| s.file_name().strip_suffix(e)).unwrap_or(s.file_name());
+        let stem = archive_stem(s.file_name());
         let to = out.join(stem);
         if to.is_dir() {
             continue;
@@ -157,18 +169,12 @@ pub fn qt_licence_texts_in(cache: &Path, q: &crate::machine::Qt) -> Result<PathB
         take(&attributions)?;
         let mut named: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for a in &attributions {
-            // Qt's attribution files hold raw tabs and line breaks inside their strings, which its
-            // own reader takes and strict JSON does not: every control character read as a space.
-            let text: String = std::fs::read_to_string(taking.join(a)).unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-            let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-            let entries: Vec<&serde_json::Value> = match &json {
-                serde_json::Value::Array(v) => v.iter().collect(),
-                other => vec![other],
-            };
+            // One that does not read names nothing here; a part whose document names it is refused
+            // when the bundle is assembled (crate::licences::qt_texts).
+            let entries = std::fs::read_to_string(taking.join(a)).ok().and_then(|t| crate::licences::attribution_entries(&t)).unwrap_or_default();
             let folder = a.rsplit_once('/').map(|(f, _)| f).unwrap_or_default();
-            for e in entries {
-                let files = e["LicenseFile"].as_str().into_iter().map(str::to_string).chain(e["LicenseFiles"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)));
-                for f in files {
+            for e in &entries {
+                for f in crate::licences::attribution_files(e) {
                     let path = crate::inputs::landed(&format!("/{folder}/{f}")).display().to_string();
                     let path = path.trim_start_matches('/').to_string();
                     if member_set.contains(path.as_str()) {
@@ -179,6 +185,19 @@ pub fn qt_licence_texts_in(cache: &Path, q: &crate::machine::Qt) -> Result<PathB
         }
         take(&named.into_iter().collect::<Vec<_>>())?;
         std::fs::rename(&taking, &to)?;
+    }
+    // What an earlier recipe's sources left for this version (another ICU, a half-made folder) is
+    // removed: the bundle takes every folder here.
+    let stems: Vec<&str> = sources.iter().map(|s| archive_stem(s.file_name())).collect();
+    for e in std::fs::read_dir(&out)? {
+        let p = e?.path();
+        if !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| stems.contains(&n)) {
+            if p.is_dir() {
+                std::fs::remove_dir_all(&p)?;
+            } else {
+                std::fs::remove_file(&p)?;
+            }
+        }
     }
     Ok(out)
 }
