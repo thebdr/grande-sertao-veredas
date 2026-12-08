@@ -166,17 +166,34 @@ fn bundle_of(work: &Path, release: &str, target: &str, bins: &[&str], edit: impl
     out
 }
 
-/// A child's output once it ends, or a failure after `secs` (a regression must not hang the run).
+/// A child's output once it ends, or a failure after `secs` of its own time (a regression must not
+/// hang the run). The time it spends inside the whole machine's `sync()` is not counted: the
+/// command syncs before every verdict (C-293), and how long that takes is every other process's
+/// writes' doing. On a machine six sessions were rebuilding on, a refusal's sync held round seven's
+/// past 30 s (2026-12-08).
 fn within(mut child: std::process::Child, secs: u64) -> std::process::Output {
-    let start = std::time::Instant::now();
+    let mut counted = std::time::Duration::ZERO;
+    let mut last = std::time::Instant::now();
     while child.try_wait().unwrap().is_none() {
-        if start.elapsed() > std::time::Duration::from_secs(secs) {
+        let now = std::time::Instant::now();
+        if !in_sync(child.id()) {
+            counted += now - last;
+        }
+        last = now;
+        if counted > std::time::Duration::from_secs(secs) {
             child.kill().unwrap();
-            panic!("the command did not end within {secs} s");
+            panic!("the command did not end within {secs} s of its own (its time inside sync() aside)");
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     child.wait_with_output().unwrap()
+}
+
+/// Whether the process `pid`, a child of this one, is inside `sync()`, as `/proc/<pid>/syscall`
+/// names the call it is in (x86-64's `sync` is 162, aarch64's 81).
+fn in_sync(pid: u32) -> bool {
+    const SYNC: &str = if cfg!(target_arch = "aarch64") { "81" } else { "162" };
+    std::fs::read_to_string(format!("/proc/{pid}/syscall")).is_ok_and(|s| s.split_whitespace().next() == Some(SYNC))
 }
 
 fn sha256_file(p: &Path) -> String {
