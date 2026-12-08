@@ -2969,6 +2969,60 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     gesture(&mut page, ground, (0.0, 0.0), 0);
     still(&mut page);
     assert_eq!(page.eval(SELECTED), json!([]), "a click on the background clears the selection");
+
+    // A marker slides to each new place over the time since its key's last new place came, at most
+    // a second (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"), the first place and a wrap
+    // around the path set at once. Each step read as the page takes it: its transform changed, the
+    // slide's length the page set, the transition the browser runs. The keyed marker's A1 by the
+    // log's lines a second apart (another key's line between, a paint of A1 at its place that is no
+    // step), 0.3 s apart and 2.5 s apart, wrapped, then 0.4 s after the wrap; the plant's parcel by
+    // the bench, a second apart.
+    page.eval(r#"(() => { window.__steps = []; const watch = (el, key) => { let last = el.getAttribute("transform"); new MutationObserver(() => { const t = el.getAttribute("transform"); if (t === last) return; last = t; const runs = el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); window.__steps.push({ key, at: performance.now(), set: el.style.transitionDuration, jump: el.classList.contains("sv-jump"), runs }); }).observe(el, { attributes: true, attributeFilter: ["transform"] }); }; watch(document.querySelector('svg.plant [data-object="tracked"][data-key="A1"]'), "A1"); watch(document.getElementById("parcel-1"), "parcel"); return true; })()"#);
+    let sorts = dir.path().join("loop/sorts.log");
+    let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
+    let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
+    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000)] {
+        say(line);
+        pause(then);
+    }
+    let plc = bench.server("plc").unwrap();
+    for v in [31.0, 33.0, 35.0, 37.0] {
+        plc.set("p1", v);
+        pause(1000);
+    }
+    pause(1500);
+    let steps = page.eval("window.__steps");
+    let of = |key: &str| steps.as_array().unwrap().iter().filter(|s| s["key"] == json!(key)).cloned().collect::<Vec<Value>>();
+    let ms = |s: &Value| s["set"].as_str().unwrap().strip_suffix("ms").or_else(|| s["set"].as_str().unwrap().strip_suffix('s').map(|_| "0")).unwrap().parse::<f64>().unwrap();
+    // Every step but a key's first watched: its slide the time since the step before (as the page
+    // took both), at most a second, and the browser running a transition that long; a jump none.
+    let mut slides: Vec<(String, f64)> = Vec::new();
+    for key in ["A1", "parcel"] {
+        let mine = of(key);
+        for w in mine.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            let gap = b["at"].as_f64().unwrap() - a["at"].as_f64().unwrap();
+            if b["jump"] == json!(true) {
+                assert_eq!((ms(b), b["runs"].clone()), (0.0, json!([])), "{key}: a jump set at once: {b}");
+                slides.push((key.to_string(), -1.0));
+                continue;
+            }
+            let want = gap.min(1000.0);
+            let runs: Vec<f64> = b["runs"].as_array().unwrap().iter().map(|r| r.as_f64().unwrap()).collect();
+            assert!((ms(b) - want).abs() <= 5.0 && runs == [ms(b)], "{key}: a step {gap:.0} ms after the last sliding {} ms, its transition {}: {b}", ms(b), b["runs"]);
+            slides.push((key.to_string(), ms(b)));
+        }
+    }
+    // Each gap driven: A1 a second apart twice, 0.3 s apart twice, 2.5 s apart (held to a second),
+    // the wrap, 0.4 s after it; the parcel a second apart, its last two read.
+    let a1: Vec<f64> = slides.iter().filter(|(k, _)| k == "A1").map(|(_, m)| *m).collect();
+    let parcel: Vec<f64> = slides.iter().filter(|(k, _)| k == "parcel").map(|(_, m)| *m).collect();
+    let within = |m: f64, lo: f64, hi: f64| m >= lo && m <= hi;
+    assert!(
+        a1.len() == 7 && within(a1[0], 800.0, 1000.0) && within(a1[1], 800.0, 1000.0) && within(a1[2], 150.0, 500.0) && within(a1[3], 150.0, 500.0) && a1[4] == 1000.0 && a1[5] == -1.0 && within(a1[6], 250.0, 600.0),
+        "A1's slides by its gaps (-1 a jump): {a1:?}"
+    );
+    assert!(parcel.len() >= 2 && parcel[parcel.len() - 2..].iter().all(|m| within(*m, 700.0, 1000.0)), "the parcel's slides a second apart: {parcel:?}");
     drop(page);
     host.stop();
 }

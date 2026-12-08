@@ -48,6 +48,8 @@ interface Bound {
   valueText?: SVGTextElement;
   clones: Map<string, SVGGraphicsElement>;
   lastPlace: Map<string, number>;
+  /// When each key's last new place arrived (`performance.now()`), its next step sliding as long.
+  stepAt: Map<string, number>;
   /// A marker's mark and word, one per key ("" for a marker of its own), in the overlay.
   tags: Map<string, SVGTextElement>;
   /// The object as last painted, painted again when the layout is shown.
@@ -681,7 +683,7 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       el.classList.add("sv-noarea");
     }
     const none = { x: 0, y: 0, width: 0, height: 0 };
-    const b: Bound = { def, el, box, own, ownM, fillBox: none, ob: none, noArea: na, tag, label, clones: new Map(), lastPlace: new Map(), tags: new Map() };
+    const b: Bound = { def, el, box, own, ownM, fillBox: none, ob: none, noArea: na, tag, label, clones: new Map(), lastPlace: new Map(), stepAt: new Map(), tags: new Map() };
     if (def.show === "level") {
       // The fill rises up the screen over the element's box, whatever turns, skews or scales the
       // element and its groups: a rect in the overlay's frame, carried into the element's parent
@@ -823,9 +825,18 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     const c = new DOMPoint(b.box.x + b.box.width / 2, b.box.y + b.box.height / 2).matrixTransform(b.ownM);
     const dx = q.x - c.x, dy = q.y - c.y;
     const prev = b.lastPlace.get(key);
-    // A wrap around the path jumps, never slides back across the drawing.
-    // The first place and a wrap around the path are set at once; a step slides.
-    el.classList.toggle("sv-jump", prev === undefined || Math.abs(prev - place) > 0.5);
+    // A new place: the first and a wrap around the path set at once (a wrap never slides back
+    // across the drawing); a step slides over the time since the key's last new place came, at most
+    // a second, so a marker sampled once a second is on its way the whole second and reaches each
+    // place as the next comes (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"). The same place
+    // painted again (a fit, the layout shown) is no step.
+    if (prev !== place) {
+      const now = performance.now();
+      const jump = prev === undefined || Math.abs(prev - place) > 0.5;
+      el.classList.toggle("sv-jump", jump);
+      el.style.transitionDuration = jump ? "0s" : `${Math.round(Math.min(now - b.stepAt.get(key)!, 1000))}ms`;
+      b.stepAt.set(key, now);
+    }
     b.lastPlace.set(key, place);
     el.setAttribute("transform", `translate(${dx.toFixed(2)} ${dy.toFixed(2)})${b.own ? ` ${b.own}` : ""}`);
     // Its mark and word below it, in the overlay's coordinates: its box carried there through the
@@ -905,7 +916,7 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       if (o.items.length > 0) {
         b.el.classList.add("sv-hidden");
         const keys = new Set(o.items.map((i) => i.key));
-        for (const [k, c] of b.clones) if (!keys.has(k)) { c.remove(); b.clones.delete(k); b.lastPlace.delete(k); dropTag(b, k); }
+        for (const [k, c] of b.clones) if (!keys.has(k)) { c.remove(); b.clones.delete(k); b.lastPlace.delete(k); b.stepAt.delete(k); dropTag(b, k); }
         dropTag(b, "");
         for (const it of o.items) {
           let c = b.clones.get(it.key);
@@ -923,7 +934,8 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
           placeAt(b, c, it.key, it.place);
         }
       } else {
-        for (const k of b.clones.keys()) dropTag(b, k);
+        // Every key gone: each forgotten with its place, so a key coming back starts where it is.
+        for (const k of b.clones.keys()) { dropTag(b, k); b.lastPlace.delete(k); b.stepAt.delete(k); }
         for (const c of b.clones.values()) c.remove();
         b.clones.clear();
         b.el.classList.toggle("sv-hidden", o.place === null);
