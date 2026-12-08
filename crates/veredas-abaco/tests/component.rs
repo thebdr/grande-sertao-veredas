@@ -301,8 +301,16 @@ const SUITE_TARGETS: [&str; 2] = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows
 /// default, Q370) proc-macro2's `span-locations`, which cxx-qt-build's C++ code generator turns on,
 /// spans' lines and columns tracked at compile time (the derives' output unchanged), and
 /// foldhash's `std`, its seed from the system, a hasher Ábaco's crates never call (indexmap's table
-/// is hasher-free). None changes what the engine computes or a digest; the engine's own two crates
-/// gain none. A feature joining fails until it is reviewed and added.
+/// is hasher-free); and (2026-12-09, Oficina's editor, C-253) what `toml_edit` 0.25's default
+/// features turn on in the TOML crates the `.abaco` file uses: `default` on toml_datetime,
+/// toml_parser and toml_writer, each `std` alone and `std` already on, and winnow's `default` with
+/// what it brings (`std`, `alloc`, `ascii`, `binary`, `parser`), modules of parsers and combinators
+/// and impls on the standard collections that toml_parser never calls (it uses winnow's `stream`
+/// alone, whose code no feature of these changes; its one switch, `simd`, stays off); and
+/// (2026-12-09, core's descriptions of its formats, C-075) serde_json's `alloc`, which schemars
+/// turns on: serde_core's `alloc`, already on, and every gate of serde_json's on it reads `std` or
+/// `alloc`, `std` on. None changes what the engine computes, a digest or how a TOML part reads;
+/// the engine's own two crates gain none. A feature joining fails until it is reviewed and added.
 const REVIEWED_FEATURES: [(&str, &[(&str, &[&str])]); 2] = [
     ("x86_64-unknown-linux-gnu", &[
         ("chrono", &["serde"]),
@@ -321,9 +329,13 @@ const REVIEWED_FEATURES: [(&str, &[(&str, &[&str])]); 2] = [
         ("rand_core", &["alloc", "getrandom", "std"]),
         ("serde", &["alloc"]),
         ("serde_core", &["alloc"]),
-        ("serde_json", &["raw_value"]),
+        ("serde_json", &["alloc", "raw_value"]),
         ("sha2", &["oid"]),
         ("syn", &["extra-traits", "fold", "full", "visit", "visit-mut"]),
+        ("toml_datetime", &["default"]),
+        ("toml_parser", &["default"]),
+        ("toml_writer", &["default"]),
+        ("winnow", &["alloc", "ascii", "binary", "default", "parser", "std"]),
     ]),
     ("x86_64-pc-windows-msvc", &[
         ("chrono", &["serde"]),
@@ -341,9 +353,12 @@ const REVIEWED_FEATURES: [(&str, &[(&str, &[&str])]); 2] = [
         ("rand_core", &["alloc", "getrandom", "std"]),
         ("serde", &["alloc"]),
         ("serde_core", &["alloc"]),
-        ("serde_json", &["raw_value"]),
+        ("serde_json", &["alloc", "raw_value"]),
         ("sha2", &["oid"]),
         ("syn", &["extra-traits", "fold", "full", "visit", "visit-mut"]),
+        ("toml_datetime", &["default"]),
+        ("toml_parser", &["default"]),
+        ("toml_writer", &["default"]),
         ("windows-sys", &[
             "Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO",
             "Win32_Networking", "Win32_Networking_WinSock", "Win32_System", "Win32_System_Console",
@@ -351,6 +366,7 @@ const REVIEWED_FEATURES: [(&str, &[(&str, &[&str])]); 2] = [
             "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation",
             "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming",
         ]),
+        ("winnow", &["alloc", "ascii", "binary", "default", "parser", "std"]),
     ]),
 ];
 
