@@ -3620,6 +3620,15 @@ components' members move their own versions as they land work.
 
 **Reversible?** Yes: a version moved is moved again by its member when it resumes.
 
+**Decided** 2026-12-09, by the architect: asked "A release lists every component at its version, and
+a component whose build inputs changed since the last release must move its version. Controlador,
+the ORCL crates and aranha have changed since alpha.1 and are paused, and only a component's own
+member may move its version. Who moves the paused ones' versions for a cut? Taken meanwhile: nobody,
+and no release is cut.", "Leave them out of a release", (c), against the recommendation (a): a
+release lists only the components in focus and what they use; the paused ones stay out of the
+manifest, the bundle and the tester machine until they resume, and C-290's rule that a component
+left out is refused changes for it.
+
 ---
 
 ## Q229 - A pulse that comes back with no new edge, and which preset a timer is judged against
@@ -4483,3 +4492,33 @@ to a pass. Should a replayed write take the answer its live run had? Taken meanw
 narrowed.", "The live answer, from portal (Recommended)", (b): once portal's table of writes is
 built (Q318 (a)), a replayed write's step takes the outcome the live write had, read from that table
 by its target and its moment; until then (a), the claim narrowed.
+
+---
+
+## Q49 - Whose types does a form's schema come from?
+
+**Raised** 2026-12-08, by the orchestrator, from core's note on forms (the shared notes'
+`core-forms-from-types.md`) and Oficina's plan for the first delivery. Q31's entry 30 is ruled
+"(a) Forms from core's types": "The form schema is generated from core's Rust types: one source
+for the reader and the form." Of the five formats a tester's project holds, four are read by other
+members' private types (portal's project file, supervisão's binding and host file, the bench's
+file; comissionador's test is a language, with no type to derive from), and law L5 lets Oficina
+link core alone until its portal edge. So the letter of the ruling cannot be had without moving
+those readers.
+
+Options:
+- (a) Each reader's own types: a format's schema is generated from the types of the member that
+  reads it, by one mechanism core provides (a derive beside `Deserialize`, the suite's stamp
+  wrapped on, a drift test the owner runs), and committed as a file per format and version that
+  Oficina reads as data. One source for the reader and the form; no reader moves.
+- (b) The readers of the project, binding, host and bench files move into core.
+- (c) The first delivery edits every file as text only; forms wait.
+
+**Recommended** (core's and Oficina's, each without seeing the other's): (a).
+
+**Decided** 2026-12-09, by the architect: asked "You ruled that a form's schema is \"generated
+from core's Rust types: one source for the reader and the form\". But four of the five file
+formats a tester edits are read by other members' types (portal's project file, supervisão's
+binding and host file, the bench's file), and the laws let Oficina link core alone. How is the
+ruling read?", "Each reader's own types (Recommended)", (a).
+
