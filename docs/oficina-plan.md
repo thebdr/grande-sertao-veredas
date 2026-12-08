@@ -130,7 +130,9 @@ first, the rest in point releases.
   editors, an inspector, messages and a command palette; a target selector, and a status bar
   showing the target, the switch's state and the running download.
 - **Every TOML file opens as a form and as text**, two views of one file. The form is built from
-  core's types (entry 30, Q31, ruled 2026-11-25); edits round-trip and keep comments.
+  core's types (entry 30, Q31, ruled 2026-11-25); edits round-trip and keep comments. The two meet
+  as "Answers to portal and core" below says: the format's schema gives the form its shape, the
+  document its values; a format with no schema yet gets the form of its values alone.
 - **Compare** offline against online and offline against offline. No Git integration.
 - **Portal's surfaces:**
   - an OPC UA address browser that writes the polling rules;
@@ -161,8 +163,9 @@ each a clause of Oficina's block proven by a test that drives the real window (t
    comment, space and quote, a form edit changing one value's characters and nothing else (the
    spike's point 2, `toml_edit`, CR LF and a byte-order mark put back); a text that does not parse
    is refused at its line and column. The text view serves every format at once, a test file's
-   own grammar included; the form serves a format once its schema exists (below), first
-   `veredas-project`, `veredas-binding` and `veredas-supervisao`.
+   own grammar included; the form of C-253 is the form of the document's own values, every TOML
+   file at once. **The form shaped by a format's schema** (C-258) comes once the schema files
+   exist (below), first `veredas-project`, `veredas-binding` and `veredas-supervisao`.
 3. **Session control and health** (C-254): start the project's portal session or join the one
    running on the host, leave it, and watch each source's state, lag and reconnects and the
    session's counters, as a person watching a page.
@@ -221,6 +224,50 @@ contract change carried with its first edge to portal).
   rule says the switch is "set in process, never over the wire" (`docs/project-schema.md`). Until
   that is ruled a run starts a session of its own, as the ruling of 2026-12-08 accepts ("until it
   is built a test run and supervisão's host each start a session of their own on the same plant").
+
+**Answers to portal and core** (2026-12-08, the orchestrator's notes
+`portal-shared-instance-design-2026-12-08.md` and `core-forms-from-types.md`):
+- **Portal's open point 2, a project edited while its instance runs.** Yes: joining what runs is
+  the person's explicit choice, never a default, and saving a file never restarts or reloads the
+  instance (other members read it). What the window shows when the files on disk and the running
+  instance part:
+  - at opening, in the session panel: a session of this project runs from an earlier version of
+    its files, since when, which files differ and who its members are; two actions, "Join it as it
+    runs" and "Wait until it ends" (Oficina starts a fresh instance from the disk when it stops);
+  - while joined to such an instance: the status bar says it runs an earlier version and how many
+    files differ; each such file is marked in the tree and on its editor's tab, and its editor
+    says the running session reads it as it was when the session started, so a saved change
+    takes effect when the session restarts;
+  - when Oficina is its only member, "Restart with the saved files" (leave, the instance stops
+    after its grace, open again); with other members, no restart, and the line names them.
+  What that needs of portal: the digest of the files on disk computed by the instance's own rule
+  (the project and every file it references), with each file's own digest beside it so the
+  window marks which changed, as a call of the client library in the build without the session,
+  the store and the engine (Oficina cannot find the references without portal's reader); the
+  snapshot's list of members, each with the name it gave at joining (`oficina`, `supervisao`,
+  a test run's name); and `shared::open`'s refusal as a value naming both digests and the files
+  that differ, so the window offers the choice and joins on it. Later, for "Compare" against what
+  runs: each file's text as the instance loaded it.
+- **Core's point 2, where the schema files live.** `schemas/<format>.v<n>.json` at the
+  repository's root, as the orchestrator leans. Oficina embeds them at build: its build script
+  lists the folder and embeds every file, rebuilt when the folder changes, and checks each file's
+  stamp (its format and version, as core's stamp function writes them) against its name, so a
+  release is whole and reads nothing of the repository's tooling at run time. A file stamped with
+  a format and version Oficina carries no schema for opens as text and as the form of its values
+  alone, the form saying which schema it lacks ("veredas-binding 2: this Oficina knows version 1");
+  never the schema of a nearby version (law L7's "never guesses").
+- **Core's point 4, "core's types" or "the document's own values".** Both, and this is how they
+  meet. The schema gives the form its shape: the keys a table may hold, each one's kind, the closed
+  words as a choice, a default shown in an empty field, what is required, a stated range. The
+  document gives what the file holds and where: its values, their order, comments and quoting;
+  every edit goes through the document, so a form edit still changes one value's characters. The
+  form lists the file's keys in the file's order, then the keys the schema allows and the file
+  lacks, empty with their default shown (filling one writes it at the end of its table); a key the
+  schema does not know is shown as the file has it and marked as one its reader refuses. With no
+  schema the form is the values' alone, as the spike built it ("not from a schema" was the spike's
+  scope, not a rule). The first delivery takes the values' form now (C-253) and the schema's shape
+  when the files exist (C-258); the reader's own refusal, in the owner's words, stays the judge of
+  what the schema cannot say (rules after reading, references to other files).
 
 **Taken meanwhile, each to be replaced by the shared instance:** session control starts the
 portal executable for the project itself (`[server]` bound to the loopback, port 0) and reads its
