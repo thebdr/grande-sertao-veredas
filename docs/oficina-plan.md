@@ -130,7 +130,10 @@ first, the rest in point releases.
   editors, an inspector, messages and a command palette; a target selector, and a status bar
   showing the target, the switch's state and the running download.
 - **Every TOML file opens as a form and as text**, two views of one file. The form is built from
-  core's types (entry 30, Q31, ruled 2026-11-25); edits round-trip and keep comments. The two meet
+  core's types (entry 30, Q31, ruled 2026-11-25), read as each reader's own types (Q49, ruled
+  2026-12-09, "Each reader's own types"): each format's schema is generated from the types of the
+  member that reads it, by one mechanism core provides, and committed as a file per format that
+  Oficina reads as data; no reader moves. Edits round-trip and keep comments. The two meet
   as "Answers to portal and core" below says: the format's schema gives the form its shape, the
   document its values; a format with no schema yet gets the form of its values alone.
 - **Compare** offline against online and offline against offline. No Git integration.
@@ -196,7 +199,11 @@ contract change carried with its first edge to portal).
   from the reader's own types by each format's owner (portal for `veredas-project`, supervisão for
   `veredas-binding` and `veredas-supervisao`, maquinar for `veredas-bench` when the bench is in
   use), and kept in the repository as a file per format and version that the owner's test
-  regenerates and compares, so Oficina reads it without linking the reader's crate.
+  regenerates and compares, so Oficina reads it without linking the reader's crate. Ruled so
+  (Q49, 2026-12-09): core builds the mechanism (JSON Schema from the reader's serde types, the
+  suite's stamp wrapped on by `veredas_core::schema`, a drift test each owner runs) and tells the
+  owners what to derive; portal's project file and supervisão's binding and host file come first,
+  and with them C-258.
 - **Portal, for session control and health, log trailing and the runs to come:**
   - the shared instance: started by the executable for a project file, found by another process
     on the same host (an instance file naming its address, its token and its process), joined and
