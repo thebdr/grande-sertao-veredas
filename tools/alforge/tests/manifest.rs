@@ -288,10 +288,35 @@ fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
             format!("veredas-portal 2.0.3's build uses veredas-core (crates/veredas-core), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use"),
         ]
     );
-    // A list that is none: refused.
+    // A list that is none: refused, by `check` too, said once.
     r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.veredas]\nleft-out = \"veredas-maquinar\"\n");
     let c3 = r.commit("a text, not a list");
     assert_eq!(manifest::left_out_at(r.path(), &c3).unwrap(), Err("its `[workspace.metadata.veredas] left-out` is not a list of components' names".to_string()));
+    let with_maquinar = |commit: &str, out: &str| manifest(commit, out, "").replace("[tested]", "[[component]]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nbins = [\"veredas-maquinar\"]\n\n[tested]");
+    assert_eq!(checked(&r, &with_maquinar(&c3, "")), vec![format!("commit {c3}: its `[workspace.metadata.veredas] left-out` is not a list of components' names")]);
+    // A name twice in the commit's list: refused by `check`.
+    r.write("Cargo.toml", &workspace("\"veredas-maquinar\", \"veredas-maquinar\""));
+    let c4 = r.commit("the bench left out twice");
+    assert_eq!(
+        checked(&r, &manifest(&c4, "left-out = [\"veredas-maquinar\"]", "")),
+        vec![format!("commit {c4} leaves `veredas-maquinar` out of a release twice (`[workspace.metadata.veredas] left-out`)")]
+    );
+    // A listed component compiling a file of a left-out one by path (as ábaco compiles core's
+    // `schema.rs`, C-290's fortieth round): its build uses it, the file named.
+    let q = Repo::new();
+    q.write("Cargo.toml", &workspace("\"veredas-core\""));
+    q.write("crates/veredas-core/Cargo.toml", "[package]\nname = \"veredas-core\"\nversion = \"2.0.0\"\nedition = \"2024\"\n");
+    q.write("crates/veredas-core/src/lib.rs", "pub mod schema;\n");
+    q.write("crates/veredas-core/src/schema.rs", "pub const VERSION: u32 = 1;\n");
+    q.write("crates/veredas-abaco/Cargo.toml", "[package]\nname = \"veredas-abaco\"\nversion = \"2.0.0\"\nedition = \"2024\"\n");
+    q.write("crates/veredas-abaco/src/lib.rs", "#[path = \"../../veredas-core/src/schema.rs\"]\nmod schema;\n");
+    let qc = q.commit("core's schema compiled by path");
+    let mut refusals = Vec::new();
+    manifest::released_at(q.path(), &qc, &mut refusals).unwrap().unwrap();
+    assert_eq!(
+        refusals,
+        vec![format!("veredas-abaco 2.0.0's build uses veredas-core (crates/veredas-core/src/schema.rs), which commit {qc} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use")]
+    );
     // No key, as every commit before the ruling: none left out; the manifest's key read as none.
     let plain = suite();
     let pc = plain.commit("no key");

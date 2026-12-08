@@ -714,7 +714,8 @@ pub type Released = (BTreeMap<String, Held>, Vec<String>);
 /// ([`left_out_at`]): every component [`components_at`] holds but those. None when the commit's
 /// tree does not read (its refusal pushed). Pushed to `refusals` besides: a left-out list that
 /// does not read, a name in it twice or of no component at the commit, and a left-out component a
-/// listed one's build uses (its folder among that one's inputs): a release lists what its
+/// listed one's build uses (an input of that one's, a folder or a file, under its folder: a file
+/// compiled by path, as ábaco compiles core's `schema.rs`, among them): a release lists what its
 /// components use.
 pub fn released_at(root: &Path, commit: &str, refusals: &mut Vec<String>) -> Result<Option<Released>, CheckError> {
     let before = refusals.len();
@@ -740,10 +741,16 @@ pub fn released_at(root: &Path, commit: &str, refusals: &mut Vec<String>) -> Res
     for h in held.values().filter(|h| !out.contains(&h.name)) {
         let Ok(named) = &h.inputs else { continue };
         for l in out.iter().filter_map(|n| held.get(n)) {
-            if named.0.get(&format!("{}/", l.dir)).is_some_and(|v| v != inputs::LEFT_OUT) {
+            // Every input under its folder, its folder itself said as the folder.
+            let under = format!("{}/", l.dir);
+            let read: Vec<&str> = named.0.iter().filter(|(k, v)| k.starts_with(&under) && v.as_str() != inputs::LEFT_OUT).map(|(k, _)| if *k == under { l.dir.as_str() } else { k.as_str() }).collect();
+            if !read.is_empty() {
                 refusals.push(format!(
                     "{} {}'s build uses {} ({}), which commit {commit} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use",
-                    h.name, h.version, l.name, l.dir
+                    h.name,
+                    h.version,
+                    l.name,
+                    read.join(", ")
                 ));
             }
         }
@@ -790,14 +797,16 @@ pub fn check(root: &Path, m: &Manifest) -> Result<Vec<String>, CheckError> {
         // The tree did not read: its refusal says why, and no component is judged against it.
         return Ok(refusals);
     };
-    // What the manifest leaves out is what its commit states (docs/questions.md Q451).
+    // What the manifest leaves out is what its commit states (docs/questions.md Q451); a commit
+    // whose list does not read has said so already.
     let said = |l: &[String]| if l.is_empty() { "none".to_string() } else { l.join(", ") };
+    let list_reads = left_out_at(root, c)?.is_ok();
     let mut stated = m.left_out.clone();
     stated.sort();
     let mut at = out.clone();
     at.sort();
     at.dedup();
-    if stated != at {
+    if list_reads && stated != at {
         refusals.push(format!(
             "the manifest leaves out {}, and commit {c}'s `[workspace.metadata.veredas] left-out` {}: a release leaves out what its commit states",
             said(&stated),
