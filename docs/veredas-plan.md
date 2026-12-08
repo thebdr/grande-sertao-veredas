@@ -385,7 +385,9 @@ packages for testing, so let's pause some of the packages and focus on the ones 
 2. Paused until the architect says otherwise: controlador with ORCL, ábaco and aranha.
 3. The first tests are "commissioning activities such as automated tests and continous monitoring
    on a conveyor system", whose controller is reached over "opcua and logs", what portal reads
-   today.
+   today. The monitoring is "A person watching the page" (asked which is built first, against
+   unattended recording over days and notifications): supervisão's layout and dashboards on a
+   screen during commissioning.
 4. One portal instance shared on a host by what tests and what monitors (Q31, entry 22, ruled
    2026-11-25) is a priority: until it is built a test run and supervisão's host each start a
    session of their own on the same plant.

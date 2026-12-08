@@ -3543,6 +3543,13 @@ ordinary feature); a bin there with no required feature is built with the suite'
 the cut stops where that toolchain cannot build it. A ruling of (a) may say whether the rule stays
 so, or reads "only another toolchain builds it" by trying the build.
 
+**Decided** 2026-12-08, by the architect: asked "ORCL's front end has one executable,
+`orcl-front-driver`, which only a pinned nightly Rust builds and which is of use only beside that
+toolchain. Does a release ship it? Taken meanwhile: no. (Controlador and ORCL are paused, so this
+decides only what a cut does with it.)", "Not shipped (Recommended)", (a): a release ships no
+executable only another toolchain builds; the front end's library is shipped, built with the suite's
+toolchain, and the cut says so. What was taken stands.
+
 ---
 
 ## Q450 - Which texts does a bundle carry for the third-party code inside the Qt it ships?
@@ -3574,6 +3581,13 @@ Options:
 before the answer would carry less than (b), never anything wrong.
 
 **Reversible?** Yes: `licenses/qt/` is the bundle's, made at each cut.
+
+**Decided** 2026-12-08, by the architect: asked "A bundle that carries Qt for Oficina's window
+carries other people's code inside Qt (PCRE2, libpng, HarfBuzz, ICU and more), and most of those
+licences ask that their text go with a binary. Which texts does the bundle carry? Taken meanwhile:
+Qt's own component lists and the LGPL and GPL texts.", "Every licence text (Recommended)", (b): Qt's
+SPDX documents and the text of every licence they name, from Qt's own source archives and ICU's
+release, downloaded once into the cache.
 
 ---
 
@@ -4189,6 +4203,13 @@ what a person meets is then what the tests drove.
 window runs on Wayland by Qt's default, unclaimed.
 
 **Reversible?** Yes: the choice is a few lines at the window's start, before the application.
+
+**Decided** 2026-12-08, by the architect: asked "Every test of the window has run on X11 or
+off-screen, never on Wayland, where a program cannot place its own windows, which docking does. What
+does Oficina do on a Wayland desktop? Taken meanwhile: Qt's default (Wayland), unclaimed.", "X11
+itself, Wayland later (Recommended)", (a) then (b): for release 1 Oficina chooses X11 on Linux
+unless the person names a platform, so on a Wayland desktop it runs through XWayland, as tested;
+Wayland is claimed once the window's tests run on a headless Wayland compositor.
 
 ---
 
