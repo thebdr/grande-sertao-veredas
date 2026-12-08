@@ -90,7 +90,7 @@ Keys (each required unless a default is given):
   union of its bins' `required-features`, as cargo states them, turned on in the component's one
   build, so Oficina's window ships with `shell` on). A bin whose features only the toolchain its
   package's folder names builds (`rust-toolchain`) is not shipped, and the cut says so: ORCL's front
-  end's driver needs its pinned nightly and `rustc-dev` (Q449, raised 2026-11-27; taken meanwhile).
+  end's driver needs its pinned nightly and `rustc-dev` (Q449, ruled 2026-12-08: "Not shipped").
   Nor is a bin whose required features cargo can meet for no build of the bins, which cargo builds
   never: a feature its metadata does not name for the package, a dev-dependency's, one a
   dependency does not have (C-290's rounds 31 and 32).

@@ -198,8 +198,8 @@ pub struct Held {
     /// one build.
     pub features: BTreeSet<String>,
     /// Its `bin` targets a release does not ship: each with required features in a package whose
-    /// folder names a toolchain of its own (`rust-toolchain`), which alone builds them, as ORCL's
-    /// front end's driver needs its pinned nightly (docs/questions.md Q449, taken meanwhile).
+    /// folder names a toolchain of its own (`rust-toolchain`), as ORCL's front end's driver needs
+    /// its pinned nightly (docs/questions.md Q449, ruled 2026-12-08: not shipped).
     pub unshipped: BTreeSet<String>,
     /// Its `bin` targets cargo never builds, by the required feature the package does not define
     /// (cargo warns and leaves such a bin out of every build): no release ships one.
@@ -440,8 +440,9 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
             let name = pkg["name"].as_str().unwrap_or_default().to_string();
             let version = pkg["version"].as_str().unwrap_or_default().to_string();
             // Every bin ships, built with what its executables require (Q443), but one whose
-            // features only the toolchain its package's folder names builds (Q449).
-            // DECISION PENDING (Q449)
+            // features only the toolchain its package's folder names builds (Q449, ruled
+            // 2026-12-08: "Not shipped"; read by the folder's toolchain file and the bin's
+            // features, never by a build).
             let own_toolchain = ["rust-toolchain", "rust-toolchain.toml"].iter().any(|f| tree.join(&dir).join(f).is_file());
             // A required feature cargo can meet for a build of the bins: one cargo's metadata names
             // for the package (an optional dependency's own when no `dep:` hides it), or a
