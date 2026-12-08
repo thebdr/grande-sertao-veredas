@@ -1,0 +1,32 @@
+{
+  "clause": "C-253",
+  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver -E binary(document) | binary(document_model)",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-oficina",
+    "--features",
+    "veredas-oficina/driver",
+    "-E",
+    "binary(document) | binary(document_model)"
+  ],
+  "exitCode": 0,
+  "outputSha": "07200e41e99ee4a4054d6f0e563cdc1b65fbdc59beeeb39da54cc9802ada762f",
+  "outputTail": "        PASS [   0.051s] (12/24) veredas-oficina::document_model a_file_that_is_not_toml_is_the_text_view_s_alone\n        PASS [   0.051s] (13/24) veredas-oficina::document_model a_save_that_cannot_write_leaves_nothing_beside_the_file\n        PASS [   0.063s] (14/24) veredas-oficina::document_model a_save_over_a_file_changed_on_disk_is_refused_and_overwriting_it_is_the_person_s_choice\n        PASS [   0.064s] (15/24) veredas-oficina::document_model a_document_is_saved_whole_over_its_file\n        PASS [   0.106s] (16/24) veredas-oficina::document_model every_toml_text_of_the_suite_comes_back_byte_for_byte_and_covers_every_known_format\n        PASS [   0.127s] (17/24) veredas-oficina::document_model a_file_over_four_mib_a_link_and_a_folder_are_not_opened\n        PASS [   1.050s] (18/24) veredas-oficina::document a_file_that_is_not_toml_opens_as_text_alone_and_one_that_is_not_text_says_why\n        PASS [   1.055s] (19/24) veredas-oficina::document saving_writes_the_file_whole_with_its_line_endings_and_its_mark\n        PASS [   1.060s] (20/24) veredas-oficina::document a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it\n        PASS [   2.053s] (21/24) veredas-oficina::document a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_state\n        PASS [   2.054s] (22/24) veredas-oficina::document an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_the_form\n        PASS [   2.058s] (23/24) veredas-oficina::document a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_window\n        PASS [   2.056s] (24/24) veredas-oficina::document_model every_value_of_every_toml_text_of_the_suite_edits_alone\n────────────\n     Summary [   2.069s] 24 tests run: 24 passed, 0 skipped",
+  "ranAt": "2026-12-08T23:54:00.746Z",
+  "headCommit": "50824fad04a16801d5d8f78938ac9374d0809459",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/document.rs",
+      "file": "crates/veredas-oficina/tests/document.rs",
+      "fileSha": "1ad026d5dc955194b2caf4178adcddff7fd33e00bb526fbc7395817b7ebfb3ab"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/document_model.rs",
+      "file": "crates/veredas-oficina/tests/document_model.rs",
+      "fileSha": "6fc1553bd19afb098752f5b74076dcd612af7e3c4ce63c869ef84bf97f4d9f95"
+    }
+  ]
+}
