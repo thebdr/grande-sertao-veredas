@@ -527,7 +527,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
             if inputs.is_ok() && !dep_features.is_empty() {
                 let spec = format!("{name}@{version}");
                 let passed = crate::builder::feature_args(&name, &features.iter().cloned().collect::<Vec<_>>());
-                let mut argv = vec!["cargo", "tree", "--offline", "--target", crate::components::TARGET, "-e", "normal,build", "--prefix", "none", "--format", "{p}", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str()];
+                let mut argv = vec!["cargo", "tree", "--offline", "--target", crate::components::TARGET, "-e", "normal,build", "--prefix", "depth", "--format", "{p}", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str()];
                 argv.extend(passed.iter().map(String::as_str));
                 let lock_text = std::fs::read_to_string(tree.join("Cargo.lock")).ok();
                 if lock_text.is_some() {
@@ -541,9 +541,18 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 } else {
                     let mut unpinned: BTreeSet<String> = BTreeSet::new();
                     let mut unreached: BTreeSet<String> = BTreeSet::new();
+                    let mut behind: BTreeSet<String> = BTreeSet::new();
                     let mut charged: Vec<&inputs::Locked> = Vec::new();
+                    // Each line's depth first (`--prefix depth`): a node's parent is the last node
+                    // one level up, and every edge is printed once, under its parent's first
+                    // appearance. Each level's node: its name and version, and whether it is a
+                    // package by path.
+                    let mut parents: Vec<(String, String, bool)> = Vec::new();
                     for line in String::from_utf8_lossy(&out.stdout).lines() {
                         let line = line.strip_suffix(" (*)").unwrap_or(line);
+                        let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+                        let Ok(depth) = line[..digits].parse::<usize>() else { continue };
+                        let line = &line[digits..];
                         let Some((n, rest)) = line.split_once(" v") else { continue };
                         let (v, rest) = rest.split_once(' ').unwrap_or((rest, ""));
                         let rest = rest.strip_prefix("(proc-macro)").map_or(rest, str::trim_start);
@@ -552,6 +561,19 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         // never turn on is in no lock), a crate of crates.io to crates.io's, any
                         // other to one of another source (of every such source, failing safe).
                         let by_path = rest.starts_with("(/");
+                        parents.truncate(depth);
+                        // A package by path reached behind a crate of the registry or git, as the
+                        // lock walk refuses one (C-290's thirty-seventh round: the same build passed
+                        // with its feature spelled in a bin's `required-features`): behind a
+                        // build-dependency or a proc-macro cargo compiles it a second time, and its
+                        // dep-info does not follow it there.
+                        if by_path && let Some((pn, pv, false)) = depth.checked_sub(1).and_then(|d| parents.get(d)) {
+                            let printed = Path::new(rest.trim_start_matches('(').split(')').next().unwrap_or_default());
+                            let canonical = tree.canonicalize().unwrap_or_else(|_| tree.clone());
+                            let folder = printed.strip_prefix(&tree).or_else(|_| printed.strip_prefix(&canonical)).map(|p| p.display().to_string()).unwrap_or_else(|_| printed.display().to_string());
+                            behind.insert(format!("{n} {v} ({folder}) through {pn} {pv}"));
+                        }
+                        parents.push((n.to_string(), v.to_string(), by_path));
                         let entries: Vec<&inputs::Locked> = locked
                             .iter()
                             .filter(|l| l.name == n && l.version == v)
@@ -584,12 +606,23 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                             charged.extend(entries);
                         }
                     }
-                    if !unreached.is_empty() && unpinned.is_empty() {
-                        inputs = Err(format!(
-                            "its executables need `{}`, under which cargo builds {} by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread",
-                            dep_features.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("`, `"),
+                    // Every reason a node by path is refused, each said: one may be behind a crate
+                    // and in no folder the version reads by path at once.
+                    let mut why: Vec<String> = Vec::new();
+                    if !behind.is_empty() {
+                        why.push(format!(
+                            "cargo builds a package by path through a crate of the registry or git ({}): cargo's dep-info does not follow it there, so its build's reads would go unjudged",
+                            behind.into_iter().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                    if !unreached.is_empty() {
+                        why.push(format!(
+                            "cargo builds {} by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread",
                             unreached.into_iter().collect::<Vec<_>>().join(", ")
                         ));
+                    }
+                    if !why.is_empty() && unpinned.is_empty() {
+                        inputs = Err(format!("its executables need `{}`, under which {}", dep_features.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("`, `"), why.join("; and ")));
                     } else if unpinned.is_empty() {
                         if let Ok(named) = inputs.as_mut() {
                             for l in charged {

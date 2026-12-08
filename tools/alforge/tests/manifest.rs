@@ -3004,7 +3004,8 @@ fn round_thirty_five_a_patched_fork_behind_a_crate_of_the_registry_is_refused() 
     let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
     assert_eq!(
         held["veredas-core"].inputs.as_ref().unwrap_err(),
-        "its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (forks/garfo/foldhash) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"
+        "its executables need `hashbrown/default-hasher`, under which cargo builds a package by path through a crate of the registry or git (foldhash 0.1.5 (forks/garfo/foldhash) through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged; \
+         and cargo builds foldhash 0.1.5 (forks/garfo/foldhash) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"
     );
 }
 
@@ -3031,8 +3032,54 @@ fn round_thirty_six_a_patched_fork_in_a_folder_a_package_leaves_out_is_refused()
         let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
         assert_eq!(
             held["veredas-core"].inputs.as_ref().unwrap_err(),
-            &format!("its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (crates/veredas-core/{folder}) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"),
+            &format!(
+                "its executables need `hashbrown/default-hasher`, under which cargo builds a package by path through a crate of the registry or git (foldhash 0.1.5 (crates/veredas-core/{folder}) through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged; \
+                 and cargo builds foldhash 0.1.5 (crates/veredas-core/{folder}) by path, no package its version reads by path (reached behind a crate, or by no edge of the lock from it): its sources go unread"
+            ),
             "{folder}"
         );
+    }
+}
+
+/// Round 37's form: a fork a component uses by path, `[patch]`ed in for foldhash, which hashbrown, a
+/// build-dependency of the component's, reaches under `default-hasher`. Spelled on the dependency
+/// (`features = ["default-hasher"]`), the lock walks to it behind hashbrown and refuses it; spelled
+/// as the executable's `required-features = ["hashbrown/default-hasher"]`, the lock has no such
+/// edge and the builder's tree reaches it the same way: refused alike, cargo compiling it a second
+/// time for the build script, where its dep-info does not follow it.
+#[test]
+fn round_thirty_seven_a_fork_used_by_path_and_behind_a_crate_of_the_registry_is_refused_however_its_feature_is_spelled() {
+    let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    for spelled in ["dependency", "executable"] {
+        let r = Repo::new();
+        r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\nexclude = [\"forks\"]\n\n[patch.crates-io]\nfoldhash = { path = \"forks/foldhash\" }\n");
+        let (feature, required) = match spelled {
+            "dependency" => (", features = [\"default-hasher\"]", ""),
+            _ => ("", "required-features = [\"hashbrown/default-hasher\"]\n"),
+        };
+        r.write(
+            "crates/veredas-core/Cargo.toml",
+            &format!(
+                "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfoldhash = {{ path = \"../../forks/foldhash\" }}\n\n\
+                 [build-dependencies]\nhashbrown = {{ version = \"=0.15.5\", default-features = false{feature} }}\n\n[[bin]]\nname = \"veredas-core\"\npath = \"src/main.rs\"\n{required}"
+            ),
+        );
+        r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
+        r.write("crates/veredas-core/build.rs", "fn main() {}\n");
+        r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+        r.write("forks/foldhash/src/lib.rs", "pub const ARBITRARY0: u64 = 1;\n");
+        let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+        assert!(out.status.success(), "{spelled}: {}", String::from_utf8_lossy(&out.stderr));
+        let c = r.commit("a fork used by path and behind hashbrown");
+        let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+        let why = held["veredas-core"].inputs.as_ref().unwrap_err();
+        match spelled {
+            "dependency" => assert!(why.contains("reaches a package by path through a crate of the registry or git (foldhash 0.1.5 through hashbrown 0.15.5)"), "{spelled}: {why}"),
+            _ => assert_eq!(
+                why,
+                "its executables need `hashbrown/default-hasher`, under which cargo builds a package by path through a crate of the registry or git (foldhash 0.1.5 (forks/foldhash) through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged",
+                "{spelled}"
+            ),
+        }
     }
 }
