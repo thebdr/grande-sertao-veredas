@@ -6,6 +6,12 @@ The engineering spreadsheet of Veredas 2; screens say Ábaco. `docs/veredas-plan
 what it takes from Veredas 1 and what it leaves there, how the laws shape the port, in which order
 it is built, and the traps met on the way. Written 2026-11-22, before any code (law L6).
 
+## Paused 2026-12-08
+The architect paused Ábaco (`docs/veredas-plan.md`, decisions log, 2026-12-08). Verified: C-220, C-221, C-222; pending verification: C-223, C-224.
+Refute rounds: C-220's and C-222's confirmation rounds were refuted and answered (75d19232, c06b2734), a new confirmation owed to each; C-223's round 27 answered (d61e0a57, fork change 45), round 28 due; C-224's round 20 answered (326528f8), round 21 due.
+Nothing is on the branch that is not on `main`; runs recorded green: C-220 after fork change 45, C-222 at c06b2734.
+On resuming: seed a `target` (it was deleted for the disk), rerun `cargo nextest run -p veredas-abaco -p abaco-oracle -p leis --profile no-browser`, then one critic at a time: C-223 round 28, C-224 round 21, then the C-220 and C-222 confirmations.
+
 ## The role nobody covers
 **Ábaco computes and edits the engineering workbooks the suite works from, with no Office on the
 machine: a formula engine measured against Excel's own results, edits that leave every untouched
