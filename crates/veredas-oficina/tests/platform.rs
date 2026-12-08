@@ -15,29 +15,56 @@ mod common;
 
 use common::Shell;
 
-/// Where the platform is put in the window's start: inside the block compiled for Linux alone, so
-/// no other system's window is given one (a reading of the source, against accidents; the window
-/// on Windows is started below, in the guest).
+/// Where the platform is put in the window's start: inside the one block compiled for Linux alone,
+/// so no other system's window is given one. Every line of code (its comments set aside) that
+/// names a platform (`platform"`, the platform's variable, `xcb`) or sets a variable of the
+/// process (`qputenv`, `putenv`, `setenv`) lies inside that block. A reading of the source, against
+/// accidents; the window on Windows is started below, in the guest.
 #[test]
 fn the_platform_is_named_for_linux_alone() {
     let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp/shell.cpp")).expect("the window's start");
-    let lines: Vec<&str> = source.lines().map(str::trim).collect();
-    let named: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| !l.starts_with("//") && l.contains("\"-platform\"")).map(|(i, _)| i).collect();
-    assert_eq!(named.len(), 1, "one place names the platform: {named:?}");
-    let at = named[0];
-    let opened = lines[..at].iter().rposition(|l| l.starts_with("#if")).expect("a block around it");
-    assert_eq!(lines[opened], "#if defined(Q_OS_LINUX)", "the block around it");
-    assert!(!lines[opened..at].iter().any(|l| l.starts_with("#endif") || l.starts_with("#else") || l.starts_with("#elif")), "the block still open at it");
-    assert!(lines[at] .contains("\"xcb\""), "X11 named: {}", lines[at]);
+    let lines: Vec<&str> = source.lines().map(|l| l.split("//").next().unwrap_or("").trim()).collect();
+    let opened: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| **l == "#if defined(Q_OS_LINUX)").map(|(i, _)| i).collect();
+    assert_eq!(opened.len(), 1, "one block for Linux: {opened:?}");
+    // Its end: the `#endif` that closes it, blocks opened inside it counted.
+    let start = opened[0];
+    let mut depth = 0;
+    let mut end = None;
+    for (i, l) in lines.iter().enumerate().skip(start) {
+        if l.starts_with("#if") {
+            depth += 1;
+        } else if l.starts_with("#endif") {
+            depth -= 1;
+            if depth == 0 {
+                end = Some(i);
+                break;
+            }
+        } else if depth == 1 && (l.starts_with("#else") || l.starts_with("#elif")) {
+            panic!("the Linux block has another branch at line {}: {l}", i + 1);
+        }
+    }
+    let end = end.expect("the Linux block closed");
+    let words = ["platform\"", "QT_QPA_PLATFORM", "xcb", "qputenv", "putenv", "setenv"];
+    for (i, l) in lines.iter().enumerate() {
+        if words.iter().any(|w| l.contains(w)) {
+            assert!(i > start && i < end, "line {} names a platform or sets a variable outside the Linux block: {l}", i + 1);
+        }
+    }
+    assert!(lines[start..end].iter().any(|l| l.contains("\"-platform\"") && l.contains("\"xcb\"")), "X11 named inside it");
 }
 
-/// On Windows, with no platform named, the window comes up on Qt's own (run in the `win11` guest).
+/// On Windows the window comes up on Qt's own platform when none is named, and on the one a person
+/// names (run in the `win11` guest).
 #[cfg(windows)]
 #[test]
 fn on_windows_the_window_takes_qt_s_own_platform() {
     let shell = Shell::start_with(&[], &[], &["QT_QPA_PLATFORM"]);
     assert_eq!(shell.property("oficina", "title"), "Oficina");
     assert_eq!(shell.property("oficina", "platform"), "windows");
+    drop(shell);
+    let shell = Shell::start_with(&["-platform", "offscreen"], &[], &["QT_QPA_PLATFORM"]);
+    assert_eq!(shell.property("oficina", "title"), "Oficina");
+    assert_eq!(shell.property("oficina", "platform"), "offscreen");
 }
 
 #[cfg(target_os = "linux")]
@@ -80,9 +107,22 @@ mod linux {
         }
     }
 
+    /// Whether the session names an X server.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum X {
+        /// `DISPLAY` names the fake one.
+        Named,
+        /// `DISPLAY` unset: a Wayland desktop with no X server beside it.
+        Unset,
+        /// `DISPLAY` set and empty.
+        Empty,
+    }
+
     /// The session the window starts in: what it says of itself, and how a compositor is named.
     #[derive(Clone, Copy, Debug)]
     struct Session {
+        /// Its X server.
+        x: X,
         /// `XDG_SESSION_TYPE`, unset when `None`.
         kind: Option<&'static str>,
         /// `XDG_CURRENT_DESKTOP`, unset when `None`.
@@ -95,19 +135,27 @@ mod linux {
 
     /// A KDE Wayland session, `WAYLAND_DISPLAY` naming its compositor: where the cases that name a
     /// platform run.
-    const KDE: Session = Session { kind: Some("wayland"), desktop: Some("KDE"), named: true, handed: false };
+    const KDE: Session = Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: true, handed: false };
 
     /// Every environment in which Qt 6.12 left alone tries a compositor: a Wayland session (KDE's,
     /// GNOME's) with `WAYLAND_DISPLAY` set or unset, `WAYLAND_DISPLAY` set with the session a
     /// terminal's, an X11 one or unsaid, and a socket handed over by `WAYLAND_SOCKET`.
     const SESSIONS: [Session; 7] = [
         KDE,
-        Session { kind: Some("wayland"), desktop: Some("GNOME"), named: true, handed: false },
-        Session { kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: false },
-        Session { kind: Some("tty"), desktop: Some("sway"), named: true, handed: false },
-        Session { kind: Some("x11"), desktop: None, named: true, handed: false },
-        Session { kind: None, desktop: None, named: true, handed: false },
-        Session { kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: true },
+        Session { x: X::Named, kind: Some("wayland"), desktop: Some("GNOME"), named: true, handed: false },
+        Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: false },
+        Session { x: X::Named, kind: Some("tty"), desktop: Some("sway"), named: true, handed: false },
+        Session { x: X::Named, kind: Some("x11"), desktop: None, named: true, handed: false },
+        Session { x: X::Named, kind: None, desktop: None, named: true, handed: false },
+        Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: true },
+    ];
+
+    /// Wayland desktops with no X server named: `DISPLAY` unset or empty, the compositor named by
+    /// `WAYLAND_DISPLAY` or listening as the default.
+    const NO_X: [Session; 3] = [
+        Session { x: X::Unset, ..KDE },
+        Session { x: X::Empty, ..KDE },
+        Session { x: X::Unset, kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: false },
     ];
 
     /// The fake X server and the fake Wayland compositors, listening.
@@ -149,7 +197,12 @@ mod linux {
 
         /// The session's environment, its X server and compositor these.
         fn env(&self) -> Vec<(&'static str, String)> {
-            let mut env = vec![("DISPLAY", self.display.clone()), ("XDG_RUNTIME_DIR", self.runtime.path().display().to_string())];
+            let mut env = vec![("XDG_RUNTIME_DIR", self.runtime.path().display().to_string())];
+            match self.session.x {
+                X::Named => env.push(("DISPLAY", self.display.clone())),
+                X::Empty => env.push(("DISPLAY", String::new())),
+                X::Unset => {}
+            }
             if self.session.named {
                 env.push(("WAYLAND_DISPLAY", "wl-oficina".into()));
             }
@@ -166,7 +219,7 @@ mod linux {
         }
 
         /// What this test's own environment holds that would name another display, taken away.
-        const UNSET: [&'static str; 7] = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION", "OFICINA_SPIX_PORT"];
+        const UNSET: [&'static str; 8] = ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION", "OFICINA_SPIX_PORT"];
 
         /// Every connection waiting on any of the fakes, taken: its first bytes read, then closed.
         fn take(&self, into: &mut Vec<Reached>) {
@@ -255,6 +308,18 @@ mod linux {
         );
     }
 
+    /// With no X server named, the window still takes X11: it reaches nothing, and stops on Qt's
+    /// own word that X11's plugin did not load, never having tried Wayland's.
+    fn reached_none_and_x11_failed(session: Session) {
+        let (reached, log) = reach_in(session, &[], None);
+        assert!(reached.is_empty(), "{session:?}: nothing reached, reached {reached:?}\nthe window's log:\n{log}");
+        assert!(log.contains("Could not load the Qt platform plugin \"xcb\""), "{session:?}: X11 tried\nthe window's log:\n{log}");
+        // Qt's Wayland plugin speaks only when tried (`qt.qpa.wayland`); the list of the plugins
+        // available names it either way.
+        let tried = log.lines().any(|l| l.starts_with("qt.qpa.wayland") || l.contains("platform plugin \"wayland"));
+        assert!(!tried, "{session:?}: Wayland never tried\nthe window's log:\n{log}");
+    }
+
     fn reached_wayland_alone(args: &[&str], platform: Option<&str>) {
         let (reached, log) = reach_in(KDE, args, platform);
         assert!(
@@ -268,6 +333,11 @@ mod linux {
         // Nothing named, in every session where Qt left alone would try a compositor.
         for session in SESSIONS {
             reached_x11_alone(session, &[], None);
+        }
+        // And with no X server named at all: X11 still, so the window stops; Wayland is the
+        // person's to name.
+        for session in NO_X {
+            reached_none_and_x11_failed(session);
         }
         // Nothing named either: the variable empty (Qt reads it as unset), a `-platform` with no
         // name after it (Qt reads nothing), a project folder, and other options of Qt's whose
