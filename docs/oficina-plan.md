@@ -29,10 +29,10 @@ users, the PLC programmer, the commissioning technician and the software enginee
 - **QML may hold view logic** (formatting, animation, selection), never project or plant logic.
 - **Windows 11 and Linux**, Linux through X11 compatibility first. No Windows 10 and no ARM build:
   an ARM device runs components only. Each Oficina release pins one Qt version (minor 51), Qt
-  6.12.0 today. On a Wayland desktop the window runs on Wayland by Qt's default when no platform
-  is named (the architect's first run, 2026-11-26), where every test so far ran on `offscreen` or
-  on X11 (`xcb`, this desktop's XWayland among them): whether Oficina claims Wayland or chooses
-  X11 itself is Q372.
+  6.12.0 today. On Linux Oficina chooses X11 itself unless the person names a platform (Qt's
+  `-platform` or `QT_QPA_PLATFORM`), so on a Wayland desktop it runs through XWayland, as its
+  tests ran; Wayland is claimed once the window's tests run on a headless Wayland compositor (Q372,
+  ruled 2026-12-08, "X11 itself, Wayland later").
 - **Hosts without a GPU are virtual machines only** (Hyper-V, VMware, VirtualBox, Linux guests).
   There everything except 3D works: Oficina detects software drawing before its first window, runs
   with Qt Quick's software backend, switches effects off, starts the embedded browser in software
@@ -144,6 +144,86 @@ first, the rest in point releases.
 - **The bench's surfaces:** the bench file editor; a traffic monitor with decoded fields; starting
   a bench beside the portal session that reads it. Later: the live pressure panel.
 - **Supervisão's pages** embedded as tabs.
+
+### The first delivery for testing (2026-12-08)
+The architect, 2026-12-08 (`docs/veredas-plan.md`, decisions): deliveries for testing start,
+Oficina "as the gui for testers to set up and monitor their environments", the first tests
+"commissioning activities such as automated tests and continous monitoring on a conveyor system"
+reached over "opcua and logs"; continuous monitoring is "A person watching the page" (the same
+day). Controlador and the
+target over SSH wait with it. So the delivery is the first release's surfaces in their ruled order,
+each a clause of Oficina's block proven by a test that drives the real window (two tiers):
+1. **The platform** (C-252, Q372): X11 on Linux unless the person names one; see Foundations.
+2. **Form and text** (C-253): every TOML file of a project opens as text and as a form; the tester
+   writes a project file, a binding and the host's file with it. The document keeps every
+   comment, space and quote, a form edit changing one value's characters and nothing else (the
+   spike's point 2, `toml_edit`, CR LF and a byte-order mark put back); a text that does not parse
+   is refused at its line and column. The text view serves every format at once, a test file's
+   own grammar included; the form serves a format once its schema exists (below), first
+   `veredas-project`, `veredas-binding` and `veredas-supervisao`.
+3. **Session control and health** (C-254): start the project's portal session or join the one
+   running on the host, leave it, and watch each source's state, lag and reconnects and the
+   session's counters, as a person watching a page.
+4. **Log trailing** (C-255): a log source's lines as they arrive, the matched and the unmatched.
+5. **Supervisão's pages as tabs** (C-256): the project's views opened in the window's web view as
+   top-level pages (supervisão's pages refuse a frame).
+6. **A test run and its report** (C-257): the test's gated writes and the session's replies listed
+   and confirmed by their fingerprint (Q314, Q320, Q321), the run followed step by step, its record
+   shown and drawn as PDF (Q312), signed by a typed name.
+Grep over logs at rest, the store's explorer and the rest of the first release follow in point
+releases. The target over SSH waits with controlador: the first plant is read by portal over OPC UA
+and from log files it reaches (a local path or a share), so SSH serves no tester yet; it comes back
+if a tester's logs sit on a machine portal reaches by no share.
+
+**How Oficina meets the others.** Oficina runs no session in its own process: it starts or joins
+the host's portal instance (Q31 entry 22: the first of Oficina and supervisão starts it, the other
+joins, it stops when the last leaves, so it lives in a process of its own) and talks to it over
+portal's HTTP interface; it starts supervisão's host and comissionador's runs as their executables
+and reads what they print and write. Its graph stays core's and a portal client's, never the
+engine's, so a build of Oficina compiles no database (L5: its `MAP` row, core and portal, is a
+contract change carried with its first edge to portal).
+
+**What each surface needs, asked through the orchestrator** (2026-12-08; nothing of it built):
+- **Core and the formats' owners, for the form** (entry 30's "(a) Forms from core's types": "the
+  form schema is generated from core's Rust types, one source for reader and form"). Today every
+  reader is a private serde struct and nothing describes a format's fields. Asked: a description
+  of a format in core (each field's key, kind, whether required, its default, its text), produced
+  from the reader's own types by each format's owner (portal for `veredas-project`, supervisão for
+  `veredas-binding` and `veredas-supervisao`, maquinar for `veredas-bench` when the bench is in
+  use), and kept in the repository as a file per format and version that the owner's test
+  regenerates and compares, so Oficina reads it without linking the reader's crate.
+- **Portal, for session control and health, log trailing and the runs to come:**
+  - the shared instance: started by the executable for a project file, found by another process
+    on the same host (an instance file naming its address, its token and its process), joined and
+    left by a hold that ends when the holder goes, stopping when the last hold ends;
+  - a token on every request and the `Host` and `Origin` checks (entry 33), the token read from
+    the instance file;
+  - per source: its reconnects counted and its lag as a figure, beside today's state, count and
+    last arrival (`/api/session`); typed in portal's client, not only in the raw JSON;
+  - a log source's lines served, unmatched ones included (today a line no rule matches is counted
+    and dropped): the last lines kept and the new ones as events;
+  - portal's client (C-095) in a build without the session, the store and the engine, so Oficina
+    links it (a client feature), with the new calls in it.
+- **Supervisão, for its tabs:** starting its host for a project and reading its address in a form
+  made for a program (today the line "serving on http://…" on standard output); each view's
+  address (`/api/sessions` and the view's `#` name, already served); and, once portal's shared
+  instance exists, its host joining it rather than starting its own sessions.
+- **Comissionador, for the run:** its executable giving a screen what the library holds in
+  process: the list of a test's gated writes and the session's replies with their fingerprint for
+  a test and a project; a run started with that fingerprint confirmed, its events (step started
+  and ended, criterion, write, end) printed as one JSON object a line and the record's folder at
+  its end; and `note` and `sign` on a record. Oficina reads the record (`veredas-report`) itself
+  and draws its PDF.
+- **For the architect, through the orchestrator:** a run that joins the shared instance must arm
+  its write switch at its start (Q314) from a process other than the session's, where portal's
+  rule says the switch is "set in process, never over the wire" (`docs/project-schema.md`). Until
+  that is ruled a run starts a session of its own, as the ruling of 2026-12-08 accepts ("until it
+  is built a test run and supervisão's host each start a session of their own on the same plant").
+
+**Taken meanwhile, each to be replaced by the shared instance:** session control starts the
+portal executable for the project itself (`[server]` bound to the loopback, port 0) and reads its
+`/api/session`; when supervisão's host already runs the project, Oficina reads that session through
+the host's own portal routes (`/s/<name>/portal/…`) rather than start a second one.
 
 ### Surfaces that arrive with their components
 - **Aranha**, which keeps no interface of its own (Q280, ruled 2026-11-25): the device table, the
@@ -590,8 +670,12 @@ kept, rust-analyzer is held to running nothing of the folder, and the embedded b
   Oficina written above where each applies (22, 23, 24, 28 to 35, 37, 40, 42 to 46, and the minors
   47 to 52 and 54). Left: minor 53, bookkeeping (what waits on undecided work, marked so: the HMI
   creator waits for the panel HMI's plan).
-- **Q371**, Oficina's: how far back it speaks to an older controller (Q235's floor).
-- **Q372**, Oficina's: on a Wayland desktop, Wayland claimed or X11 chosen by Oficina itself.
+- **Q371**, Oficina's: how far back it speaks to an older controller (Q235's floor); it waits
+  with controlador, paused.
+- **The first delivery's asks** ("The first delivery for testing", above): the form's schema from
+  the formats' owners, portal's shared instance with its token, health figures, lines and client
+  build, supervisão's host for a program, comissionador's executable for a screen, and the
+  architect's word on a run arming a shared session's switch.
 - **Q36, Q37 and Q43**: ruled but for what waits on the security study (Q43, 2026-11-26): a
   signature over a download's manifest, a keyed check on each altering request, and the end date
   of certificates issued after 2038. **Q45**'s remaining readings (its points on Windows, G2, C5
