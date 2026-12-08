@@ -189,6 +189,24 @@ fn within(mut child: std::process::Child, secs: u64) -> std::process::Output {
     child.wait_with_output().unwrap()
 }
 
+/// Waits until `what` holds, or fails with `label` after 60 s of the child `pid`'s own time: as
+/// [`within`], its time inside the whole machine's `sync()` is not counted (the install syncs twice
+/// before the services' restart; under a flood of other writes each sync took 70 to 120 s,
+/// 2026-12-09).
+fn wait_for(pid: u32, what: &dyn Fn() -> bool, label: &str) {
+    let mut counted = std::time::Duration::ZERO;
+    let mut last = std::time::Instant::now();
+    while !what() {
+        let now = std::time::Instant::now();
+        if !in_sync(pid) {
+            counted += now - last;
+        }
+        last = now;
+        assert!(counted < std::time::Duration::from_secs(60), "{label}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Whether the process `pid`, a child of this one, is inside `sync()`, as `/proc/<pid>/syscall`
 /// names the call it is in (x86-64's `sync` is 162, aarch64's 81).
 fn in_sync(pid: u32) -> bool {
@@ -1239,13 +1257,6 @@ fn round_six_leftovers_of_its_own_shapes_alone_and_an_interruption_a_refusal_or_
     let tools = tempfile::tempdir().unwrap();
     let slow = slow_rename(tools.path());
     let w = tempfile::tempdir().unwrap();
-    let wait_for = |what: &dyn Fn() -> bool, label: &str| {
-        let start = std::time::Instant::now();
-        while !what() {
-            assert!(start.elapsed() < std::time::Duration::from_secs(60), "{label}");
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    };
     let signal = |child: &std::process::Child, sig: &str| assert!(Command::new("kill").arg(format!("-{sig}")).arg(child.id().to_string()).status().unwrap().success());
     // What an earlier run left is removed in its own shapes alone: a staging folder as mkdtemp
     // names it, a scratch link ending in a process number. A dot folder of another name, a folder
@@ -1293,7 +1304,7 @@ fn round_six_leftovers_of_its_own_shapes_alone_and_an_interruption_a_refusal_or_
         writer.write_all(&bytes[..bytes.len() / 2]).unwrap();
         writer.flush().unwrap();
         let opt = m.path("opt/veredas");
-        wait_for(&|| std::fs::read_dir(&opt).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".atualizar-")), "the run did not start reading");
+        wait_for(child.id(), &|| std::fs::read_dir(&opt).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".atualizar-")), "the run did not start reading");
         signal(&child, sig);
         // The bundle's end closed at once: a run that missed its signal ends on the cut bundle and
         // says so, rather than waiting on the FIFO.
@@ -1319,7 +1330,7 @@ fn round_six_leftovers_of_its_own_shapes_alone_and_an_interruption_a_refusal_or_
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    wait_for(&|| mark.exists(), "the install did not start");
+    wait_for(child.id(), &|| mark.exists(), "the install did not start");
     signal(&child, "TERM");
     let out = within(child, 60);
     let back = format!("sudo ln -sfn veredas-1.0.0-{TARGET} /opt/veredas/current && sudo systemctl restart veredas-bancada.service veredas-supervisao.service");
@@ -1340,7 +1351,7 @@ fn round_six_leftovers_of_its_own_shapes_alone_and_an_interruption_a_refusal_or_
     let w = tempfile::tempdir().unwrap();
     let b = bundle_of(w.path(), "1.1.0", TARGET, &["veredas-portal"], |_| {});
     let child = m.command(&[&b], &[("VEREDAS_SETTLE", "3")]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    wait_for(&|| m.calls().contains("restart"), "the services were not restarted");
+    wait_for(child.id(), &|| m.calls().contains("restart"), "the services were not restarted");
     signal(&child, "INT");
     let out = within(child, 30);
     assert_eq!(
@@ -1370,13 +1381,6 @@ fn round_six_leftovers_of_its_own_shapes_alone_and_an_interruption_a_refusal_or_
 #[test]
 fn round_seven_a_shutdowns_two_signals_and_an_interruption_inside_the_archives_reading() {
     use std::io::{BufRead, Write};
-    let wait_for = |what: &dyn Fn() -> bool, label: &str| {
-        let start = std::time::Instant::now();
-        while !what() {
-            assert!(start.elapsed() < std::time::Duration::from_secs(60), "{label}");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    };
     // A shutdown's SIGTERM and SIGHUP, back to back, as systemd stops a login session.
     let both = |child: &std::process::Child| {
         let p = child.id();
@@ -1395,7 +1399,7 @@ fn round_seven_a_shutdowns_two_signals_and_an_interruption_inside_the_archives_r
     writer.write_all(&bytes[..bytes.len() / 2]).unwrap();
     writer.flush().unwrap();
     let opt = m.path("opt/veredas");
-    wait_for(&|| std::fs::read_dir(&opt).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".atualizar-")), "the run did not start reading");
+    wait_for(child.id(), &|| std::fs::read_dir(&opt).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".atualizar-")), "the run did not start reading");
     both(&child);
     drop(writer);
     let out = within(child, 30);
@@ -1412,7 +1416,7 @@ fn round_seven_a_shutdowns_two_signals_and_an_interruption_inside_the_archives_r
     let w = tempfile::tempdir().unwrap();
     let b = bundle_of(w.path(), "1.1.0", TARGET, &["veredas-portal"], |_| {});
     let child = m.command(&[&b], &[("VEREDAS_SETTLE", "3")]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    wait_for(&|| m.calls().contains("restart"), "the services were not restarted");
+    wait_for(child.id(), &|| m.calls().contains("restart"), "the services were not restarted");
     both(&child);
     let out = within(child, 30);
     let back = format!("sudo ln -sfn veredas-1.0.0-{TARGET} /opt/veredas/current && sudo systemctl restart veredas-bancada.service veredas-supervisao.service");
@@ -1461,13 +1465,6 @@ fn round_seven_a_shutdowns_two_signals_and_an_interruption_inside_the_archives_r
 fn round_eight_an_interruption_inside_a_refusals_cleanup_or_the_leftovers_and_a_current_ending_in_a_slash() {
     let tools = tempfile::tempdir().unwrap();
     let slow = slow_rename(tools.path());
-    let wait_for = |what: &dyn Fn() -> bool, label: &str| {
-        let start = std::time::Instant::now();
-        while !what() {
-            assert!(start.elapsed() < std::time::Duration::from_secs(60), "{label}");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    };
     let signal = |child: &std::process::Child, sig: &str| assert!(Command::new("kill").arg(format!("-{sig}")).arg(child.id().to_string()).status().unwrap().success());
     let back = format!("sudo ln -sfn veredas-1.0.0-{TARGET} /opt/veredas/current && sudo systemctl restart veredas-bancada.service veredas-supervisao.service");
     // Interrupted while a refusal removes its staging folder: held, the refusal said whole, the
@@ -1483,7 +1480,7 @@ fn round_eight_an_interruption_inside_a_refusals_cleanup_or_the_leftovers_and_a_
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    wait_for(&|| mark.exists(), "the staging folder's removal did not start");
+    wait_for(child.id(), &|| mark.exists(), "the staging folder's removal did not start");
     signal(&child, "INT");
     let out = within(child, 60);
     assert_eq!(
@@ -1506,7 +1503,7 @@ fn round_eight_an_interruption_inside_a_refusals_cleanup_or_the_leftovers_and_a_
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    wait_for(&|| mark.exists(), "the leftovers' removal did not start");
+    wait_for(child.id(), &|| mark.exists(), "the leftovers' removal did not start");
     signal(&child, "TERM");
     let out = within(child, 60);
     assert_eq!(
@@ -1530,7 +1527,7 @@ fn round_eight_an_interruption_inside_a_refusals_cleanup_or_the_leftovers_and_a_
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    wait_for(&|| mark.exists(), "the install did not start");
+    wait_for(child.id(), &|| mark.exists(), "the install did not start");
     signal(&child, "TERM");
     let out = within(child, 60);
     assert_eq!(
