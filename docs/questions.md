@@ -4388,6 +4388,13 @@ only the places it is sent; what a parcel does between two samples is unknown.
 
 Taken meanwhile: (a), the slide as it is, the most reversible; nothing is built until the answer.
 
+**Decided** 2026-12-08, by the architect: asked "A marker slides to each new sample's place in 0.2
+s, so a series sampled once a second stands for 0.8 s and then jerks. How long does a marker slide
+between two samples? Taken meanwhile: the short slide as it is.", "Over the gap, at most 1 s
+(Recommended)", (b): the marker moves steadily from one measured place to the next and reaches it as
+the next one comes, at most one gap (1 s) behind the plant's last measured place; against the short
+slide as it is and against carrying on past the last sample.
+
 ---
 
 ## Q48 - Which browsers does supervisão's page claim?
@@ -4438,3 +4445,10 @@ run's folder, and keeps a replay of any window (not only a kept run's) to the li
 
 **Reversible?** Yes: the replayed write's outcome is one branch of the engine's gated write
 (`run.rs`, the replay's `not sent: replay`).
+
+**Decided** 2026-12-08, by the architect: asked "A replayed write is not sent and its step passes
+(you ruled that). So a live run that failed because the plant refused a write replays its own window
+to a pass. Should a replayed write take the answer its live run had? Taken meanwhile: no, the claim
+narrowed.", "The live answer, from portal (Recommended)", (b): once portal's table of writes is
+built (Q318 (a)), a replayed write's step takes the outcome the live write had, read from that table
+by its target and its moment; until then (a), the claim narrowed.
