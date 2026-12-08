@@ -10,15 +10,15 @@
     "layout"
   ],
   "exitCode": 0,
-  "outputSha": "d9ff24d6cd23bbf9e64168a09f0f1f7faf553401add1c16ea00a59b786ae658d",
-  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 37.96s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.92s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/bbf23a0fcecac830/out/layout-bbf23a0fcecac830)",
-  "ranAt": "2026-11-27T08:03:38.848Z",
-  "headCommit": "977215b6dbcdd5189993cb1b050db02b45f94794",
+  "outputSha": "8e532405fb22c1dc3373b13c11dcebfd14b1b8a49c0854f8907ea4a7e939734c",
+  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.86s\n\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/7dd425d8fb749dcb/out/layout-7dd425d8fb749dcb)",
+  "ranAt": "2026-12-08T22:06:34.673Z",
+  "headCommit": "b402ee379eb4176e713c6e350bcf1a5ef4b8b95a",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/layout.rs",
       "file": "crates/veredas-supervisao/tests/layout.rs",
-      "fileSha": "257ccae7c130218ed4352b9e59fa9421b80e45a72af5ddb31f5886bb0e7f84ba"
+      "fileSha": "92e22d7ea9d0d88501498a84c007efbbd47ec8e90e378403d1d089832d7294a8"
     }
   ]
 }
