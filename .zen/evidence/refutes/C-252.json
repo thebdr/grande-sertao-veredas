@@ -1,0 +1,13 @@
+{
+  "clause": "C-252",
+  "verdict": "refuted",
+  "ranAt": "2026-12-08T22:56:54.970Z",
+  "headCommit": "276a59d3fee9eaffc8b8e06f0044bd06a93c9478",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/platform.rs",
+      "file": "crates/veredas-oficina/tests/platform.rs",
+      "symbolSha": "1cb066d90c5ea05b4083215efd9d4b65efc295541f4fce4c5eb409b3c6ad6b11"
+    }
+  ]
+}

@@ -13,15 +13,15 @@
     "binary(platform)"
   ],
   "exitCode": 0,
-  "outputSha": "5af6e600a6d2d7b1ab58c0226ad53ecc0578ea17d34836d5b46820f5cf84f58d",
-  "outputTail": "   Compiling veredas-oficina v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/oficina-98b1d6/crates/veredas-oficina)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.36s\n────────────\n Nextest run ID 2c454333-8068-4669-ba36-974940598342 with nextest profile: default\n    Starting 3 tests across 1 binary (5 binaries skipped)\n        PASS [   3.127s] (1/3) veredas-oficina::platform a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [   5.266s] (2/3) veredas-oficina::platform with_no_platform_named_the_window_takes_x11_on_a_wayland_session\n        PASS [   8.565s] (3/3) veredas-oficina::platform a_platform_the_person_names_is_kept\n────────────\n     Summary [   8.566s] 3 tests run: 3 passed, 0 skipped",
-  "ranAt": "2026-12-08T22:27:41.602Z",
-  "headCommit": "b6231560c752fd6cfeeb1808fd7b9ee7d237dfb6",
+  "outputSha": "2be31a295134a2ba00a4d2071a85b1fce7c500e9b1c6391f852925c04e88c879",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n   Compiling veredas-oficina v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/oficina-98b1d6/crates/veredas-oficina)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.27s\n────────────\n Nextest run ID f93fb8d2-ebba-451a-8531-406c2791d2df with nextest profile: default\n    Starting 4 tests across 1 binary (5 binaries skipped)\n        PASS [   0.018s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   3.127s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  14.417s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  21.203s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  21.204s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-08T22:57:23.877Z",
+  "headCommit": "276a59d3fee9eaffc8b8e06f0044bd06a93c9478",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/platform.rs",
       "file": "crates/veredas-oficina/tests/platform.rs",
-      "fileSha": "9acc52ef1fbdb42c605d5ee8c682a0ba03e24c9095a66ee26cae1f9ca82aa8b1"
+      "fileSha": "1cb066d90c5ea05b4083215efd9d4b65efc295541f4fce4c5eb409b3c6ad6b11"
     }
   ]
 }
