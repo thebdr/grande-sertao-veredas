@@ -246,8 +246,9 @@ pub enum ServerError {
     /// OPC UA's, and every read would come back `BadNodeIdUnknown`.
     #[error("the data namespace {0} is OPC UA's own; give it a URI of its own")]
     NamespaceIsOpcUa(String),
-    /// A host the server cannot advertise in a URL a client reads: an IPv6 literal would be
-    /// written into `opc.tcp://<host>:<port>/` unbracketed, which no client parses.
+    /// A host the server cannot advertise in a URL a client reads: one holding a colon (an IPv6
+    /// address in any spelling, or a port written into the host) would be written into
+    /// `opc.tcp://<host>:<port>/` as it is, which no client parses.
     #[error("host `{host}`: {reason}")]
     Host { host: String, reason: String },
     /// A user the stack cannot take, refused before the bind rather than by the stack after it.
@@ -506,8 +507,8 @@ fn check(spec: &ServerSpec) -> Result<(), ServerError> {
     if spec.bind.contains(':') {
         return Err(ServerError::Host {
             host: spec.bind.clone(),
-            reason: "an IPv6 address, which the endpoint's URL cannot carry; give an IPv4 \
-                     address or a name"
+            reason: "a colon, as an IPv6 address has (or a port written into the host), which \
+                     the endpoint's URL cannot carry; give an IPv4 address or a name"
                 .to_string(),
         });
     }

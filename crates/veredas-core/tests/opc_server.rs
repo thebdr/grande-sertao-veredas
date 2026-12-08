@@ -180,6 +180,78 @@ fn start_then_hold(spec: &ServerSpec, addr: &str) -> (Server, socket2::Socket) {
     panic!("no port free at both hosts in twenty tries");
 }
 
+/// A port held at `addr` first, by a socket bound without SO_REUSEADDR at a port the system
+/// chooses there and never listening, then a server started from `spec` on that same port at its
+/// own host (tried again on a port its host has taken). For a server at another loopback address
+/// than 127.0.0.1: its own explicit bind there takes no port a test holds at 127.0.0.1, and a demo
+/// plant's relay, which binds 127.0.0.2 at the port its plant holds at 127.0.0.1, never finds its
+/// port taken by this server, since the held port is none a plant holds.
+fn hold_then_start(mut spec: ServerSpec, addr: &str) -> (Server, socket2::Socket) {
+    for _ in 0..20 {
+        let held =
+            socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        let at: std::net::SocketAddr = format!("{addr}:0").parse().unwrap();
+        held.bind(&at.into()).unwrap();
+        spec.port = held.local_addr().unwrap().as_socket().unwrap().port();
+        match Server::start(&spec) {
+            Ok(server) => return (server, held),
+            Err(ServerError::Bind { source, .. })
+                if source.kind() == std::io::ErrorKind::AddrInUse =>
+            {
+                continue;
+            }
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+    panic!("no port free at both hosts in twenty tries");
+}
+
+/// A server advertised as `opc.tcp://<host>:<port>/` at every URL it advertises, a value read
+/// there by a client, and, when `refused_at` names one, nothing found at that address's port.
+fn served_there(server: &Server, host: &str, refused_at: Option<&str>) {
+    let there = format!("opc.tcp://{host}:{}/", server.port);
+    assert_eq!(server.endpoint_url, there);
+    let urls = advertised(server);
+    assert!(!urls.is_empty());
+    assert!(urls.iter().all(|u| *u == there), "{urls:?}");
+    let read = block(async {
+        let mut client = raw_client();
+        let (session, handle) = raw_session(&mut client, server).await;
+        let read = session
+            .read(
+                &[value_of(server.node_id("count"))],
+                opcua_types::TimestampsToReturn::Neither,
+                0.0,
+            )
+            .await
+            .unwrap();
+        let _ = session.disconnect().await;
+        handle.abort();
+        read
+    });
+    assert_eq!(read[0].value, Some(Variant::Int32(3)), "read at {there}");
+    if let Some(addr) = refused_at {
+        let elsewhere = std::net::TcpStream::connect_timeout(
+            &format!("{addr}:{}", server.port).parse().unwrap(),
+            Duration::from_secs(10),
+        );
+        assert_eq!(
+            elsewhere.map(|_| ()).map_err(|e| e.kind()),
+            Err(std::io::ErrorKind::ConnectionRefused),
+            "{addr} at the port of {there}"
+        );
+    }
+}
+
+/// Where a name resolves, the system's own resolver asked.
+fn resolves(name: &str) -> Vec<std::net::IpAddr> {
+    use std::net::ToSocketAddrs;
+    (name, 0)
+        .to_socket_addrs()
+        .map(|a| a.map(|a| a.ip()).collect())
+        .unwrap_or_default()
+}
+
 /// Every URL a server advertises, through GetEndpoints and FindServers at its endpoint: each
 /// endpoint's URL and discovery URLs, and each found application's discovery URLs.
 fn advertised(server: &Server) -> Vec<String> {
@@ -1179,14 +1251,17 @@ fn a_spec_that_cannot_be_served_is_refused_by_name_before_anything_binds() {
         "::",
         "fe80::1",
         "::ffff:127.0.0.1",
+        "::1%1",
+        "[::1]",
+        "localhost:4840",
     ] {
         let mut s = spec();
         s.bind = host.into();
         assert_eq!(
             refused(&s),
             format!(
-                "host `{host}`: an IPv6 address, which the endpoint's URL cannot carry; give an \
-                 IPv4 address or a name"
+                "host `{host}`: a colon, as an IPv6 address has (or a port written into the \
+                 host), which the endpoint's URL cannot carry; give an IPv4 address or a name"
             )
         );
     }
@@ -1352,79 +1427,50 @@ fn it_advertises_the_port_it_bound_and_a_stop_frees_the_port_and_drops_its_clien
         ConnState::Retrying { .. }
     ));
     w.handle.join().unwrap();
-    // Bound on the host it is given: a spec naming 127.0.0.2 advertises it, every URL its
-    // GetEndpoints and FindServers carry naming it, a client reads a value there, and 127.0.0.1
-    // at that port (held there, never listening) finds nothing.
+    // Bound on the host it is given, an address or a name, advertised by it at every URL its
+    // GetEndpoints and FindServers carry and read there by a client, and the other loopback
+    // address at that port (held there, never listening) finds nothing: 127.0.0.2; `localhost`,
+    // bound where it resolves (127.0.0.1 here, ::1 first on Windows); `127.2`, a name to Rust's
+    // address parser that the system's resolver reads as 127.0.0.2 (where it does); and
+    // `ip6-localhost`, a name for ::1 (where the hosts file has it).
     let mut s = spec();
     s.bind = "127.0.0.2".into();
-    let (server, _held) = start_then_hold(&s, "127.0.0.1");
-    let there = format!("opc.tcp://127.0.0.2:{}/", server.port);
-    assert_eq!(server.endpoint_url, there);
-    let urls = advertised(&server);
-    assert!(!urls.is_empty());
-    assert!(urls.iter().all(|u| *u == there), "{urls:?}");
-    let read = block(async {
-        let mut client = raw_client();
-        let (session, handle) = raw_session(&mut client, &server).await;
-        let read = session
-            .read(
-                &[value_of(server.node_id("count"))],
-                opcua_types::TimestampsToReturn::Neither,
-                0.0,
-            )
-            .await
-            .unwrap();
-        let _ = session.disconnect().await;
-        handle.abort();
-        read
-    });
-    assert_eq!(read[0].value, Some(Variant::Int32(3)));
-    let elsewhere = std::net::TcpStream::connect_timeout(
-        &format!("127.0.0.1:{}", server.port).parse().unwrap(),
-        Duration::from_secs(10),
-    );
-    assert_eq!(
-        elsewhere.map(|_| ()).map_err(|e| e.kind()),
-        Err(std::io::ErrorKind::ConnectionRefused)
-    );
+    let (server, _held) = hold_then_start(s, "127.0.0.1");
+    served_there(&server, "127.0.0.2", Some("127.0.0.1"));
     drop(server);
-
-    // A name as the host, `localhost`: bound where it resolves (127.0.0.1 here, ::1 first on
-    // Windows), advertised by its name at every URL, read there by a client, and 127.0.0.2 at
-    // that port (held there, never listening) finds nothing.
     let mut s = spec();
     s.bind = "localhost".into();
     let (server, _held) = start_then_hold(&s, "127.0.0.2");
-    let there = format!("opc.tcp://localhost:{}/", server.port);
-    assert_eq!(server.endpoint_url, there);
-    let urls = advertised(&server);
-    assert!(!urls.is_empty());
-    assert!(urls.iter().all(|u| *u == there), "{urls:?}");
-    let read = block(async {
-        let mut client = raw_client();
-        let (session, handle) = raw_session(&mut client, &server).await;
-        let read = session
-            .read(
-                &[value_of(server.node_id("count"))],
-                opcua_types::TimestampsToReturn::Neither,
-                0.0,
-            )
-            .await
-            .unwrap();
-        let _ = session.disconnect().await;
-        handle.abort();
-        read
-    });
-    assert_eq!(read[0].value, Some(Variant::Int32(3)));
-    let elsewhere = std::net::TcpStream::connect_timeout(
-        &format!("127.0.0.2:{}", server.port).parse().unwrap(),
-        Duration::from_secs(10),
-    );
-    assert_eq!(
-        elsewhere.map(|_| ()).map_err(|e| e.kind()),
-        Err(std::io::ErrorKind::ConnectionRefused)
-    );
+    served_there(&server, "localhost", Some("127.0.0.2"));
     drop(server);
+    let two = std::net::IpAddr::from([127, 0, 0, 2]);
+    if resolves("127.2").first() == Some(&two) {
+        assert!("127.2".parse::<std::net::Ipv4Addr>().is_err());
+        let mut s = spec();
+        s.bind = "127.2".into();
+        let (server, _held) = hold_then_start(s, "127.0.0.1");
+        served_there(&server, "127.2", Some("127.0.0.1"));
+        drop(server);
+    } else {
+        eprintln!(
+            "`127.2` resolves to {:?} here: not served",
+            resolves("127.2")
+        );
+    }
+    if resolves("ip6-localhost").first()
+        == Some(&std::net::IpAddr::from(std::net::Ipv6Addr::LOCALHOST))
+    {
+        let mut s = spec();
+        s.bind = "ip6-localhost".into();
+        let server = Server::start(&s).unwrap();
+        served_there(&server, "ip6-localhost", None);
+        drop(server);
+    } else {
+        eprintln!(
+            "`ip6-localhost` resolves to {:?} here: not served",
+            resolves("ip6-localhost")
+        );
+    }
 
     // A drop is the same teardown: an accepted and answered connection at its end of file at
     // once, a task on the server's runtime ended, the port free.

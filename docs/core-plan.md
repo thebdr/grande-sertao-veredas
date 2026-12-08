@@ -301,8 +301,8 @@ taken whole (`maquinar-answers-2026-11-22.md` on the shared notes folder). Into 
   read would come back `BadNodeIdUnknown`; so is OPC UA's own namespace, index 0, for the same
   reason. The folder is a FolderType. Anonymous access is always accepted, plus optionally one
   user by name and password, the password hidden in `Debug`; an empty name and `ANONYMOUS`, which
-  the stack refuses after the bind, are refused before it; so is an IPv6 literal as the host,
-  which the endpoint's URL cannot carry unbracketed. `max_sessions` and
+  the stack refuses after the bind, are refused before it; so is a host with a colon (an IPv6
+  address in any spelling, or a port written into it), which the endpoint's URL cannot carry. `max_sessions` and
   `max_nodes_per_read` are optional knobs.
 - **A variable:** a string id, a browse name, a type (int as Int32, float as Double, bool, text),
   an access (read, write-only, read-write) and an initial value; `parse_value`, `render_value`, and
@@ -336,7 +336,9 @@ Recorded as the port meets them.
   another socket listens on at 127.0.0.1; and a bind with SO_REUSEADDR at an explicit port shares
   it with another test's hold made with SO_REUSEADDR at the same address (portal's `HeldPort`). A
   test that a host finds nothing at a port starts its server at port 0, then holds that port at
-  the other address, bound without reuse and never listening (C-074's `start_then_hold`).
+  the other address, bound without reuse and never listening (C-074's `start_then_hold`); a
+  server away from 127.0.0.1 is started the other way round, its port held at 127.0.0.1 first
+  (`hold_then_start`), so it never takes a port a demo plant holds for its relay.
 - **A server's read limit refuses a poll whole.** With `max_nodes_per_read` below a worker's tag
   count, every poll fails and the worker drops its session; a test of the limit polls within it.
 
