@@ -5,6 +5,13 @@ wins on intent; `.zen/contract.md` (P-005, then the `C-xxx` clauses it becomes) 
 This file says what aranha does, what it takes from Veredas 1 and what it leaves there, in which
 order it lands, and the traps already known. Written 2026-11-22, before any code (law L6).
 
+## Paused 2026-12-08
+
+- Paused by the architect until said otherwise (`docs/veredas-plan.md`, b531fa33). Last rounds answered and recorded: C-134 to C-140 their first, C-141 r4, C-142 r4, C-143 r3, C-144 r3, C-145 r6, C-146 r2, C-147 r4, C-148 r5; C-149's fifth recorded refuted (a0a9ad14), its answer not committed.
+- That answer (the sticky check as the kernel decides it for a namespace's root, both places looked at again as it writes, the critic's cases in `tests/executable.rs`, C-149's words, a trap) is `~/.cache/veredas/aranha/mutants/c149r5-answer/answer.patch`, applied uncommitted in the worktree `aranha-fe97f2`; its executable test passed; its evidence is unwritten.
+- Its mutant replay (`run.py` beside the patch, resumed by `results.jsonl`) stopped with the machine after 3 of 13 (M01, M17, M22 killed); M27 to A9 not run.
+- On resuming: apply the patch if the worktree lost it, `python3 run.py` to finish the replay, C-149's evidence, clippy and the Windows check, the reachable suite, commit, push, C-149's run recorded; then the rotation's next critic.
+
 ## The role nobody covers
 **Aranha tells who is on an industrial Ethernet segment, how each device names itself and who is
 cabled to whom, from what the wire says, with the evidence behind every value, and what changed
