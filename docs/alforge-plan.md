@@ -359,6 +359,61 @@ Neither needs Rust, Node, git or a network beyond the machine.
   as a host, where it switches to software drawing), then each component as it reaches a release.
 - **A user**, `veredas` (Q438), the only account that logs in; no SSH server.
 
+### The conveyor plant (the first tests, 2026-12-08)
+The architect, 2026-12-08: the first tests are "commissioning activities such as automated tests
+and continous monitoring on a conveyor system", its controller reached over "opcua and logs". The
+loop above is a sorter drawn for supervisão; a tester recognises a conveyor system: lines of
+conveyors, a merge, a diverge, sensors, a log of what passed. The tester machine gets one,
+`planta/conveyor/`, beside the loop, with a first test of comissionador's a tester can run.
+Invented, named for its shape, as the loop is.
+
+**Its shape.** Two infeed lines, A (A1 to A3) and B (B1 to B3), merge onto a trunk, T (T1 to T3), at
+whose head the merge is and on whose middle conveyor a scanner reads each parcel; at the trunk's
+end a divert sends parcels straight on to lane N (N1, N2) or aside to lane S (S1, S2), each lane
+ending in a chute. Thirteen conveyors, seven light barriers, one divert. Parcels are fed at the head
+of A and B, each with its own id (`A0001`, `B0001`), and leave at the chutes.
+
+**Its controller, over OPC UA** (a bench `[[opc]]` part, `transporte`, port 4856; the loop's `plc`
+keeps 4855). The contract the bench plays, portal reads, supervisão draws and the test drives:
+- each conveyor `<c>` (`a1` to `s2`): `<c>_run` (bool, read-write, the drive commanded),
+  `<c>_running` (bool), `<c>_speed` (float, metres a second);
+- each barrier, 1 while a parcel blocks it: `pe_a` and `pe_b` (the ends of A and B, before the
+  merge), `pe_m` (after the merge, on T1), `pe_scan` (the scanner's gate, on T2), `pe_d` (before the
+  divert, on T3), `pe_n` and `pe_s` (the lanes' ends);
+- the divert: `divert_s` (bool, read-write): parcels reaching it go aside to S while 1, straight on
+  to N while 0;
+- the feed: `feed_a`, `feed_b` (bool, read-write): parcels fed at the head of A or B while 1 and its
+  first conveyor runs;
+- the commands: `cmd` (int, read-write): 1 sets every `<c>_run`, 0 clears them (the bench's
+  reactions); `state` (int): 1 once started, 0 once stopped.
+
+**Its logs** (the bench's `logs/`): `scanner`, a line per parcel through the scanner's gate,
+`{ts} SCAN id=A0007 origin=A`; `outfeed`, a line per parcel reaching a chute, `{ts} OUT id=A0007
+lane=S`.
+
+**Its files** (`tools/alforge/planta/conveyor/`, assembled by the release member): the bench's part
+and its scene (`conveyor.cena.toml`); portal's project (every tag above polled, the writes listed
+and shipped disarmed as the loop's are, the two logs captured by rule, the throughput per lane a
+table); supervisão's binding and layout, drawn from the scene's coordinates; comissionador's first
+test, `tests/`.
+
+**Its first test** (comissionador's to write, `docs/test-schema.md`): start the lines (`cmd` 1),
+feed A, wait until every conveyor runs, send the divert to S, and pass once 20 `OUT … lane=S`
+lines are read within two minutes; stop the lines either way. A run's gated writes are the person's
+to confirm (Q314).
+
+**In the machine**: supervisão serves the conveyor as a second session beside the loop; Oficina, when
+it ships, opens the conveyor's project; the guide's first page says how to begin (open the page,
+start the plant, run the first test). C-292's proof plays the loop until it plays the conveyor.
+
+**Who does what.** What the bench lacks today, asked of maquinar through the orchestrator: its
+models (`reflexo`: conveyor, sensor, actuator) on the tags of an `[[opc]]` part, not only Modbus
+and EtherNet/IP points; a scene's parcels fed and taken (a source at a belt's head while a feed point
+is 1, each parcel with an id; a sink at a chute); a log written by a sensor, a line per parcel
+entering it, the parcel's id among its values (an emitter draws its lines on an interval today). The
+test is comissionador's. The release member assembles the files, the machine's provisioning, the
+guide's page and the conveyor's proof.
+
 ### How the image is built (the recipe, `alforge maquina <release>`)
 Everything below runs as the user, without sudo, without VMware, packer or docker (what this
 machine was found able to do is the next section). The recipe's choices that are the architect's

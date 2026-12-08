@@ -3591,6 +3591,37 @@ release, downloaded once into the cache.
 
 ---
 
+## Q451 - Who moves the versions of the paused components before a release?
+
+**Raised** 2026-12-08, by the release member, from the ruling of 2026-12-08 (the first deliveries
+for testing; controlador with ORCL, ábaco and aranha paused).
+
+A release lists every component of the workspace at the version its manifest states (C-290: a
+component left out is refused), and a version pinned by an earlier release must name the same
+build inputs, or move. A draft `2.0.0-alpha.2` at main (b531fa33) checks, but nine components
+`2.0.0-alpha.1` pins have moved since its commit and still hold `2.0.0-alpha.1`: core, portal,
+supervisão, comissionador and the bench, which are in focus, and controlador, orcl-runtime,
+orcl-std and aranha, which are paused (their inputs moved with the lock, the workspace's
+dependencies and its profile; orcl-std by its folder too). A component's version is its member's to
+move (CLAUDE.md), and the paused members' sessions are stopped.
+
+Options:
+- (a) The release member moves each paused component's version (one line of its manifest, one
+  commit each, its plan's version line with it) when a cut needs it; nothing else of theirs.
+- (b) The orchestrator starts each paused member's session for the bump alone, then stops it.
+- (c) A release lists only the components in focus and what they use; the paused ones are left out
+  of the manifest, the bundle and the machine until they resume (C-290's rule changed for it).
+
+**Recommended**: (a): a version line is no work of the component's, and (b) costs a session start
+for one line.
+
+**Taken meanwhile** (most reversible): nothing is bumped and no release is cut; the focus
+components' members move their own versions as they land work.
+
+**Reversible?** Yes: a version moved is moved again by its member when it resumes.
+
+---
+
 ## Q229 - A pulse that comes back with no new edge, and which preset a timer is judged against
 
 **Raised** 2026-11-23, by the controlador session, from C-150's refute rounds 11 and 12.
