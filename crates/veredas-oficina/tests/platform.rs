@@ -129,33 +129,45 @@ mod linux {
         desktop: Option<&'static str>,
         /// The compositor named by `WAYLAND_DISPLAY`; unset, it listens as the default `wayland-0`.
         named: bool,
+        /// `WAYLAND_DISPLAY` the absolute path of the compositor's socket, in a folder of its own
+        /// (libwayland takes such a name as it is, runtime folder or none).
+        absolute: bool,
+        /// `XDG_RUNTIME_DIR` set (to a folder of the test's; with an absolute name, one that does not
+        /// hold the socket).
+        runtime: bool,
         /// A connected socket handed over by `WAYLAND_SOCKET` as well.
         handed: bool,
     }
 
     /// A KDE Wayland session, `WAYLAND_DISPLAY` naming its compositor: where the cases that name a
     /// platform run.
-    const KDE: Session = Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: true, handed: false };
+    const KDE: Session = Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: true, absolute: false, runtime: true, handed: false };
 
     /// Every environment in which Qt 6.12 left alone tries a compositor: a Wayland session (KDE's,
     /// GNOME's) with `WAYLAND_DISPLAY` set or unset, `WAYLAND_DISPLAY` set with the session a
-    /// terminal's, an X11 one or unsaid, and a socket handed over by `WAYLAND_SOCKET`.
-    const SESSIONS: [Session; 7] = [
+    /// terminal's, an X11 one or unsaid, a socket handed over by `WAYLAND_SOCKET`, and
+    /// `WAYLAND_DISPLAY` an absolute path with no runtime folder, with one that does not hold it,
+    /// and with no session type.
+    const SESSIONS: [Session; 10] = [
         KDE,
-        Session { x: X::Named, kind: Some("wayland"), desktop: Some("GNOME"), named: true, handed: false },
-        Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: false },
-        Session { x: X::Named, kind: Some("tty"), desktop: Some("sway"), named: true, handed: false },
-        Session { x: X::Named, kind: Some("x11"), desktop: None, named: true, handed: false },
-        Session { x: X::Named, kind: None, desktop: None, named: true, handed: false },
-        Session { x: X::Named, kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: true },
+        Session { desktop: Some("GNOME"), ..KDE },
+        Session { named: false, ..KDE },
+        Session { kind: Some("tty"), desktop: Some("sway"), ..KDE },
+        Session { kind: Some("x11"), desktop: None, ..KDE },
+        Session { kind: None, desktop: None, ..KDE },
+        Session { named: false, handed: true, ..KDE },
+        Session { absolute: true, runtime: false, ..KDE },
+        Session { absolute: true, ..KDE },
+        Session { kind: None, desktop: None, absolute: true, runtime: false, ..KDE },
     ];
 
     /// Wayland desktops with no X server named: `DISPLAY` unset or empty, the compositor named by
     /// `WAYLAND_DISPLAY` or listening as the default.
-    const NO_X: [Session; 3] = [
+    const NO_X: [Session; 4] = [
         Session { x: X::Unset, ..KDE },
         Session { x: X::Empty, ..KDE },
-        Session { x: X::Unset, kind: Some("wayland"), desktop: Some("KDE"), named: false, handed: false },
+        Session { x: X::Unset, named: false, ..KDE },
+        Session { x: X::Unset, absolute: true, runtime: false, ..KDE },
     ];
 
     /// The fake X server and the fake Wayland compositors, listening.
@@ -164,6 +176,8 @@ mod linux {
         display: String,
         wayland: UnixListener,
         runtime: tempfile::TempDir,
+        /// The folder of its own an absolutely named compositor's socket sits in.
+        apart: tempfile::TempDir,
         session: Session,
         /// The test's end of the socket handed over by `WAYLAND_SOCKET`, and the window's.
         handed: Option<(UnixStream, UnixStream)>,
@@ -183,8 +197,13 @@ mod linux {
             // A socket's path is at most 107 bytes: the system's temporary folder, mode 0700 as a
             // runtime folder must be.
             let runtime = tempfile::tempdir().expect("a runtime folder");
-            let name = if session.named { "wl-oficina" } else { "wayland-0" };
-            let wayland = UnixListener::bind(runtime.path().join(name)).expect("the compositor's socket");
+            let apart = tempfile::tempdir().expect("a folder apart");
+            let socket = match (session.absolute, session.named) {
+                (true, _) => apart.path().join("wl-oficina"),
+                (false, true) => runtime.path().join("wl-oficina"),
+                (false, false) => runtime.path().join("wayland-0"),
+            };
+            let wayland = UnixListener::bind(socket).expect("the compositor's socket");
             x.set_nonblocking(true).expect("non-blocking");
             wayland.set_nonblocking(true).expect("non-blocking");
             let handed = session.handed.then(|| {
@@ -192,18 +211,23 @@ mod linux {
                 ours.set_nonblocking(true).expect("non-blocking");
                 (ours, theirs)
             });
-            Displays { x, display: format!(":{n}"), wayland, runtime, session, handed }
+            Displays { x, display: format!(":{n}"), wayland, runtime, apart, session, handed }
         }
 
         /// The session's environment, its X server and compositor these.
         fn env(&self) -> Vec<(&'static str, String)> {
-            let mut env = vec![("XDG_RUNTIME_DIR", self.runtime.path().display().to_string())];
+            let mut env = Vec::new();
+            if self.session.runtime {
+                env.push(("XDG_RUNTIME_DIR", self.runtime.path().display().to_string()));
+            }
             match self.session.x {
                 X::Named => env.push(("DISPLAY", self.display.clone())),
                 X::Empty => env.push(("DISPLAY", String::new())),
                 X::Unset => {}
             }
-            if self.session.named {
+            if self.session.absolute {
+                env.push(("WAYLAND_DISPLAY", self.apart.path().join("wl-oficina").display().to_string()));
+            } else if self.session.named {
                 env.push(("WAYLAND_DISPLAY", "wl-oficina".into()));
             }
             if let Some(kind) = self.session.kind {
@@ -219,7 +243,7 @@ mod linux {
         }
 
         /// What this test's own environment holds that would name another display, taken away.
-        const UNSET: [&'static str; 8] = ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION", "OFICINA_SPIX_PORT"];
+        const UNSET: [&'static str; 9] = ["DISPLAY", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION", "OFICINA_SPIX_PORT"];
 
         /// Every connection waiting on any of the fakes, taken: its first bytes read, then closed.
         fn take(&self, into: &mut Vec<Reached>) {
