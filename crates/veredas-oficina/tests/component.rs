@@ -308,7 +308,7 @@ fn the_bridge_is_one_private_seam() {
     let seam = src.join("shell");
     let mut files = Vec::new();
     rust_files(&src, &mut files);
-    let mut bridged = 0;
+    let mut bridges = BTreeSet::new();
     // Any identifier beginning `cxx` (cxx, cxx_qt, cxx_qt_lib…), its comments set aside.
     fn names_bridge(text: &str) -> bool {
         let code: String = text.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
@@ -319,7 +319,9 @@ fn the_bridge_is_one_private_seam() {
         let text = std::fs::read_to_string(file).expect("a source");
         let names_bridge = names_bridge(&text);
         if file.starts_with(&seam) {
-            bridged += usize::from(text.contains("#[cxx_qt::bridge]"));
+            if text.contains("#[cxx_qt::bridge]") {
+                bridges.insert(file.strip_prefix(&seam).expect("inside the seam").display().to_string());
+            }
             for line in text.lines().map(str::trim) {
                 assert!(!(line.starts_with("pub use") || line.starts_with("pub(crate) use") || line.starts_with("pub(super) use")), "{}: the seam re-exports: {line}", file.display());
             }
@@ -330,7 +332,8 @@ fn the_bridge_is_one_private_seam() {
             assert_eq!(naming, allowed, "{}: the seam named outside it", file.display());
         }
     }
-    assert_eq!(bridged, 2, "the seam's two bridges, the start and the tree");
+    // The bridges are the seam's: the start's and the tree's among them, and any a surface brings.
+    assert!(bridges.contains("glue.rs") && bridges.contains("tree.rs"), "the seam's bridges: {bridges:?}");
     let lib = std::fs::read_to_string(src.join("lib.rs")).expect("lib.rs");
     let declared: Vec<&str> = lib.lines().map(str::trim).filter(|l| l.contains("mod shell")).collect();
     assert_eq!(declared, ["mod shell;"], "the seam declared without `pub`");
