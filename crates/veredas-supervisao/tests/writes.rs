@@ -1099,7 +1099,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
             }
             // (Its answer's moment: the shown button's busy mark cleared, which the answer alone does;
             // the panel says the object's kept answer from the first press meanwhile.)
-            page.eval(&format!(r#"(() => {{ window.__atAnswer = null; const o = new MutationObserver(() => {{ const b = document.querySelector('.side .actions button[data-action="{label}"]'); if (window.__atAnswer === null && b && b.dataset.busy === undefined) {{ window.__atAnswer = [b.disabled, b.dataset.busy ?? null, (document.querySelector('.side .write-note [data-action="{label}"]')?.textContent ?? "").startsWith("{label}: written")]; o.disconnect(); }} }}); o.observe(document.querySelector(".side"), {{ childList: true, subtree: true, attributes: true, attributeFilter: ["data-busy", "disabled"] }}); window.__letGo(); return true; }})()"#));
+            page.eval(&format!(r#"(() => {{ window.__atAnswer = null; const o = new MutationObserver(() => {{ const b = document.querySelector('.side .actions button[data-action="{label}"]'); if (window.__atAnswer === null && b && b.dataset.busy === undefined) {{ window.__atAnswer = [b.disabled, b.dataset.busy ?? null, (document.querySelector('.side .write-note [data-action="{label}"]')?.textContent ?? "").startsWith("{label}: written")]; o.disconnect(); }} }}); o.observe(document.querySelector(".side"), {{ childList: true, subtree: true, attributes: true, attributeFilter: ["data-busy", "disabled"] }}); document.querySelector('.side .write-note').textContent = ''; window.__letGo(); return true; }})()"#));
             page.wait_for("window.__atAnswer || null", Duration::from_secs(10));
             assert_eq!(page.eval("window.__atAnswer"), json!([true, null, true]), "{id} pressed by {way}, its panel built anew while out: the button shown off at its answer, its busy cleared, for the next status to free");
             let freed = page.wait_for(&format!(r#"(() => {{ const b = document.querySelector('.side .actions button[data-action="{label}"]'); return b && b.dataset.busy === undefined && !b.disabled ? true : null; }})()"#), Duration::from_secs(10));
@@ -1140,9 +1140,16 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
                 page.eval(&format!("(() => {{ {reselect}; return true; }})()"));
                 page.wait_for(&chosen(id, &rekey), Duration::from_secs(10));
             }
-            page.eval(&format!(r#"(() => {{ window.__atAnswer = null; const o = new MutationObserver(() => {{ const b = {button}; if (window.__atAnswer === null && b && b.dataset.busy === undefined) {{ window.__atAnswer = [b.disabled, b.dataset.busy ?? null]; o.disconnect(); }} }}); o.observe(document.querySelector(".side"), {{ childList: true, subtree: true, attributes: true, attributeFilter: ["data-busy", "disabled"] }}); window.__letGo(); return true; }})()"#));
+            // The panel's line cleared before the answer comes, so the line read at its moment is the
+            // answer's own, said on the panel built anew under the action's label at that place.
+            page.eval(&format!(r#"(() => {{ window.__atAnswer = null; const o = new MutationObserver(() => {{ const b = {button}; if (window.__atAnswer === null && b && b.dataset.busy === undefined) {{ window.__atAnswer = [b.disabled, b.dataset.busy ?? null, document.querySelector('.side .write-note > [data-index="{n}"]')?.textContent ?? ""]; o.disconnect(); }} }}); o.observe(document.querySelector(".side"), {{ childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-busy", "disabled"] }}); document.querySelector('.side .write-note').textContent = ''; window.__letGo(); return true; }})()"#));
             page.wait_for("window.__atAnswer || null", Duration::from_secs(10));
-            assert_eq!(page.eval("window.__atAnswer"), json!([true, null]), "{id}'s action at place {n}, its panel built anew while out: its button off at its answer, its busy cleared, for the next status to free");
+            let label = bound["objects"].as_array().unwrap().iter().find(|o| serde_json::to_string(o["id"].as_str().unwrap()).unwrap() == *id).unwrap()["actions"][n]["label"].as_str().unwrap().to_string();
+            let at = page.eval("window.__atAnswer");
+            assert!(
+                at[0] == json!(true) && at[1].is_null() && at[2].as_str().unwrap().starts_with(&format!("{label}: written")),
+                "{id}'s action at place {n} ({label}), its panel built anew while out: its button off at its answer, its busy cleared, for the next status to free, and its answer said on the panel: {at}"
+            );
             let freed = page.wait_for(&format!("(() => {{ const b = {button}; return b && b.dataset.busy === undefined && !b.disabled ? true : null; }})()"), Duration::from_secs(10));
             assert_eq!(freed, json!(true), "{id}'s action at place {n}: freed at the next status");
             page.eval("window.fetch = window.__plainFetch; true");
