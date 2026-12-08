@@ -214,6 +214,26 @@ engines use, so what a channel sends is what the same catalog reads back).
 Each phase ends with `cargo nextest run --workspace` green bare, the laws green, and its
 clauses recorded, refuted and verified. Push at the end of phase 2 and of phase 3.
 
+## Paused with the controller (2026-12-08)
+The architect paused controlador with ORCL, ábaco and aranha for the first deliveries for
+testing; core works "when needed" for Oficina, comissionador and supervisão (`docs/veredas-plan.md`,
+the decisions of 2026-12-08). What serves the controller here waits, each where it stands:
+- **The OPC UA server's move** (C-074): built and on `main`, nine refute rounds answered, the last
+  at cc1207e5, its run green there; `implemented`. Left: a tenth round, then `verify`, then
+  maquinar's switch of `opc.rs` onto it (the map for maquinar is in the shared notes,
+  `core-opc-server-for-maquinar.md`). C-073 was amended for the `opc-server` form with it and is
+  `implemented` since fc6646d2, its refute round for that form waiting with C-074.
+- **The fieldbus masters' last two** (PROFINET IO controller, EtherCAT master), the vendor
+  description readers (P-023) and the state text's proposed terms (`docs/state-text.md`, "Ruled to
+  come"): not started.
+- **What the three apps need comes first.** The first asked: Oficina's forms "from core's types"
+  (Q31 entry 30). The readers of a tester's formats are portal's, supervisão's, the bench's and
+  comissionador's, and law L5 keeps Oficina to core alone, so a form's schema can come from each
+  reader's own types only as data; core's part would be the mechanism (the stamp in every
+  schema, the check that a schema and its reader agree) and its own two formats. Proposed to the
+  orchestrator on 2026-12-08 (`core-forms-from-types.md` in the shared notes); nothing is built for
+  it until it is decided.
+
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);
 status P-018.
