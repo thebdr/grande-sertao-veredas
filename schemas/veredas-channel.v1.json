@@ -1,0 +1,462 @@
+{
+  "form": 1,
+  "format": "veredas-channel",
+  "version": 1,
+  "text": "A channel file: how a TCP telegram stream is cut into frames (the envelope after a start delimiter, the segments of its data area, the tail before an end delimiter) and the rules of the link that carries them.",
+  "body": {
+    "fields": [
+      {
+        "key": "format",
+        "text": "The format's name, which the header reader checks before the body is read.",
+        "required": true,
+        "default": "veredas-channel",
+        "kind": {
+          "type": "text",
+          "choices": [
+            "veredas-channel"
+          ]
+        }
+      },
+      {
+        "key": "framing",
+        "text": "How a frame starts, ends and is laid out.",
+        "required": true,
+        "default": null,
+        "kind": {
+          "type": "table",
+          "fields": [
+            {
+              "key": "byte_order",
+              "text": "The byte order of every field that does not state its own.",
+              "required": false,
+              "default": "little",
+              "kind": {
+                "type": "text",
+                "choices": [
+                  "little",
+                  "big"
+                ]
+              }
+            },
+            {
+              "key": "end",
+              "text": "The end delimiter's bytes, in hex.",
+              "required": false,
+              "default": null,
+              "kind": {
+                "type": "text",
+                "choices": []
+              }
+            },
+            {
+              "key": "envelope",
+              "text": "The fields after the start delimiter, in order.",
+              "required": true,
+              "default": null,
+              "kind": {
+                "type": "list",
+                "item": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "byte_order",
+                      "text": "Its byte order, where it differs from the framing's.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [
+                          "little",
+                          "big"
+                        ]
+                      }
+                    },
+                    {
+                      "key": "name",
+                      "text": "The field's name: unique across the envelope and the tail, and within a segment's header.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": []
+                      }
+                    },
+                    {
+                      "key": "role",
+                      "text": "What the field is.",
+                      "required": false,
+                      "default": "opaque",
+                      "kind": {
+                        "type": "text",
+                        "choices": [
+                          "opaque",
+                          "sequence",
+                          "length",
+                          "count"
+                        ]
+                      }
+                    },
+                    {
+                      "key": "size",
+                      "text": "Its size in bytes.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "integer",
+                        "min": 1,
+                        "max": 8
+                      }
+                    },
+                    {
+                      "key": "value",
+                      "text": "An opaque field's value when a frame does not name it (0 when left out); a computed field states none.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": null
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              }
+            },
+            {
+              "key": "max_frame",
+              "text": "The largest frame in bytes, delimiters included; a larger one is refused, never cut. At most 16 MiB, since a peer may declare a frame this large and its bytes are held while they arrive.",
+              "required": false,
+              "default": 65536,
+              "kind": {
+                "type": "integer",
+                "min": 1,
+                "max": 16777216
+              }
+            },
+            {
+              "key": "segment",
+              "text": "The fields of each segment's header, in order, each header followed by its body. Leave it out for a layout whose data area is one body.",
+              "required": false,
+              "default": null,
+              "kind": {
+                "type": "list",
+                "item": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "byte_order",
+                      "text": "Its byte order, where it differs from the framing's.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [
+                          "little",
+                          "big"
+                        ]
+                      }
+                    },
+                    {
+                      "key": "name",
+                      "text": "The field's name: unique across the envelope and the tail, and within a segment's header.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": []
+                      }
+                    },
+                    {
+                      "key": "role",
+                      "text": "What the field is.",
+                      "required": false,
+                      "default": "opaque",
+                      "kind": {
+                        "type": "text",
+                        "choices": [
+                          "opaque",
+                          "sequence",
+                          "length",
+                          "count"
+                        ]
+                      }
+                    },
+                    {
+                      "key": "size",
+                      "text": "Its size in bytes.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "integer",
+                        "min": 1,
+                        "max": 8
+                      }
+                    },
+                    {
+                      "key": "value",
+                      "text": "An opaque field's value when a frame does not name it (0 when left out); a computed field states none.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": null
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              }
+            },
+            {
+              "key": "start",
+              "text": "The start delimiter's bytes, in hex (`FD`, `02 03`). Without one, a bad frame is skipped one byte at a time.",
+              "required": false,
+              "default": null,
+              "kind": {
+                "type": "text",
+                "choices": []
+              }
+            },
+            {
+              "key": "tail",
+              "text": "The fields after the data area, before the end delimiter.",
+              "required": false,
+              "default": [],
+              "kind": {
+                "type": "list",
+                "item": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "byte_order",
+                      "text": "Its byte order, where it differs from the framing's.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [
+                          "little",
+                          "big"
+                        ]
+                      }
+                    },
+                    {
+                      "key": "name",
+                      "text": "The field's name: unique across the envelope and the tail, and within a segment's header.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": []
+                      }
+                    },
+                    {
+                      "key": "role",
+                      "text": "What the field is.",
+                      "required": false,
+                      "default": "opaque",
+                      "kind": {
+                        "type": "text",
+                        "choices": [
+                          "opaque",
+                          "sequence",
+                          "length",
+                          "count"
+                        ]
+                      }
+                    },
+                    {
+                      "key": "size",
+                      "text": "Its size in bytes.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "integer",
+                        "min": 1,
+                        "max": 8
+                      }
+                    },
+                    {
+                      "key": "value",
+                      "text": "An opaque field's value when a frame does not name it (0 when left out); a computed field states none.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": null
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              }
+            }
+          ],
+          "closed": true
+        }
+      },
+      {
+        "key": "keepalive",
+        "text": "Keep-alives: on connect, and after a silence.",
+        "required": false,
+        "default": {
+          "idle_ms": 10000,
+          "on_connect": true
+        },
+        "kind": {
+          "type": "table",
+          "fields": [
+            {
+              "key": "idle_ms",
+              "text": "After this long with nothing read and nothing written, a probe is sent; 0 never probes.",
+              "required": false,
+              "default": 10000,
+              "kind": {
+                "type": "integer",
+                "min": 0,
+                "max": null
+              }
+            },
+            {
+              "key": "on_connect",
+              "text": "Whether a keep-alive is sent on connect.",
+              "required": false,
+              "default": true,
+              "kind": {
+                "type": "bool"
+              }
+            }
+          ],
+          "closed": true
+        }
+      },
+      {
+        "key": "link",
+        "text": "The link's limits.",
+        "required": false,
+        "default": {
+          "max_peers": 8,
+          "outbox_limit_bytes": 16777216,
+          "write_timeout_ms": 2000
+        },
+        "kind": {
+          "type": "table",
+          "fields": [
+            {
+              "key": "max_peers",
+              "text": "The connections held at once when listening.",
+              "required": false,
+              "default": 8,
+              "kind": {
+                "type": "integer",
+                "min": 1,
+                "max": null
+              }
+            },
+            {
+              "key": "outbox_limit_bytes",
+              "text": "The bytes queued for one peer beyond what its socket took, a memory bound; at least one largest frame.",
+              "required": false,
+              "default": 16777216,
+              "kind": {
+                "type": "integer",
+                "min": 1,
+                "max": null
+              }
+            },
+            {
+              "key": "write_timeout_ms",
+              "text": "A peer whose socket takes nothing for this long is dropped as not reading.",
+              "required": false,
+              "default": 2000,
+              "kind": {
+                "type": "integer",
+                "min": 1,
+                "max": null
+              }
+            }
+          ],
+          "closed": true
+        }
+      },
+      {
+        "key": "sequence",
+        "text": "How frames are numbered, when the envelope has a field of the role `sequence`; required with one, refused without one. An empty table takes every default.",
+        "required": false,
+        "default": null,
+        "kind": {
+          "type": "table",
+          "fields": [
+            {
+              "key": "connect",
+              "text": "The number stamped on the connect keep-alive, outside `first` to `last`, so the receiver tells that keep-alive by its number.",
+              "required": false,
+              "default": 0,
+              "kind": {
+                "type": "integer",
+                "min": 0,
+                "max": null
+              }
+            },
+            {
+              "key": "first",
+              "text": "The first number of the cycle frames are stamped with at send time.",
+              "required": false,
+              "default": 1,
+              "kind": {
+                "type": "integer",
+                "min": 0,
+                "max": null
+              }
+            },
+            {
+              "key": "keepalive_counts",
+              "text": "Whether keep-alives take numbers in the cycle like any frame; when not, a keep-alive carries the last number stamped and the receiver ignores it.",
+              "required": false,
+              "default": true,
+              "kind": {
+                "type": "bool"
+              }
+            },
+            {
+              "key": "last",
+              "text": "The last number of the cycle.",
+              "required": false,
+              "default": 255,
+              "kind": {
+                "type": "integer",
+                "min": 0,
+                "max": null
+              }
+            },
+            {
+              "key": "skip_duplicates",
+              "text": "Whether the receiver skips a frame repeating the last number it saw.",
+              "required": false,
+              "default": true,
+              "kind": {
+                "type": "bool"
+              }
+            }
+          ],
+          "closed": true
+        }
+      },
+      {
+        "key": "version",
+        "text": "The format's version, which the header reader checks before the body is read.",
+        "required": true,
+        "default": 1,
+        "kind": {
+          "type": "integer",
+          "min": 1,
+          "max": 1
+        }
+      }
+    ],
+    "closed": true
+  }
+}

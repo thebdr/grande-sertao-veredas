@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::telegram::Endian;
@@ -41,17 +42,24 @@ pub struct CaptureSpec {
 
 /// One binary field: where it is, how long, and how it is read and written (`compose` writes
 /// from the same list).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BinaryField {
+    /// The field's name, unique within the message.
     pub name: String,
+    /// Its byte offset in the body.
     pub at: usize,
+    /// Its byte count: required for an `Ascii` or `Hex` field, which is padded with NUL to it (or
+    /// spells exactly that many bytes); an integer's is its type's.
     #[serde(default)]
     pub len: usize,
+    /// How its bytes are read and written: an integer of a width and sign, text, or hex.
     pub ty: FieldType,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A binary field's type: `U8`, `U16`, `U32`, `I16`, `I32` (an integer, written from decimal
+/// text and refused when it does not fit), `Ascii` or `Hex`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum FieldType {
     U8,
     U16,
@@ -65,14 +73,18 @@ pub enum FieldType {
     Hex,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// A pattern captured again and again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RepeatSpec {
+    /// The prefix of the numbered names.
     pub name: String,
+    /// The regex captured again and again (its group 1, else the whole match).
     pub pattern: String,
-    /// Hard cap on occurrences — an attacker-controlled body must not
-    /// make the capture loop forever.
+    /// The most occurrences read; a body holding more yields the first this many.
+    // A hard cap: an attacker-controlled body must not make the capture loop forever.
     #[serde(default = "default_max_repeat")]
+    #[schemars(range(min = 1))]
     pub max: usize,
 }
 

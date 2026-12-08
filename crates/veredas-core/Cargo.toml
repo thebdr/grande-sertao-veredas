@@ -20,12 +20,16 @@ description = "The foundation of Veredas 2: the shared types and content-agnosti
 # (docs/core-plan.md, "Features").
 default = ["net"]
 # The value model and its samples (types: chrono), the worker plumbing (source: regex), the TCP
-# telegram layer (telegram: tokio, socket2, regex) and the OPC UA client layer (opc).
+# telegram layer (telegram: tokio, socket2, regex), the OPC UA client layer (opc), and a format's
+# description generated from its reader's types (describe: schemars, serde_json), which the
+# telegram layer's own two formats derive.
 net = [
     "dep:async-opcua-client",
     "dep:async-opcua-types",
     "dep:chrono",
     "dep:regex",
+    "dep:schemars",
+    "dep:serde_json",
     "dep:socket2",
     "dep:tokio",
 ]
@@ -52,8 +56,12 @@ async-opcua-types = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 # SourceError's pattern variant; the capture rules' patterns.
 regex = { workspace = true, optional = true }
+# A reader's types as JSON Schema, for a format's description (describe, feature "net").
+schemars = { workspace = true, optional = true }
 # Capture specs and the byte order are configuration, read from plain text.
 serde = { workspace = true }
+# The schema schemars gives, read into a description, and a description file written (describe).
+serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true }
 # Writes go to the socket itself, so the OS (not a readiness cache) says when it is full.
 socket2 = { workspace = true, optional = true }
@@ -79,6 +87,8 @@ async-opcua-client = { workspace = true }
 async-opcua-types = { workspace = true }
 # cargo metadata's output (tests/foundation.rs).
 serde_json = { workspace = true }
+# tests/form.rs derives descriptions of types of its own.
+schemars = { workspace = true }
 # The Rust lexer, for tests/features.rs's audit of core's own sources read as tokens (C-073): a
 # raw identifier read as its name, comments gone, every literal whole, each token's line known.
 proc-macro2 = { workspace = true, features = ["span-locations"] }

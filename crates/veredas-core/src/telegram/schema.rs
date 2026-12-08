@@ -42,7 +42,8 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use crate::schema::HeaderError;
 
 use crate::telegram::Endian;
@@ -111,42 +112,71 @@ pub enum SchemaError {
     Invalid(String),
 }
 
-#[derive(Deserialize)]
+/// A channel file: how a TCP telegram stream is cut into frames (the envelope after a start
+/// delimiter, the segments of its data area, the tail before an end delimiter) and the rules of
+/// the link that carries them.
+//
+// Its types are also its description's (`describe`): each doc comment below is the field's text
+// in a form, and a default the reader applies in code is stated beside its field.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FileV1 {
     #[allow(dead_code)]
     format: String,
     #[allow(dead_code)]
     version: u32,
+    /// How a frame starts, ends and is laid out.
     framing: FramingFile,
+    /// How frames are numbered, when the envelope has a field of the role `sequence`; required
+    /// with one, refused without one. An empty table takes every default.
     sequence: Option<SequenceFile>,
+    /// Keep-alives: on connect, and after a silence.
     #[serde(default)]
     keepalive: KeepaliveFile,
+    /// The link's limits.
     #[serde(default)]
     link: LinkFile,
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+/// A byte order.
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum OrderFile {
     Little,
     Big,
 }
 
-#[derive(Deserialize)]
+/// The layout of a frame.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FramingFile {
+    /// The byte order of every field that does not state its own.
+    #[schemars(extend("default" = "little"))]
     byte_order: Option<OrderFile>,
+    /// The start delimiter's bytes, in hex (`FD`, `02 03`). Without one, a bad frame is skipped
+    /// one byte at a time.
     start: Option<String>,
+    /// The end delimiter's bytes, in hex.
     end: Option<String>,
+    /// The largest frame in bytes, delimiters included; a larger one is refused, never cut. At
+    /// most 16 MiB, since a peer may declare a frame this large and its bytes are held while they
+    /// arrive.
+    #[schemars(extend("default" = 65536), range(min = 1, max = 16777216))]
     max_frame: Option<usize>,
+    /// The fields after the start delimiter, in order.
     envelope: Vec<FieldFile>,
+    /// The fields of each segment's header, in order, each header followed by its body. Leave it
+    /// out for a layout whose data area is one body.
     segment: Option<Vec<FieldFile>>,
+    /// The fields after the data area, before the end delimiter.
     #[serde(default)]
     tail: Vec<FieldFile>,
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// What a field of a frame is: carried by name (`opaque`), stamped by the channel (`sequence`,
+/// in the envelope), or computed on encode (`length`, the data area's or a body's size; `count`,
+/// the number of segments).
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "lowercase")]
 enum RoleFile {
     #[default]
@@ -156,25 +186,41 @@ enum RoleFile {
     Count,
 }
 
-#[derive(Deserialize)]
+/// One field of a frame.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FieldFile {
+    /// The field's name: unique across the envelope and the tail, and within a segment's header.
     name: String,
+    /// Its size in bytes.
+    #[schemars(range(min = 1, max = 8))]
     size: usize,
+    /// What the field is.
     #[serde(default)]
     role: RoleFile,
+    /// Its byte order, where it differs from the framing's.
     byte_order: Option<OrderFile>,
-    /// `None` when the file does not state one: a computed field stating any value is refused.
+    /// An opaque field's value when a frame does not name it (0 when left out); a computed field
+    /// states none.
+    // `None` when the file does not state one: a computed field stating any value is refused.
     value: Option<u64>,
 }
 
-#[derive(Deserialize)]
+/// The numbering of frames.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 struct SequenceFile {
+    /// The number stamped on the connect keep-alive, outside `first` to `last`, so the receiver
+    /// tells that keep-alive by its number.
     connect: u64,
+    /// The first number of the cycle frames are stamped with at send time.
     first: u64,
+    /// The last number of the cycle.
     last: u64,
+    /// Whether the receiver skips a frame repeating the last number it saw.
     skip_duplicates: bool,
+    /// Whether keep-alives take numbers in the cycle like any frame; when not, a keep-alive
+    /// carries the last number stamped and the receiver ignores it.
     keepalive_counts: bool,
 }
 
@@ -184,10 +230,13 @@ impl Default for SequenceFile {
     }
 }
 
-#[derive(Deserialize)]
+/// Keep-alives: frames with no segments.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 struct KeepaliveFile {
+    /// Whether a keep-alive is sent on connect.
     on_connect: bool,
+    /// After this long with nothing read and nothing written, a probe is sent; 0 never probes.
     idle_ms: u64,
 }
 
@@ -197,11 +246,19 @@ impl Default for KeepaliveFile {
     }
 }
 
-#[derive(Deserialize)]
+/// The link's limits.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 struct LinkFile {
+    /// A peer whose socket takes nothing for this long is dropped as not reading.
+    #[schemars(range(min = 1))]
     write_timeout_ms: u64,
+    /// The bytes queued for one peer beyond what its socket took, a memory bound; at least one
+    /// largest frame.
+    #[schemars(range(min = 1))]
     outbox_limit_bytes: usize,
+    /// The connections held at once when listening.
+    #[schemars(range(min = 1))]
     max_peers: usize,
 }
 
@@ -288,6 +345,11 @@ fn delimiter(name: &str, text: Option<String>) -> Result<Vec<u8>, SchemaError> {
             Ok(bytes)
         }
     }
+}
+
+/// The channel file's description, generated from the types that read it (`crate::describe`).
+pub fn describe() -> Result<crate::form::Description, crate::describe::Error> {
+    crate::describe::of::<FileV1>(FORMAT, VERSION)
 }
 
 /// Read and validate a channel file.

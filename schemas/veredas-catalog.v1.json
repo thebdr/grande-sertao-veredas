@@ -1,0 +1,246 @@
+{
+  "form": 1,
+  "format": "veredas-catalog",
+  "version": 1,
+  "text": "A catalog file: what a channel's frames carry, each message by its name, by the id its frame carries, and by the rules its body is written and read with.",
+  "body": {
+    "fields": [
+      {
+        "key": "byte_order",
+        "text": "The byte order of every binary field of every body.",
+        "required": false,
+        "default": "little",
+        "kind": {
+          "type": "text",
+          "choices": [
+            "little",
+            "big"
+          ]
+        }
+      },
+      {
+        "key": "format",
+        "text": "The format's name, which the header reader checks before the body is read.",
+        "required": true,
+        "default": "veredas-catalog",
+        "kind": {
+          "type": "text",
+          "choices": [
+            "veredas-catalog"
+          ]
+        }
+      },
+      {
+        "key": "id_field",
+        "text": "The frame field that carries a message's id: a segment header's field in a layout with segments, an envelope field in one without; an opaque field wide enough for every id.",
+        "required": true,
+        "default": null,
+        "kind": {
+          "type": "text",
+          "choices": []
+        }
+      },
+      {
+        "key": "message",
+        "text": "The messages; a catalog may be empty.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "fields",
+                "text": "Binary fields at byte offsets, written and read alike.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "at",
+                        "text": "Its byte offset in the body.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "len",
+                        "text": "Its byte count: required for an `Ascii` or `Hex` field, which is padded with NUL to it (or spells exactly that many bytes); an integer's is its type's.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The field's name, unique within the message.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": []
+                        }
+                      },
+                      {
+                        "key": "ty",
+                        "text": "How its bytes are read and written: an integer of a width and sign, text, or hex.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "U8",
+                            "U16",
+                            "U32",
+                            "I16",
+                            "I32",
+                            "Ascii",
+                            "Hex"
+                          ]
+                        }
+                      }
+                    ],
+                    "closed": true
+                  }
+                }
+              },
+              {
+                "key": "id",
+                "text": "The number its frame carries in `id_field`; unique.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": null
+                }
+              },
+              {
+                "key": "len",
+                "text": "A fixed body length: a written body is padded with `pad` to it and refused beyond it, and a received body of another length is not this message. Left out, a body is as long as what was written.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": null
+                }
+              },
+              {
+                "key": "name",
+                "text": "What the rules and the bench call the message; unique.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": []
+                }
+              },
+              {
+                "key": "pad",
+                "text": "The byte that fills the gaps between fields and the padding to `len`.",
+                "required": false,
+                "default": 0,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255
+                }
+              },
+              {
+                "key": "payload",
+                "text": "A regex over the body as text, read back into its named groups.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": []
+                }
+              },
+              {
+                "key": "repeat",
+                "text": "Patterns captured again and again, as `name1`, `name2`, and on.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "max",
+                        "text": "The most occurrences read; a body holding more yields the first this many.",
+                        "required": false,
+                        "default": 16,
+                        "kind": {
+                          "type": "integer",
+                          "min": 1,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The prefix of the numbered names.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": []
+                        }
+                      },
+                      {
+                        "key": "pattern",
+                        "text": "The regex captured again and again (its group 1, else the whole match).",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": []
+                        }
+                      }
+                    ],
+                    "closed": true
+                  }
+                }
+              },
+              {
+                "key": "template",
+                "text": "A text body written first, `{name}` replaced by that value, `{{` and `}}` standing for braces.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": []
+                }
+              }
+            ],
+            "closed": true
+          }
+        }
+      },
+      {
+        "key": "version",
+        "text": "The format's version, which the header reader checks before the body is read.",
+        "required": true,
+        "default": 1,
+        "kind": {
+          "type": "integer",
+          "min": 1,
+          "max": 1
+        }
+      }
+    ],
+    "closed": true
+  }
+}

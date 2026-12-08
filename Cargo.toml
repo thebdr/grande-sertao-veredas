@@ -112,6 +112,11 @@ regex = "1"
 regex-syntax = "0.8"
 # A file's identity (volume and index), so a renamed file is still the one being read (portal).
 same-file = "1"
+# A reader's types described as JSON Schema (core's `describe`: a form's description is
+# generated from the very types that read the file, Q31 entry 30). Pinned exactly: a committed
+# description file is compared byte for byte with what the types give, so the generator's output
+# must not move under a patch release.
+schemars = "=1.2.3"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 # The system's C interface (aranha's raw link and the private network a test makes: AF_PACKET,

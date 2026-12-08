@@ -28,7 +28,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use crate::schema::HeaderError;
 
 use crate::telegram::Endian;
@@ -55,38 +56,61 @@ pub enum CatalogError {
     Invalid(String),
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+/// A byte order.
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum OrderFile {
     Little,
     Big,
 }
 
-#[derive(Deserialize)]
+/// A catalog file: what a channel's frames carry, each message by its name, by the id its frame
+/// carries, and by the rules its body is written and read with.
+//
+// Its types are also its description's (`describe`): each doc comment below is the field's text
+// in a form, and a default the reader applies in code is stated beside its field.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FileV1 {
     #[allow(dead_code)]
     format: String,
     #[allow(dead_code)]
     version: u32,
+    /// The frame field that carries a message's id: a segment header's field in a layout with
+    /// segments, an envelope field in one without; an opaque field wide enough for every id.
     id_field: String,
+    /// The byte order of every binary field of every body.
+    #[schemars(extend("default" = "little"))]
     byte_order: Option<OrderFile>,
+    /// The messages; a catalog may be empty.
     #[serde(default)]
     message: Vec<MessageFile>,
 }
 
-#[derive(Deserialize)]
+/// One message.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MessageFile {
+    /// What the rules and the bench call the message; unique.
     name: String,
+    /// The number its frame carries in `id_field`; unique.
     id: u64,
+    /// A fixed body length: a written body is padded with `pad` to it and refused beyond it, and a
+    /// received body of another length is not this message. Left out, a body is as long as what
+    /// was written.
     len: Option<usize>,
+    /// The byte that fills the gaps between fields and the padding to `len`.
     #[serde(default)]
     pad: u8,
+    /// Binary fields at byte offsets, written and read alike.
     #[serde(default)]
     fields: Vec<BinaryField>,
+    /// A regex over the body as text, read back into its named groups.
     payload: Option<String>,
+    /// A text body written first, `{name}` replaced by that value, `{{` and `}}` standing for
+    /// braces.
     template: Option<String>,
+    /// Patterns captured again and again, as `name1`, `name2`, and on.
     #[serde(default)]
     repeat: Vec<RepeatSpec>,
 }
@@ -290,6 +314,11 @@ fn repeats_meet(a: &str, a_max: usize, b: &str, b_max: usize) -> Option<String> 
     // Each repeat reads at least `<name>1`: `max` is never 0 here.
     debug_assert!(a_max >= 1 && b_max >= 1);
     meet(a, a_max, b).or_else(|| meet(b, b_max, a))
+}
+
+/// The catalog file's description, generated from the types that read it (`crate::describe`).
+pub fn describe() -> Result<crate::form::Description, crate::describe::Error> {
+    crate::describe::of::<FileV1>(FORMAT, VERSION)
 }
 
 /// Read and validate a catalog file.

@@ -77,6 +77,8 @@ fn the_default_holds_the_plant_facing_layers_and_each_master_is_its_own() {
             "dep:async-opcua-types",
             "dep:chrono",
             "dep:regex",
+            "dep:schemars",
+            "dep:serde_json",
             "dep:socket2",
             "dep:tokio"
         ])
@@ -172,14 +174,20 @@ fn without_its_default_features_core_stands_on_serde_toml_and_thiserror_alone() 
         reached.is_empty(),
         "a plant's stack without the default features: {reached:?}"
     );
+    // Nor what describes a format: the description's model is slim, its generator is not.
+    for c in ["schemars", "serde_json"] {
+        assert!(!whole.contains(c), "{c} without the default features");
+    }
     // The default form holds it all, so every current user sees no change: its direct
-    // dependencies, by package name, are the three and the plant-facing layers' six.
+    // dependencies, by package name, are the three and the plant-facing layers' eight.
     let (whole, direct) = tree(&[]);
     let layers = [
         "async-opcua-client",
         "async-opcua-types",
         "chrono",
         "regex",
+        "schemars",
+        "serde_json",
         "socket2",
         "tokio",
     ];
@@ -282,9 +290,10 @@ fn the_library_compiles_without_its_default_features_and_with_the_masters_alone(
     }
 }
 
-/// A component asking for core without its default features gets the header reader, the PCG32
-/// and the state text, and they work: a consumer crate of its own, written here and run, reads a
-/// stamp and refuses three, writes and reads a state back, and draws the same numbers twice. Core's
+/// A component asking for core without its default features gets the header reader, the PCG32,
+/// the state text and the description model, and they work: a consumer crate of its own, written
+/// here and run, finds a description's field, reads a stamp and refuses three, writes and reads a
+/// state back, and draws the same numbers twice. Core's
 /// own tests always see `net` (the self dev-dependency asks for the demo plant), so only a crate
 /// apart can show the slim form's contents.
 #[test]
@@ -306,11 +315,27 @@ fn a_consumer_without_the_default_features_reads_stamps_states_and_draws() {
     std::fs::copy(core.join("../../Cargo.lock"), root.join("Cargo.lock")).unwrap();
     std::fs::write(
         root.join("src/main.rs"),
-        r#"use veredas_core::rng::Pcg32;
+        r#"use veredas_core::form::{Description, FORM, Field, Kind, Table};
+use veredas_core::rng::Pcg32;
 use veredas_core::schema::{self, HeaderError};
 use veredas_core::state::ControllerState;
 
 fn main() {
+    let size = Field {
+        key: "size".to_string(),
+        text: "Its size in bytes.".to_string(),
+        required: true,
+        default: None,
+        kind: Kind::Integer { min: Some(1), max: Some(8) },
+    };
+    let d = Description {
+        form: FORM,
+        format: "veredas-x".to_string(),
+        version: 1,
+        text: "An x file.".to_string(),
+        body: Table { fields: vec![size.clone()], closed: true },
+    };
+    assert_eq!(d.field(&["size"]), Some(&size));
     let good = "format = \"veredas-x\"\nversion = 1\n[body]\nk = 2\n";
     assert!(schema::check(good, "an x file", "veredas-x", 1).is_ok());
     assert!(matches!(
@@ -611,7 +636,7 @@ fn each_form_holds_the_layers_it_promises() {
              veredas_core::types::Value, veredas_core::types::Sample, veredas_core::source::SourceHandle, \
              veredas_core::telegram::Channel, veredas_core::telegram::Catalog, veredas_core::opc::Browser, \
              veredas_core::opc::OpcWorker, veredas_core::schema::Stamp, veredas_core::state::ControllerState, \
-             veredas_core::rng::Pcg32",
+             veredas_core::rng::Pcg32, veredas_core::form::Description, veredas_core::describe::Error",
         ),
         (
             "demo-form",
@@ -776,6 +801,7 @@ fn every_feature_gate_is_where_it_belongs() {
     let mut want: Vec<String> = [
         "fieldbus/mod.rs: #[cfg(feature=\"enip\")] -> pub mod enip",
         "fieldbus/mod.rs: #[cfg(feature=\"modbus\")] -> pub mod modbus",
+        "lib.rs: #[cfg(feature=\"net\")] -> pub mod describe",
         "lib.rs: #[cfg(feature=\"net\")] -> pub mod opc",
         "lib.rs: #[cfg(feature=\"net\")] -> pub mod source",
         "lib.rs: #[cfg(feature=\"net\")] -> pub mod telegram",
@@ -1227,12 +1253,13 @@ fn capitalized_literals(source: &str) -> Vec<String> {
 
 /// The slim layer behaves the same in every form: a probe crate asking for core in each of the
 /// twenty-eight forms alone, built in the development and the release profile as the workspace sets them
-/// and run, calls every public function and reads every public table of `schema`, `rng` and
-/// `state` (bar the PCG32's seeding from entropy) on the inputs listed here and prints what each
-/// answers. That covers every stamp and check of a set of headers with the refusals' texts; every
-/// state line of core's own state-text tests read, written back and asked its state, reasons,
-/// health and conditions; every health and maintenance request; and PCG32 draws from fixed seeds
-/// with the edges of each range. All fifty-six runs must print what the merged form's development
+/// and run, calls every public function and reads every public table of `schema`, `rng`,
+/// `state` and `form` (bar the PCG32's seeding from entropy) on the inputs listed here and prints
+/// what each answers. That covers every stamp and check of a set of headers with the refusals'
+/// texts; every state line of core's own state-text tests read, written back and asked its state,
+/// reasons, health and conditions; every health and maintenance request; PCG32 draws from fixed
+/// seeds with the edges of each range; and a description of every kind built here, its fields
+/// found by path through tables, lists and maps, each kind's table, its `Debug` and its equality. All fifty-six runs must print what the merged form's development
 /// build prints, the form and build core's own tests run in, so it speaks for each. A gate that
 /// changes what an item does without changing what rustdoc renders of it (a constant's value, a
 /// derive's attribute, a function's body), in one profile or both, shows here as a run that prints
@@ -1271,6 +1298,7 @@ fn the_slim_layer_behaves_the_same_in_every_form() {
     ];
     let main = format!(
         r##"use std::fmt::Write;
+use veredas_core::form;
 use veredas_core::rng::Pcg32;
 use veredas_core::schema;
 use veredas_core::state::{{
@@ -1291,6 +1319,45 @@ fn main() {{
             let _ = writeln!(out, "check {{h:?}} {{f}} {{v}} = {{r:?}}");
         }}
     }}
+    let _ = writeln!(out, "form {{}}", form::FORM);
+    let table = |fields: Vec<form::Field>| form::Table {{ fields, closed: true }};
+    let field = |key: &str, required: bool, kind: form::Kind| form::Field {{
+        key: key.to_string(),
+        text: format!("the {{}}", key),
+        required,
+        default: None,
+        kind,
+    }};
+    let inner = table(vec![
+        field("size", true, form::Kind::Integer {{ min: Some(1), max: Some(8) }}),
+        field("role", false, form::Kind::Text {{ choices: vec!["opaque".to_string()] }}),
+    ]);
+    let d = form::Description {{
+        form: form::FORM,
+        format: "veredas-x".to_string(),
+        version: 1,
+        text: "An x file.".to_string(),
+        body: table(vec![
+            field("format", true, form::Kind::Text {{ choices: vec!["veredas-x".to_string()] }}),
+            field("list", true, form::Kind::List {{ item: Box::new(form::Kind::Table(inner.clone())) }}),
+            field("map", false, form::Kind::Map {{ value: Box::new(form::Kind::Table(inner.clone())) }}),
+            field("table", false, form::Kind::Table(inner)),
+            field("either", false, form::Kind::OneOf {{
+                options: vec![form::Kind::Bool, form::Kind::Any, form::Kind::Float {{ min: None, max: Some(2.5) }}],
+            }}),
+        ]),
+    }};
+    let paths: &[&[&str]] = &[
+        &[], &["format"], &["list", "size"], &["map", "role"], &["table", "size"], &["either", "x"],
+        &["list"], &["nothing"], &["format", "x"], &["list", "size", "x"],
+    ];
+    for path in paths {{
+        let _ = writeln!(out, "field {{path:?}} = {{:?}}", d.field(path));
+    }}
+    for f in &d.body.fields {{
+        let _ = writeln!(out, "table {{}} = {{:?}}", f.key, f.kind.table());
+    }}
+    let _ = writeln!(out, "description {{d:?}} {{}} {{}}", d == d.clone(), d.body == d.body.fields[3].kind.table().unwrap().clone());
     let _ = writeln!(out, "words {{:?}}", StateWord::ALL.map(|w| (w, w.number(), w.word())));
     let _ = writeln!(out, "sources {{:?}}", CommandSource::ALL.map(|c| (c, c.word())));
     let _ = writeln!(out, "reasons {{:?}}", state::REASONS);
@@ -1846,7 +1913,7 @@ fn public_paths(view: &BTreeMap<String, String>) -> BTreeSet<String> {
 /// that form alone. Adding `default` changes nothing. Adding any other feature to any form keeps
 /// every key of the smaller form, rendered the same (an item's declaration, a header, a field's
 /// type, a row's visibility), and adds only where that feature's
-/// layer lies: `net` under its four modules and the crate root's re-exports of them and rows to
+/// layer lies: `net` under its five modules and the crate root's re-exports of them and rows to
 /// them, the OPC UA server under `opc::server` and its row, the demo plant under `opc::demo` and its
 /// row, each master under its module and its line in
 /// `fieldbus`. However an item's gate is written (a comment inside it, a line break, a macro, an
@@ -1893,7 +1960,7 @@ fn the_compiler_sees_each_layer_where_its_feature_puts_it() {
     let layer = |feature: &str, path: &str| -> bool {
         match feature {
             "net" => {
-                (["types/", "source/", "telegram/", "opc/"]
+                (["types/", "source/", "telegram/", "opc/", "describe/"]
                     .iter()
                     .any(|d| path.starts_with(d))
                     && !path.starts_with("opc/demo/")
@@ -2024,6 +2091,7 @@ fn the_compiler_sees_each_layer_where_its_feature_puts_it() {
             "schema/index.html",
             "rng/index.html",
             "state/index.html",
+            "form/index.html",
             "fieldbus/index.html",
         ] {
             assert!(
@@ -2031,7 +2099,7 @@ fn the_compiler_sees_each_layer_where_its_feature_puts_it() {
                 "{page} missing from the slim form"
             );
         }
-        // The slim form is those four modules and nothing beside them: its root's table holds
+        // The slim form is those five modules and nothing beside them: its root's table holds
         // them alone, the root no other page, line or re-export, and `fieldbus` no item.
         let root_rows: BTreeSet<&str> = views[0]
             .keys()
@@ -2041,6 +2109,7 @@ fn the_compiler_sees_each_layer_where_its_feature_puts_it() {
             root_rows,
             BTreeSet::from([
                 "fieldbus/index.html",
+                "form/index.html",
                 "rng/index.html",
                 "schema/index.html",
                 "state/index.html"
@@ -2058,14 +2127,14 @@ fn the_compiler_sees_each_layer_where_its_feature_puts_it() {
                     || (page == "index.html" && lines && !key.starts_with("row:"))
                     || (page.starts_with("fieldbus/") && (page != "fieldbus/index.html" || lines))
                     || (page.contains('/')
-                        && !["fieldbus/", "rng/", "schema/", "state/"]
+                        && !["fieldbus/", "form/", "rng/", "schema/", "state/"]
                             .iter()
                             .any(|d| page.starts_with(d)))
             })
             .collect();
         assert!(
             beside.is_empty(),
-            "the slim form (private items {private}) holds beside its four modules: {beside:?}"
+            "the slim form (private items {private}) holds beside its five modules: {beside:?}"
         );
         for page in [
             "opc/index.html",

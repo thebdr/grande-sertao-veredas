@@ -150,12 +150,14 @@ The OPC layer, on the way in (phase 3; each is pinned by the clause's test):
 
 ## Features
 Core's layers come by cargo feature, so a component carries what it uses (C-073):
-- `net`, on by default: `types` (chrono), `source` (regex), `telegram` (tokio, socket2, regex) and
-  `opc` (the OPC UA client). Every component that reads a plant keeps the default and sees no
-  change.
-- Without the default features (`default-features = false`): `schema`, `rng` and `state`, on
-  serde, toml and thiserror alone, for a component that reads the suite's stamped files and never a
-  plant (ábaco's `.abaco` workspace file, 2026-11-23).
+- `net`, on by default: `types` (chrono), `source` (regex), `telegram` (tokio, socket2, regex),
+  `opc` (the OPC UA client) and `describe` (schemars, serde_json: a format's description generated
+  from its reader's types, which the telegram layer's two formats derive). Every component that
+  reads a plant keeps the default and sees no change.
+- Without the default features (`default-features = false`): `schema`, `rng`, `state` and `form`
+  (the description model), on serde, toml and thiserror alone, for a component that reads the
+  suite's stamped files and never a plant (ábaco's `.abaco` workspace file, 2026-11-23; Oficina,
+  which reads descriptions).
 - `opc-server` (the OPC UA server, with `net`, for a component serving its values: controlador's
   embedded portal, the bench's plant server), `demo-server` (the OPC UA demo plant, on the
   server), `modbus` and `enip` (the fieldbus masters, each standing alone on its framing and a
@@ -178,6 +180,8 @@ veredas_core
   types       SourceId, SeriesRef, Value, SeriesType, Sample, Quality, now_unix_ms
   source      SourceHandle, stop_flag, SourceError
   schema      stamp, check, Stamp, HeaderError: the one header reader (C-045)
+  form        Description, Table, Field, Kind, FORM: a format's description (C-075)
+  describe    of, text, write_file, check_file, Error, FileError (feature "net"; C-075)
   rng         Pcg32
   telegram    Endian; schema, framing, channel, capture, compose, catalog
   opc         spec, value, map, browse, worker, error; server (feature "opc-server"),
@@ -227,12 +231,45 @@ the decisions of 2026-12-08). What serves the controller here waits, each where 
   description readers (P-023) and the state text's proposed terms (`docs/state-text.md`, "Ruled to
   come"): not started.
 - **What the three apps need comes first.** The first asked: Oficina's forms "from core's types"
-  (Q31 entry 30). The readers of a tester's formats are portal's, supervisão's, the bench's and
-  comissionador's, and law L5 keeps Oficina to core alone, so a form's schema can come from each
-  reader's own types only as data; core's part would be the mechanism (the stamp in every
-  schema, the check that a schema and its reader agree) and its own two formats. Proposed to the
-  orchestrator on 2026-12-08 (`core-forms-from-types.md` in the shared notes); nothing is built for
-  it until it is decided.
+  (Q31 entry 30), "Forms: a format's description", below (C-075).
+
+## Forms: a format's description (C-075)
+Oficina shows every TOML file of a project as a form and as text, the form "built from core's
+types" (Q31 entry 30, ruled 2026-11-25: "The form schema is generated from core's Rust types: one
+source for the reader and the form"). The readers of a tester's formats are portal's, supervisão's,
+the bench's and comissionador's, and law L5 keeps Oficina to core alone, so a form's description
+comes from each reader's own types and reaches Oficina as data: a file per format and version.
+Core and Oficina proposed the same on 2026-12-08 without seeing each other; the reading of "core's
+types" is put to the architect (the orchestrator, 2026-12-08), and both readings need this.
+- **The model, slim** (`form`): a description is the format, its version, its text, and its top
+  table; a table is its fields and whether it is closed; a field is its key, text, whether
+  required, its default (a TOML value) and its kind (bool, integer with bounds, float with bounds,
+  text with its choices, table, list, map, one of several, any). On serde and toml, so Oficina,
+  which takes core without its default features, reads descriptions; schemars and serde_json stay
+  out of the slim graph, and `schema.rs`, which ábaco compiles by path, is untouched.
+- **The generator, with `net`** (`describe`): `describe::of::<T>(format, version)` reads the
+  JSON Schema schemars derives on the reader's root type `T` (beside its `Deserialize`, reading
+  the same serde attributes) into a description, fixes the top table's `format` and `version` to
+  the stamp, and refuses by name what a form could not show truly: a field without a text (its doc
+  comment), a field neither required nor nullable with no default (schemars drops a default whose
+  type lacks `Serialize`: measured, 2026-12-08), a construct with no kind, a top table without the
+  stamp. `write_file` and `check_file` keep the description as a file the owner's test regenerates
+  and compares byte for byte, naming the first line that differs.
+- **What an owner states beside the types:** a range (`#[schemars(range(min = 1, max = 8))]`) and
+  a default the reader applies in code to an `Option` field (`#[schemars(extend("default" =
+  65536))]`); and it derives `Serialize` where a default's type lacks it. Doc comments are the
+  fields' texts, so a note for developers goes in a plain comment.
+- **Core's own two formats** are the worked case: `veredas-channel` and `veredas-catalog`,
+  derived on their readers' types, kept in `schemas/` at the repository's root
+  (`<format>.v<n>.json`, the orchestrator's lean, taken while Oficina says where the files live:
+  DECISION PENDING), and checked by `tests/form.rs` (`VEREDAS_FORMS_WRITE=1` writes them again).
+- **Limits.** A description's fields are in key order: schemars keeps a table's properties in
+  serde_json's map, which sorts them unless its `preserve_order` feature is on, and that feature
+  would change the map order of every member using serde_json in a unified build; a form shows a
+  document's keys in the document's own order. A default applied in code to an `Option` field is
+  invisible to the generator until stated. And no description carries the rules a reader checks
+  after reading (a rule across fields, a unique name, a reference to another file): the reader's
+  own refusal stays the judge.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);

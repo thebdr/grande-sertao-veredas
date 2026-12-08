@@ -1,0 +1,511 @@
+//! A format's description generated from its reader's own types (contract: the forms clause;
+//! `docs/core-plan.md`, "Forms"): core's two formats described and kept as files the types are
+//! compared with, what a description holds field by field, the kinds Rust's types become, the
+//! refusals of what a form could not show truly, and the file's check.
+//!
+//! `VEREDAS_FORMS_WRITE=1` writes the description files again from the types; without it the
+//! files must already hold what the types give.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use veredas_core::describe::{self as generate, Error, FileError};
+use veredas_core::form::{Description, FORM, Field, Kind, Table};
+use veredas_core::telegram::{catalog, schema};
+
+/// Where the suite keeps its description files: one per format and version, at the repository's
+/// root. // DECISION PENDING: where the files live is Oficina's to say (the orchestrator's
+/// question of 2026-12-08, its lean `schemas/<format>.v<n>.json` at the root, taken here).
+fn schemas() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
+}
+
+fn kept(description: &Description) {
+    let path = schemas().join(format!(
+        "{}.v{}.json",
+        description.format, description.version
+    ));
+    if std::env::var("VEREDAS_FORMS_WRITE").as_deref() == Ok("1") {
+        generate::write_file(&path, description).unwrap();
+    }
+    generate::check_file(&path, description).unwrap();
+    // The file reads back as the description it holds.
+    let read: Description = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(&read, description);
+}
+
+fn at<'a>(d: &'a Description, path: &str) -> &'a Field {
+    let keys: Vec<&str> = path.split('.').collect();
+    d.field(&keys)
+        .unwrap_or_else(|| panic!("no field {path} in {}", d.format))
+}
+
+fn keys(table: &Table) -> Vec<&str> {
+    table.fields.iter().map(|f| f.key.as_str()).collect()
+}
+
+fn words(list: &[&str]) -> Kind {
+    Kind::Text {
+        choices: list.iter().map(|w| w.to_string()).collect(),
+    }
+}
+
+fn integer(min: Option<i64>, max: Option<i64>) -> Kind {
+    Kind::Integer { min, max }
+}
+
+/// Every field of a table, at any depth, has a text.
+fn all_texted(table: &Table, at: &str, out: &mut Vec<String>) {
+    for f in &table.fields {
+        let here = format!("{at}{}", f.key);
+        if f.text.trim().is_empty() {
+            out.push(here.clone());
+        }
+        if let Some(t) = f.kind.table() {
+            all_texted(t, &format!("{here}."), out);
+        }
+    }
+}
+
+#[test]
+fn the_channel_and_catalog_descriptions_are_kept_as_their_readers_types_give_them() {
+    let channel = schema::describe().unwrap();
+    let catalog = catalog::describe().unwrap();
+    kept(&channel);
+    kept(&catalog);
+    for d in [&channel, &catalog] {
+        assert_eq!(d.form, FORM);
+        let mut bare = Vec::new();
+        all_texted(&d.body, "", &mut bare);
+        assert_eq!(
+            bare,
+            Vec::<String>::new(),
+            "{}: fields with no text",
+            d.format
+        );
+    }
+}
+
+#[test]
+fn the_channel_file_is_described_key_by_key_with_its_defaults_ranges_words_and_texts() {
+    let d = schema::describe().unwrap();
+    assert_eq!((d.format.as_str(), d.version), ("veredas-channel", 1));
+    assert!(
+        d.text
+            .starts_with("A channel file: how a TCP telegram stream"),
+        "{}",
+        d.text
+    );
+    assert!(d.body.closed);
+    assert_eq!(
+        keys(&d.body),
+        [
+            "format",
+            "framing",
+            "keepalive",
+            "link",
+            "sequence",
+            "version"
+        ]
+    );
+    // The stamp, fixed.
+    let format = at(&d, "format");
+    assert_eq!(
+        (format.required, &format.kind, &format.default),
+        (
+            true,
+            &words(&["veredas-channel"]),
+            &Some(toml::Value::String("veredas-channel".into()))
+        )
+    );
+    let version = at(&d, "version");
+    assert_eq!(
+        (version.required, &version.kind, &version.default),
+        (
+            true,
+            &integer(Some(1), Some(1)),
+            &Some(toml::Value::Integer(1))
+        )
+    );
+    // The framing: required, closed; its defaults stated where the reader applies them in code.
+    let framing = at(&d, "framing");
+    assert!(framing.required && framing.default.is_none());
+    assert!(framing.kind.table().unwrap().closed);
+    let max_frame = at(&d, "framing.max_frame");
+    assert_eq!(
+        (max_frame.required, &max_frame.kind, &max_frame.default),
+        (
+            false,
+            &integer(Some(1), Some(16_777_216)),
+            &Some(toml::Value::Integer(65536))
+        )
+    );
+    assert!(max_frame.text.starts_with("The largest frame in bytes"));
+    let order = at(&d, "framing.byte_order");
+    assert_eq!(
+        (&order.kind, &order.default),
+        (
+            &words(&["little", "big"]),
+            &Some(toml::Value::String("little".into()))
+        )
+    );
+    let start = at(&d, "framing.start");
+    assert_eq!(
+        (start.required, &start.kind, &start.default),
+        (false, &words(&[]), &None)
+    );
+    // A list of tables: the envelope's fields.
+    let envelope = at(&d, "framing.envelope");
+    assert!(envelope.required && matches!(envelope.kind, Kind::List { .. }));
+    assert_eq!(
+        keys(envelope.kind.table().unwrap()),
+        ["byte_order", "name", "role", "size", "value"]
+    );
+    let size = at(&d, "framing.envelope.size");
+    assert_eq!(
+        (size.required, &size.kind),
+        (true, &integer(Some(1), Some(8)))
+    );
+    let role = at(&d, "framing.envelope.role");
+    assert_eq!(
+        (role.required, &role.kind, &role.default),
+        (
+            false,
+            &words(&["opaque", "sequence", "length", "count"]),
+            &Some(toml::Value::String("opaque".into()))
+        )
+    );
+    let value = at(&d, "framing.envelope.value");
+    assert_eq!(
+        (value.required, &value.kind, &value.default),
+        (false, &integer(Some(0), None), &None)
+    );
+    let tail = at(&d, "framing.tail");
+    assert_eq!(
+        (tail.required, &tail.default),
+        (false, &Some(toml::Value::Array(Vec::new())))
+    );
+    // Whole tables with defaults: each field's, and the table's own.
+    let idle = at(&d, "keepalive.idle_ms");
+    assert_eq!(
+        (idle.required, &idle.kind, &idle.default),
+        (
+            false,
+            &integer(Some(0), None),
+            &Some(toml::Value::Integer(10000))
+        )
+    );
+    let keepalive = at(&d, "keepalive");
+    assert_eq!(
+        keepalive.default,
+        Some(toml::Value::Table(
+            [
+                ("idle_ms".to_string(), toml::Value::Integer(10000)),
+                ("on_connect".to_string(), toml::Value::Boolean(true)),
+            ]
+            .into_iter()
+            .collect()
+        ))
+    );
+    for (key, min, default) in [
+        ("link.write_timeout_ms", 1, 2000),
+        ("link.outbox_limit_bytes", 1, 16 * 1024 * 1024),
+        ("link.max_peers", 1, 8),
+    ] {
+        let f = at(&d, key);
+        assert_eq!(
+            (&f.kind, &f.default),
+            (
+                &integer(Some(min), None),
+                &Some(toml::Value::Integer(default))
+            ),
+            "{key}"
+        );
+    }
+    // An optional table with no default: absent means no numbering.
+    let sequence = at(&d, "sequence");
+    assert_eq!((sequence.required, &sequence.default), (false, &None));
+    assert_eq!(
+        at(&d, "sequence.last").default,
+        Some(toml::Value::Integer(255))
+    );
+    assert_eq!(at(&d, "sequence.skip_duplicates").kind, Kind::Bool);
+}
+
+#[test]
+fn the_catalog_file_is_described_key_by_key() {
+    let d = catalog::describe().unwrap();
+    assert_eq!((d.format.as_str(), d.version), ("veredas-catalog", 1));
+    assert_eq!(
+        keys(&d.body),
+        ["byte_order", "format", "id_field", "message", "version"]
+    );
+    let id_field = at(&d, "id_field");
+    assert_eq!((id_field.required, &id_field.kind), (true, &words(&[])));
+    assert_eq!(
+        at(&d, "byte_order").default,
+        Some(toml::Value::String("little".into()))
+    );
+    let message = at(&d, "message");
+    assert_eq!(
+        (message.required, &message.default),
+        (false, &Some(toml::Value::Array(Vec::new())))
+    );
+    assert_eq!(
+        keys(message.kind.table().unwrap()),
+        [
+            "fields", "id", "len", "name", "pad", "payload", "repeat", "template"
+        ]
+    );
+    let pad = at(&d, "message.pad");
+    assert_eq!(
+        (&pad.kind, &pad.default),
+        (&integer(Some(0), Some(255)), &Some(toml::Value::Integer(0)))
+    );
+    assert_eq!(at(&d, "message.id").kind, integer(Some(0), None));
+    assert_eq!(
+        at(&d, "message.fields.ty").kind,
+        words(&["U8", "U16", "U32", "I16", "I32", "Ascii", "Hex"])
+    );
+    let max = at(&d, "message.repeat.max");
+    assert_eq!(
+        (&max.kind, &max.default),
+        (&integer(Some(1), None), &Some(toml::Value::Integer(16)))
+    );
+}
+
+/// The kinds Rust's types become, on a reader of the test's own.
+#[test]
+fn rusts_types_become_the_kinds_a_form_shows() {
+    /// A probe of every kind.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    #[allow(dead_code)]
+    struct Kinds {
+        format: String,
+        version: u32,
+        /// A small integer.
+        byte: u8,
+        /// A signed one.
+        short: i16,
+        /// A wide one, stated in a range.
+        #[schemars(range(min = 2, max = 9))]
+        narrowed: u32,
+        /// TOML's own width.
+        wide: i64,
+        /// A float with stated bounds.
+        #[schemars(range(min = 0.5, max = 2.5))]
+        ratio: f64,
+        /// A switch.
+        on: bool,
+        /// Text, optional.
+        note: Option<String>,
+        /// A list of integers.
+        many: Vec<u16>,
+        /// A table of the file's own keys.
+        named: BTreeMap<String, u8>,
+        /// Words.
+        mode: Mode,
+        /// A number or a text.
+        either: Either,
+        /// Anything at all.
+        anything: serde_json::Value,
+    }
+    /// A mode.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[serde(rename_all = "kebab-case")]
+    enum Mode {
+        Slow,
+        FastLane,
+    }
+    /// A number or a text.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[serde(untagged)]
+    enum Either {
+        Number(u64),
+        Text(String),
+    }
+    let d = generate::of::<Kinds>("veredas-kinds", 3).unwrap();
+    let kind = |k: &str| at(&d, k).kind.clone();
+    assert_eq!(kind("byte"), integer(Some(0), Some(255)));
+    assert_eq!(kind("short"), integer(Some(-32768), Some(32767)));
+    assert_eq!(kind("narrowed"), integer(Some(2), Some(9)));
+    assert_eq!(kind("wide"), integer(None, None));
+    assert_eq!(
+        kind("ratio"),
+        Kind::Float {
+            min: Some(0.5),
+            max: Some(2.5)
+        }
+    );
+    assert_eq!(kind("on"), Kind::Bool);
+    let note = at(&d, "note");
+    assert_eq!((note.required, &note.kind), (false, &words(&[])));
+    assert_eq!(
+        kind("many"),
+        Kind::List {
+            item: Box::new(integer(Some(0), Some(65535)))
+        }
+    );
+    assert_eq!(
+        kind("named"),
+        Kind::Map {
+            value: Box::new(integer(Some(0), Some(255)))
+        }
+    );
+    assert_eq!(kind("mode"), words(&["slow", "fast-lane"]));
+    assert_eq!(
+        kind("either"),
+        Kind::OneOf {
+            options: vec![integer(Some(0), None), words(&[])]
+        }
+    );
+    assert_eq!(kind("anything"), Kind::Any);
+    assert_eq!(at(&d, "version").kind, integer(Some(3), Some(3)));
+    assert!(at(&d, "byte").required);
+}
+
+#[test]
+fn what_a_form_could_not_show_truly_is_refused_by_name() {
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct NoText {
+        format: String,
+        version: u32,
+        undocumented: u8,
+    }
+    assert_eq!(
+        generate::of::<NoText>("veredas-x", 1),
+        Err(Error::NoText {
+            at: "undocumented".into()
+        })
+    );
+
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Untexted {
+        format: String,
+        version: u32,
+    }
+    assert_eq!(
+        generate::of::<Untexted>("veredas-x", 1),
+        Err(Error::NoText { at: ".".into() })
+    );
+
+    /// A table whose default schemars cannot write: its type has no `Serialize`.
+    #[derive(Deserialize, JsonSchema, Default)]
+    #[allow(dead_code)]
+    struct Inner {
+        /// A number.
+        n: u8,
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct DroppedDefault {
+        format: String,
+        version: u32,
+        /// Taken whole when absent.
+        #[serde(default)]
+        inner: Inner,
+    }
+    assert_eq!(
+        generate::of::<DroppedDefault>("veredas-x", 1),
+        Err(Error::NoDefault { at: "inner".into() })
+    );
+
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Tuple {
+        format: String,
+        version: u32,
+        /// Two numbers.
+        pair: (u8, u8),
+    }
+    assert_eq!(
+        generate::of::<Tuple>("veredas-x", 1),
+        Err(Error::NotDescribable {
+            at: "pair".into(),
+            what: "`prefixItems`".into()
+        })
+    );
+
+    /// Not stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Unstamped {
+        /// A name.
+        name: String,
+    }
+    assert_eq!(
+        generate::of::<Unstamped>("veredas-x", 1),
+        Err(Error::NoStamp("format"))
+    );
+    assert_eq!(
+        Error::NoDefault { at: "inner".into() }.to_string(),
+        "inner: neither required nor nullable, and no default: derive `Serialize` on its type so \
+         the default shows, or state it beside the field"
+    );
+}
+
+#[test]
+fn a_description_file_is_checked_byte_for_byte_and_the_first_differing_line_named() {
+    let d = schema::describe().unwrap();
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("form-files");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("channel.json");
+    generate::write_file(&path, &d).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text, generate::text(&d).unwrap());
+    assert!(text.ends_with("}\n") && !text.ends_with("\n\n"));
+    generate::check_file(&path, &d).unwrap();
+    // One value changed: the line named, as found and as the types give it.
+    let changed = text.replacen("65536", "65535", 1);
+    let line = text.lines().position(|l| l.contains("65536")).unwrap() + 1;
+    std::fs::write(&path, &changed).unwrap();
+    match generate::check_file(&path, &d) {
+        Err(FileError::Drift {
+            line: l,
+            found,
+            want,
+            ..
+        }) => {
+            assert_eq!(l, line);
+            assert!(
+                found.contains("65535") && want.contains("65536"),
+                "{found} / {want}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // A file cut short: the end named.
+    std::fs::write(&path, &text[..text.len() / 2]).unwrap();
+    assert!(matches!(
+        generate::check_file(&path, &d),
+        Err(FileError::Drift { .. })
+    ));
+    // No file.
+    std::fs::remove_file(&path).unwrap();
+    match generate::check_file(&path, &d) {
+        Err(FileError::Io { source, .. }) => {
+            assert_eq!(source.kind(), std::io::ErrorKind::NotFound)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_field_is_found_by_its_path_through_tables_lists_and_maps() {
+    let d = schema::describe().unwrap();
+    assert_eq!(
+        d.field(&["framing", "envelope", "size"]).unwrap().key,
+        "size"
+    );
+    assert!(d.field(&["framing", "nothing"]).is_none());
+    assert!(d.field(&["format", "inner"]).is_none());
+    assert!(d.field(&[]).is_none());
+}
