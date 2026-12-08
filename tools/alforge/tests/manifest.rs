@@ -3083,3 +3083,48 @@ fn round_thirty_seven_a_fork_used_by_path_and_behind_a_crate_of_the_registry_is_
         }
     }
 }
+
+/// Round 38's forms: a refusal says every reason and names every package. Round 37's fork behind
+/// hashbrown beside a crate the lock does not pin (`equivalent`, under `hashbrown/equivalent`): both
+/// named. And a fork no member uses, `[patch]`ed in and reached behind hashbrown alone, unpinned and
+/// behind at once: named with its folder for both.
+#[test]
+fn round_thirty_eight_every_reason_a_node_is_refused_is_said_an_unpinned_crate_hiding_none() {
+    let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    for case in ["beside an unpinned crate", "unpinned itself"] {
+        let r = Repo::new();
+        r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\nexclude = [\"forks\"]\n\n[patch.crates-io]\nfoldhash = { path = \"forks/foldhash\" }\n");
+        let (used, required) = match case {
+            "beside an unpinned crate" => ("foldhash = { path = \"../../forks/foldhash\" }\n", "[\"hashbrown/default-hasher\", \"hashbrown/equivalent\"]"),
+            _ => ("", "[\"hashbrown/default-hasher\"]"),
+        };
+        r.write(
+            "crates/veredas-core/Cargo.toml",
+            &format!(
+                "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{used}\n\
+                 [build-dependencies]\nhashbrown = {{ version = \"=0.15.5\", default-features = false }}\n\n[[bin]]\nname = \"veredas-core\"\npath = \"src/main.rs\"\nrequired-features = {required}\n"
+            ),
+        );
+        r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
+        r.write("crates/veredas-core/build.rs", "fn main() {}\n");
+        r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+        r.write("forks/foldhash/src/lib.rs", "pub const ARBITRARY0: u64 = 1;\n");
+        let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+        assert!(out.status.success(), "{case}: {}", String::from_utf8_lossy(&out.stderr));
+        let c = r.commit(case);
+        let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+        let why = held["veredas-core"].inputs.as_ref().unwrap_err();
+        let behind = "cargo builds a package by path through a crate of the registry or git (foldhash 0.1.5 (forks/foldhash) through hashbrown 0.15.5): cargo's dep-info does not follow it there, so its build's reads would go unjudged";
+        match case {
+            "beside an unpinned crate" => {
+                assert!(why.starts_with("its executables need `hashbrown/default-hasher`, `hashbrown/equivalent`, under which cargo builds equivalent 1."), "{case}: {why}");
+                assert!(why.ends_with(&format!(" that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; and {behind}")), "{case}: {why}");
+            }
+            _ => assert_eq!(
+                why,
+                &format!("its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 (forks/foldhash) that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock; and {behind}"),
+                "{case}"
+            ),
+        }
+    }
+}

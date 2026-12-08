@@ -841,7 +841,7 @@ fn a_forks_optional_dependency_by_path_and_a_crates_git_twin_reached_outside_the
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(!std::fs::read_to_string(r.path().join("Cargo.lock")).unwrap().contains("name = \"extra\""));
     let c = r.commit("a fork's optional dependency by path");
-    let why = "veredas-core's build inputs do not read: its executables need `garfo/extra`, under which cargo builds extra 0.1.0 that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock";
+    let why = "veredas-core's build inputs do not read: its executables need `garfo/extra`, under which cargo builds extra 0.1.0 (forks/extra) that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock";
     assert_eq!(alforge::components::list(r.path(), &c, None).unwrap_err().to_string(), why);
     // Cargo's own build compiles it, the lock as it was.
     let (built, _) = cargo_builds(r.path(), &["veredas-core@2.1.0", "--features garfo/extra"], &[]);

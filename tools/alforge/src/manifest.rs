@@ -561,6 +561,12 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         // never turn on is in no lock), a crate of crates.io to crates.io's, any
                         // other to one of another source (of every such source, failing safe).
                         let by_path = rest.starts_with("(/");
+                        // A package by path's folder from the tree's top, as cargo prints it (the
+                        // parentheses around it alone taken off: a folder's own may hold some).
+                        let printed: Option<std::path::PathBuf> = by_path.then(|| Path::new(rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')).unwrap_or(rest)).to_path_buf());
+                        let canonical = tree.canonicalize().unwrap_or_else(|_| tree.clone());
+                        let folder: Option<String> = printed.as_ref().and_then(|p| p.strip_prefix(&tree).or_else(|_| p.strip_prefix(&canonical)).ok().map(|p| p.display().to_string()));
+                        let shown: String = folder.clone().or_else(|| printed.as_ref().map(|p| p.display().to_string())).unwrap_or_default();
                         parents.truncate(depth);
                         // A package by path reached behind a crate of the registry or git, as the
                         // lock walk refuses one (C-290's thirty-seventh round: the same build passed
@@ -568,10 +574,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         // build-dependency or a proc-macro cargo compiles it a second time, and its
                         // dep-info does not follow it there.
                         if by_path && let Some((pn, pv, false)) = depth.checked_sub(1).and_then(|d| parents.get(d)) {
-                            let printed = Path::new(rest.trim_start_matches('(').split(')').next().unwrap_or_default());
-                            let canonical = tree.canonicalize().unwrap_or_else(|_| tree.clone());
-                            let folder = printed.strip_prefix(&tree).or_else(|_| printed.strip_prefix(&canonical)).map(|p| p.display().to_string()).unwrap_or_else(|_| printed.display().to_string());
-                            behind.insert(format!("{n} {v} ({folder}) through {pn} {pv}"));
+                            behind.insert(format!("{n} {v} ({shown}) through {pn} {pv}"));
                         }
                         parents.push((n.to_string(), v.to_string(), by_path));
                         let entries: Vec<&inputs::Locked> = locked
@@ -584,7 +587,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                             })
                             .collect();
                         if entries.is_empty() {
-                            unpinned.insert(format!("{n} {v}"));
+                            unpinned.insert(if by_path { format!("{n} {v} ({shown})") } else { format!("{n} {v}") });
                         }
                         // A package by path is charged by its folder, as a package the version
                         // reads by path (its own folder among the inputs, its sources and what they
@@ -593,9 +596,6 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         // or in a folder a package leaves out, its `examples/`, whose key says it is
                         // no input, C-290's thirty-sixth round); a crate by its lock entry.
                         if by_path {
-                            let printed = Path::new(rest.trim_start_matches('(').trim_end_matches(')'));
-                            let canonical = tree.canonicalize().unwrap_or_else(|_| tree.clone());
-                            let folder: Option<String> = printed.strip_prefix(&tree).or_else(|_| printed.strip_prefix(&canonical)).ok().map(|p| p.display().to_string());
                             if !entries.is_empty()
                                 && let (Ok(named), Some(folder)) = (inputs.as_ref(), folder)
                                 && !named.0.get(&if folder.is_empty() { String::new() } else { format!("{folder}/") }).is_some_and(|v| v != inputs::LEFT_OUT)
@@ -606,9 +606,17 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                             charged.extend(entries);
                         }
                     }
-                    // Every reason a node by path is refused, each said: one may be behind a crate
-                    // and in no folder the version reads by path at once.
+                    // Every reason a node is refused, each said with the packages it names (C-290's
+                    // thirty-eighth round: one crate the lock does not pin hid a fork behind a
+                    // crate): a node may be unpinned, behind a crate and in no folder the version
+                    // reads by path at once.
                     let mut why: Vec<String> = Vec::new();
+                    if !unpinned.is_empty() {
+                        why.push(format!(
+                            "cargo builds {} that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock",
+                            unpinned.into_iter().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
                     if !behind.is_empty() {
                         why.push(format!(
                             "cargo builds a package by path through a crate of the registry or git ({}): cargo's dep-info does not follow it there, so its build's reads would go unjudged",
@@ -621,22 +629,14 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                             unreached.into_iter().collect::<Vec<_>>().join(", ")
                         ));
                     }
-                    if !why.is_empty() && unpinned.is_empty() {
+                    if !why.is_empty() {
                         inputs = Err(format!("its executables need `{}`, under which {}", dep_features.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("`, `"), why.join("; and ")));
-                    } else if unpinned.is_empty() {
-                        if let Ok(named) = inputs.as_mut() {
-                            for l in charged {
-                                named.0.entry(l.named()).or_insert_with(|| l.checksum.clone().unwrap_or_default());
-                                packages.names.insert(l.name.clone());
-                                packages.vendored.insert(format!("{}-{}", l.name, l.version));
-                            }
+                    } else if let Ok(named) = inputs.as_mut() {
+                        for l in charged {
+                            named.0.entry(l.named()).or_insert_with(|| l.checksum.clone().unwrap_or_default());
+                            packages.names.insert(l.name.clone());
+                            packages.vendored.insert(format!("{}-{}", l.name, l.version));
                         }
-                    } else {
-                        inputs = Err(format!(
-                            "its executables need `{}`, under which cargo builds {} that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock",
-                            dep_features.iter().map(|f| f.as_str()).collect::<Vec<_>>().join("`, `"),
-                            unpinned.into_iter().collect::<Vec<_>>().join(", ")
-                        ));
                     }
                 }
             }
