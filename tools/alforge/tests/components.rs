@@ -240,6 +240,33 @@ fn a_commit_lists_its_components_its_packages_by_path_and_its_crates_with_their_
     assert_eq!(out.status.code(), Some(1));
 }
 
+/// The components a commit leaves out of a release (docs/questions.md Q451) are not listed, nor is
+/// what only their builds compile; one a listed component's build uses is refused.
+#[test]
+fn a_component_the_commit_leaves_out_is_not_listed() {
+    let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    let r = Repo::new();
+    let workspace = |out: &str| format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.veredas]\nleft-out = [{out}]\n");
+    r.write("Cargo.toml", &workspace("\"veredas-outro\""));
+    r.write("crates/veredas-core/Cargo.toml", "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n");
+    r.write("crates/veredas-core/src/lib.rs", "\n");
+    r.write("crates/veredas-outro/Cargo.toml", "[package]\nname = \"veredas-outro\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-core = { path = \"../veredas-core\" }\nitoa = \"=1.0.19\"\n");
+    r.write("crates/veredas-outro/src/main.rs", "fn main() {}\n");
+    let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = r.commit("outro left out");
+    let doc: Value = serde_json::from_str(&alforge::components::list(r.path(), &c, None).unwrap()).unwrap();
+    let names: Vec<&str> = doc["components"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["veredas-core"], "outro and its itoa left out");
+    // Core left out while outro, listed, uses it: refused.
+    r.write("Cargo.toml", &workspace("\"veredas-core\""));
+    let c2 = r.commit("core left out");
+    assert_eq!(
+        alforge::components::list(r.path(), &c2, None).unwrap_err().to_string(),
+        format!("veredas-outro 2.0.0's build uses veredas-core (crates/veredas-core), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use")
+    );
+}
+
 #[test]
 fn a_crate_of_another_source_is_named_by_its_own_package_url() {
     let reg = "registry+https://github.com/rust-lang/crates.io-index";
@@ -257,7 +284,11 @@ fn this_repositorys_head_lists_every_component_and_every_crate_its_versions_name
     let head = alforge::git::text(&root, &["rev-parse", "HEAD"]).unwrap().unwrap().trim().to_string();
     let doc: Value = serde_json::from_str(&alforge::components::list(&root, &head, None).unwrap()).unwrap();
     let listed: Vec<&Value> = doc["components"].as_array().unwrap().iter().collect();
-    let held = alforge::manifest::components_at(&root, &head, &mut Vec::new()).unwrap();
+    // Every component a release at HEAD lists (those HEAD leaves out, docs/questions.md Q451, not).
+    let (held, left_out) = alforge::manifest::released_at(&root, &head, &mut Vec::new()).unwrap().unwrap();
+    for n in &left_out {
+        assert!(!listed.iter().any(|c| c["name"] == n.as_str()), "{n} is left out");
+    }
     for h in held.values() {
         assert!(listed.iter().any(|c| c["bom-ref"] == format!("{}@{}", h.name, h.version)), "{} listed", h.name);
     }

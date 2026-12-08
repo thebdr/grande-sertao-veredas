@@ -35,7 +35,10 @@ fn a_trial_cut_builds_in_the_builder_packs_and_runs_the_bundle_together() {
     assert_eq!(c.manifest.commit, head);
     assert_eq!(c.manifest_path, out.path().join("0.0.0-trial.291.toml"));
     assert_eq!(manifest::check(&root, &c.manifest).unwrap(), Vec::<String>::new());
-    let held = manifest::components_at(&root, &head, &mut Vec::new()).unwrap();
+    // Every component but the ones HEAD leaves out of a release (docs/questions.md Q451), which
+    // the manifest names.
+    let (held, left_out) = manifest::released_at(&root, &head, &mut Vec::new()).unwrap().unwrap();
+    assert_eq!(c.manifest.left_out, left_out);
     // Each component ships every bin, built with the features its executables need (Q443):
     // Oficina's window among them, with `shell` on.
     for x in &c.manifest.components {

@@ -30,9 +30,10 @@ bench, a project and a binding before seeing anything.
   its header read by core's one header reader and held to its stamp by law L7; a misspelled key
   refused by the manifest's own reader, C-290). It
   names the release, the commit it was cut from, the target and the toolchain, every component at
-  that commit with its version and the executables it ships, and what was run to call the set
-  tested. A manifest is checkable forever: at its commit every component of the workspace is
-  listed, at the version its own `Cargo.toml` states there, and nothing else is.
+  that commit with its version and the executables it ships but the ones the commit leaves out of a
+  release (Q451, below), and what was run to call the set tested. A manifest is checkable forever:
+  at its commit every component of the workspace is listed, at the version its own `Cargo.toml`
+  states there, or named as left out, and nothing else is.
 - **The bundle**, built, never committed: `veredas-<release>-<target>.tar.gz`, holding `bin/` (the
   executables, built in release mode), `planta/` (the plant of the tester machine, below), `docs/`
   (the suite's README, its plan, every file reference `docs/*-schema.md`, the shipped components'
@@ -83,6 +84,9 @@ Keys (each required unless a default is given):
   commit that adds the manifest.
 - `target`: the Rust target triple the executables were built for.
 - `toolchain`: what `rustc --version` printed at the cut, stated, not enforced.
+- `left-out` (default none, and no key then): the components the commit leaves out of a release,
+  as its root manifest states them (below); each a `veredas-*` or `orcl-*` name, once, none of them
+  a `[[component]]`.
 - `[[component]]`: `name` (a `veredas-*` or `orcl-*` member at the commit), `version` (SemVer, the
   one cargo reads at the commit), `bins` (default none: a library such as core ships none; every
   `bin` target cargo names for the component, each built with the features its executables need,
@@ -97,6 +101,29 @@ Keys (each required unless a default is given):
 - `[tested]`: `suite`, the commands whose green runs at the commit made the set tested (the whole
   suite, then each component's own tests built alone: Q444); `together`, what the cut ran from the
   bundle itself. Statements of what was run, written by the cut.
+
+### What a release leaves out (Q451, ruled 2026-12-09 "Leave them out of a release")
+The architect, 2026-12-09: a release lists the components in focus and what they use; the paused
+ones stay out of the manifest, the bundle and the tester machine until they resume. Which ones a
+release leaves out is data at its commit, never a session's state:
+- **Where it is stated:** the root manifest's `[workspace.metadata.veredas] left-out`, a list of
+  components' names. Cargo carries that table and no build reads it, so it charges no component's
+  version (C-290's inputs name only the parts of the root manifest a build reads: the resolver,
+  `patch`, `replace`, the profiles, what members inherit). Absent, none is left out, as at every
+  commit before the ruling (2.0.0-alpha.1's).
+- **What a release does with it:** the cut lists, builds, bundles, licenses (C-294) and lists in
+  its component list (C-295) every component but those, and names them in the manifest's
+  `left-out`. `alforge check` holds that key equal to the commit's list, and refuses a component
+  neither listed nor left out, or both.
+- **What they use stays in:** a left-out component a listed one's build uses (its folder among that
+  one's inputs, as cargo resolves it) is refused, named with the edge: a release lists what its
+  components use. On 2026-12-09 the bench (maquinar) uses aranha, so aranha is in a release while
+  the bench is, at a version that names its inputs. So is a name that is no component at the
+  commit.
+- **Coming back:** a component that resumes leaves the list, and comes back into the next release
+  at a version its member moves, as the rule already has it.
+- **Who writes the list:** the orchestrator, on the architect's rulings of what is in focus; the
+  root manifest is a shared file, changed in a small commit of its own.
 
 ### How a release is cut (the recipe, `alforge cut <release>`)
 1. **HEAD of a clean tree**, cut from a fresh `origin/main`: the cut refuses a tree that differs

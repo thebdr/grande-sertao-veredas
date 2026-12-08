@@ -238,6 +238,75 @@ fn a_component_left_out_or_one_too_many_is_refused() {
     assert_eq!(checked(&r, &with_aranha), vec![format!("veredas-aranha is no component at {c}")]);
 }
 
+/// A release leaves out what its commit states (docs/questions.md Q451, ruled 2026-12-09 "Leave
+/// them out of a release"): the root manifest's `[workspace.metadata.veredas] left-out`. A manifest
+/// stating the same list and leaving those out checks; one stating another list, or listing a
+/// left-out component, is refused; and a left-out component a listed one's build uses (portal uses
+/// core by path) is refused, named with its folder, as is a name of no component.
+#[test]
+fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
+    let r = Repo::new();
+    let workspace = |out: &str| format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.veredas]\nleft-out = [{out}]\n");
+    r.write("Cargo.toml", &workspace("\"veredas-maquinar\""));
+    r.write("crates/veredas-core/Cargo.toml", "[package]\nname = \"veredas-core\"\nversion = \"2.0.0\"\nedition = \"2024\"\n");
+    r.write("crates/veredas-core/src/lib.rs", "\n");
+    r.write("crates/veredas-portal/Cargo.toml", "[package]\nname = \"veredas-portal\"\nversion = \"2.0.3\"\nedition = \"2024\"\n\n[dependencies]\nveredas-core = { path = \"../veredas-core\" }\n");
+    r.write("crates/veredas-portal/src/main.rs", "fn main() {}\n");
+    r.write("crates/veredas-maquinar/Cargo.toml", "[package]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nedition = \"2024\"\n");
+    r.write("crates/veredas-maquinar/src/main.rs", "fn main() {}\n");
+    let c = r.commit("the bench left out");
+    let manifest = |commit: &str, out: &str, extra: &str| {
+        format!(
+            "format = \"veredas-release\"\nversion = 1\nrelease = \"2.0.0\"\ncommit = \"{commit}\"\ntarget = \"x86_64-unknown-linux-gnu\"\ntoolchain = \"rustc 1.100.0\"\n{out}\n\
+             [[component]]\nname = \"veredas-core\"\nversion = \"2.0.0\"\n\n[[component]]\nname = \"veredas-portal\"\nversion = \"2.0.3\"\nbins = [\"veredas-portal\"]\n{extra}\n\
+             [tested]\nsuite = \"cargo nextest run --workspace\"\ntogether = \"the bundle's bench and supervisão on its plant\"\n"
+        )
+    };
+    // Stated and left out: checked; the commit's own list read back.
+    assert_eq!(checked(&r, &manifest(&c, "left-out = [\"veredas-maquinar\"]", "")), Vec::<String>::new());
+    assert_eq!(manifest::left_out_at(r.path(), &c).unwrap(), Ok(vec!["veredas-maquinar".to_string()]));
+    let (held, out) = manifest::released_at(r.path(), &c, &mut Vec::new()).unwrap().unwrap();
+    assert_eq!((held.keys().cloned().collect::<Vec<_>>(), out), (vec!["veredas-core".to_string(), "veredas-portal".to_string()], vec!["veredas-maquinar".to_string()]));
+    // Not stated: refused, both lists said.
+    assert_eq!(
+        checked(&r, &manifest(&c, "", "")),
+        vec![format!("the manifest leaves out none, and commit {c}'s `[workspace.metadata.veredas] left-out` veredas-maquinar: a release leaves out what its commit states")]
+    );
+    // Listed all the same: refused.
+    let listed = manifest(&c, "left-out = [\"veredas-maquinar\"]", "");
+    let listed = listed.replace("[tested]", "[[component]]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nbins = [\"veredas-maquinar\"]\n\n[tested]");
+    assert_eq!(manifest::load(&listed).unwrap_err().to_string(), "a release manifest: `veredas-maquinar` is both a `[[component]]` and in `left-out`");
+    // Core left out while portal's build uses it, and a name of no component: refused, each named.
+    r.write("Cargo.toml", &workspace("\"veredas-core\", \"veredas-nada\""));
+    let c2 = r.commit("core left out, portal using it");
+    let mut refusals = Vec::new();
+    manifest::released_at(r.path(), &c2, &mut refusals).unwrap().unwrap();
+    assert_eq!(
+        refusals,
+        vec![
+            format!("commit {c2} leaves `veredas-nada` out of a release, and it is no component there (`[workspace.metadata.veredas] left-out`)"),
+            format!("veredas-portal 2.0.3's build uses veredas-core (crates/veredas-core), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use"),
+        ]
+    );
+    // A list that is none: refused.
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.veredas]\nleft-out = \"veredas-maquinar\"\n");
+    let c3 = r.commit("a text, not a list");
+    assert_eq!(manifest::left_out_at(r.path(), &c3).unwrap(), Err("its `[workspace.metadata.veredas] left-out` is not a list of components' names".to_string()));
+    // No key, as every commit before the ruling: none left out; the manifest's key read as none.
+    let plain = suite();
+    let pc = plain.commit("no key");
+    assert_eq!(manifest::left_out_at(plain.path(), &pc).unwrap(), Ok(Vec::<String>::new()));
+    assert_eq!(checked(&plain, &matching("2.0.0", &pc)), Vec::<String>::new());
+    assert_eq!(manifest::load(&matching("2.0.0", &pc)).unwrap().left_out, Vec::<String>::new());
+    // The key's own forms.
+    for (out, why) in [
+        ("left-out = [\"maquinar\"]", "`left-out` names `maquinar`, not a suite crate (veredas-<nome> or orcl-<nome>)"),
+        ("left-out = [\"veredas-maquinar\", \"veredas-maquinar\"]", "`left-out` names `veredas-maquinar` twice"),
+    ] {
+        assert_eq!(manifest::load(&manifest(&c, out, "")).unwrap_err().to_string(), format!("a release manifest: {why}"), "{out}");
+    }
+}
+
 #[test]
 fn a_version_or_an_executable_that_differs_is_refused() {
     let r = suite();

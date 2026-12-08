@@ -406,11 +406,14 @@ pub const TARGET: &str = "x86_64-unknown-linux-gnu";
 /// every package its normal and build dependencies reach as cargo resolves them for the release's
 /// target with every feature on.
 pub fn list(root: &Path, commit: &str, release: Option<&str>) -> Result<String, ListError> {
+    // The components a release at the commit lists: every one but those it leaves out
+    // (docs/questions.md Q451), none of those a listed one's build uses.
     let mut refusals = Vec::new();
-    let held = manifest::components_at(root, commit, &mut refusals)?;
-    if !refusals.is_empty() {
-        return Err(refused(refusals.join("\n")));
-    }
+    let released = manifest::released_at(root, commit, &mut refusals)?;
+    let held = match released {
+        Some((held, _)) if refusals.is_empty() => held,
+        _ => return Err(refused(refusals.join("\n"))),
+    };
     // What C-290 and the cut refuse, the list refuses: a component whose inputs do not read (a
     // crate no lock file pins among them).
     let unread: Vec<String> = held.values().filter_map(|h| h.inputs.as_ref().err().map(|why| format!("{}'s build inputs do not read: {why}", h.name))).collect();

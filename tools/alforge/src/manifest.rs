@@ -29,8 +29,12 @@ pub struct Manifest {
     pub target: String,
     /// What `rustc --version` printed at the cut: stated, not enforced.
     pub toolchain: String,
-    /// Every component at the commit, in the file's order.
+    /// Every component at the commit but the ones it leaves out, in the file's order.
     pub components: Vec<Component>,
+    /// The components the commit leaves out of a release (docs/questions.md Q451, ruled
+    /// 2026-12-09 "Leave them out of a release"), as its root manifest states them
+    /// ([`left_out_at`]); none when the key is absent.
+    pub left_out: Vec<String>,
     pub tested: Tested,
 }
 
@@ -72,6 +76,8 @@ struct Raw {
     commit: String,
     target: String,
     toolchain: String,
+    #[serde(default, rename = "left-out")]
+    left_out: Vec<String>,
     #[serde(default)]
     component: Vec<RawComponent>,
     tested: RawTested,
@@ -174,11 +180,23 @@ pub fn load(text: &str) -> Result<Manifest, ManifestError> {
         }
         components.push(Component { name: c.name, version, bins: c.bins });
     }
+    let mut out_seen = BTreeSet::new();
+    for n in &raw.left_out {
+        if !is_suite_crate(n) {
+            return Err(invalid(format!("`left-out` names `{n}`, not a suite crate (veredas-<nome> or orcl-<nome>)")));
+        }
+        if !out_seen.insert(n.clone()) {
+            return Err(invalid(format!("`left-out` names `{n}` twice")));
+        }
+        if seen.contains(n) {
+            return Err(invalid(format!("`{n}` is both a `[[component]]` and in `left-out`")));
+        }
+    }
     let tested = Tested {
         suite: stated("tested.suite", &raw.tested.suite)?,
         together: stated("tested.together", &raw.tested.together)?,
     };
-    Ok(Manifest { release, commit: raw.commit, target, toolchain, components, tested })
+    Ok(Manifest { release, commit: raw.commit, target, toolchain, components, left_out: raw.left_out, tested })
 }
 
 /// A component as the repository holds it at a commit.
@@ -669,6 +687,71 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
 /// Checks a manifest against the repository at `root`: its commit there and an ancestor of HEAD,
 /// every component the commit holds listed at the version it states and with exactly the
 /// executables it builds, nothing else listed. Every refusal is returned, in a fixed order.
+/// The components a release at `commit` leaves out (docs/questions.md Q451, ruled 2026-12-09
+/// "Leave them out of a release"): its root manifest's `[workspace.metadata.veredas] left-out`, a
+/// list of components' names. That table is data cargo carries and no build reads, so it charges
+/// no component's version ([`crate::inputs`] names the parts of the root manifest a build reads).
+/// None when the key is absent; why when it is no list of names.
+pub fn left_out_at(root: &Path, commit: &str) -> Result<Result<Vec<String>, String>, CheckError> {
+    let Some(text) = git::show(root, commit, "Cargo.toml")? else { return Ok(Ok(Vec::new())) };
+    let table: toml::Table = match toml::from_str(&text) {
+        Ok(t) => t,
+        Err(e) => return Ok(Err(format!("its Cargo.toml does not read: {}", e.message()))),
+    };
+    let value = table.get("workspace").and_then(|w| w.get("metadata")).and_then(|m| m.get("veredas")).and_then(|v| v.get("left-out"));
+    let not_names = || "its `[workspace.metadata.veredas] left-out` is not a list of components' names".to_string();
+    Ok(match value {
+        None => Ok(Vec::new()),
+        Some(toml::Value::Array(a)) => a.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(not_names)).collect(),
+        Some(_) => Err(not_names()),
+    })
+}
+
+/// What a release at a commit lists, by name, and the names it leaves out ([`released_at`]).
+pub type Released = (BTreeMap<String, Held>, Vec<String>);
+
+/// The components a release at `commit` lists, by name, and the ones it leaves out
+/// ([`left_out_at`]): every component [`components_at`] holds but those. None when the commit's
+/// tree does not read (its refusal pushed). Pushed to `refusals` besides: a left-out list that
+/// does not read, a name in it twice or of no component at the commit, and a left-out component a
+/// listed one's build uses (its folder among that one's inputs): a release lists what its
+/// components use.
+pub fn released_at(root: &Path, commit: &str, refusals: &mut Vec<String>) -> Result<Option<Released>, CheckError> {
+    let before = refusals.len();
+    let mut held = components_at(root, commit, refusals)?;
+    if refusals.len() > before {
+        return Ok(None);
+    }
+    let out = match left_out_at(root, commit)? {
+        Ok(out) => out,
+        Err(why) => {
+            refusals.push(format!("commit {commit}: {why}"));
+            Vec::new()
+        }
+    };
+    let mut seen = BTreeSet::new();
+    for n in &out {
+        if !seen.insert(n) {
+            refusals.push(format!("commit {commit} leaves `{n}` out of a release twice (`[workspace.metadata.veredas] left-out`)"));
+        } else if !held.contains_key(n) {
+            refusals.push(format!("commit {commit} leaves `{n}` out of a release, and it is no component there (`[workspace.metadata.veredas] left-out`)"));
+        }
+    }
+    for h in held.values().filter(|h| !out.contains(&h.name)) {
+        let Ok(named) = &h.inputs else { continue };
+        for l in out.iter().filter_map(|n| held.get(n)) {
+            if named.0.get(&format!("{}/", l.dir)).is_some_and(|v| v != inputs::LEFT_OUT) {
+                refusals.push(format!(
+                    "{} {}'s build uses {} ({}), which commit {commit} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use",
+                    h.name, h.version, l.name, l.dir
+                ));
+            }
+        }
+    }
+    held.retain(|n, _| !out.contains(n));
+    Ok(Some((held, out)))
+}
+
 pub fn check(root: &Path, m: &Manifest) -> Result<Vec<String>, CheckError> {
     let mut refusals = Vec::new();
     // A shallow clone's history is cut: ancestry would be judged on what is missing (law L6
@@ -703,11 +786,23 @@ pub fn check(root: &Path, m: &Manifest) -> Result<Vec<String>, CheckError> {
     if git::run(root, &["merge-base", "--is-ancestor", c, "HEAD"])?.is_none() {
         refusals.push(format!("commit {c} is not an ancestor of HEAD: a release is cut from the history it is committed in"));
     }
-    let before = refusals.len();
-    let held = components_at(root, c, &mut refusals)?;
-    if refusals.len() > before {
+    let Some((held, out)) = released_at(root, c, &mut refusals)? else {
         // The tree did not read: its refusal says why, and no component is judged against it.
         return Ok(refusals);
+    };
+    // What the manifest leaves out is what its commit states (docs/questions.md Q451).
+    let said = |l: &[String]| if l.is_empty() { "none".to_string() } else { l.join(", ") };
+    let mut stated = m.left_out.clone();
+    stated.sort();
+    let mut at = out.clone();
+    at.sort();
+    at.dedup();
+    if stated != at {
+        refusals.push(format!(
+            "the manifest leaves out {}, and commit {c}'s `[workspace.metadata.veredas] left-out` {}: a release leaves out what its commit states",
+            said(&stated),
+            said(&at)
+        ));
     }
     for h in held.values() {
         if !m.components.iter().any(|x| x.name == h.name) {
@@ -715,6 +810,10 @@ pub fn check(root: &Path, m: &Manifest) -> Result<Vec<String>, CheckError> {
         }
     }
     for x in &m.components {
+        if out.contains(&x.name) {
+            refusals.push(format!("{} is left out of a release at {c} (`[workspace.metadata.veredas] left-out`) and the manifest lists it", x.name));
+            continue;
+        }
         let Some(h) = held.get(&x.name) else {
             refusals.push(format!("{} is no component at {c}", x.name));
             continue;

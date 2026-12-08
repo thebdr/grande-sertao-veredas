@@ -99,6 +99,13 @@ fn the_manifest_a_cut_writes_reads_back_as_written() {
     assert_eq!((m.tested.suite.as_str(), m.tested.together.as_str()), ("cargo nextest run --workspace", "the bundle's bench and supervisão on its plant"));
     let trial = manifest::load(&cut::manifest_text(&release, commit, "x86_64-unknown-linux-gnu", "rustc 1", &components, cut::NOT_RUN)).unwrap();
     assert_eq!(trial.tested.suite, "not run: a trial cut");
+    // The components the commit leaves out (docs/questions.md Q451): named, read back; none, no key.
+    assert_eq!(m.left_out, Vec::<String>::new());
+    assert!(!text.contains("left-out"));
+    let out = vec!["orcl-runtime".to_string(), "veredas-controlador".to_string()];
+    let text = cut::manifest_text_leaving_out(&release, commit, "x86_64-unknown-linux-gnu", "rustc 1", &components, &out, cut::SUITE);
+    assert!(text.contains("\nleft-out = [\"orcl-runtime\", \"veredas-controlador\"]\n"), "{text}");
+    assert_eq!(manifest::load(&text).unwrap().left_out, out);
 }
 
 #[test]
@@ -1224,6 +1231,13 @@ fn every_refusal_before_the_build_stops_the_cut_with_nothing_built() {
         assert_eq!(message(got), "`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)", "{to}");
         assert!(!left, "{to}");
     }
+
+    // A commit leaving out of a release a name that is no component (docs/questions.md Q451):
+    // refused before anything runs.
+    let (r, c) = repo_for_cut(&format!("{workspace}\n[workspace.metadata.veredas]\nleft-out = [\"veredas-nada\"]\n"), Some(&recipe_with("cpus = 4", "cpus = 4")));
+    let (got, left) = trial_cut(r.dir.path());
+    assert_eq!(message(got), format!("commit {c} leaves `veredas-nada` out of a release, and it is no component there (`[workspace.metadata.veredas] left-out`)"));
+    assert!(!left);
 
     // A component stating no licence (docs/questions.md Q35): refused before anything runs.
     let (r, _) = repo_for_cut(workspace, Some(&recipe_with("cpus = 4", "cpus = 4")));

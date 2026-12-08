@@ -62,11 +62,21 @@ fn refused(what: impl Into<String>) -> CutError {
     CutError::Refused(what.into())
 }
 
-/// The manifest's text for a cut, keys in the reference's order.
+/// The manifest's text for a cut leaving nothing out, keys in the reference's order.
 pub fn manifest_text(release: &semver::Version, commit: &str, target: &str, toolchain: &str, components: &[(String, String, Vec<String>)], suite: &str) -> String {
+    manifest_text_leaving_out(release, commit, target, toolchain, components, &[], suite)
+}
+
+/// The manifest's text for a cut, the components the commit leaves out named (`left-out`, docs/
+/// questions.md Q451; no key when none), keys in the reference's order.
+pub fn manifest_text_leaving_out(release: &semver::Version, commit: &str, target: &str, toolchain: &str, components: &[(String, String, Vec<String>)], left_out: &[String], suite: &str) -> String {
     let mut t = format!(
         "# A suite release (docs/alforge-plan.md), written by `alforge cut`.\nformat = \"veredas-release\"\nversion = 1\nrelease = \"{release}\"\ncommit = \"{commit}\"\ntarget = \"{target}\"\ntoolchain = \"{toolchain}\"\n"
     );
+    if !left_out.is_empty() {
+        let list: Vec<String> = left_out.iter().map(|n| format!("\"{n}\"")).collect();
+        t.push_str(&format!("left-out = [{}]\n", list.join(", ")));
+    }
     for (name, version, bins) in components {
         t.push_str(&format!("\n[[component]]\nname = \"{name}\"\nversion = \"{version}\"\n"));
         if !bins.is_empty() {
@@ -393,11 +403,14 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
     if let Some(q) = &recipe.builder.qt {
         q.licence_sources().map_err(refused)?;
     }
+    // Every component but the ones the commit leaves out of a release (docs/questions.md Q451),
+    // none of those a listed one's build uses.
     let mut refusals = Vec::new();
-    let held = manifest::components_at(root, &commit, &mut refusals)?;
-    if !refusals.is_empty() {
-        return Err(refused(refusals.join("\n")));
-    }
+    let released = manifest::released_at(root, &commit, &mut refusals)?;
+    let (held, left_out) = match released {
+        Some(r) if refusals.is_empty() => r,
+        _ => return Err(refused(refusals.join("\n"))),
+    };
     // A bundle's `bin/` holds one executable a name, and so does the tester machine's PATH: a name
     // two components build would ship one of them where the manifest names both.
     let mut builders: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
@@ -462,7 +475,7 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
     let real = format!("{SUITE}; then {ALONE}");
     let tested = if o.run_suite { real.as_str() } else { NOT_RUN };
     let components: Vec<(String, String, Vec<String>)> = held.values().map(|h| (h.name.clone(), h.version.clone(), h.bins.iter().cloned().collect())).collect();
-    let text = manifest_text(&o.release, &commit, target, &rustc, &components, tested);
+    let text = manifest_text_leaving_out(&o.release, &commit, target, &rustc, &components, &left_out, tested);
     let manifest = manifest::load(&text).map_err(|e| refused(format!("the manifest to be written does not read back: {e}")))?;
     // Checked as any manifest is, against the repository and, for a real cut, against every
     // release already cut (here and in `--out`), before anything is built: a version names one
