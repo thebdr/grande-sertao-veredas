@@ -496,17 +496,18 @@ fn retry_resolve(spec: &FamilySpec, stop: &AtomicBool) -> Option<Vec<FamilyFile>
     }
 }
 
+/// What a catch-up ends on: the newest opened, or (from the live loop, nothing above the old
+/// active by the time it looked) the old active kept.
+enum CatchUp {
+    Moved(Box<TailedFile>, OrderKey, String),
+    Stay,
+}
+
 /// Newest-by-order convergence: consume every member ranked above `consumed`, oldest first, until
 /// the newest is opened as the new active. Each round either opens the newest or consumes it as
 /// retired and resolves again: a rotation during the catch-up cannot outrun it. `None` means
 /// stopped.
-/// What a catch-up ends on: the newest opened, or (from the live loop, nothing above the old
-/// active by the time it looked) the old active kept.
-enum CatchUp {
-    Moved(TailedFile, OrderKey, String),
-    Stay,
-}
-
+///
 /// `old`, from the live loop: the active the catch-up leaves. Nothing ranked above it at the
 /// catch-up's first look (a newer member gone between the listing that found it and this one, while
 /// the old active drained) keeps it, nothing flushed: waiting here, the active itself was read no
@@ -575,7 +576,7 @@ fn newest_catch_up(
             }
         };
         match opened {
-            Some(c) => return Ok(Some(CatchUp::Moved(c, cand.key, cand.file_name.clone()))),
+            Some(c) => return Ok(Some(CatchUp::Moved(Box::new(c), cand.key, cand.file_name.clone()))),
             None => {
                 // Rotated away before it could be opened: consume what remains and resolve
                 // everything above it again.
@@ -637,7 +638,6 @@ fn sweep_unknown_retirees(
 /// Adopt whatever sits at the fixed path as the new active, consuming any retirees that formed
 /// meanwhile before its first line is read (invariant 2). The same identity reappearing means a
 /// transient glitch: the old cursor is handed back untouched. `None` means stopped.
-#[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 fn fixed_adopt(
     spec: &FamilySpec,
@@ -816,7 +816,7 @@ fn attach_backfill(
                     }
                     match newest_catch_up(spec, cfg, (planned.key, planned.name.clone()), &[], stop, wake_rx, cfg.poll_interval, None, emit)? {
                         None | Some(CatchUp::Stay) => Ok(BackfillAttach::Stopped),
-                        Some(CatchUp::Moved(c, k, nm)) => Ok(BackfillAttach::Attached { cursor: Box::new(c), key: k, name: nm, known: consumed, history_to: None }),
+                        Some(CatchUp::Moved(c, k, nm)) => Ok(BackfillAttach::Attached { cursor: c, key: k, name: nm, known: consumed, history_to: None }),
                     }
                 }
             }
@@ -1060,7 +1060,7 @@ fn run_family(
                         let sentinel = (OrderKey::NONE, String::new());
                         match newest_catch_up(&spec, &cfg, sentinel, &[], &stop, &wake_rx, attach_wait, None, &mut emit)? {
                             None => return Ok(()),
-                            Some(CatchUp::Moved(c, k, n)) => break (c, k, n),
+                            Some(CatchUp::Moved(c, k, n)) => break (*c, k, n),
                             // No active to keep at the start: only the live loop's catch-up stays.
                             Some(CatchUp::Stay) => continue,
                         }
@@ -1557,7 +1557,7 @@ fn run_family(
                             // Nothing newer by the time it looked: the old active read on.
                             Some(CatchUp::Stay) => continue,
                             Some(CatchUp::Moved(c, k, n)) => {
-                                cursor = c;
+                                cursor = *c;
                                 current_key = k;
                                 current_name = n;
                             }
