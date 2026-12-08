@@ -114,7 +114,7 @@ fn the_file_a_license_file_names_ships_wherever_it_lies() {
     assert_eq!(alforge::licences::missing_texts(&sbom, r.path(), &c).unwrap(), Vec::<String>::new());
     let d = tempfile::tempdir().unwrap();
     let dest = d.path().join("licenses");
-    alforge::licences::assemble(&sbom, r.path(), &c, &d.path().join("vendored"), None, &d.path().join("common"), &[], &dest).unwrap();
+    alforge::licences::assemble(&sbom, r.path(), &c, &d.path().join("vendored"), None, &d.path().join("common"), &[], &[], &dest).unwrap();
     let read = |f: &str| std::fs::read_to_string(dest.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
     assert_eq!(read("components/veredas-um/legal/terms.txt"), "um's terms\n");
     assert_eq!(read("components/veredas-dois/LICENSE"), "the repository's own text\n");
@@ -137,7 +137,7 @@ fn the_file_a_license_file_names_ships_wherever_it_lies() {
     let c = r.git(&["rev-parse", "HEAD"]);
     let sbom = alforge::components::list(r.path(), &c, Some("2.0.0")).unwrap();
     let dest = d.path().join("again");
-    alforge::licences::assemble(&sbom, r.path(), &c, &d.path().join("vendored"), None, &d.path().join("common"), &[], &dest).unwrap();
+    alforge::licences::assemble(&sbom, r.path(), &c, &d.path().join("vendored"), None, &d.path().join("common"), &[], &[], &dest).unwrap();
     assert_eq!(std::fs::read_to_string(dest.join("components/veredas-dois/LICENSE")).unwrap(), "dois's own text\n");
     assert_eq!(std::fs::read_to_string(dest.join("components/veredas-dois/license-file/LICENSE")).unwrap(), "the repository's own text\n");
 
@@ -284,7 +284,12 @@ fn a_bundles_licences_name_every_entry_of_its_component_list_with_its_files() {
     let docs = alforge::licences::qt_documents(&qt_sbom, &staged).unwrap();
     assert_eq!(docs, [qt_sbom.join("qtbase-6.12.0.spdx.json")]);
     let dest = d.path().join("licenses");
-    alforge::licences::assemble(&sbom, r.path(), &c, &vendored, Some(&kdd), &common, &docs, &dest).unwrap();
+    // A text of a licence Qt's documents name, from its sources (Q450).
+    let mit = d.path().join("qt-texts/MIT.txt");
+    std::fs::create_dir_all(mit.parent().unwrap()).unwrap();
+    std::fs::write(&mit, "the MIT text\n").unwrap();
+    let qt_texts = vec![("texts/MIT.txt".to_string(), mit.clone())];
+    alforge::licences::assemble(&sbom, r.path(), &c, &vendored, Some(&kdd), &common, &docs, &qt_texts, &dest).unwrap();
 
     let read = |f: &str| std::fs::read_to_string(dest.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
     assert_eq!(read("components/veredas-portal/LICENSE-MIT"), "portal's MIT text\n");
@@ -296,6 +301,7 @@ fn a_bundles_licences_name_every_entry_of_its_component_list_with_its_files() {
     assert!(read("qt/sbom/qtbase-6.12.0.spdx.json").contains("libQt6Core"));
     assert_eq!(read(&format!("crates/itoa-{itoa}/LICENSE-MIT")), "itoa's MIT text\n");
     assert_eq!(read("qt/LGPL-3"), "the LGPL-3 text\n");
+    assert_eq!(read("qt/texts/MIT.txt"), "the MIT text\n");
     assert_eq!(read("kddockwidgets/LICENSE.txt"), "KDDockWidgets is GPL-2.0-only or GPL-3.0-only\n");
     assert_eq!(read("kddockwidgets/LICENSES/GPL-3.0-only.txt"), "GPL-3.0-only\n");
     assert_eq!(read("kddockwidgets/LICENSES/MIT.txt"), "MIT\n");
@@ -306,7 +312,7 @@ fn a_bundles_licences_name_every_entry_of_its_component_list_with_its_files() {
         "| veredas-portal | 2.0.3 | MIT OR Apache-2.0 | this repository, crates/veredas-portal | components/veredas-portal/LICENSE-APACHE, components/veredas-portal/LICENSE-MIT, components/veredas-portal/assets/fonts/geist/OFL.txt |".to_string(),
         "| garfo | 0.3.0 | MIT | this repository, forks/garfo | components/garfo/LICENSE, components/garfo/LICENSES/Unicode-3.0.txt, components/garfo/THIRD-PARTY-NOTICES.md |".to_string(),
         format!("| itoa | {itoa} | MIT OR Apache-2.0 | pkg:cargo/itoa@{itoa} | crates/itoa-{itoa}/LICENSE-MIT |"),
-        "| qt | 6.12.0 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | https://download.qt.io/official_releases/qt/6.12/6.12.0/single/qt-everywhere-src-6.12.0.tar.xz | qt/LGPL-3, qt/GPL-2, qt/GPL-3, qt/sbom/qtbase-6.12.0.spdx.json |".to_string(),
+        "| qt | 6.12.0 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | https://download.qt.io/official_releases/qt/6.12/6.12.0/single/qt-everywhere-src-6.12.0.tar.xz | qt/LGPL-3, qt/GPL-2, qt/GPL-3, qt/sbom/qtbase-6.12.0.spdx.json, qt/texts/MIT.txt |".to_string(),
         "| kddockwidgets | 2.5.1 | GPL-2.0-only OR GPL-3.0-only | https://github.com/KDAB/KDDockWidgets/releases/tag/v2.5.1 | kddockwidgets/LICENSE.txt, kddockwidgets/LICENSES/BSD-3-Clause.txt, kddockwidgets/LICENSES/GPL-2.0-only.txt, kddockwidgets/LICENSES/GPL-3.0-only.txt, kddockwidgets/LICENSES/MIT.txt |".to_string(),
     ] {
         assert!(third.lines().any(|l| l == row), "{row}\n{third}");
@@ -315,7 +321,7 @@ fn a_bundles_licences_name_every_entry_of_its_component_list_with_its_files() {
     assert_eq!(third.lines().filter(|l| l.starts_with("| ") && !l.starts_with("| Package")).count(), doc["components"].as_array().unwrap().len());
     // Qt's texts missing where they are looked for: refused, naming the file.
     let none = d.path().join("none");
-    let e = alforge::licences::assemble(&sbom, r.path(), &c, &vendored, Some(&kdd), &none, &docs, &d.path().join("again")).unwrap_err();
+    let e = alforge::licences::assemble(&sbom, r.path(), &c, &vendored, Some(&kdd), &none, &docs, &[], &d.path().join("again")).unwrap_err();
     assert!(e.to_string().contains(&format!("qt's licence text {}", none.join("LGPL-3").display())), "{e}");
 }
 
@@ -369,11 +375,125 @@ fn a_package_at_the_repositorys_root_names_its_licence_file_from_there() {
     assert_eq!(alforge::licences::missing_texts(&sbom, r.path(), &c).unwrap(), Vec::<String>::new());
     let d = tempfile::tempdir().unwrap();
     let dest = d.path().join("licenses");
-    alforge::licences::assemble(&sbom, r.path(), &c, &d.path().join("vendored"), None, &d.path().join("common"), &[], &dest).unwrap();
+    alforge::licences::assemble(&sbom, r.path(), &c, &d.path().join("vendored"), None, &d.path().join("common"), &[], &[], &dest).unwrap();
     assert_eq!(std::fs::read_to_string(dest.join("components/raiz/LICENSE")).unwrap(), "the root's own terms\n");
     // The component's folder, a package's own, is left to it.
     assert!(!dest.join("components/raiz/crates").exists());
     assert_eq!(std::fs::read_to_string(dest.join("components/veredas-um/LICENSE-MIT")).unwrap(), "um's MIT text\n");
     let third = std::fs::read_to_string(dest.join("THIRD-PARTY.md")).unwrap();
     assert!(third.lines().any(|l| l == "| raiz | 0.1.0 | the package's own file LICENSE | this repository, its root | components/raiz/LICENSE |"), "{third}");
+}
+
+/// Qt's licence sources (docs/questions.md Q450, ruled 2026-12-08 "Every licence text"): each
+/// archive downloaded once into the cache, held to its pinned SHA-256, and only its top-level
+/// `LICENSES/` and `LICENSE` and the licence files its third-party parts' `qt_attribution.json`
+/// name (raw tabs inside its strings, as Qt writes them) taken out; then every licence Qt's
+/// documents name mapped to a text, a third-party part's own file carried beside, and what has
+/// none refused.
+#[test]
+fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licence_carried() {
+    let d = tempfile::tempdir().unwrap();
+    let make = |dir: &str, files: &[(&str, &str)], archive: &str, flag: &str| -> std::path::PathBuf {
+        let src = d.path().join("src").join(archive);
+        for (f, t) in files {
+            let p = src.join(dir).join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        let out = d.path().join(archive);
+        assert!(Command::new("tar").arg(flag).arg(&out).arg("-C").arg(&src).arg(dir).status().unwrap().success());
+        out
+    };
+    let qt = make(
+        "qtx-everywhere-src-1.0",
+        &[
+            ("LICENSES/MIT.txt", "the MIT text\n"),
+            ("LICENSES/LGPL-3.0-only.txt", "the LGPL text\n"),
+            ("LICENSES/Qt-GPL-exception-1.0.txt", "the exception\n"),
+            ("LICENSES/GPL-3.0-only.txt", "the GPL text\n"),
+            ("src/3rdparty/foo/qt_attribution.json", "[{\"Id\": \"foo\", \"Comment\": \"a\tb\", \"LicenseFile\": \"LICENSE.FOO\"}]"),
+            ("src/3rdparty/foo/LICENSE.FOO", "Copyright 2002 the foo authors, HPND-sell-variant\n"),
+            ("src/3rdparty/foo/foo.c", "int x;\n"),
+            ("src/other.c", "int y;\n"),
+        ],
+        "qtx-everywhere-src-1.0.tar.xz",
+        "-cJf",
+    );
+    let icu = make("icu", &[("LICENSE", "ICU's terms\n"), ("source/x.c", "int z;\n")], "icu4c-1-src.tgz", "-czf");
+    let source = |p: &std::path::Path| alforge::machine::Source { url: format!("file://{}", p.display()), sha256: alforge::cache::sha256(p).unwrap() };
+    let q = alforge::machine::Qt { version: "1.0".into(), kddockwidgets: "2.0".into(), licences: vec![source(&qt), source(&icu)] };
+    let cache = d.path().join("cache");
+    let texts = alforge::cache::qt_licence_texts_in(&cache, &q).unwrap();
+    let mut taken: Vec<String> = Vec::new();
+    let mut stack = vec![texts.clone()];
+    while let Some(p) = stack.pop() {
+        for e in std::fs::read_dir(&p).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                taken.push(p.strip_prefix(&texts).unwrap().display().to_string());
+            }
+        }
+    }
+    taken.sort();
+    assert_eq!(
+        taken,
+        [
+            "icu4c-1-src/icu/LICENSE",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/GPL-3.0-only.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/LGPL-3.0-only.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/MIT.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/LICENSES/Qt-GPL-exception-1.0.txt",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/foo/LICENSE.FOO",
+            "qtx-everywhere-src-1.0/qtx-everywhere-src-1.0/src/3rdparty/foo/qt_attribution.json",
+        ]
+    );
+    // Downloaded once: the sources gone, the cache answers.
+    std::fs::remove_file(&qt).unwrap();
+    assert_eq!(alforge::cache::qt_licence_texts_in(&cache, &q).unwrap(), texts);
+    // An archive that is not the one pinned is refused, both digests named.
+    let mut wrong = q.clone();
+    wrong.licences[1].sha256 = "0".repeat(64);
+    let e = alforge::cache::qt_licence_texts_in(&cache, &wrong).unwrap_err().to_string();
+    assert!(e.contains("icu4c-1-src.tgz has SHA-256 ") && e.contains(&format!("the recipe pins {}", "0".repeat(64))), "{e}");
+    // A Qt naming no source: refused, nothing fetched.
+    let none = alforge::machine::Qt { licences: Vec::new(), ..q.clone() };
+    let e = alforge::cache::qt_licence_texts_in(&cache, &none).unwrap_err().to_string();
+    assert!(e.contains("`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)"), "{e}");
+
+    // Qt's documents: a module's own licence, a third-party part naming a licence only its own file
+    // holds the text of, a file under MIT.
+    let doc = d.path().join("qtx-1.0.spdx.json");
+    let write_doc = |extra: &str| {
+        std::fs::write(
+            &doc,
+            format!(
+                "{{\"packages\": [{{\"name\": \"qtx\", \"licenseConcluded\": \"LGPL-3.0-only OR (GPL-3.0-only WITH Qt-GPL-exception-1.0)\", \"licenseDeclared\": \"NOASSERTION\"}}, \
+                  {{\"name\": \"Gui_Attribution_foo\", \"licenseConcluded\": \"HPND-sell-variant\", \"comment\": \"\\nInformation extracted from:\\n     /src_dir/qtx/src/3rdparty/foo/qt_attribution.json\\n    License file: LICENSE.FOO\\n\"}}{extra}], \
+                  \"files\": [{{\"fileName\": \"./lib/libQtx.so.1\", \"licenseConcluded\": \"MIT\"}}]}}"
+            ),
+        )
+        .unwrap()
+    };
+    write_doc("");
+    let got: Vec<String> = alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts).unwrap().into_iter().map(|(rel, p)| format!("{rel} {}", std::fs::read_to_string(p).unwrap().trim())).collect();
+    assert_eq!(
+        got,
+        [
+            "texts/GPL-3.0-only.txt the GPL text",
+            "texts/LGPL-3.0-only.txt the LGPL text",
+            "texts/MIT.txt the MIT text",
+            "texts/Qt-GPL-exception-1.0.txt the exception",
+            "attributions/qtx/src/3rdparty/foo/LICENSE.FOO Copyright 2002 the foo authors, HPND-sell-variant",
+            "icu/LICENSE ICU's terms",
+        ]
+    );
+    // A licence whose text no source holds, and a part whose licence file is not there (its licence
+    // then wanting a text of `LICENSES/` too): refused.
+    write_doc(", {\"name\": \"zl\", \"licenseConcluded\": \"Zlib\"}, {\"name\": \"Gui_Attribution_bar\", \"licenseConcluded\": \"BSD-3-Clause\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/bar/qt_attribution.json\\n License file: LICENSE.BAR\"}");
+    assert_eq!(
+        alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts).unwrap_err(),
+        "Qt's documents name what its sources hold not: Gui_Attribution_bar's licence file qtx/src/3rdparty/bar/LICENSE.BAR, the text of BSD-3-Clause, the text of Zlib (docs/questions.md Q450)"
+    );
 }

@@ -285,8 +285,17 @@ pub fn after_build(
         Some((qt, _)) if built.out.join("qt").is_dir() => crate::licences::qt_documents(&qt.join("sbom"), &built.out.join("qt"))?,
         _ => Vec::new(),
     };
+    // And the text of every licence those documents name, from Qt's source archives and ICU's
+    // release (Q450, ruled 2026-12-08 "Every licence text"), fetched before the build.
+    let qt_texts = match recipe.builder.qt.as_ref() {
+        Some(q) if !qt_docs.is_empty() => {
+            let texts = crate::cache::qt_licence_texts(q)?;
+            crate::licences::qt_texts(&qt_docs, &texts).map_err(refused)?
+        }
+        _ => Vec::new(),
+    };
     let _ = std::fs::remove_dir_all(built.out.join("licenses"));
-    crate::licences::assemble(sbom, root, commit, &work.join("vendored-licences"), kdd_doc.as_deref(), Path::new("/usr/share/common-licenses"), &qt_docs, &built.out.join("licenses"))?;
+    crate::licences::assemble(sbom, root, commit, &work.join("vendored-licences"), kdd_doc.as_deref(), Path::new("/usr/share/common-licenses"), &qt_docs, &qt_texts, &built.out.join("licenses"))?;
     let bins: Vec<String> = held.values().flat_map(|h| h.bins.iter().cloned()).collect();
     let components: Vec<String> = held.keys().cloned().collect();
     let packed = bundle::assemble(recipe, root, commit, name, &built.out.join("bin"), &bins, &components, text, sbom, work)?;
@@ -379,6 +388,11 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
         .map_err(|e| refused(e.to_string()))?
         .ok_or_else(|| refused(format!("commit {commit} holds no {folder}/maquina/maquina.toml")))?;
     let recipe = Recipe::load(&recipe_text)?;
+    // A recipe naming Qt names where its licences' texts come from (docs/questions.md Q450), or
+    // nothing is cut: the bundle would carry Qt without them.
+    if let Some(q) = &recipe.builder.qt {
+        q.licence_sources().map_err(refused)?;
+    }
     let mut refusals = Vec::new();
     let held = manifest::components_at(root, &commit, &mut refusals)?;
     if !refusals.is_empty() {

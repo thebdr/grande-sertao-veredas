@@ -63,6 +63,40 @@ pub struct Builder {
 pub struct Qt {
     pub version: String,
     pub kddockwidgets: String,
+    /// Where the texts of the licences Qt's own documents name come from (docs/questions.md Q450,
+    /// ruled 2026-12-08 "Every licence text"): Qt's source archives and ICU's release, each
+    /// downloaded once into the cache and refused unless it matches its pinned SHA-256; their
+    /// top-level `LICENSES/` and `LICENSE` are what a bundle takes of them. A recipe from before
+    /// the ruling names none and still reads (a commit's component list reads its recipe); a cut or
+    /// a build with Qt refuses it (`licence_sources`).
+    #[serde(default)]
+    pub licences: Vec<Source>,
+}
+
+impl Qt {
+    /// The sources of its licences' texts, refused when the recipe names none: a bundle carrying Qt
+    /// carries the text of every licence its documents name (docs/questions.md Q450).
+    pub fn licence_sources(&self) -> Result<&[Source], String> {
+        if self.licences.is_empty() {
+            return Err("`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)".into());
+        }
+        Ok(&self.licences)
+    }
+}
+
+/// An archive downloaded once: its https address and its SHA-256.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub url: String,
+    pub sha256: String,
+}
+
+impl Source {
+    /// Its file name, the last part of its address.
+    pub fn file_name(&self) -> &str {
+        self.url.rsplit('/').next().unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -92,6 +126,14 @@ impl Recipe {
         }
         if r.base.sha512.len() != 128 || !r.base.sha512.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
             return Err(RecipeError::Invalid("`base.sha512` is not 128 lowercase hexadecimal characters".into()));
+        }
+        for s in r.builder.qt.iter().flat_map(|q| &q.licences) {
+            if !s.url.starts_with("https://") || ![".tar.xz", ".tgz", ".tar.gz"].iter().any(|e| s.file_name().ends_with(e)) {
+                return Err(RecipeError::Invalid(format!("`builder.qt.licences` holds `{}`, not the https address of a .tar.xz, .tgz or .tar.gz archive", s.url)));
+            }
+            if s.sha256.len() != 64 || !s.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+                return Err(RecipeError::Invalid(format!("`builder.qt.licences`' {} has no SHA-256 of 64 lowercase hexadecimal characters", s.file_name())));
+            }
         }
         let qt = r.builder.qt.iter().flat_map(|q| [("builder.qt.version", &q.version), ("builder.qt.kddockwidgets", &q.kddockwidgets)]);
         for (key, v) in [("base.glibc", &r.base.glibc), ("base.glibcxx", &r.base.glibcxx), ("base.cxxabi", &r.base.cxxabi)].into_iter().chain(qt) {

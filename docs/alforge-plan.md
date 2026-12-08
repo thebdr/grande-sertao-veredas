@@ -236,8 +236,16 @@ beside its manifest, the copyright holder thebdr; Oficina is `GPL-3.0-or-later` 
   - with Oficina's window, Qt's texts (Debian's own LGPL-3, GPL-2 and GPL-3) and Qt's own SPDX
     documents of the modules the bundle carries, which name the third-party code inside Qt (PCRE2,
     double-conversion, libpng, libjpeg, HarfBuzz, md4c) and its licences, and KDDockWidgets' (its
-    `LICENSE.txt` and every file of its `LICENSES/`), and where their sources are (Q446). Whether a
-    bundle carries the texts of the licences Qt's documents name, and ICU 73's, is Q450;
+    `LICENSE.txt` and every file of its `LICENSES/`), and where their sources are (Q446);
+  - with them, the text of every licence Qt's documents name (Q450, ruled 2026-12-08 "Every licence
+    text"): each SPDX id's from the `LICENSES/` folders of Qt's own source archives (`qt/texts/`),
+    each third-party part's licence files as its `qt_attribution.json` names them
+    (`qt/attributions/`), and ICU's terms from ICU's release (`qt/icu/`). The recipe's
+    `[builder.qt] licences` names the archives (qtbase's and qtdeclarative's sources, ICU 73.2's,
+    about 117 MB) and pins their SHA-256; they are downloaded once per Qt version into
+    `~/.cache/veredas/alforge/qt-licences/`, refused when a digest differs, and the cut refuses a
+    licence named with no text in them, and, before anything runs, a recipe naming Qt and no source
+    (one from before the ruling still reads, for `alforge components`);
   - `THIRD-PARTY.md`: every entry with its version, its licence, its source and the files kept.
 - **The tester machine carries the bundle whole:** `/opt/veredas/current/licenses/`, beside the docs
   on the desktop. Its Debian system carries Debian's own (`/usr/share/doc/*/copyright`).

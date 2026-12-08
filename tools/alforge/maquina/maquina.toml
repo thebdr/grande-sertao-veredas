@@ -37,6 +37,14 @@ packages = [
 [builder.qt]
 version = "6.12.0"
 kddockwidgets = "2.5.1"
+# The texts of the licences Qt's own documents name, and ICU's terms (docs/questions.md Q450, ruled
+# 2026-12-08 "Every licence text"): Qt's source archives of the modules the window loads and ICU's
+# release of the ICU Qt carries, downloaded once into the cache and held to these digests.
+licences = [
+  { url = "https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase-everywhere-src-6.12.0.tar.xz", sha256 = "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307" },
+  { url = "https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtdeclarative-everywhere-src-6.12.0.tar.xz", sha256 = "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260" },
+  { url = "https://github.com/unicode-org/icu/releases/download/release-73-2/icu4c-73_2-src.tgz", sha256 = "818a80712ed3caacd9b652305e01afc7fa167e6f2e94996da44b90c2ab604ce1" },
+]
 
 # The tester machine itself.
 [machine]

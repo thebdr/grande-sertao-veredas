@@ -363,7 +363,12 @@ pub fn build(r: &Recipe, root: &Path, commit: &str, toolchain: &str, builds: &[B
     // The build logs to a file, which goes back on the output disk whatever the outcome, and its
     // tail is echoed to the console afterwards: agetty hangs up ttyS0 when it starts, so a
     // descriptor opened on it before then writes nothing (docs/alforge-plan.md, "Traps").
-    // Qt's disks, when the recipe names Qt, mounted read-only where the script looks for them.
+    // Qt's disks, when the recipe names Qt, mounted read-only where the script looks for them; the
+    // sources of its licences' texts fetched and checked first, so a missing or altered one stops
+    // the cut before it builds (docs/questions.md Q450).
+    if let Some(q) = &r.builder.qt {
+        crate::cache::qt_licence_texts(q)?;
+    }
     let qt = qt_disks(r)?;
     let user_data = "#cloud-config\nruncmd:\n  - [ sh, -c, 'mkdir -p /build/out && if [ -e /dev/disk/by-id/virtio-alforge-qt ]; then mkdir -p /opt/qt/qt /opt/qt/deps && mount -o ro /dev/disk/by-id/virtio-alforge-qt /opt/qt/qt && mount -o ro /dev/disk/by-id/virtio-alforge-qtdeps /opt/qt/deps; fi; tar -xf /dev/disk/by-id/virtio-alforge-in -C /build && sh /build/build.sh > /build/out/build.log 2>&1; rc=$?; tail -n 40 /build/out/build.log > /dev/ttyS0; tar -cf /dev/disk/by-id/virtio-alforge-out -C /build/out . && sync; echo \"ALFORGE-BUILD-EXIT $rc\" > /dev/ttyS0' ]\npower_state:\n  mode: poweroff\n  delay: now\n  timeout: 120\n";
     let nonce = cache::sha256_text(&format!("{commit}{:?}", std::time::SystemTime::now()));

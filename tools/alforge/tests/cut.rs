@@ -137,6 +137,13 @@ fn a_trial_cut_builds_in_the_builder_packs_and_runs_the_bundle_together() {
         ("licenses/kddockwidgets/", "LICENSES/MIT.txt"),
         ("licenses/qt/sbom/", "qtbase-6.12.0.spdx.json"),
         ("licenses/qt/sbom/", "qtdeclarative-6.12.0.spdx.json"),
+        // The text of every licence Qt's documents name, its third-party parts' own files, ICU's
+        // terms (docs/questions.md Q450, ruled 2026-12-08 "Every licence text").
+        ("licenses/qt/texts/", "Unicode-3.0.txt"),
+        ("licenses/qt/texts/", "Qt-GPL-exception-1.0.txt"),
+        ("licenses/qt/attributions/qtbase/src/3rdparty/pcre2/", "LICENCE.md"),
+        ("licenses/qt/attributions/qtbase/src/gui/util/", "LICENSE.XSVG.txt"),
+        ("licenses/qt/icu/", "LICENSE"),
     ] {
         assert!(files.iter().any(|f| f.starts_with(start) && f.ends_with(end)), "the bundle holds no {start}…{end}");
     }

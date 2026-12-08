@@ -86,3 +86,99 @@ pub fn base_image_in(cache: &Path, r: &Recipe) -> Result<PathBuf, VmError> {
     }
     Ok(path)
 }
+
+/// The texts of the licences the Qt a release carries names (docs/questions.md Q450, ruled
+/// 2026-12-08 "Every licence text"): each of the recipe's licence sources (Qt's source archives and
+/// ICU's release) downloaded once into the cache's `qt-licences/` and refused, both digests named,
+/// unless it matches its pinned SHA-256; then the top-level `LICENSES/` and `LICENSE` of each taken
+/// out, once, into `qt-licences/<version>/<archive>/`. Hands back `qt-licences/<version>/`.
+pub fn qt_licence_texts(q: &crate::machine::Qt) -> Result<PathBuf, VmError> {
+    qt_licence_texts_in(&dir()?, q)
+}
+
+/// [`qt_licence_texts`] with its cache at `cache`.
+pub fn qt_licence_texts_in(cache: &Path, q: &crate::machine::Qt) -> Result<PathBuf, VmError> {
+    let folder = cache.join("qt-licences");
+    std::fs::create_dir_all(&folder)?;
+    let out = folder.join(&q.version);
+    let sources = q.licence_sources().map_err(|e| VmError::Failed { program: "the recipe".into(), status: "refused".into(), stderr: e })?;
+    for s in sources {
+        let file = folder.join(s.file_name());
+        if !file.exists() {
+            let part = folder.join(format!("{}.part", s.file_name()));
+            eprintln!("alforge: downloading {} once into {}", s.url, file.display());
+            vm::run("curl", &["-sSfL", "--retry", "3", "-o", &part.display().to_string(), &s.url], None)?;
+            std::fs::rename(&part, &file)?;
+        }
+        let got = sha256(&file)?;
+        if got != s.sha256 {
+            return Err(VmError::Failed {
+                program: "a licence source's check".into(),
+                status: "refused".into(),
+                stderr: format!("{} has SHA-256 {got}, the recipe pins {}", file.display(), s.sha256),
+            });
+        }
+        let stem = [".tar.xz", ".tar.gz", ".tgz"].iter().find_map(|e| s.file_name().strip_suffix(e)).unwrap_or(s.file_name());
+        let to = out.join(stem);
+        if to.is_dir() {
+            continue;
+        }
+        // Its members `<top>/LICENSES/<file>` and `<top>/LICENSE`, and every third-party part's
+        // licence files its `qt_attribution.json` files name (`LicenseFile`, `LicenseFiles`, from
+        // their own folder), taken out into a folder of the call's own, then moved into place whole.
+        let taking = out.join(format!("{stem}.part"));
+        let _ = std::fs::remove_dir_all(&taking);
+        std::fs::create_dir_all(&taking)?;
+        let take = |names: &[String]| -> Result<(), VmError> {
+            if names.is_empty() {
+                return Ok(());
+            }
+            let mut args: Vec<String> = vec!["-xf".into(), file.display().to_string(), "-C".into(), taking.display().to_string()];
+            args.extend(names.iter().cloned());
+            let words: Vec<&str> = args.iter().map(String::as_str).collect();
+            vm::run("tar", &words, None).map(|_| ())
+        };
+        let members = vm::run("tar", &["-tf", &file.display().to_string()], None)?;
+        let member_set: std::collections::BTreeSet<&str> = members.lines().collect();
+        let wanted: Vec<String> = members
+            .lines()
+            .filter(|m| {
+                let parts: Vec<&str> = m.split('/').collect();
+                match parts.as_slice() {
+                    [_, "LICENSE"] => true,
+                    [_, "LICENSES", f] => !f.is_empty(),
+                    _ => false,
+                }
+            })
+            .map(str::to_string)
+            .collect();
+        let attributions: Vec<String> = members.lines().filter(|m| m.ends_with("/qt_attribution.json")).map(str::to_string).collect();
+        take(&wanted)?;
+        take(&attributions)?;
+        let mut named: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for a in &attributions {
+            // Qt's attribution files hold raw tabs and line breaks inside their strings, which its
+            // own reader takes and strict JSON does not: every control character read as a space.
+            let text: String = std::fs::read_to_string(taking.join(a)).unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+            let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let entries: Vec<&serde_json::Value> = match &json {
+                serde_json::Value::Array(v) => v.iter().collect(),
+                other => vec![other],
+            };
+            let folder = a.rsplit_once('/').map(|(f, _)| f).unwrap_or_default();
+            for e in entries {
+                let files = e["LicenseFile"].as_str().into_iter().map(str::to_string).chain(e["LicenseFiles"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)));
+                for f in files {
+                    let path = crate::inputs::landed(&format!("/{folder}/{f}")).display().to_string();
+                    let path = path.trim_start_matches('/').to_string();
+                    if member_set.contains(path.as_str()) {
+                        named.insert(path);
+                    }
+                }
+            }
+        }
+        take(&named.into_iter().collect::<Vec<_>>())?;
+        std::fs::rename(&taking, &to)?;
+    }
+    Ok(out)
+}

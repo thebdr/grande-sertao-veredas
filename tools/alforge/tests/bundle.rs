@@ -115,7 +115,26 @@ fn the_recipe_is_read_through_cores_header_and_refused_by_key() {
     };
     assert_eq!(refused("format = \"veredas-machine\"", "format = \"veredas-bench\""), "`format` is `veredas-bench`, not `veredas-machine`");
     assert!(refused("cpus = 4", "cpu = 4").starts_with("a machine recipe: unknown field `cpu`"));
-    assert_eq!(refused("url = \"https://", "url = \"http://"), "a machine recipe: `base.url` is `http://cloud.debian.org/images/cloud/trixie/20261116-2664/debian-13-generic-amd64-20261116-2664.qcow2`, not an https address");
+    assert_eq!(refused("url = \"https://cloud", "url = \"http://cloud"), "a machine recipe: `base.url` is `http://cloud.debian.org/images/cloud/trixie/20261116-2664/debian-13-generic-amd64-20261116-2664.qcow2`, not an https address");
+    // The sources of Qt's licences' texts (docs/questions.md Q450): each an https archive with its
+    // SHA-256, and some there.
+    let q = r.builder.qt.as_ref().unwrap();
+    assert_eq!(q.licences.iter().map(|s| s.file_name()).collect::<Vec<_>>(), ["qtbase-everywhere-src-6.12.0.tar.xz", "qtdeclarative-everywhere-src-6.12.0.tar.xz", "icu4c-73_2-src.tgz"]);
+    assert_eq!(
+        refused("{ url = \"https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase", "{ url = \"http://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase"),
+        "a machine recipe: `builder.qt.licences` holds `http://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase-everywhere-src-6.12.0.tar.xz`, not the https address of a .tar.xz, .tgz or .tar.gz archive"
+    );
+    assert_eq!(refused("icu4c-73_2-src.tgz\"", "icu4c-73_2-src.zip\""), "a machine recipe: `builder.qt.licences` holds `https://github.com/unicode-org/icu/releases/download/release-73-2/icu4c-73_2-src.zip`, not the https address of a .tar.xz, .tgz or .tar.gz archive");
+    assert_eq!(refused("sha256 = \"818a", "sha256 = \"818A"), "a machine recipe: `builder.qt.licences`' icu4c-73_2-src.tgz has no SHA-256 of 64 lowercase hexadecimal characters");
+    // A recipe from before the ruling, naming none, or an empty list: it reads (a commit's component
+    // list reads its recipe), and its Qt's sources are refused, as a cut and a build refuse them.
+    for to in ["", "licences = []\n"] {
+        let r = Recipe::load(&without_licences(&text, to)).unwrap();
+        let q = r.builder.qt.as_ref().unwrap();
+        assert!(q.licences.is_empty(), "{to}");
+        assert_eq!(q.licence_sources().unwrap_err(), "`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)");
+    }
+    assert_eq!(q.licence_sources().unwrap().len(), 3);
     assert_eq!(refused("sha512 = \"e53a", "sha512 = \"E53a"), "a machine recipe: `base.sha512` is not 128 lowercase hexadecimal characters");
     assert_eq!(refused("\"chromium\"", "\"chromium; rm\""), "a machine recipe: `chromium; rm` is not a package's name");
     assert_eq!(refused("user = \"veredas\"", "user = \"Veredas\""), "a machine recipe: `machine.user` is `Veredas`, not a lowercase login");
@@ -1140,6 +1159,13 @@ fn repo_for_cut(workspace: &str, recipe: Option<&str>) -> (Repo, String) {
 
 /// The repository's recipe with its base at an address nothing answers (a cut that got as far as
 /// its build would stop at the first download) and `from` replaced by `to`.
+/// The recipe `text` with its `licences = [ ... ]` list replaced by `to`.
+fn without_licences(text: &str, to: &str) -> String {
+    let start = text.find("licences = [").unwrap();
+    let end = start + text[start..].find("]\n").unwrap() + 2;
+    format!("{}{to}{}", &text[..start], &text[end..])
+}
+
 fn recipe_with(from: &str, to: &str) -> String {
     let text = std::fs::read_to_string(repo_root().join("tools/alforge/maquina/maquina.toml")).unwrap();
     assert_eq!(text.matches(from).count(), 1, "{from}");
@@ -1187,6 +1213,15 @@ fn every_refusal_before_the_build_stops_the_cut_with_nothing_built() {
             (Err(CutError::Recipe(RecipeError::Invalid(e))), Some(w)) => assert!(format!("a machine recipe: {e}").starts_with(w), "{e}"),
             (other, _) => panic!("{to}: {:?}", other.map(|c| c.manifest)),
         }
+        assert!(!left, "{to}");
+    }
+
+    // A recipe naming Qt and no source of its licences' texts (docs/questions.md Q450), a recipe
+    // from before the ruling or an empty list: refused before anything runs.
+    for to in ["", "licences = []\n"] {
+        let (r, _) = repo_for_cut(workspace, Some(&without_licences(&recipe_with("cpus = 4", "cpus = 4"), to)));
+        let (got, left) = trial_cut(r.dir.path());
+        assert_eq!(message(got), "`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)", "{to}");
         assert!(!left, "{to}");
     }
 

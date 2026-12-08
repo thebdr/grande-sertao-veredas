@@ -187,6 +187,111 @@ pub fn qt_documents(sbom_dir: &Path, staged: &Path) -> std::io::Result<Vec<std::
     Ok(out)
 }
 
+/// The texts of the licences Qt's own documents `docs` name (docs/questions.md Q450, ruled
+/// 2026-12-08 "Every licence text"), from what `texts` holds of Qt's source archives and ICU's
+/// release (crate::cache::qt_licence_texts):
+/// - every identifier of the documents' packages' and files' licence expressions (`NOASSERTION`
+///   and `NONE` aside, `WITH`'s exceptions among them) as the `<id>.txt` of a `LICENSES/` folder,
+///   carried as `texts/<id>.txt`;
+/// - every third-party part's own licence files, which carry its holders' notices, where its
+///   package's comment names them (`Information extracted from: /src_dir/<module>/<folder>/
+///   qt_attribution.json`, `License file: <files>`), carried as `attributions/<module>/<path>`;
+/// - every top-level `LICENSE` (ICU's terms) as `<its folder>/LICENSE`.
+///
+/// A licence named whose text is in no `LICENSES/` folder passes only where the packages naming it
+/// each carry their own licence files; else it is refused, as a part's licence file not found is.
+pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
+    let read_dir = |p: &Path| -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = std::fs::read_dir(p).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect();
+        v.sort();
+        v
+    };
+    // Every archive's top folders: `<archive>/<top>/` (`qtbase-everywhere-src-6.12.0`, `icu`).
+    let tops: Vec<std::path::PathBuf> = read_dir(texts).into_iter().filter(|p| p.is_dir()).flat_map(|a| read_dir(&a).into_iter().filter(|p| p.is_dir())).collect();
+    let mut by_id: std::collections::BTreeMap<String, std::path::PathBuf> = std::collections::BTreeMap::new();
+    let mut terms: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for top in &tops {
+        for f in read_dir(&top.join("LICENSES")) {
+            if let Some(id) = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".txt")) {
+                by_id.entry(id.to_string()).or_insert(f.clone());
+            }
+        }
+        if top.join("LICENSE").is_file()
+            && let Some(name) = top.file_name()
+        {
+            terms.push((format!("{}/LICENSE", name.to_string_lossy()), top.join("LICENSE")));
+        }
+    }
+    let words = |e: &str| -> Vec<String> {
+        e.split(|c: char| c.is_whitespace() || c == '(' || c == ')').filter(|w| !w.is_empty() && !["AND", "OR", "WITH", "NOASSERTION", "NONE"].contains(w)).map(str::to_string).collect()
+    };
+    let mut needed: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut by_part: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut parts: std::collections::BTreeMap<String, std::path::PathBuf> = std::collections::BTreeMap::new();
+    let mut missing: Vec<String> = Vec::new();
+    for d in docs {
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(d).map_err(|e| format!("{}: {e}", d.display()))?).map_err(|e| format!("{} does not read: {e}", d.display()))?;
+        for p in doc["packages"].as_array().into_iter().flatten() {
+            let mut ids: Vec<String> = Vec::new();
+            for k in ["licenseConcluded", "licenseDeclared"] {
+                ids.extend(p[k].as_str().map(words).unwrap_or_default());
+            }
+            for x in p["licenseInfoFromFiles"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                ids.extend(words(x));
+            }
+            // A third-party part: its own licence files, from its attribution's folder.
+            let comment = p["comment"].as_str().unwrap_or_default();
+            let folder = comment.split("Information extracted from:").nth(1).and_then(|r| r.split_whitespace().next()).and_then(|f| f.strip_prefix("/src_dir/")).and_then(|f| f.strip_suffix("/qt_attribution.json"));
+            let files: Vec<String> = comment
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("License file:").or_else(|| l.trim().strip_prefix("License files:")))
+                .flat_map(|l| l.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect::<Vec<_>>())
+                .collect();
+            let mut carried = !files.is_empty();
+            if let Some(folder) = folder {
+                let (module, rest) = folder.split_once('/').unwrap_or((folder, ""));
+                for f in &files {
+                    let rel = crate::inputs::landed(&format!("/{rest}/{f}")).display().to_string();
+                    let rel = rel.trim_start_matches('/');
+                    let found = tops.iter().filter(|t| t.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&format!("{module}-")))).map(|t| t.join(rel)).find(|p| p.is_file());
+                    match found {
+                        Some(path) => {
+                            parts.insert(format!("attributions/{module}/{rel}"), path);
+                        }
+                        None => {
+                            carried = false;
+                            missing.push(format!("{}'s licence file {module}/{rel}", p["name"].as_str().unwrap_or_default()));
+                        }
+                    }
+                }
+            } else {
+                carried = false;
+            }
+            for id in ids {
+                if carried {
+                    by_part.insert(id);
+                } else {
+                    needed.insert(id);
+                }
+            }
+        }
+        for f in doc["files"].as_array().into_iter().flatten() {
+            needed.extend(f["licenseConcluded"].as_str().map(words).unwrap_or_default());
+            for x in f["licenseInfoInFiles"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                needed.extend(words(x));
+            }
+        }
+    }
+    missing.extend(needed.iter().filter(|id| !by_id.contains_key(*id)).map(|id| format!("the text of {id}")));
+    if !missing.is_empty() {
+        return Err(format!("Qt's documents name what its sources hold not: {} (docs/questions.md Q450)", missing.join(", ")));
+    }
+    let mut out: Vec<(String, std::path::PathBuf)> = needed.iter().chain(by_part.iter().filter(|id| by_id.contains_key(*id))).collect::<std::collections::BTreeSet<_>>().into_iter().map(|id| (format!("texts/{id}.txt"), by_id[id].clone())).collect();
+    out.extend(parts);
+    out.extend(terms);
+    Ok(out)
+}
+
 /// Where the sources of what the bundle carries beside the crates lie: Qt's and KDDockWidgets'.
 pub fn source_of(name: &str, version: &str) -> String {
     let minor = version.rsplit_once('.').map_or(version, |(m, _)| m);
@@ -208,7 +313,7 @@ pub fn source_of(name: &str, version: &str) -> String {
 /// licence and the files kept for it. A component's or a package by path's licence files are
 /// taken at any depth of its folder, a `LICENSES/` folder whole.
 #[allow(clippy::too_many_arguments)]
-pub fn assemble(sbom: &str, root: &Path, commit: &str, vendored: &Path, kdd_doc: Option<&Path>, licences_dir: &Path, qt_docs: &[std::path::PathBuf], dest: &Path) -> Result<(), VmError> {
+pub fn assemble(sbom: &str, root: &Path, commit: &str, vendored: &Path, kdd_doc: Option<&Path>, licences_dir: &Path, qt_docs: &[std::path::PathBuf], qt_texts: &[(String, std::path::PathBuf)], dest: &Path) -> Result<(), VmError> {
     let io = |e: String| VmError::Io(std::io::Error::other(e));
     let doc: Value = serde_json::from_str(sbom).map_err(|e| io(format!("the component list does not read: {e}")))?;
     std::fs::create_dir_all(dest)?;
@@ -295,6 +400,7 @@ pub fn assemble(sbom: &str, root: &Path, commit: &str, vendored: &Path, kdd_doc:
                     .iter()
                     .map(|t| (t.to_string(), licences_dir.join(t)))
                     .chain(qt_docs.iter().filter_map(|d| d.file_name().map(|n| (format!("sbom/{}", n.to_string_lossy()), d.clone()))))
+                    .chain(qt_texts.iter().cloned())
                     .collect(),
                 _ => match kdd_doc {
                     Some(d) => {
