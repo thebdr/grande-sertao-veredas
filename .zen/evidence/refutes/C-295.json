@@ -1,0 +1,18 @@
+{
+  "clause": "C-295",
+  "verdict": "refuted",
+  "ranAt": "2026-12-08T22:03:56.420Z",
+  "headCommit": "6ebaa667b5ce1d5c44d1be9506b56470623dd4c3",
+  "tests": [
+    {
+      "name": "tools/alforge/tests/components.rs",
+      "file": "tools/alforge/tests/components.rs",
+      "symbolSha": "75282026fc617f9440fc72507f2923e699d05f9912adecd6c02c5d206e41fdb7"
+    },
+    {
+      "name": "tools/alforge/tests/bundle.rs",
+      "file": "tools/alforge/tests/bundle.rs",
+      "symbolSha": "197a83d6f1ec19b7c13e4b28fc3dce744e45968525c2d23545f35eff3df8a9a1"
+    }
+  ]
+}
