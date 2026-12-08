@@ -1066,3 +1066,10 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Source:** user (docs/questions.md Q45, its C5: "In core", against a member of their own and Oficina; Q31 entry 23: "(a) Inputs, read never written (Recommended)"); docs/core-plan.md "Scope"
 - **Description:** Core reads the device descriptions a fieldbus's vendors publish: GSDML for PROFINET and ESI for EtherCAT (XML), EDS for EtherNet/IP (ODVA's keyword text). Oficina's hardware configuration reads them through core, and the bench and controlador may too. A description is an input of a project, copied in as its vendor wrote it and read, never written: the TOML rule's one named exception (L7 holds the suite's own files, not these). The XML is from outside and is parsed with document type definitions and entities switched off. Each reader gives what a configuration needs of a device and refuses a file it cannot read by name, with the place where it went wrong. The test fixtures are descriptions written here to the standards, never a vendor's file. Behind a feature of core's own, off by default (as C-073 holds the masters).
 - **Proposed verification:** each reader a C-clause of core: its fixtures read to the values they state, a file with a DTD or an entity refused, every malformation the test lists refused by name and place; C-073 amended for the new feature.
+
+### P-024: veredas-portal — the shared instance on Windows
+- **Date:** 2026-12-08
+- **Source:** user (docs/questions.md Q31 entry 22, ruled 2026-11-25: "if oficina and supervisao run on the same host they share one portal instance"; the plan's decision of 2026-12-08, its point 4); docs/portal-plan.md
+- **Description:** On Windows the one portal instance a host's users share (C-099, proven on Linux first, where the tester machine runs) keeps its rendezvous under `%LOCALAPPDATA%` with `LockFileEx` and is started detached (a new process group, no console), with the same membership and holds as on Linux.
+- **Proposed verification:** C-099's test on the Windows VM once the Linux one holds; a C-clause of portal's block.
+
