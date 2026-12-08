@@ -24,6 +24,7 @@ const MAQUINAR: Component = Component { nome: "maquinar", display: "Maquinar" };
 const SUPERVISAO: Component = Component { nome: "supervisao", display: "Supervisão" };
 const ABACO: Component = Component { nome: "abaco", display: "Ábaco" };
 const COMISSIONADOR: Component = Component { nome: "comissionador", display: "Comissionador" };
+const ARANHA: Component = Component { nome: "aranha", display: "Aranha" };
 /// Suite releases: no component, but the tool that cuts them reads these files
 /// (`tools/alforge`, docs/alforge-plan.md), and the tree names it.
 const ALFORGE: Component = Component { nome: "alforge", display: "Alforge" };
@@ -47,6 +48,8 @@ pub const FORMATS: &[(&str, Component)] = &[
     ("veredas-abaco-records", ABACO),
     ("veredas-abaco-state", ABACO),
     ("veredas-report", COMISSIONADOR),
+    // A scan's record beside its capture (C-146, docs/aranha-plan.md).
+    ("veredas-scan", ARANHA),
     ("veredas-release", ALFORGE),
     ("veredas-machine", ALFORGE),
 ];
