@@ -437,8 +437,9 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   The model's own tests (`tests/tree_model.rs`) run in the suite's default build and prove no
   clause. Each test file that starts the window declares the driver's module (`mod common;`) and
   requires `driver` (C-250 holds that rule, not a list of names). The platform's test (C-252) is
-  itself the X server and the Wayland compositor (two sockets that only listen), so it needs no
-  display. The whole-suite run holds the window's tests with `--features veredas-oficina/driver`.
+  itself the X server and every Wayland compositor the window could find (sockets that only
+  listen, and one handed over by `WAYLAND_SOCKET`), in each session where Qt left alone would try
+  Wayland, so it needs no display. The whole-suite run holds the window's tests with `--features veredas-oficina/driver`.
   On Linux the component test builds the model inside bubblewrap (`bwrap`, no root needed), Qt and
   the C++ libraries hidden, as a machine without them would; GitHub's run builds it before Qt is
   installed.

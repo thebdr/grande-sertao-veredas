@@ -50,6 +50,11 @@ serde_json = { workspace = true }
 # The GPL's text beside the manifest compared by its SHA-256 (the component test).
 sha2 = { workspace = true }
 
+# A socket handed to the window across its start (the platform's test, `WAYLAND_SOCKET`): the
+# standard library closes every descriptor on exec, and `fcntl` keeps one open.
+[target.'cfg(unix)'.dev-dependencies]
+libc = { workspace = true }
+
 [[bin]]
 name = "veredas-oficina"
 required-features = ["shell"]

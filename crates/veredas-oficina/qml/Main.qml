@@ -13,6 +13,9 @@ ApplicationWindow {
     title: "Oficina"
     color: "#141416"
 
+    // The platform Qt runs the window on (C-252), for a test to read.
+    readonly property string platform: Qt.platform.pluginName
+
     KDDW.DockingArea {
         id: area
         objectName: "area"
