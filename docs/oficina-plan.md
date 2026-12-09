@@ -544,18 +544,21 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   joins them when the release member's bundle first carries the window.
 - **Which of Oficina's tests go behind the machine's lock** (the architect's rule as the
   orchestrator relayed it, 2026-11-22: the lock is for a test that measures time or drives a
-  browser). Behind `flock /tmp/veredas-suite.lock`, built first: a test that bounds how soon
-  something happens, `test(at_capacity_the_newest_line_still_shows_as_it_arrives)` (tests/trail.rs)
-  and `test(at_capacity_an_arrival_reads_no_held_line_again)` (tests/trail_model.rs), both of log
-  trailing at its capacity (C-255). Free: every other test, whose waits have deadlines that only
-  bound a wait; the five that drive the window (`component`, `tree`, `platform`, `document`,
-  `trail`) among them, which wait for what they read (a row drawn, a focus taken, a text typed)
-  rather than for a while, click once and wait rather than click again, and start their windows
-  with no input method of the machine's (the person's IBus once turned typed capitals into small
-  letters under the machine's full load, 2026-12-09). A run that holds the timed ones (the package's pre-push run, C-255's recorded run, a
-  critic's) is built with `--no-run` first, then run behind the lock; a run may leave them out with
-  `-E 'not (test(at_capacity_the_newest_line_still_shows_as_it_arrives) | test(at_capacity_an_arrival_reads_no_held_line_again))'`
-  and go free.
+  browser). Timed, behind `/tmp/veredas-suite.lock`: a test that bounds how soon something
+  happens, `at_capacity_the_newest_line_still_shows_as_it_arrives` (tests/trail.rs) and
+  `at_capacity_an_arrival_reads_no_held_line_again` (tests/trail_model.rs), both of log trailing at
+  its capacity (C-255), in the runner's test group `timed` (`.config/nextest.toml`, the
+  orchestrator's file: a test of Oficina's renamed there, or a new one that measures time, is told
+  to the orchestrator). Free: every other test, whose waits have deadlines that only bound a wait;
+  the five that drive the window (`component`, `tree`, `platform`, `document`, `trail`) among
+  them, which wait for what they read (a row drawn, a focus taken, a text typed) rather than for a
+  while, click once and wait rather than click again, and start their windows with no input
+  method of the machine's (the person's IBus once turned typed capitals into small letters under
+  the machine's full load, 2026-12-09). The package's pre-push run is the suite's gate in two
+  passes (C-300), the free tests with no lock and the grouped ones behind it:
+  `tools/gate.sh --profile no-browser -p leis -p veredas-oficina --features veredas-oficina/driver`,
+  run bare and its exit code read. C-255's recorded run, which holds the timed two, takes the
+  suite's lock whole; a critic runs the free tests with no lock and the timed two by name behind it.
 
 ## The own-shell spike
 The spike answers one question before `crates/veredas-oficina` exists: does Qt Quick, with its
