@@ -12,7 +12,7 @@ extern crate cxx_qt;
 extern crate cxx_qt_lib;
 
 use serde_json::Value;
-use veredas_oficina::trail::{CAPACITY, Entry, Filter, Gap, Line, Matched, Trail, drawn, folded, utc};
+use veredas_oficina::trail::{CAPACITY, Entry, Filter, Gap, LATE, Line, Matched, Trail, drawn, folded, utc};
 
 fn line(source: &str, seq: u64, arrival_ms: i64, text: &str, rules: &[&str]) -> Line {
     Line { source: source.into(), run: 0, seq, arrival_ms, ts_ms: None, text: text.into(), rules: rules.iter().map(|r| r.to_string()).collect() }
@@ -153,6 +153,54 @@ fn a_clock_stepped_back_keeps_each_log_in_its_order() {
     small.arrive([line("b", 1, 30, "b1", &[])]);
     small.arrive([line("a", 1, 5, "a1", &[])]);
     assert_eq!(texts(&small), ["b#1 b1", "a#1 a1"]);
+    // A log whose last line read is older than the time the clock stepped back to, or one with
+    // nothing read yet: its line read after the step still goes last, held and shown, following
+    // or paused (C-255's fifteenth refute round).
+    for (quiet, paused) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut q = Trail::default();
+        if quiet {
+            q.arrive([line("line", 0, t0 - 20_000, "long ago", &[])]);
+        }
+        q.arrive((0..CAPACITY as u64).map(|n| line("plant", n, t0 + 1 + n as i64, "fill", &[])));
+        if paused {
+            q.pause();
+        }
+        let seq = u64::from(quiet);
+        q.arrive([line("line", seq, t0 - 9_999, "after the step", &[])]);
+        let read = format!("line#{seq} after the step");
+        assert_eq!(texts(&q).last(), Some(&read), "quiet {quiet}, paused {paused}");
+        assert_eq!(q.unseen(), u64::from(paused));
+        q.resume();
+        assert_eq!((q.counts(), texts(&q).last()), ((CAPACITY, 0), Some(&read)), "quiet {quiet}, paused {paused}");
+    }
+    // Below the capacity, a log's first line a minute back: the last row, as following shows it;
+    // the lines read after it by their stamps among those read since the step, never above the
+    // rows held before it.
+    let mut below = Trail::default();
+    below.arrive((0..1_000).map(|n| line("plant", n, t0 + n as i64, "fill", &[])));
+    below.arrive([line("line", 0, t0 + 1_000 - 60_000, "stepped", &[])]);
+    below.arrive([line("plant", 1_000, t0 + 1_000 - 59_990, "next", &[])]);
+    below.arrive([line("other", 0, t0 + 1_000 - 59_995, "between", &[])]);
+    below.arrive([line("late", 0, t0 + 1_000 - 61_000, "before it", &[])]);
+    assert_eq!(texts(&below)[999..], ["plant#999 fill", "late#0 before it", "line#0 stepped", "other#0 between", "plant#1000 next"]);
+    // A batch of another log late by up to `LATE` behind the newest line read goes in its place;
+    // further back, last.
+    for (late, last) in [(LATE, false), (LATE + 1, true)] {
+        let mut l = Trail::default();
+        l.arrive([line("plant", 0, t0 - 2 * LATE, "p0", &[]), line("plant", 1, t0, "p1", &[])]);
+        l.arrive([line("line", 0, t0 - late, "late", &[])]);
+        let want = if last { ["plant#0 p0", "plant#1 p1", "line#0 late"] } else { ["plant#0 p0", "line#0 late", "plant#1 p1"] };
+        assert_eq!(texts(&l), want, "{late} ms late");
+    }
+    // A log's next line after a step back judged against its last line read, not its newest: a
+    // line read after the step and before its log's next goes before that next.
+    let mut after = Trail::default();
+    after.arrive([line("a", 0, 1_000, "a before", &[])]);
+    after.arrive([line("b", 0, 1_001, "b before", &[])]);
+    after.arrive([line("a", 1, 500, "a step", &[])]);
+    after.arrive([line("b", 1, 550, "b step", &[])]);
+    after.arrive([line("a", 2, 540, "a next", &[])]);
+    assert_eq!(texts(&after), ["a#0 a before", "b#0 b before", "a#1 a step", "a#2 a next", "b#1 b step"]);
 }
 
 #[test]
@@ -334,9 +382,10 @@ fn batch_and_alone_differ(capacity: usize, older: bool) -> Vec<u64> {
                     next.insert(stream, seq + 1);
                     seq
                 };
-                ms += match dice.below(12) {
-                    0 => -1 - dice.below(5) as i64,
-                    1..=3 => 0,
+                ms += match dice.below(60) {
+                    0 => -2 * LATE,
+                    1..=5 => -1 - dice.below(5) as i64,
+                    6..=20 => 0,
                     _ => dice.below(3) as i64,
                 };
                 batch.push(Line { run: runs[s], ..line(logs[s], seq, ms, "", &[]) });

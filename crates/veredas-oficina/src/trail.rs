@@ -200,6 +200,11 @@ pub struct Trail {
     /// Per source, the stamp of its line read last (placed after its others, of any run), held or
     /// let go: a stamp gone back is judged against it (C-255's fourteenth refute round).
     read: HashMap<String, i64>,
+    /// The newest stamp of a line arrived on a stream since the clock last stepped back, and the
+    /// first id given since: an entry of a lower id was held before the step, and no line read
+    /// after it goes before one (the fifteenth round).
+    newest: Option<i64>,
+    floor: u64,
     filter: Filter,
     /// The filter's text as lines are searched for it: folded unless the case is asked.
     needle: String,
@@ -214,6 +219,11 @@ pub struct Trail {
 
 /// How many lines the window holds across sources (docs/oficina-plan.md).
 pub const CAPACITY: usize = 50_000;
+
+/// How far, in milliseconds, a line arriving on a stream may be stamped before the newest line
+/// read from any log and still be placed by its stamp (a batch of one log late behind another's):
+/// further back, the clock stepped back, and the line goes last (C-255's fifteenth refute round).
+pub const LATE: i64 = 10_000;
 
 impl Default for Trail {
     fn default() -> Trail {
@@ -233,6 +243,8 @@ impl Trail {
             left: 0,
             last: BTreeMap::new(),
             read: HashMap::new(),
+            newest: None,
+            floor: 0,
             filter: Filter::default(),
             needle: String::new(),
             shown: Vec::new(),
@@ -395,8 +407,20 @@ impl Trail {
             }
             let tail = tails.get(&line.source).copied().flatten();
             // A stamp gone back against its own log's last line read (the clock stepped back
-            // between two reads), that line held or let go: the line just read goes last.
-            let stepped_back = self.read.get(&line.source).is_some_and(|&ms| ms > line.arrival_ms);
+            // between two reads), that line held or let go, or one arrived on a stream further
+            // back than `LATE` behind the newest line read from any log (a quiet log's, or one
+            // with nothing read yet: the fifteenth round): the line just read goes last; after the
+            // latter, no line read goes before the entries held until then.
+            let all_back = live && self.newest.is_some_and(|newest| newest - line.arrival_ms > LATE);
+            let stepped_back = all_back || self.read.get(&line.source).is_some_and(|&ms| ms > line.arrival_ms);
+            if all_back {
+                self.merge(std::mem::take(&mut merged), fresh);
+                taken.clear();
+                self.floor = self.next_id + 1;
+                self.newest = Some(line.arrival_ms);
+            } else if live {
+                self.newest = Some(self.newest.map_or(line.arrival_ms, |n| n.max(line.arrival_ms)));
+            }
             let after_its_log = tail.is_none_or(|(ms, run, seq)| (ms, run, seq) < (line.arrival_ms, line.run, line.seq));
             // A source's first line held needs no gap before it: what came before is older than
             // the trail, read back by paging.
@@ -448,7 +472,8 @@ impl Trail {
 
     /// Lines that each sort after their log's last line, each with the gap before it, placed at
     /// once: each after the last line held that sorts before it (a gap staying with the line after
-    /// it), as [`Trail::place_newer`] places one, and lines landing at one place in their order.
+    /// it), never before an entry held before the clock last stepped back, as
+    /// [`Trail::place_newer`] places one, and lines landing at one place in their order.
     /// The places are read in one pass from the back, the lines taken from the newest, and the
     /// rows after the first place moved once.
     fn merge(&mut self, mut lines: Vec<(Option<Gap>, Line)>, fresh: bool) {
@@ -460,7 +485,7 @@ impl Trail {
         let mut at = self.entries.len();
         for (j, (_, line)) in lines.iter().enumerate().rev() {
             let k = order(line);
-            while at > 0 && !matches!(&self.entries[at - 1], Entry::Line(l) if order(l) <= k) {
+            while at > 0 && self.marks[at - 1].id >= self.floor && !matches!(&self.entries[at - 1], Entry::Line(l) if order(l) <= k) {
                 at -= 1;
             }
             places[j] = at;
@@ -586,13 +611,14 @@ impl Trail {
         self.put(at..at, vec![Entry::Line(line)], false);
     }
 
-    /// Where a newer line goes: after every line that sorts before it ([`order`]), and never
-    /// before its own log's lines, of any run, searched from the back (lines mostly arrive in
-    /// order); a gap stays with the line after it.
+    /// Where a newer line goes: after every line that sorts before it ([`order`]), never before
+    /// its own log's lines, of any run, nor before an entry held before the clock last stepped
+    /// back, searched from the back (lines mostly arrive in order); a gap stays with the line
+    /// after it.
     fn place_newer(&self, line: &Line) -> usize {
         let k = order(line);
         let mut at = self.entries.len();
-        while at > 0 {
+        while at > 0 && self.marks[at - 1].id >= self.floor {
             match &self.entries[at - 1] {
                 Entry::Line(l) if l.source == line.source || order(l) <= k => break,
                 _ => at -= 1,
