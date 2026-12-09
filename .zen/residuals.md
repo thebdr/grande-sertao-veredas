@@ -195,6 +195,19 @@ the critic's mutants and their exact edits are named there):
   for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
   no test drives that answer.
 
+## C-207, a live run joins the shared instance: verified 2026-12-09 after four rounds
+
+Rounds 3 and 4 found the code right (round 3 a gap of the tests, answered; round 4 the plan's switch
+rule left as round 2 found it, answered in the plan); rounds 1 and 2 found the code wrong and were
+answered in it. Left from round 4, its account in `.zen/evidence/C-207.md`:
+
+- **A write refused in the instance's own words is held by no test.** Only the relay's 504 is: a
+  write of `1.5` to the bench's integer tag through the instance gives `w #1 error: plc_main.run
+  := 1.5: `1.5` is not a whole number`, exit 3, the same line as in process.
+- **The line naming the project's arming and another member's hold together** (`portal's write
+  switch is armed (by the project, and held by `oficina`): left so`) is printed as stated and held
+  by no test.
+
 ## C-206, the tester's conveyor: verified 2026-12-09 after three rounds
 
 Rounds 2 and 3 found gaps in the tests only, the page and its run right. Left from round 3 (its

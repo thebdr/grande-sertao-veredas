@@ -182,10 +182,15 @@ running instance holds refuses such a replay by portal's text. A live run on a h
 shared instance (Windows, portal's P-024) starts its own session as before, with C-205's limit
 stated: a second session on the plant, with a switch of its own, unseen by an instance's users.
 
-**The switch.** What a run must be confirmed for is decided from the test and the project file
-alone, before anything starts, as now (Q320, Q321): a test that writes is refused unless its
-gated writes are confirmed by their fingerprint or the project arms the switch itself (then the
-instance's base is armed for every member). A confirmed run places a member's hold
+**The switch.** What a run must be confirmed for is decided from the test and the project, before
+anything starts, as now (Q320, Q321): a test that writes is refused unless its gated writes are
+confirmed by their fingerprint or the project arms the switch itself (then the instance's base is
+armed for every member), another member's hold never sparing it. Joined by choice to an edited
+project, the project arms the switch only where the file the run read and the project the instance
+runs both arm it: a file that does not is asked before joining, an instance whose project does not
+is asked after joining, and the confirmed run holds the switch itself (C-207's round 2: a file
+arming over an instance that does not had let a write reach the plant on another member's hold).
+A confirmed run places a member's hold
 (`POST /api/arming`, through the instance's own route behind its token) once joined and before its
 first step, and releases it at its end; the instance releases it too when the run's process dies
 (its membership ends). A switch already armed when the run joins (the project's base, another
@@ -209,6 +214,9 @@ switch and the members (`/api/instance`); the session's name and each log's `his
 for as a live run waits now (the snapshot's health, read by key until portal types it); the plant
 clock on the host (the instance's clock is the same host's). It writes (`/api/opc/write`, the tag
 by its node id) and sends (`/api/channels/send`), and keeps what it read as its evidence as now.
+It waits up to 60 s for each answer, past the plant's own bound on a write, so the instance's 504
+(a write that may have reached the plant) is read; a write or a send that left for the instance and
+got no answer within it is kept sent, as one that may have reached the plant (C-207's round 1).
 
 **Asked of portal** (through the orchestrator): the writable tags and the channels' messages a
 member may write and send, as the instance runs them; `history_read` typed in the snapshot's
