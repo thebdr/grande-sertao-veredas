@@ -13,10 +13,10 @@
     "writes"
   ],
   "exitCode": 0,
-  "outputSha": "2e6db0c03afce25357d4f35e2772db460f92c2137bc34f17809725e01fc64c84",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s\n────────────\n Nextest run ID 057ebe60-0487-4740-b9ed-2b8a3dd2007b with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   0.077s] (1/2) veredas-comissionador::writes problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   0.350s] (2/2) veredas-comissionador::writes a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   0.350s] 2 tests run: 2 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:01:00.693Z",
-  "headCommit": "1e309826a9b2cb716b5fd62a25f0fcb254496870",
+  "outputSha": "aca75a68c90df79ae53bf44faa82ffbd525f6e2c5f37079f5fb17e290754a0ed",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s\n────────────\n Nextest run ID 63605584-2e63-43e0-b56a-b78cd24d8ca5 with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   0.084s] (1/2) veredas-comissionador::writes problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   0.374s] (2/2) veredas-comissionador::writes a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   0.374s] 2 tests run: 2 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:10:43.299Z",
+  "headCommit": "36a0b3e4a70311a2b2845840ddd19e0ff4dda0d0",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/writes.rs",
