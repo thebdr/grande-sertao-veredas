@@ -29,8 +29,11 @@ the gateway, the desktop, the supervision app) each did.
   (`project::load_file`, `Session::start`), so one executable serves everything; it owns no plant
   connection of its own (the map, L5: supervisão uses portal; every value arrives through portal).
 - **Q20, decided** (the architect, 2026-11-09): **local, no accounts.** The host binds the loopback
-  by default; everyone who reaches it sees the same; a write rests on portal's switch (armed by the
-  project, never over the wire) and on the actions the binding file declares.
+  by default; everyone who reaches it sees the same; a write rests on portal's switch and on the
+  actions the binding file declares. A page never arms the switch and the host never passes the
+  arming route through; a shared instance's switch is armed by its project or by a member's hold
+  through the instance's own route behind its token (Q314 (b), Q320 2 (a)); "never over the wire"
+  stands for a session a process starts for itself, armed by its project alone.
 - **Q21, decided** (the architect, 2026-11-09): **3D later**, after the 2D layout, the dashboards,
   the gated writes and the sessions are verified. The binding file's object IDs are the ones a glTF
   model's nodes will carry; no 3D key exists until the 3D view does (a key that does nothing is a
@@ -83,7 +86,9 @@ the gateway, the desktop, the supervision app) each did.
   holds no plant socket, no OPC client and no store of its own: it reads a session's frames, caches
   and store through portal's library, and its page writes by posting to portal's own write routes
   under `/s/<name>/portal/`, where the switch and the whitelist answer. There is no write path in
-  supervisão's code; the switch is armed by the project, never over the wire.
+  supervisão's code; a page never arms the switch, the host never passes the arming route through,
+  and a session the host starts for itself is armed by its project alone (a shared instance's by its
+  project or a member's hold, behind its token: Q314 (b), Q320 2 (a)).
 - **No two sessions of a host open one database file**, nor one of the write-ahead logs the engine
   keeps beside a database (`.wal`, `.wal.checkpoint`, `.wal.recovery`, the bundled engine's), however
   their paths are written; a path the database engine may read otherwise than as a file here (a
@@ -272,8 +277,11 @@ The architect's decisions of 13 to 15 November 2026 that touch supervisão
   instance", then "Whichever comes first"): the first of Oficina and supervisão to need a project
   starts its instance, the other finds it running and joins, and it stops when the last one
   leaves; Oficina's SQL reaches a running store through a read-only route in portal. This amends
-  Q19 for such a host; supervisão's host starts its sessions as today until portal offers the
-  shared instance, nothing of it built before portal's side exists.
+  Q19 for such a host. Portal's side is on main (C-099); supervisão's host joins it after the forms,
+  as its only path, clause by clause (C-049, C-050, C-052, C-053, C-054, C-048, C-047; the plan's
+  decisions log, 2026-12-09, "who joins the shared instance, and its write switch"). Until then a
+  host's session is a second session on the same plant, with a switch of its own, unseen by the
+  instance's users.
 - **A token for the web** (Q31 entry 33, ruled 2026-11-25, "(c) Both; token alone for the web",
   answering Q29 and P-014's two items): a random token per session, handed over SSH and required
   on every request, with Host and Origin checks, for portal and supervisão. Not built before
