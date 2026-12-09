@@ -238,6 +238,34 @@ fn l5_every_row_of_the_clause_is_pinned() {
         }
     }
     assert_eq!(pairs, 156);
+    // A name that extends a row's own name is not on the map: it may use core and nothing else. The
+    // pairs above try only the rows' own names, so a row whose key gained a `*` in MAP (every
+    // `veredas-oficina…` then using portal with no row and no contract change) passed them (C-005's
+    // refute of 2026-12-09). Here each row's name is extended, family rows apart, and tried against
+    // every name of the clause.
+    let mut strangers = 0;
+    for (a, _) in CLAUSE.iter().filter(|(n, _)| !n.starts_with("orcl-")) {
+        let stranger = format!("{a}x");
+        for b in &names {
+            let mut crates: Vec<(String, String)> = names.iter().map(|n| (format!("crates/{n}"), pkg(n, "2.0.0"))).collect();
+            crates.push((format!("crates/{stranger}"), with_deps(&stranger, &[*b])));
+            let refs: Vec<(&str, &str)> = crates.iter().map(|(d, t)| (d.as_str(), t.as_str())).collect();
+            let dirs: Vec<&str> = crates.iter().map(|(d, _)| d.as_str()).collect();
+            let s = suite(&ws(&dirs), &refs, &[]);
+            let got = strings(leis::direction(&s));
+            if *b == "veredas-core" {
+                assert_eq!(got, NONE, "{stranger} → {b}: a component off the map may use core");
+            } else {
+                assert_eq!(
+                    got,
+                    vec![format!("L5 crates/{stranger}: depends on {b} in [dependencies]; the map allows {stranger} → veredas-core")],
+                    "{stranger} → {b}: a name that extends a row's own is not that row"
+                );
+            }
+            strangers += 1;
+        }
+    }
+    assert_eq!(strangers, 130);
 }
 
 #[test]
