@@ -865,9 +865,9 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     // place as the next comes (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"). The same place
     // painted again (a new scale, a fit) is no step: what the page draws there may move with the
     // scale (a box holding a text, its mark and word), and it gets there when the step's slide ends,
-    // never later, sliding from where it stands for what is left of that slide (the browser starts a
-    // new run from where a running one stands: a new scale's place is never where it began), or set
-    // at once when none is left.
+    // never later, stood where it is and sliding for what is left of that slide (a step smaller than
+    // the scale's shift and against it could put its new place where the running slide began, which
+    // the browser would take for a reversal and shorten), or set at once when none is left.
     const now = performance.now();
     const next = `translate(${dx.toFixed(2)} ${dy.toFixed(2)})${b.own ? ` ${b.own}` : ""}`;
     let length: string;
@@ -883,7 +883,10 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     } else {
       const left = Math.max(0, Math.round((b.slideEnd.get(key) ?? now) - now));
       length = left > 0 ? `${left}ms` : "0s";
-      if (el.getAttribute("transform") !== next) el.style.transitionDuration = length;
+      if (el.getAttribute("transform") !== next) {
+        standWhereItIs(el);
+        el.style.transitionDuration = length;
+      }
     }
     b.lastPlace.set(key, place);
     el.setAttribute("transform", next);
