@@ -1,18 +1,20 @@
 {
   "clause": "C-005",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T03:09:44.427Z",
-  "headCommit": "0305f2bb7fa01c0ce5212b3ca835f8f9ced14adb",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T03:34:00.568Z",
+  "headCommit": "f74ebc5bdd473cc2800cf0c48143cfa941e7c9be",
   "tests": [
     {
       "name": "tools/leis/tests/l5_direction.rs",
       "file": "tools/leis/tests/l5_direction.rs",
-      "symbolSha": "28b9285eda5f9e7a90f2be68add34e1f2845c587890797fd75bdcd7ccd9c1258"
+      "symbolSha": "0c92a519c3580bc58f1db94cf3b588f7653d45a660f03d9629e18dc8df38098a"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
       "file": "tools/leis/tests/real_tree.rs",
       "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log): rounds 12, 13 and 14 found gaps in the tests only; the residuals are in .zen/residuals.md"
 }
