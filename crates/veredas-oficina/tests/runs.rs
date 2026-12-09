@@ -313,20 +313,24 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     assert_eq!((r[0][1].as_str(), r[0][4].as_str()), ("hold", "stopped"), "{r:?}");
     let status = shell.property(&item("runStatus"), "text");
     assert!(status.starts_with("the run stopped before its end (exit "), "{status}");
-    // The project edited while its instance runs: the run refused `edited`, then run on the
-    // instance as it runs, by the person's choice.
+    // The project edited while its instance runs: a writing test confirmed, the run refused
+    // `edited`, then run on the instance as it runs with the confirmation it was given, by the
+    // person's choice, what that confirmation does not cover there said.
     let mut f = std::fs::OpenOptions::new().append(true).open(t.dir.path().join("project.toml")).expect("the project");
     std::io::Write::write_all(&mut f, b"# edited while its instance runs\n").expect("an edit");
-    check(&shell, "none.test");
-    phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
-    shell.click(&item("startRun"));
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
     phase(&shell, "edited", Duration::from_secs(60));
     assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends");
     assert!(shell.property(&item("runRefusals"), "text").starts_with("edited: "));
+    assert!(shell.property(&item("asItRunsLimit"), "text").starts_with("The instance runs an earlier version of the project's files: the session's replies its switch lets through are that version's"));
     reveal(&shell, "runAsItRuns");
     shell.click(&item("runAsItRuns"));
     phase(&shell, "ended", Duration::from_secs(90));
+    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "the writes done, confirmed: {}", shell.property(&item("runVerdict"), "text"));
+    assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
     assert_eq!(
         shell.property(&item("runInstance"), "text"),
         format!("instance process {}, joined, running an earlier version of the project's files, its switch held by supervisao", other.pid())
@@ -375,6 +379,7 @@ fn a_run_s_output_out_of_its_reference_is_said_after_it_ends_and_a_record_not_ke
     std::fs::copy(env!("CARGO_BIN_EXE_veredas-oficina"), &window).expect("the window copied");
     let stand_in = r#"#!/bin/sh
 case "$1" in
+  note) echo '{"format": "veredas-record-change", "version": 1, "folder": "'"$2"'", "note": "set by the stand-in", "signatures": [], "awaiting": [], "standing": "unsigned"}' ;;
   writes) echo '{"format": "veredas-gated-writes", "version": 1, "test": "T", "session": "s", "writes": [], "replies": [], "fingerprint": null, "project_arms": false}' ;;
   run)
     case "$2" in
@@ -383,6 +388,10 @@ case "$1" in
         echo '{"format": "veredas-run-events", "version": 1, "event": "run", "file": "mid.test", "project": "project.toml", "mode": "live"}'
         echo '{"event": "step_ended", "step": "s", "attempt": 1, "outcome": "pass", "detail": "d", "from": "x"}'
         echo '{"event": "kept", "folder": "runs/T/0001"}' ;;
+      kept.test)
+        echo '{"format": "veredas-run-events", "version": 1, "event": "run", "file": "kept.test", "project": "project.toml", "mode": "live"}'
+        echo '{"event": "ended", "verdict": "passed", "decided_at": null, "reason": "nothing to do"}'
+        echo '{"event": "kept", "folder": "runs/T/0002"}' ;;
       lost.test)
         echo '{"format": "veredas-run-events", "version": 1, "event": "run", "file": "lost.test", "project": "project.toml", "mode": "live"}'
         echo '{"event": "ended", "verdict": "passed", "decided_at": null, "reason": "nothing to do"}'
@@ -396,14 +405,17 @@ esac
     std::process::Command::new("chmod").arg("755").arg(&exe).status().expect("made executable");
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
     std::fs::write(dir.path().join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"p\"\n").expect("a project");
-    for t in ["v2.test", "mid.test", "lost.test"] {
+    for t in ["v2.test", "mid.test", "kept.test", "lost.test"] {
         std::fs::write(dir.path().join(t), test_of("T", "  step r report x\n")).expect("a test");
     }
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
     let home_s = home.path().display().to_string();
     let shell = Shell::start_exe(&window, &[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)], &[]);
     shell.invoke("oficina/area", "showRuns", &[]);
-    shell.wait_for(&item("runStatus"), "text", "3 test file(s)");
+    shell.wait_for(&item("runStatus"), "text", "4 test file(s)");
+    // A report the pane cannot read: version 2, kept by the stand-in's run.
+    std::fs::create_dir_all(dir.path().join("runs/T/0002")).expect("the kept folder");
+    std::fs::write(dir.path().join("runs/T/0002/report.toml"), "format = \"veredas-report\"\nversion = 2\n").expect("a report of another version");
     // Another version of the run's format: refused, and said still once the run has ended.
     check(&shell, "v2.test");
     phase(&shell, "ready", Duration::from_secs(30));
@@ -424,6 +436,22 @@ esac
     let status = shell.property(&item("runStatus"), "text");
     assert!(status.starts_with("the run's output is not read past: no text `to` in ") && status.ends_with(" (exit 0)"), "{status}");
     assert!(!shell.visible(&item("record")), "the folder after it not taken");
+    // A kept report the pane cannot read: why, no standing and no signature shown; a note made
+    // all the same, the engine's answer shown.
+    check(&shell, "kept.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "ended", Duration::from_secs(30));
+    shell.wait_for(&item("recordError"), "text", "`veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
+    assert_eq!(shell.property(&item("recordStanding"), "text"), "");
+    assert!(!shell.visible(&item("recordSignatures")));
+    reveal(&shell, "record");
+    shell.set_property(&item("recordNote"), "text", "n");
+    shell.click(&item("setNote"));
+    shell.wait_for(&item("recordNoteShown"), "text", "set by the stand-in");
+    assert_eq!(shell.property(&item("recordStanding"), "text"), "unsigned");
+    assert_eq!(shell.property(&item("recordError"), "text"), "");
     // A record not kept: why, beside the verdict.
     check(&shell, "lost.test");
     phase(&shell, "ready", Duration::from_secs(30));

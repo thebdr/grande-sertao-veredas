@@ -190,7 +190,17 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
-            // Refused for an instance running an earlier version of the project's files.
+            // Refused for an instance running an earlier version of the project's files, with what
+            // its confirmation does not cover there.
+            Text {
+                objectName: "asItRunsLimit"
+                visible: runs.phase === "edited"
+                text: qsTr("The instance runs an earlier version of the project's files: the session's replies its switch lets through are that version's, which the list confirmed, read from the files as they are now, may not name.")
+                textFormat: Text.PlainText
+                color: "#FF8F8F"
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
             Button {
                 objectName: "runAsItRuns"
                 visible: runs.phase === "edited"
