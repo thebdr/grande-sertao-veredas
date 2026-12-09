@@ -17,20 +17,20 @@
     "run_model"
   ],
   "exitCode": 0,
-  "outputSha": "335a2184934cca8fe8492bcaaccbadccdde5ea0b28f69778253d52a74908ff64",
-  "outputTail": "   Compiling veredas-oficina v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/oficina-98b1d6/crates/veredas-oficina)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.53s\n────────────\n Nextest run ID 7fd19490-fb0f-4f96-9df8-5c47db9a1d1c with nextest profile: no-browser\n    Starting 7 tests across 2 binaries\n        PASS [   0.014s] (1/7) veredas-oficina::run_model the_reference_s_record_change_reads_as_changed_and_refused\n        PASS [   0.014s] (2/7) veredas-oficina::run_model the_reference_s_run_events_fold_into_the_rows_a_person_follows\n        PASS [   0.014s] (3/7) veredas-oficina::run_model a_step_begun_and_not_ended_is_under_way_and_one_stopped_inside_says_so\n        PASS [   0.014s] (4/7) veredas-oficina::run_model the_reference_s_gated_writes_read_as_listed_problems_and_a_refusal\n        PASS [   0.019s] (5/7) veredas-oficina::run_model another_format_or_version_is_refused_and_a_shape_out_of_the_reference_too\n        PASS [   2.151s] (6/7) veredas-oficina::runs a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signed\n        PASS [   3.154s] (7/7) veredas-oficina::runs problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_told_as_the_run_tells_them\n────────────\n     Summary [   3.154s] 7 tests run: 7 passed, 0 skipped",
-  "ranAt": "2026-12-09T20:23:15.803Z",
-  "headCommit": "7e320fb8b92a34879b61312f9d9fea06d1a97da2",
+  "outputSha": "55368a00a170c97cd297a9694acd6476b01965ac4699859d83aa8eeddfe25fd7",
+  "outputTail": "────────────\n Nextest run ID 52f04067-b64a-4dab-ae09-8756769897d3 with nextest profile: no-browser\n    Starting 10 tests across 2 binaries\n        PASS [   0.014s] ( 1/10) veredas-oficina::run_model the_reference_s_gated_writes_read_as_listed_problems_and_a_refusal\n        PASS [   0.014s] ( 2/10) veredas-oficina::run_model an_event_out_of_the_reference_s_shape_stops_the_reading_there\n        PASS [   0.019s] ( 3/10) veredas-oficina::run_model the_reference_s_record_change_reads_as_changed_and_refused\n        PASS [   0.019s] ( 4/10) veredas-oficina::run_model a_step_begun_and_not_ended_is_under_way_and_one_stopped_inside_says_so\n        PASS [   0.019s] ( 5/10) veredas-oficina::run_model another_format_or_version_is_refused_and_a_shape_out_of_the_reference_too\n        PASS [   0.019s] ( 6/10) veredas-oficina::run_model the_reference_s_run_events_fold_into_the_rows_a_person_follows\n        PASS [   1.063s] ( 7/10) veredas-oficina::runs the_session_s_replies_are_listed_and_a_project_arming_its_switch_runs_with_no_confirmation\n        PASS [   2.083s] ( 8/10) veredas-oficina::runs a_run_s_output_out_of_its_reference_is_said_after_it_ends_and_a_record_not_kept_says_why\n        PASS [   2.163s] ( 9/10) veredas-oficina::runs a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signed\n        PASS [   2.166s] (10/10) veredas-oficina::runs problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_told_as_the_run_tells_them\n────────────\n     Summary [   2.167s] 10 tests run: 10 passed, 0 skipped",
+  "ranAt": "2026-12-09T20:53:53.247Z",
+  "headCommit": "abf83177d3923a888e573632ff206b7f25b91fd0",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/runs.rs",
       "file": "crates/veredas-oficina/tests/runs.rs",
-      "fileSha": "f5bcfbd3f0dc2b462bdd9c416f725834aa54620bbe363cbc174eee0b5dfec1db"
+      "fileSha": "b2256c2451f6dce200418f327494934b2c078b7617a9424f7d3964c8ac13edd0"
     },
     {
       "name": "crates/veredas-oficina/tests/run_model.rs",
       "file": "crates/veredas-oficina/tests/run_model.rs",
-      "fileSha": "deb2866a747aecdf5ec80b9d4003fdcbf6003bb51b8d385a30c3d6806a754367"
+      "fileSha": "d231e2806c696e4004c5c10168aeb7790094ae6602620166092a1763d083142a"
     }
   ]
 }
