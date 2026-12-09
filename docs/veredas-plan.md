@@ -459,19 +459,23 @@ had become several times the size of the law.
 place to it). The table that makes a development build link the database engine as one shared
 library (`docs/portal-plan.md`, "The engine as a shared library in development builds") is one
 file on the development machine, `~/.cache/veredas/duckdb-shared/cargo-config.toml`. A tree builds
-with it when `.cargo/config.toml` at its root, or in a folder above it, is a link to that file.
-- Linked: each member's worktree, and each member's folder under `~/.cache/veredas/` above its
-  critic trees.
-- Never linked, so that they build the engine static, as shipped: the release member's worktree
-  (a cut runs the suite there), the orchestrator's whole-suite tree (the one regular run of the
-  shipped shape on this machine), `~/.cargo/`, the main checkout, and any folder above one of
-  those. No folder holds both kinds of tree, so the link is per tree.
-- Git ignores a tree's `.cargo/` on this machine (the repository's `info/exclude`): the link is
-  the machine's, and neither the laws nor a commit see it. A cargo configuration in the tree
-  stays refused by the release tool.
-- A member backs out of it in its tree by removing the link. When the lock moves
-  `libduckdb-sys`, portal's script is run again and the one file takes the table it prints; until
-  then portal's `engine` test is red by name.
+with it when a `.cargo/config.toml` in a folder above the tree is a link to that file.
+- Linked in two kinds of place: `.claude/worktrees/.cargo/` in the main checkout, above every
+  member's worktree at once, and each member's folder under `~/.cache/veredas/`, above its critic
+  trees.
+- Never inside a tree. The first placement, a link at each worktree's root (05e8ff21), lasted
+  ninety minutes: supervisão's `component` test refuses a cargo configuration from its crate's
+  folder up to the tree's root, and portal's first gate with the link went red there. A folder
+  above the tree is that test's stated limit, and the table replaces no source.
+- Never linked, so that they build the engine static, as shipped: the main checkout, the
+  orchestrator's whole-suite tree (the one regular run of the shipped shape on this machine) and
+  `~/.cargo/`.
+- The release member's worktree stands under `.claude/worktrees/` and reads the table like the
+  others. A cut refuses a tree that reads it (alforge, 3e66adca), so a cut runs from a tree
+  outside that folder; which tree is the release member's to state in its plan before the next
+  cut.
+- When the lock moves `libduckdb-sys`, portal's script is run again and the one file takes the
+  table it prints; until then portal's `engine` test is red by name.
 
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
