@@ -317,8 +317,12 @@ that lands this, before or after Oficina's switch to `default = ["shell"]` (Q370
 - **The tester machine provides** what any Qt program takes from its system (the X client
   libraries, OpenGL, fontconfig, D-Bus, GLib), from Debian's packages in the recipe. Its boot check
   says that every library the release's executables and `lib/qt/` load is found
-  (`VEREDAS-LIBRARIES ok`), and that the window starts offscreen and is still up after ten seconds
-  (`VEREDAS-WINDOW ok`); the proof requires both.
+  (`VEREDAS-LIBRARIES ok`), that the window starts offscreen and is still up after ten seconds
+  (`VEREDAS-WINDOW ok`), and that the portal executable beside it, where the window looks for it to
+  trail a project's logs (C-255: `current_exe()`'s folder, the release's own `bin/`), starts the
+  project's shared instance on a copy of the loop as the machine's user, writes its rendezvous, and
+  stops on SIGTERM, the rendezvous removed (`VEREDAS-PORTAL-INSTANCE ok`; "log trailing is a
+  priority", the architect, 2026-12-09); the proof requires all three.
 - **The real cut's suite run** builds the workspace on the development machine, where cargo's
   configuration names Qt, and Oficina's own tests built alone run with `shell` on.
 

@@ -113,8 +113,11 @@ cat > /usr/local/libexec/veredas-verifica <<'SCRIPT'
 # The release's files checked against its SHA256SUMS, the network cards the machine sees, and
 # what the provisioning promised: the recipe's packages installed, the bench and supervisão services
 # of the recipe's user, no SSH server, cloud-init off, every executable on the PATH, the update
-# command there; every library the release's executables and its own libraries load found, and a
-# window it ships (one loading the bundle's Qt) started offscreen and still up after ten seconds.
+# command there; every library the release's executables and its own libraries load found, a
+# window it ships (one loading the bundle's Qt) started offscreen and still up after ten seconds,
+# and the portal executable beside that window starting the project's shared instance on a copy of
+# the loop, as the window does to trail a project's logs (C-255): its rendezvous written, then the
+# instance stopped and the rendezvous removed.
 # The release is the one `current` names, as an update moves it.
 cd /opt/veredas/current
 rel=$(sed -n 's/^release = "\(.*\)"$/\1/p' release.toml)
@@ -138,6 +141,9 @@ if [ -z "$missing" ]; then echo "VEREDAS-LIBRARIES ok"; else echo "VEREDAS-LIBRA
 window=none
 for b in /opt/veredas/current/bin/*; do if ldd "$b" 2>/dev/null | grep -q '/lib/qt/lib/'; then rc=0; QT_QPA_PLATFORM=offscreen HOME=/tmp timeout 10 "$b" > /dev/null 2>&1 || rc=$?; if [ "$rc" = 124 ]; then window=ok; else window="failed $(basename "$b") $rc"; break; fi; fi; done
 echo "VEREDAS-WINDOW $window"
+instance=none
+for b in /opt/veredas/current/bin/*; do if ldd "$b" 2>/dev/null | grep -q '/lib/qt/lib/'; then p="$(dirname "$(readlink -f "$b")")/veredas-portal"; if [ ! -x "$p" ]; then instance="missing beside $(basename "$b")"; break; fi; d=$(runuser -u {u} -- mktemp -d /tmp/veredas-instance.XXXXXX); runuser -u {u} -- cp -r /home/{u}/planta "$d/planta"; runuser -u {u} -- "$p" --instance "$d/planta/loop/project.toml" --instances "$d/instances" > "$d/out" 2>&1 & n=0; while [ "$n" -lt 60 ] && [ -z "$(ls "$d"/instances/*.toml 2>/dev/null)" ]; do sleep 0.5; n=$((n+1)); done; pid=$(sed -n 's/^pid = //p' "$d"/instances/*.toml 2>/dev/null); if [ -z "$pid" ]; then instance="failed no rendezvous"; break; fi; kill -TERM "$pid"; m=0; while [ "$m" -lt 20 ] && [ -n "$(ls "$d"/instances/*.toml 2>/dev/null)" ]; do sleep 0.5; m=$((m+1)); done; if [ -n "$(ls "$d"/instances/*.toml 2>/dev/null)" ]; then instance="failed not stopped"; break; fi; rm -rf "$d"; instance=ok; fi; done
+echo "VEREDAS-PORTAL-INSTANCE $instance"
 SCRIPT
 chmod 755 /usr/local/libexec/veredas-verifica
 cat > /etc/systemd/system/veredas-verifica.service <<'UNIT'
@@ -839,7 +845,7 @@ pub fn prove(r: &Recipe, ova: &Path, release: &str, canvas: (u8, u8, u8), bundle
 }
 
 /// The lines the boot's check says, by their first word, in the order it says them.
-pub const CHECK_LINES: [&str; 11] = [
+pub const CHECK_LINES: [&str; 12] = [
     "VEREDAS-SUMS-",
     "VEREDAS-BUNDLE ",
     "VEREDAS-CARD ",
@@ -851,6 +857,7 @@ pub const CHECK_LINES: [&str; 11] = [
     "VEREDAS-ATUALIZAR ",
     "VEREDAS-LIBRARIES ",
     "VEREDAS-WINDOW ",
+    "VEREDAS-PORTAL-INSTANCE ",
 ];
 
 /// The console with each line a kernel record cut put back whole. The kernel prints a record at
@@ -990,6 +997,12 @@ pub fn proof_faults(p: &Proof, release: &str) -> Vec<String> {
     if !console.contains("VEREDAS-WINDOW ok") && !console.contains("VEREDAS-WINDOW none") {
         let said = console.lines().find_map(|l| l.split_once("VEREDAS-WINDOW ").map(|(_, w)| w.trim().to_string())).unwrap_or_else(|| "nothing".into());
         out.push(format!("the release's window did not stay up offscreen on the machine (`VEREDAS-WINDOW {said}`)"));
+    }
+    // The portal executable beside that window starting the project's shared instance, as the window
+    // does to trail a project's logs (C-255), or no window shipped.
+    if !console.contains("VEREDAS-PORTAL-INSTANCE ok") && !console.contains("VEREDAS-PORTAL-INSTANCE none") {
+        let said = console.lines().find_map(|l| l.split_once("VEREDAS-PORTAL-INSTANCE ").map(|(_, w)| w.trim().to_string())).unwrap_or_else(|| "nothing".into());
+        out.push(format!("the portal beside the release's window did not start and stop a project's instance on the machine (`VEREDAS-PORTAL-INSTANCE {said}`)"));
     }
     // The root disk on the paravirtual SCSI host and the proof's card driven by vmxnet3, as the
     // kernel says them: the drivers' names alone are said by a controller with nothing on it.

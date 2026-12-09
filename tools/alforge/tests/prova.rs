@@ -230,7 +230,7 @@ fn proof(console: &str, share: f64, after: &str) -> Proof {
 #[test]
 fn the_proof_names_a_missing_card_a_page_not_drawn_and_a_changed_disk() {
     let card = format!("VEREDAS-CARD ens4 {}", maquina::PROOF_MAC);
-    let promised = "VEREDAS-BUNDLE abababababababababababababababababababababababababababababababab\nVEREDAS-PACKAGES ok\nVEREDAS-SERVICES-USER ok\nVEREDAS-SSH absent\nVEREDAS-CLOUD-INIT disabled\nVEREDAS-ON-PATH ok\nVEREDAS-ATUALIZAR ok\nVEREDAS-LIBRARIES ok\nVEREDAS-WINDOW ok\n[    7.123998] systemd[1]: Initializing machine ID from random generator.\n";
+    let promised = "VEREDAS-BUNDLE abababababababababababababababababababababababababababababababab\nVEREDAS-PACKAGES ok\nVEREDAS-SERVICES-USER ok\nVEREDAS-SSH absent\nVEREDAS-CLOUD-INIT disabled\nVEREDAS-ON-PATH ok\nVEREDAS-ATUALIZAR ok\nVEREDAS-LIBRARIES ok\nVEREDAS-WINDOW ok\nVEREDAS-PORTAL-INSTANCE ok\n[    7.123998] systemd[1]: Initializing machine ID from random generator.\n";
     // The kernel's own lines for the disk and the card, as a proof boot's console holds them.
     let kernel = "[    1.838046] vmxnet3 0000:00:04.0 ens4: renamed from eth0\n[    1.961659] scsi host0: VMware PVSCSI storage adapter rev 2, req/cmp/msg rings: 8/8/1 pages, cmd_per_lun=254\n\
                   [    1.967761] vmw_pvscsi 0000:00:03.0: VMware PVSCSI rev 2 host #0\n[    2.616482] sd 0:0:0:0: [sda] Attached SCSI disk\n\
@@ -285,6 +285,23 @@ fn the_proof_names_a_missing_card_a_page_not_drawn_and_a_changed_disk() {
         ),
         ("VEREDAS-WINDOW ok", "VEREDAS-WINDOW failed veredas-oficina 1", "the release's window did not stay up offscreen on the machine (`VEREDAS-WINDOW failed veredas-oficina 1`)"),
         ("VEREDAS-WINDOW ok", "VEREDAS-WINDOW", "the release's window did not stay up offscreen on the machine (`VEREDAS-WINDOW nothing`)"),
+        // The portal beside the window, starting the project's shared instance as the window does to
+        // trail its logs (C-255): its executable missing, its rendezvous never written, it not stopped.
+        (
+            "VEREDAS-PORTAL-INSTANCE ok",
+            "VEREDAS-PORTAL-INSTANCE missing beside veredas-oficina",
+            "the portal beside the release's window did not start and stop a project's instance on the machine (`VEREDAS-PORTAL-INSTANCE missing beside veredas-oficina`)",
+        ),
+        (
+            "VEREDAS-PORTAL-INSTANCE ok",
+            "VEREDAS-PORTAL-INSTANCE failed no rendezvous",
+            "the portal beside the release's window did not start and stop a project's instance on the machine (`VEREDAS-PORTAL-INSTANCE failed no rendezvous`)",
+        ),
+        (
+            "VEREDAS-PORTAL-INSTANCE ok",
+            "VEREDAS-PORTAL-INSTANCE failed not stopped",
+            "the portal beside the release's window did not start and stop a project's instance on the machine (`VEREDAS-PORTAL-INSTANCE failed not stopped`)",
+        ),
         (
             "systemd[1]: Initializing machine ID from random generator.",
             "systemd[1]: Detected first boot.",
@@ -294,7 +311,10 @@ fn the_proof_names_a_missing_card_a_page_not_drawn_and_a_changed_disk() {
         assert_eq!(maquina::proof_faults(&proof(&good.replace(said, instead), 0.3, "a"), "2.0.0"), vec![fault.to_string()], "{said}");
     }
     // A release that ships no window says so, and that is no fault.
-    assert_eq!(maquina::proof_faults(&proof(&good.replace("VEREDAS-WINDOW ok", "VEREDAS-WINDOW none"), 0.3, "a"), "2.0.0"), Vec::<String>::new());
+    assert_eq!(
+        maquina::proof_faults(&proof(&good.replace("VEREDAS-WINDOW ok", "VEREDAS-WINDOW none").replace("VEREDAS-PORTAL-INSTANCE ok", "VEREDAS-PORTAL-INSTANCE none"), 0.3, "a"), "2.0.0"),
+        Vec::<String>::new()
+    );
     // The boot's check said after a login started on the serial console: named.
     // The disk on another SCSI host (the board's IDE, as the kernel prints it) with the pvscsi
     // host idle; the proof's card one another driver names: each named.
@@ -346,11 +366,13 @@ fn the_proof_names_a_missing_card_a_page_not_drawn_and_a_changed_disk() {
     let cut_marker = "[    9.000000] veredas-verifica[600]: VEREDAS-SU[    9.000100] audit: type=1400\nMS-OK 2.0.0\n";
     assert!(!cut_marker.contains("VEREDAS-SUMS-") && maquina::check_begun(cut_marker));
     assert!(!maquina::check_begun("[    9.000000] veredas-verifica[600]: nothing yet\n"));
-    assert!(maquina::check_finished("VEREDAS-WIN[    9.000100] audit: type=1400\nDOW ok\n") && !maquina::check_finished("VEREDAS-SUMS-OK 2.0.0\n"));
-    // The check ends at its window's line, said ten seconds after its libraries' (C-292's record at
-    // 4899a094 judged a console read between the two): its libraries' line is not its end.
+    assert!(maquina::check_finished("VEREDAS-PORTAL-INST[    9.000100] audit: type=1400\nANCE ok\n") && !maquina::check_finished("VEREDAS-SUMS-OK 2.0.0\n"));
+    // The check ends at its last line, the portal instance's, said after its window's, which is ten
+    // seconds after its libraries' (C-292's record at 4899a094 judged a console read between the
+    // two): neither its libraries' line nor its window's is its end.
     assert!(!maquina::check_finished("VEREDAS-ATUALIZAR ok\nVEREDAS-LIBRARIES ok\n"));
-    assert_eq!(maquina::CHECK_LINES.last(), Some(&"VEREDAS-WINDOW "));
+    assert!(!maquina::check_finished("VEREDAS-LIBRARIES ok\nVEREDAS-WINDOW ok\n"));
+    assert_eq!(maquina::CHECK_LINES.last(), Some(&"VEREDAS-PORTAL-INSTANCE "));
     let late = format!("{kernel}veredas login: \nVEREDAS-SUMS-OK 2.0.0\n{card}\n{promised}");
     assert_eq!(maquina::proof_faults(&proof(&late, 0.3, "a"), "2.0.0"), ["the boot's check said its lines after a login started on the serial console"]);
     // A login between two of its lines, the check's first said before it and the rest after: named
@@ -680,7 +702,10 @@ missing=$(for f in /opt/veredas/current/bin/* $(find /opt/veredas/current/lib -n
 if [ -z "$missing" ]; then echo "VEREDAS-LIBRARIES ok"; else echo "VEREDAS-LIBRARIES missing $missing"; fi
 window=none
 for b in /opt/veredas/current/bin/*; do if ldd "$b" 2>/dev/null | grep -q '/lib/qt/lib/'; then rc=0; QT_QPA_PLATFORM=offscreen HOME=/tmp timeout 10 "$b" > /dev/null 2>&1 || rc=$?; if [ "$rc" = 124 ]; then window=ok; else window="failed $(basename "$b") $rc"; break; fi; fi; done
-echo "VEREDAS-WINDOW $window""##
+echo "VEREDAS-WINDOW $window"
+instance=none
+for b in /opt/veredas/current/bin/*; do if ldd "$b" 2>/dev/null | grep -q '/lib/qt/lib/'; then p="$(dirname "$(readlink -f "$b")")/veredas-portal"; if [ ! -x "$p" ]; then instance="missing beside $(basename "$b")"; break; fi; d=$(runuser -u {user} -- mktemp -d /tmp/veredas-instance.XXXXXX); runuser -u {user} -- cp -r /home/{user}/planta "$d/planta"; runuser -u {user} -- "$p" --instance "$d/planta/loop/project.toml" --instances "$d/instances" > "$d/out" 2>&1 & n=0; while [ "$n" -lt 60 ] && [ -z "$(ls "$d"/instances/*.toml 2>/dev/null)" ]; do sleep 0.5; n=$((n+1)); done; pid=$(sed -n 's/^pid = //p' "$d"/instances/*.toml 2>/dev/null); if [ -z "$pid" ]; then instance="failed no rendezvous"; break; fi; kill -TERM "$pid"; m=0; while [ "$m" -lt 20 ] && [ -n "$(ls "$d"/instances/*.toml 2>/dev/null)" ]; do sleep 0.5; m=$((m+1)); done; if [ -n "$(ls "$d"/instances/*.toml 2>/dev/null)" ]; then instance="failed not stopped"; break; fi; rm -rf "$d"; instance=ok; fi; done
+echo "VEREDAS-PORTAL-INSTANCE $instance""##
     );
     assert_eq!(commands, want.lines().collect::<Vec<_>>());
     let said: Vec<usize> = commands
