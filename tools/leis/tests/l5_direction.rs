@@ -197,7 +197,7 @@ fn l5_a_dependency_renamed_in_the_workspace_table_is_seen() {
 /// the walks hold `MAP` to `CLAUSE`, and
 /// `l5_the_clause_s_words_are_the_ones_the_copy_was_made_from` holds these words to the contract, so
 /// the description, the copy and the map move together or a test is red.
-const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture) and a tool may depend on anything. A crate of the repository that the workspace does not list is not judged itself, and gives a component nothing its row refuses: a member a component reaches through such crates, however many of them, by their normal or build dependencies, counts as the component's own edge (docs/questions.md Q50); a crate outside the repository is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
+const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture) and a tool may depend on anything. A crate of the repository that the workspace does not list is not judged itself, and gives a component nothing its row refuses: a member a component reaches through such crates, however many of them, by their normal or build dependencies, counts as the component's own edge (docs/questions.md Q50). They are followed by name, like every edge of this law: every crate of the repository that carries the name an entry names, one of their inherited entries read from every workspace table of the repository that has it, so the law names an edge cargo might not build and never hides one it does. A name no crate of the repository carries is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
 
 #[test]
 fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
@@ -866,8 +866,8 @@ fn l5_an_unlisted_crate_s_edge_counts_however_declared() {
     let inheriting = unlisted("shim", "[dependencies]\ngateway.workspace = true\n");
     assert_eq!(of_a_bench_reaching(&bench_workspace(this_portal), USES_SHIM, &[("shim", &inheriting)]), named);
     assert_eq!(of_a_bench_reaching(&bench_workspace(this_core), USES_SHIM, &[("shim", &inheriting)]), NONE);
-    // inherited by a crate of a workspace of its own (`forks/x`, excluded from this one, as Ábaco's
-    // fork is): from that workspace's table
+    // inherited by a crate under a workspace of its own (`forks/x`, excluded from this one, as
+    // Ábaco's fork is): that workspace's table is read
     let own_root = |package: &str| {
         format!("[workspace]\nmembers = [\"base\"]\n[workspace.dependencies]\ngateway = {{ package = \"{package}\", version = \"2.0.0\" }}\n")
     };
@@ -880,37 +880,191 @@ fn l5_an_unlisted_crate_s_edge_counts_however_declared() {
         of_a_bench_reaching(&bench_workspace_excluding_x(""), uses_base, &[("forks/x", &root_portal), ("forks/x/base", &base)]),
         via_base
     );
-    // the two tables disagree: the crate's own workspace is read, whichever way
+    // the two tables disagree: both are read, whichever way, and portal is named (the ninth refute
+    // of 2026-12-09: which workspace cargo puts the crate in is not worked out, and a nearest-root
+    // rule hid an edge cargo builds; the second and fourth cases here said nothing before it)
     assert_eq!(
         of_a_bench_reaching(&bench_workspace_excluding_x(this_core), uses_base, &[("forks/x", &root_portal), ("forks/x/base", &base)]),
         via_base
     );
     assert_eq!(
         of_a_bench_reaching(&bench_workspace_excluding_x(this_portal), uses_base, &[("forks/x", &root_core), ("forks/x/base", &base)]),
-        NONE
+        via_base
     );
-    // a workspace of its own elsewhere is not a stray crate's: this workspace's table is read for it
+    // a stray crate beside a workspace of its own elsewhere: both tables read as well
     assert_eq!(
         of_a_bench_reaching(&bench_workspace_excluding_x(this_portal), USES_SHIM, &[("forks/x", &root_core), ("shim", &inheriting)]),
         named
     );
     assert_eq!(
         of_a_bench_reaching(&bench_workspace_excluding_x(this_core), USES_SHIM, &[("forks/x", &root_portal), ("shim", &inheriting)]),
-        NONE
+        named
     );
-    // a crate that is its own workspace's root, a package and a `[workspace]` in one manifest,
-    // inherits from its own table
+    // a crate that is its own workspace's root, a package and a `[workspace]` in one manifest:
+    // its own table is among those read
     let root_and_package = format!(
         "{inheriting}[workspace]\n[workspace.dependencies]\ngateway = {{ package = \"veredas-portal\", version = \"2.0.0\" }}\n"
     );
     assert_eq!(of_a_bench_reaching(&bench_workspace(this_core), USES_SHIM, &[("shim", &root_and_package)]), named);
-    // and the nearest root is read when there are two above a crate, the outer one disagreeing
+    // and two roots above a crate, neither the nearest nor the farthest alone: whichever names portal
     let base_root = format!(
         "{base}[workspace]\n[workspace.dependencies]\ngateway = {{ package = \"veredas-portal\", version = \"2.0.0\" }}\n"
     );
     assert_eq!(
         of_a_bench_reaching(&bench_workspace_excluding_x(this_core), uses_base, &[("forks/x", &root_core), ("forks/x/base", &base_root)]),
         via_base
+    );
+    let base_core_root = format!(
+        "{base}[workspace]\n[workspace.dependencies]\ngateway = {{ package = \"veredas-core\", version = \"2.0.0\" }}\n"
+    );
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(this_core), uses_base, &[("forks/x", &root_portal), ("forks/x/base", &base_core_root)]),
+        via_base
+    );
+}
+
+/// `gateway` in a `[workspace.dependencies]` table, renamed to `package`.
+fn gateway_table(package: &str) -> String {
+    format!("[workspace.dependencies]\ngateway = {{ package = \"{package}\", version = \"2.0.0\" }}\n")
+}
+
+#[test]
+fn l5_a_listed_member_inherits_from_this_workspace_alone() {
+    // every table is read for a crate the workspace does not list, never for a member: cargo puts
+    // a listed member in this workspace, so a nested root's table (here naming portal for the
+    // `gateway` the bench inherits as core) names nothing of the bench's (the ninth refute's
+    // answer; no earlier test held a member to its own table beside a nested one)
+    let fork = format!("[workspace]\n{}", gateway_table("veredas-portal"));
+    let inherits_gateway = "[dependencies]\ngateway.workspace = true\n";
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace(&gateway_table("veredas-core")), inherits_gateway, &[("forks/x", &fork)]),
+        NONE
+    );
+    let fork_core = format!("[workspace]\n{}", gateway_table("veredas-core"));
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace(&gateway_table("veredas-portal")), inherits_gateway, &[("forks/x", &fork_core)]),
+        vec!["L5 crates/veredas-maquinar: depends on veredas-portal in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+    );
+}
+
+#[test]
+fn l5_a_nested_root_that_excludes_the_crate_hides_no_edge() {
+    // The ninth refute's ws1: the repository's root names portal for `gateway`; `forks/x` is a root
+    // of its own that excludes `base` and names core; `base` inherits `gateway`. Cargo skips a root
+    // that excludes the crate and walks on up, so `base` inherits from the repository's root and
+    // reaches portal. The law read the nearest root (core) and said nothing. It does not emulate
+    // cargo's discovery: it reads every table, and portal is among what they name.
+    let nested = format!("[workspace]\nexclude = [\"base\"]\n{}", gateway_table("veredas-core"));
+    let base = unlisted("base", "[dependencies]\ngateway.workspace = true\n");
+    assert_eq!(
+        of_a_bench_reaching(
+            &bench_workspace(&gateway_table("veredas-portal")),
+            "[dependencies]\nbase = { path = \"../../forks/x/base\" }\n",
+            &[("forks/x", &nested), ("forks/x/base", &base)]
+        ),
+        vec!["L5 crates/veredas-maquinar: depends on veredas-portal through base in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+    );
+}
+
+#[test]
+fn l5_a_crate_pointing_to_a_root_elsewhere_hides_no_edge() {
+    // The ninth refute's ws2: the repository's root excludes `shim` and `forks/x` and names core;
+    // `shim` says `package.workspace = "../forks/x"`, whose table names portal. Cargo follows the
+    // pointer and `shim` reaches portal. The law never reads `package.workspace`: it reads every
+    // table, so portal is named whichever root cargo picks.
+    let root = bench_workspace(&gateway_table("veredas-core")).replace("[workspace.package]", "exclude = [\"shim\", \"forks/x\"]\n[workspace.package]");
+    let fork = format!("[workspace]\nmembers = [\"../../shim\"]\n{}", gateway_table("veredas-portal"));
+    let shim = "[package]\nname = \"shim\"\nversion = \"0.1.0\"\nworkspace = \"../forks/x\"\n[dependencies]\ngateway.workspace = true\n";
+    assert_eq!(
+        of_a_bench_reaching(&root, USES_SHIM, &[("forks/x", &fork), ("shim", shim)]),
+        vec![through("veredas-portal", "shim", "dependencies")]
+    );
+}
+
+#[test]
+fn l5_a_root_whose_folder_prefixes_the_crate_s_is_read_like_any() {
+    // a root at `forks/x` naming core, a stray crate at `forks/xy/base` (not under it, though its
+    // folder starts with the root's) inheriting `gateway`, this workspace naming portal: portal is
+    // named, whatever matching of folders an implementation might try
+    let fork = format!("[workspace]\n{}", gateway_table("veredas-core"));
+    let base = unlisted("base", "[dependencies]\ngateway.workspace = true\n");
+    assert_eq!(
+        of_a_bench_reaching(
+            &bench_workspace(&gateway_table("veredas-portal")),
+            "[dependencies]\nbase = { path = \"../../forks/xy/base\" }\n",
+            &[("forks/x", &fork), ("forks/xy/base", &base)]
+        ),
+        vec![through("veredas-portal", "base", "dependencies")]
+    );
+}
+
+#[test]
+fn l5_every_unlisted_crate_of_a_name_is_followed() {
+    // The ninth refute's ws3: two unlisted crates named `shim`, `a/shim` reaching portal and used by
+    // nobody, `b/shim` reaching nothing and used by the bench by path. Cargo builds `b/shim` alone,
+    // and the law names portal all the same. That is the stated behaviour, not a slip: the law reads
+    // names, never paths (a `[patch]` can send a versioned entry to any crate of the repository of
+    // that name), so the conservative reading is that the name gives the component what any crate
+    // carrying it reaches. Every one is followed, in either found order.
+    let reaching = unlisted("shim", SHIM_USES_PORTAL);
+    let idle = unlisted("shim", "");
+    let by_path = "[dependencies]\nshim = { path = \"../../b/shim\" }\n";
+    let want = vec![through("veredas-portal", "shim", "dependencies")];
+    assert_eq!(of_a_bench_through(by_path, &[("a/shim", &reaching), ("b/shim", &idle)]), want);
+    assert_eq!(of_a_bench_through(by_path, &[("b/shim", &idle), ("a/shim", &reaching)]), want);
+}
+
+#[test]
+fn l5_only_an_exact_name_is_followed() {
+    // crates whose names only look like `shim` (one longer, one in other capitals) reach portal and
+    // no component names them: cargo matches a name exactly, and so does the law
+    let shim = unlisted("shim", "");
+    let longer = unlisted("shimx", SHIM_USES_PORTAL);
+    let capital = unlisted("Shim", SHIM_USES_PORTAL);
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim), ("shimx", &longer), ("Shim", &capital)]), NONE);
+}
+
+#[test]
+fn l5_an_inherited_key_no_table_has_is_read_as_the_key() {
+    // cargo would refuse it; the law reads the key as the name, as it reads a listed member's
+    let shim = unlisted("shim", "[dependencies]\nveredas-portal.workspace = true\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim)]), vec![through("veredas-portal", "shim", "dependencies")]);
+    let fork = format!("[workspace]\n{}", gateway_table("veredas-core"));
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace(&gateway_table("veredas-core")), USES_SHIM, &[("forks/x", &fork), ("shim", &shim)]),
+        vec![through("veredas-portal", "shim", "dependencies")]
+    );
+}
+
+#[test]
+fn l5_tables_that_agree_give_one_edge_and_tables_that_differ_give_each() {
+    let shim = unlisted("shim", "[dependencies]\ngateway.workspace = true\n");
+    // two tables renaming `gateway` to portal: one edge in the crate, one violation
+    let portal_fork = format!("[workspace]\n{}", gateway_table("veredas-portal"));
+    let workspace = bench_workspace(&gateway_table("veredas-portal"));
+    assert_eq!(
+        of_a_bench_reaching(&workspace, USES_SHIM, &[("forks/x", &portal_fork), ("shim", &shim)]),
+        vec![through("veredas-portal", "shim", "dependencies")]
+    );
+    let s = suite(&workspace, &[("forks/x", &portal_fork), ("shim", &shim)], &[]);
+    let of_shim = s.others.iter().find(|o| o.name == "shim").expect("the shim is found");
+    assert_eq!(of_shim.deps, vec![leis::Dep { name: "veredas-portal".to_string(), table: leis::DepTable::Normal }]);
+    // two tables naming two refused members, this workspace's (portal) read before the nested one
+    // (the tool `meter`): two violations, in the order of their names
+    let meter_fork = "[workspace]\n[workspace.dependencies]\ngateway = { package = \"meter\", path = \"../../tools/meter\" }\n";
+    assert_eq!(
+        of_a_bench_reaching(&workspace, USES_SHIM, &[("forks/x", meter_fork), ("shim", &shim)]),
+        vec![through("meter", "shim", "dependencies"), through("veredas-portal", "shim", "dependencies")]
+    );
+    // and in the crate, one edge per name, sorted, in the entry's table
+    let s = suite(&workspace, &[("forks/x", meter_fork), ("shim", &shim)], &[]);
+    let of_shim = s.others.iter().find(|o| o.name == "shim").expect("the shim is found");
+    assert_eq!(
+        of_shim.deps,
+        vec![
+            leis::Dep { name: "meter".to_string(), table: leis::DepTable::Normal },
+            leis::Dep { name: "veredas-portal".to_string(), table: leis::DepTable::Normal },
+        ]
     );
 }
 

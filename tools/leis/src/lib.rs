@@ -93,8 +93,10 @@ impl fmt::Display for DepTable {
 
 /// One declared dependency: the package it names and the table it sits in. An entry with
 /// `workspace = true` is named by the `[workspace.dependencies]` entry it inherits (its `package`
-/// rename, else the key; cargo ignores a `package` written beside `workspace = true`); any other
-/// by its own `package` rename, else the key. Target-specific tables count like the plain ones.
+/// rename, else the key; cargo ignores a `package` written beside `workspace = true`), the key
+/// itself when no table read has it; any other by its own `package` rename, else the key.
+/// Target-specific tables count like the plain ones. A crate the workspace does not list reads
+/// every workspace table of the repository, so one inherited entry may give it more than one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dep {
     pub name: String,
@@ -140,8 +142,11 @@ pub struct Suite {
     /// Every crate found that the workspace does not list (excluded, or stray, under a root or
     /// anywhere else; a virtual workspace root has the empty name), parsed like a member so a law
     /// can read its name and follow its dependencies, in found order. An entry inherited with
-    /// `workspace = true` is read from the `[workspace.dependencies]` of the nearest found manifest
-    /// with a `[workspace]` table, at the crate's folder or above it, else from this workspace's.
+    /// `workspace = true` is read from every `[workspace.dependencies]` of the repository (this
+    /// workspace's, then every found manifest's with a `[workspace]` table): each table that has
+    /// the key names one dependency, each name once, the key itself when none has it. Which
+    /// workspace cargo would put the crate in is not worked out (`exclude`, `package.workspace`):
+    /// the law errs to naming an edge cargo might not build, never to hiding one it does.
     pub others: Vec<Member>,
     /// `docs/*-plan.md` (the suite's own plan left out) and `docs/orcl/README.md`, path to content.
     pub plans: BTreeMap<String, String>,
@@ -260,33 +265,37 @@ fn inherits(entry: &toml::Value) -> bool {
     entry.as_table().and_then(|t| t.get("workspace")).and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
-fn deps_of(table: &toml::Table, kind: DepTable, workspace: &toml::Table) -> Vec<Dep> {
+fn deps_of(table: &toml::Table, kind: DepTable, workspaces: &[&toml::Table]) -> Vec<Dep> {
     let mut keys: Vec<&String> = table.keys().collect();
     keys.sort();
     keys.into_iter()
-        .map(|key| {
+        .flat_map(|key| {
             let entry = &table[key];
-            // beside `workspace = true` cargo ignores the member's own `package`: the root entry
-            // names the dependency (its `package`, else the key)
-            let name = if inherits(entry) {
-                workspace.get(key).and_then(package_of).unwrap_or(key)
+            // beside `workspace = true` cargo ignores the member's own `package`: the inherited
+            // entry names the dependency (its `package`, else the key), in every table read that
+            // has it; a key no table has is read as itself (cargo would refuse it, the name stays)
+            let names: BTreeSet<&str> = if inherits(entry) {
+                let inherited: BTreeSet<&str> =
+                    workspaces.iter().filter_map(|w| w.get(key)).map(|e| package_of(e).unwrap_or(key)).collect();
+                if inherited.is_empty() { BTreeSet::from([key.as_str()]) } else { inherited }
             } else {
-                package_of(entry).unwrap_or(key)
+                BTreeSet::from([package_of(entry).unwrap_or(key)])
             };
-            Dep { name: name.to_string(), table: kind }
+            names.into_iter().map(move |name| Dep { name: name.to_string(), table: kind })
         })
         .collect()
 }
 
-fn all_deps(tables: &DepTables, workspace: &toml::Table) -> Vec<Dep> {
-    let mut deps = deps_of(&tables.dependencies, DepTable::Normal, workspace);
-    deps.extend(deps_of(&tables.dev_dependencies, DepTable::Dev, workspace));
-    deps.extend(deps_of(&tables.build_dependencies, DepTable::Build, workspace));
+fn all_deps(tables: &DepTables, workspaces: &[&toml::Table]) -> Vec<Dep> {
+    let mut deps = deps_of(&tables.dependencies, DepTable::Normal, workspaces);
+    deps.extend(deps_of(&tables.dev_dependencies, DepTable::Dev, workspaces));
+    deps.extend(deps_of(&tables.build_dependencies, DepTable::Build, workspaces));
     deps
 }
 
 impl Member {
-    fn parse(dir: &str, text: &str, workspace: &toml::Table) -> Result<Member, Error> {
+    /// `workspaces`: the `[workspace.dependencies]` tables an inherited entry is read from.
+    fn parse(dir: &str, text: &str, workspaces: &[&toml::Table]) -> Result<Member, Error> {
         let m: Manifest = toml::from_str(text)
             .map_err(|source| Error::Manifest { path: format!("{dir}/Cargo.toml"), source })?;
         let (version, version_from_workspace) = match &m.package.version {
@@ -294,9 +303,9 @@ impl Member {
             Some(v @ toml::Value::Table(_)) => (None, inherits(v)),
             _ => (None, false),
         };
-        let mut deps = all_deps(&m.deps, workspace);
+        let mut deps = all_deps(&m.deps, workspaces);
         for tables in m.target.values() {
-            deps.extend(all_deps(tables, workspace));
+            deps.extend(all_deps(tables, workspaces));
         }
         Ok(Member { dir: dir.to_string(), name: m.package.name, version, version_from_workspace, deps })
     }
@@ -317,27 +326,27 @@ impl Suite {
         let mut members = Vec::new();
         for dir in &listed {
             if let Some((_, text)) = crates.iter().find(|(d, _)| normalize(d) == *dir) {
-                members.push(Member::parse(dir, text, &ws.workspace.dependencies)?);
+                members.push(Member::parse(dir, text, &[&ws.workspace.dependencies])?);
             }
         }
-        // the folders whose manifest is a workspace root of its own (a fork, a spike), with the
-        // table their crates inherit from: such a crate belongs to that workspace, not to this one
-        let mut roots_of_their_own: BTreeMap<String, toml::Table> = BTreeMap::new();
+        // the tables of the manifests that are workspace roots of their own (a fork, a spike): a
+        // crate this workspace does not list may inherit from any of them or from this one, and
+        // which one cargo would pick is not worked out here, so every one is read
+        let mut nested: Vec<toml::Table> = Vec::new();
         for (dir, text) in crates {
-            let dir = normalize(dir);
             let table: toml::Table = toml::from_str(text)
-                .map_err(|source| Error::Manifest { path: format!("{dir}/Cargo.toml"), source })?;
+                .map_err(|source| Error::Manifest { path: format!("{}/Cargo.toml", normalize(dir)), source })?;
             if let Some(root) = table.get("workspace").and_then(toml::Value::as_table) {
-                let deps = root.get("dependencies").and_then(toml::Value::as_table).cloned().unwrap_or_default();
-                roots_of_their_own.insert(dir, deps);
+                nested.push(root.get("dependencies").and_then(toml::Value::as_table).cloned().unwrap_or_default());
             }
         }
+        let mut every_table: Vec<&toml::Table> = vec![&ws.workspace.dependencies];
+        every_table.extend(nested.iter());
         let mut others = Vec::new();
         for (dir, text) in crates {
             let dir = normalize(dir);
             if !listed.contains(&dir) {
-                let inherited = workspace_of(&dir, &roots_of_their_own).unwrap_or(&ws.workspace.dependencies);
-                others.push(Member::parse(&dir, text, inherited)?);
+                others.push(Member::parse(&dir, text, &every_table)?);
             }
         }
         Ok(Suite {
@@ -477,22 +486,6 @@ impl Suite {
 
     fn is_excluded(&self, dir: &str) -> bool {
         self.excluded.iter().any(|e| dir == e || dir.starts_with(&format!("{e}/")))
-    }
-}
-
-/// The `[workspace.dependencies]` an unlisted crate at `dir` inherits from: the nearest workspace
-/// root of its own among `roots` (folder to table), at `dir` or at a folder above it, the
-/// repository's root left out (that is this workspace). `None`: the crate is this workspace's.
-fn workspace_of<'a>(dir: &str, roots: &'a BTreeMap<String, toml::Table>) -> Option<&'a toml::Table> {
-    let mut at = dir;
-    loop {
-        if at.is_empty() {
-            return None;
-        }
-        if let Some(table) = roots.get(at) {
-            return Some(table);
-        }
-        at = at.rsplit_once('/').map_or("", |(parent, _)| parent);
     }
 }
 
