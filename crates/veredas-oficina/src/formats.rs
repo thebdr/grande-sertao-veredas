@@ -33,6 +33,8 @@ const ALFORGE: Component = Component { nome: "alforge", display: "Alforge" };
 pub const FORMATS: &[(&str, Component)] = &[
     ("veredas-project", PORTAL),
     ("veredas-secrets", PORTAL),
+    // A shared instance's rendezvous file (C-099, docs/portal-plan.md).
+    ("veredas-portal-instance", PORTAL),
     ("veredas-channel", CORE),
     ("veredas-catalog", CORE),
     ("veredas-bench", MAQUINAR),
