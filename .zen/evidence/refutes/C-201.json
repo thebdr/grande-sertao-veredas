@@ -1,8 +1,8 @@
 {
   "clause": "C-201",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T10:44:14.462Z",
-  "headCommit": "ea11b7cc5baca751552b473007e89e363272a1d9",
+  "ranAt": "2026-12-09T11:11:20.116Z",
+  "headCommit": "eb8f12b8d71d53d54df3c72caf81de7f9254959d",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/grammar.rs",
