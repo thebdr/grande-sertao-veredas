@@ -1,19 +1,22 @@
 {
   "clause": "C-204",
-  "command": "cargo nextest run --workspace -E package(veredas-comissionador) & binary(record)",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test record",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
-    "--workspace",
-    "-E",
-    "package(veredas-comissionador) & binary(record)"
+    "--profile",
+    "no-browser",
+    "-p",
+    "veredas-comissionador",
+    "--test",
+    "record"
   ],
   "exitCode": 0,
-  "outputSha": "d86e5cda0f3525f3c6d11d8a006cac667bef7846f99c7158697c110da1617ec1",
-  "outputTail": " Nextest run ID 78cf00ad-fa52-416a-b203-eb198e5ae367 with nextest profile: default\n    Starting 11 tests across 1 binary (157 binaries skipped)\n        PASS [   0.014s] ( 1/11) veredas-comissionador::record a_csv_cell_is_quoted_when_it_must_be\n        PASS [   0.016s] ( 2/11) veredas-comissionador::record the_reference_is_the_text_this_test_holds\n        PASS [   0.017s] ( 3/11) veredas-comissionador::record a_device_s_name_and_a_name_past_the_bound_take_their_place_numbers\n        PASS [   0.018s] ( 4/11) veredas-comissionador::record a_plain_name_too_long_for_a_file_takes_its_place_number\n        PASS [   0.018s] ( 5/11) veredas-comissionador::record every_table_s_evidence_is_kept_in_a_file_of_its_own_and_reads_back\n        PASS [   0.045s] ( 6/11) veredas-comissionador::record the_roles_a_test_names_sign_its_report_each_once_and_it_awaits_them\n        PASS [   0.060s] ( 7/11) veredas-comissionador::record the_reference_s_worked_example_reads_as_a_report\n        PASS [   0.351s] ( 8/11) veredas-comissionador::record two_changes_of_one_report_at_once_never_cross\n        PASS [   0.795s] ( 9/11) veredas-comissionador::record every_file_of_a_run_is_on_the_disk_before_its_report_names_it\n        PASS [   6.772s] (10/11) veredas-comissionador::record the_evidence_s_arrival_is_on_the_store_s_axis_whatever_the_zone\n        PASS [   7.478s] (11/11) veredas-comissionador::record a_run_is_kept_whole_read_back_listed_noted_and_signed\n────────────\n     Summary [   7.479s] 11 tests run: 11 passed, 0 skipped",
-  "ranAt": "2026-11-27T17:21:06.000Z",
-  "headCommit": "475310223d653d1189772d7fe59e373b78fe4b55",
+  "outputSha": "c93acf740962153132d649fa3c5e3dfd9e8faec8d801110bc246c0a7598d2f5b",
+  "outputTail": " Nextest run ID 0e25d177-cf27-4fe1-a4c3-89e51b373cf9 with nextest profile: no-browser\n    Starting 11 tests across 1 binary\n        PASS [   0.011s] ( 1/11) veredas-comissionador::record a_csv_cell_is_quoted_when_it_must_be\n        PASS [   0.012s] ( 2/11) veredas-comissionador::record the_reference_is_the_text_this_test_holds\n        PASS [   0.013s] ( 3/11) veredas-comissionador::record a_device_s_name_and_a_name_past_the_bound_take_their_place_numbers\n        PASS [   0.013s] ( 4/11) veredas-comissionador::record every_table_s_evidence_is_kept_in_a_file_of_its_own_and_reads_back\n        PASS [   0.015s] ( 5/11) veredas-comissionador::record a_plain_name_too_long_for_a_file_takes_its_place_number\n        PASS [   0.025s] ( 6/11) veredas-comissionador::record the_roles_a_test_names_sign_its_report_each_once_and_it_awaits_them\n        PASS [   0.049s] ( 7/11) veredas-comissionador::record the_reference_s_worked_example_reads_as_a_report\n        PASS [   0.263s] ( 8/11) veredas-comissionador::record two_changes_of_one_report_at_once_never_cross\n        PASS [   0.769s] ( 9/11) veredas-comissionador::record every_file_of_a_run_is_on_the_disk_before_its_report_names_it\n        PASS [   6.632s] (10/11) veredas-comissionador::record the_evidence_s_arrival_is_on_the_store_s_axis_whatever_the_zone\n        PASS [   7.072s] (11/11) veredas-comissionador::record a_run_is_kept_whole_read_back_listed_noted_and_signed\n────────────\n     Summary [   7.073s] 11 tests run: 11 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:35:20.635Z",
+  "headCommit": "e5da2ff33f04857a9a979d7741137390710258ad",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/record.rs",

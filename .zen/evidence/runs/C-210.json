@@ -13,15 +13,15 @@
     "record_commands"
   ],
   "exitCode": 0,
-  "outputSha": "ea4c13f814f406c61f6457f3bb70265f15aa4402f4e2227eb77a389e7287df92",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID a9aeff04-0b6d-4015-98c2-ece0b56be85d with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   1.630s] (1/2) veredas-comissionador::record_commands a_kept_run_is_noted_and_signed_and_then_frozen\n        PASS [   1.663s] (2/2) veredas-comissionador::record_commands a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line\n────────────\n     Summary [   1.664s] 2 tests run: 2 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:20:41.036Z",
-  "headCommit": "5ea3f31cc0f0a59062e44f531e10c79c67fc78a5",
+  "outputSha": "7ad6dc754f07c330356d9726870813dd90edc287393f61824ad6231edd05f3b1",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.57s\n────────────\n Nextest run ID 7b38c174-c6df-475c-b775-2a89f6829635 with nextest profile: no-browser\n    Starting 3 tests across 1 binary\n        PASS [   2.404s] (1/3) veredas-comissionador::record_commands a_kept_run_is_noted_and_signed_and_then_frozen\n        PASS [   2.460s] (2/3) veredas-comissionador::record_commands a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line\n        PASS [   2.616s] (3/3) veredas-comissionador::record_commands a_refused_change_leaves_its_folder_as_it_was_and_a_note_says_anything\n────────────\n     Summary [   2.616s] 3 tests run: 3 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:35:12.577Z",
+  "headCommit": "e5da2ff33f04857a9a979d7741137390710258ad",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/record_commands.rs",
       "file": "crates/veredas-comissionador/tests/record_commands.rs",
-      "fileSha": "86b6790de75aebe2aceb6b3775a59a842ff016681c5ff720c06cf25c98a94b08"
+      "fileSha": "a58d1bbda8a2734efa5ba00c24e0113feb34d15f4d3c09add6ec720e0e739da2"
     }
   ]
 }
