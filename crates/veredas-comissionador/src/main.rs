@@ -282,12 +282,13 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
         .collect();
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
     // A store or a record on the drive is named by its session's start, to the second, and portal
-    // refuses a name already taken (docs/questions.md Q16), or the engine refuses the second of two
-    // sessions opening it at once, in the words of its system: a run started in the second another
-    // run of the project started, or beside it, takes the next second's name while portal's store
-    // refusal (`the store: `, the file's name in it) moves with the second, ten seconds at most; a
-    // store the project names outright gives the same refusal again and stays refused (C-205's
-    // refute rounds 12 and 13).
+    // refuses a name already taken (docs/questions.md Q16), or the engine the second of two sessions
+    // opening it at once, in its own words on each system (`Conflicting lock is held in` on Unix,
+    // `File is already open in` on Windows, beside the system's own, translated): a run started in
+    // the second another run of the project started, or beside it, takes the next second's name
+    // while such a refusal moves with the second, ten seconds at most; a store the project names
+    // outright gives the same refusal again and stays refused, and any other refusal of the store
+    // (a drive full, a folder not writable) is told at once (C-205's refute rounds 12 to 14).
     let mut refused_before: Option<String> = None;
     let mut tries = 0;
     let (begun_at, begun_ms, ruled, start_ms, session) = loop {
@@ -341,7 +342,8 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
             Ok(s) => break (begun_at, begun_ms, ruled, start_ms, std::rc::Rc::new(s)),
             Err(e) => {
                 let text = e.to_string();
-                let refused_by_name = text.starts_with("the store: ");
+                let refused_by_name = text.starts_with("the store: ")
+                    && ["a database already stands there", "Conflicting lock is held in", "File is already open in"].iter().any(|w| text.contains(w));
                 tries += 1;
                 if refused_by_name && tries < 10 && refused_before.as_deref() != Some(text.as_str()) {
                     refused_before = Some(text);

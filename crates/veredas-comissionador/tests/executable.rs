@@ -768,6 +768,32 @@ fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_ru
 }
 
 #[test]
+#[cfg(unix)]
+fn a_store_the_drive_refuses_is_told_at_once_by_its_own_cause() {
+    // Refute round 14: every refusal of the store was retried, and an open the drive refused left
+    // its file behind each time, so a store the project names outright was then refused for the
+    // file its own first try left, the drive's refusal never told, and a store per session left ten
+    // files. A refusal that is not a name taken is now told at once: a file size limit stands in for
+    // a full drive.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 1_000, "10.0")).unwrap();
+    let base = log_project("file = \"plant.log\"").replacen("start = { last_hours = 2 }\n", "", 1);
+    std::fs::write(dir.path().join("fixed.toml"), base.replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1)).unwrap();
+    std::fs::write(dir.path().join("per.toml"), base.replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1)).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step a stop pass\n")).unwrap();
+    let limited = |project: &str| {
+        let line = format!("trap '' XFSZ; ulimit -f 8; exec '{}' run t.test --project {project}", env!("CARGO_BIN_EXE_veredas-comissionador"));
+        out(&Command::new("sh").current_dir(dir.path()).args(["-c", &line]).output().unwrap())
+    };
+    let (code, stdout, stderr) = limited("fixed.toml");
+    assert_eq!((code, stdout.len(), stderr.len()), (4, 0, 1), "{stderr:?}");
+    assert!(stderr[0].starts_with("fixed.toml: the session did not start: the store: ") && !stderr[0].contains("already stands there"), "{stderr:?}");
+    let (code, _, stderr) = limited("per.toml");
+    assert_eq!(code, 4, "{stderr:?}");
+    assert!(std::fs::read_dir(dir.path().join("stores")).map(|d| d.count()).unwrap_or(0) <= 2, "one try, its leftovers at most");
+}
+
+#[test]
 fn check_prints_every_function_s_signature() {
     // Refute round 13: a function file of several functions, each signature printed in its order.
     let dir = tempfile::tempdir().unwrap();
