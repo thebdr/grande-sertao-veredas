@@ -1,0 +1,13 @@
+{
+  "clause": "C-210",
+  "verdict": "refuted",
+  "ranAt": "2026-12-09T18:32:07.505Z",
+  "headCommit": "c1b72e9a456f959197f24db496318db2784ee35c",
+  "tests": [
+    {
+      "name": "crates/veredas-comissionador/tests/record_commands.rs",
+      "file": "crates/veredas-comissionador/tests/record_commands.rs",
+      "symbolSha": "86b6790de75aebe2aceb6b3775a59a842ff016681c5ff720c06cf25c98a94b08"
+    }
+  ]
+}
