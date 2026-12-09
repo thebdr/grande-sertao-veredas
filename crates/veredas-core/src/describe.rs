@@ -10,10 +10,14 @@
 //! [`of`] turns that schema into a [`Description`], with the suite's stamp in it, and
 //! refuses by name what a form could not show truly: a field without a text; a field neither
 //! required nor nullable with no default (schemars drops a default whose type has no
-//! `Serialize`, so its loss is caught here); a construct the description has no kind for; a top
-//! table without `format` and `version`. [`write_file`] and [`check_file`] keep the description
-//! as a file the owner's test regenerates and compares, so a reader and its form cannot part.
+//! `Serialize`, so its loss is caught here); a schema word the description does not read (it
+//! reads a fixed list, so nothing the types say of a value is dropped on the way); a choice beside
+//! a table's own keys (a flattened enum); a type that holds itself; a top that is not one table; a
+//! top table without `format` and `version`. [`write_file`] and [`check_file`] keep the
+//! description as a file the owner's test regenerates and compares, so a reader and its form
+//! cannot part.
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use schemars::JsonSchema;
@@ -70,15 +74,37 @@ pub enum FileError {
 /// `schemars::JsonSchema` and its doc comment is the format's text.
 pub fn of<T: JsonSchema>(format: &str, version: u32) -> Result<Description, Error> {
     let schema = schemars::schema_for!(T);
-    let root = schema.as_value();
-    let defs = root.get("$defs").and_then(Value::as_object);
-    let reader = Reader { defs };
-    let top = root
+    let top = schema
+        .as_value()
         .as_object()
         .ok_or_else(|| not_describable(".", "a schema that is not an object"))?;
-    let text = text_of(top, None).ok_or(Error::NoText {
-        at: ".".to_string(),
-    })?;
+    let reader = Reader {
+        top,
+        defs: top.get("$defs").and_then(Value::as_object),
+        expanding: RefCell::new(vec!["#".to_string()]),
+    };
+    // The top's title is the type's own name unless a heading of its doc comment took its place.
+    let name = T::schema_name();
+    let heading = top
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|t| *t != name);
+    let text =
+        joined(heading, top.get("description").and_then(Value::as_str)).ok_or(Error::NoText {
+            at: ".".to_string(),
+        })?;
+    for word in ["$ref", "anyOf", "oneOf", "enum", "const"] {
+        if top.contains_key(word) {
+            return Err(not_describable(
+                ".",
+                &format!("a top that is not one table (`{word}`)"),
+            ));
+        }
+    }
+    if top.get("type").and_then(Value::as_str) != Some("object") {
+        return Err(not_describable(".", "a top that is not one table"));
+    }
+    only(top, ".", &[TOP, PLAIN, words_of("object")])?;
     let mut body = reader.table(top, "")?;
     stamp(&mut body, format, version)?;
     Ok(Description {
@@ -148,6 +174,9 @@ fn stamp(body: &mut Table, format: &str, version: u32) -> Result<(), Error> {
             "format",
             Kind::Text {
                 choices: vec![format.to_string()],
+                min_length: None,
+                max_length: None,
+                format: None,
             },
             toml::Value::String(format.to_string()),
             "The format's name, which the header reader checks before the body is read.",
@@ -174,52 +203,132 @@ fn stamp(body: &mut Table, format: &str, version: u32) -> Result<(), Error> {
     Ok(())
 }
 
-/// The text of a schema object: its own description, or the one it refers to; a doc comment's
-/// lines joined into its paragraphs, the paragraphs kept apart by a blank line.
-fn text_of(object: &Map<String, Value>, referred: Option<&Map<String, Value>>) -> Option<String> {
-    let raw = object
-        .get("description")
-        .or_else(|| referred.and_then(|r| r.get("description")))
-        .and_then(Value::as_str)?;
+/// The schema words every value may carry beside its kind: its text, its default, its type and
+/// the choices it is among.
+const PLAIN: &[&str] = &["description", "title", "default", "type", "enum", "const"];
+
+/// Beside a `$ref`, the words that say nothing of what it holds.
+const BESIDE_REF: &[&str] = &["$ref", "description", "title", "default"];
+
+/// Beside `anyOf` or `oneOf`.
+const BESIDE_CHOICE: &[&str] = &["anyOf", "oneOf", "description", "title", "default"];
+
+/// The top's own words.
+const TOP: &[&str] = &["$schema", "$defs"];
+
+/// The words a description reads of a value of one JSON type.
+fn words_of(json_type: &str) -> &'static [&'static str] {
+    match json_type {
+        "integer" | "number" => &["format", "minimum", "maximum"],
+        "string" => &["format", "minLength", "maxLength"],
+        "array" => &["items", "minItems", "maxItems", "uniqueItems"],
+        "object" => &["properties", "required", "additionalProperties"],
+        _ => &[],
+    }
+}
+
+/// Refuse, by name, the first word of `schema` that none of `read` holds: the description says
+/// nothing of a word it does not read, so a form would show the value as freer than it is.
+fn only(schema: &Map<String, Value>, at: &str, read: &[&[&str]]) -> Result<(), Error> {
+    match schema
+        .keys()
+        .find(|word| !read.iter().any(|words| words.contains(&word.as_str())))
+    {
+        Some(word) => Err(not_describable(at, &format!("`{word}`"))),
+        None => Ok(()),
+    }
+}
+
+/// A path as an error names it: `.` for the file itself.
+fn place(at: &str) -> &str {
+    if at.is_empty() { "." } else { at }
+}
+
+/// A doc comment's text as a description keeps it: a heading (schemars' `title`) before its body,
+/// each paragraph's lines joined, the paragraphs kept apart by a blank line.
+fn joined(heading: Option<&str>, body: Option<&str>) -> Option<String> {
+    let raw = match (heading, body) {
+        (Some(h), Some(b)) => format!("{h}\n\n{b}"),
+        (Some(h), None) => h.to_string(),
+        (None, Some(b)) => b.to_string(),
+        (None, None) => return None,
+    };
     let paragraphs: Vec<String> = raw
         .split("\n\n")
         .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|p| !p.is_empty())
         .collect();
+    if paragraphs.is_empty() {
+        return None;
+    }
     Some(paragraphs.join("\n\n"))
 }
 
+/// The text of a schema object: its own, or the one of the type it refers to.
+fn text_of(object: &Map<String, Value>, referred: Option<&Map<String, Value>>) -> Option<String> {
+    let own = |o: &Map<String, Value>| {
+        joined(
+            o.get("title").and_then(Value::as_str),
+            o.get("description").and_then(Value::as_str),
+        )
+    };
+    own(object).or_else(|| referred.and_then(own))
+}
+
 struct Reader<'a> {
+    /// The whole schema: `#` refers to it.
+    top: &'a Map<String, Value>,
     defs: Option<&'a Map<String, Value>>,
+    /// The references being followed, outermost first: one met again is a type that holds itself.
+    expanding: RefCell<Vec<String>>,
 }
 
 impl<'a> Reader<'a> {
-    /// The definition a `$ref` names.
+    /// The definition a reference names: `#` (the top) or `#/$defs/<name>`.
+    fn definition(&self, reference: &str, at: &str) -> Result<&'a Map<String, Value>, Error> {
+        if reference == "#" {
+            return Ok(self.top);
+        }
+        reference
+            .strip_prefix("#/$defs/")
+            .and_then(|name| self.defs.and_then(|d| d.get(name)))
+            .and_then(Value::as_object)
+            .ok_or_else(|| Error::BadReference {
+                at: place(at).to_string(),
+                reference: reference.to_string(),
+            })
+    }
+
+    /// The definition a schema's `$ref` names, if it has one.
     fn referred(
         &self,
         object: &Map<String, Value>,
         at: &str,
     ) -> Result<Option<&'a Map<String, Value>>, Error> {
-        let Some(reference) = object.get("$ref") else {
-            return Ok(None);
-        };
-        let reference = reference
-            .as_str()
-            .ok_or_else(|| not_describable(at, "a `$ref` that is not text"))?;
-        let bad = || Error::BadReference {
-            at: at.to_string(),
-            reference: reference.to_string(),
-        };
-        let name = reference.strip_prefix("#/$defs/").ok_or_else(bad)?;
-        self.defs
-            .and_then(|d| d.get(name))
-            .and_then(Value::as_object)
-            .map(Some)
-            .ok_or_else(bad)
+        match object.get("$ref") {
+            None => Ok(None),
+            Some(reference) => {
+                let reference = reference
+                    .as_str()
+                    .ok_or_else(|| not_describable(place(at), "a `$ref` that is not text"))?;
+                self.definition(reference, at).map(Some)
+            }
+        }
     }
 
     /// A table: its properties as fields, in key order.
     fn table(&self, object: &Map<String, Value>, at: &str) -> Result<Table, Error> {
+        let closed = match object.get("additionalProperties") {
+            None | Some(Value::Bool(true)) => false,
+            Some(Value::Bool(false)) => true,
+            Some(Value::Object(o)) if o.is_empty() => false,
+            Some(_) => {
+                return Err(not_describable(
+                    place(at),
+                    "`additionalProperties` holding a kind of its own beside the table's fields",
+                ));
+            }
+        };
         let required: Vec<&str> = object
             .get("required")
             .and_then(Value::as_array)
@@ -244,10 +353,7 @@ impl<'a> Reader<'a> {
                 fields.push(self.field(key, property, required.contains(&key.as_str()), &here)?);
             }
         }
-        Ok(Table {
-            fields,
-            closed: object.get("additionalProperties") == Some(&Value::Bool(false)),
-        })
+        Ok(Table { fields, closed })
     }
 
     fn field(
@@ -284,46 +390,39 @@ impl<'a> Reader<'a> {
 
     /// What a schema holds, and whether it also takes null (an `Option`).
     fn kind(&self, schema: &Map<String, Value>, at: &str) -> Result<(Kind, bool), Error> {
-        if let Some(def) = self.referred(schema, at)? {
-            return self.kind(def, at);
-        }
-        for word in [
-            "allOf",
-            "not",
-            "if",
-            "then",
-            "else",
-            "prefixItems",
-            "patternProperties",
-        ] {
-            if schema.contains_key(word) {
-                return Err(not_describable(at, &format!("`{word}`")));
-            }
-        }
-        if let Some(options) = schema.get("anyOf").or_else(|| schema.get("oneOf")) {
-            return self.options(options, at);
-        }
-        if let Some(words) = schema.get("enum") {
-            return Ok((
-                Kind::Text {
-                    choices: words_of(words, at)?,
-                },
-                false,
-            ));
-        }
-        if let Some(word) = schema.get("const") {
-            let word = word
+        if let Some(reference) = schema.get("$ref") {
+            only(schema, place(at), &[BESIDE_REF])?;
+            let reference = reference
                 .as_str()
-                .ok_or_else(|| not_describable(at, "a constant that is not text"))?;
-            return Ok((
-                Kind::Text {
-                    choices: vec![word.to_string()],
-                },
-                false,
-            ));
+                .ok_or_else(|| not_describable(place(at), "a `$ref` that is not text"))?;
+            if self.expanding.borrow().iter().any(|r| r == reference) {
+                return Err(not_describable(
+                    place(at),
+                    &format!("a type that holds itself (`{reference}`)"),
+                ));
+            }
+            let def = self.definition(reference, at)?;
+            self.expanding.borrow_mut().push(reference.to_string());
+            let kind = self.kind(def, at);
+            self.expanding.borrow_mut().pop();
+            return kind;
+        }
+        if let Some(choice) = ["anyOf", "oneOf"]
+            .into_iter()
+            .find(|w| schema.contains_key(*w))
+        {
+            if let Some(beside) = schema.keys().find(|w| {
+                !BESIDE_CHOICE.contains(&w.as_str()) || (w.as_str() != choice && w.ends_with("Of"))
+            }) {
+                return Err(not_describable(
+                    place(at),
+                    &format!("`{choice}` beside `{beside}`"),
+                ));
+            }
+            return self.options(&schema[choice], at);
         }
         let (types, nullable) = match schema.get("type") {
-            None => return Ok((Kind::Any, false)),
+            None => (Vec::new(), false),
             Some(Value::String(t)) => (vec![t.as_str()], false),
             Some(Value::Array(ts)) => {
                 let ts: Vec<&str> = ts.iter().filter_map(Value::as_str).collect();
@@ -332,18 +431,39 @@ impl<'a> Reader<'a> {
             }
             Some(_) => {
                 return Err(not_describable(
-                    at,
+                    place(at),
                     "a `type` that is neither text nor a list",
                 ));
             }
         };
-        let [one] = types.as_slice() else {
-            return Err(not_describable(
-                at,
-                &format!("a value of several types {types:?}"),
-            ));
+        let one = match types.as_slice() {
+            [] => None,
+            [one] => Some(*one),
+            _ => {
+                return Err(not_describable(
+                    place(at),
+                    &format!("a value of several types {types:?}"),
+                ));
+            }
         };
-        let kind = match *one {
+        only(
+            schema,
+            place(at),
+            &[PLAIN, one.map_or(&[] as &[&str], words_of)],
+        )?;
+        if let Some(words) = schema.get("enum") {
+            return Ok((text_kind(schema, words_in(words, at)?), false));
+        }
+        if let Some(word) = schema.get("const") {
+            let word = word
+                .as_str()
+                .ok_or_else(|| not_describable(place(at), "a constant that is not text"))?;
+            return Ok((text_kind(schema, vec![word.to_string()]), false));
+        }
+        let Some(one) = one else {
+            return Ok((Kind::Any, false));
+        };
+        let kind = match one {
             "boolean" => Kind::Bool,
             "integer" => {
                 let (min, max) = integer_bounds(schema);
@@ -353,37 +473,58 @@ impl<'a> Reader<'a> {
                 min: schema.get("minimum").and_then(Value::as_f64),
                 max: schema.get("maximum").and_then(Value::as_f64),
             },
-            "string" => Kind::Text {
-                choices: Vec::new(),
-            },
+            "string" => text_kind(schema, Vec::new()),
             "array" => {
-                let item = schema
-                    .get("items")
-                    .and_then(Value::as_object)
-                    .ok_or_else(|| not_describable(at, "a list without one kind of item"))?;
-                let (item, _) = self.kind(item, &format!("{at}[]"))?;
+                let item = match schema.get("items") {
+                    Some(Value::Bool(true)) => Kind::Any,
+                    Some(Value::Object(item)) => self.kind(item, &format!("{at}[]"))?.0,
+                    _ => {
+                        return Err(not_describable(
+                            place(at),
+                            "a list without one kind of item",
+                        ));
+                    }
+                };
                 Kind::List {
                     item: Box::new(item),
+                    min_items: count(schema, "minItems"),
+                    max_items: count(schema, "maxItems"),
+                    unique: schema.get("uniqueItems") == Some(&Value::Bool(true)),
                 }
             }
-            "object" => {
-                if schema.contains_key("properties") {
-                    Kind::Table(self.table(schema, at)?)
-                } else {
-                    match schema.get("additionalProperties") {
-                        Some(Value::Object(value)) => {
-                            let (value, _) = self.kind(value, &format!("{at}.*"))?;
-                            Kind::Map {
-                                value: Box::new(value),
-                            }
-                        }
-                        _ => Kind::Map {
-                            value: Box::new(Kind::Any),
-                        },
+            "object" => match (
+                schema.contains_key("properties"),
+                schema.get("additionalProperties"),
+            ) {
+                (true, _) => Kind::Table(self.table(schema, at)?),
+                // A table with no fields: closed, or open to keys its reader sets aside.
+                (false, Some(Value::Bool(false))) => Kind::Table(Table {
+                    fields: Vec::new(),
+                    closed: true,
+                }),
+                (false, None) => Kind::Table(Table {
+                    fields: Vec::new(),
+                    closed: false,
+                }),
+                (false, Some(Value::Bool(true))) => Kind::Map {
+                    value: Box::new(Kind::Any),
+                },
+                (false, Some(Value::Object(value))) => {
+                    let (value, _) = self.kind(value, &format!("{at}.*"))?;
+                    Kind::Map {
+                        value: Box::new(value),
                     }
                 }
+                (false, Some(_)) => {
+                    return Err(not_describable(
+                        place(at),
+                        "an `additionalProperties` that is no schema",
+                    ));
+                }
+            },
+            other => {
+                return Err(not_describable(place(at), &format!("the type `{other}`")));
             }
-            other => return Err(not_describable(at, &format!("the type `{other}`"))),
         };
         Ok((kind, nullable))
     }
@@ -393,13 +534,13 @@ impl<'a> Reader<'a> {
     fn options(&self, options: &Value, at: &str) -> Result<(Kind, bool), Error> {
         let options = options
             .as_array()
-            .ok_or_else(|| not_describable(at, "a choice that is not a list"))?;
+            .ok_or_else(|| not_describable(place(at), "a choice that is not a list"))?;
         let mut nullable = false;
         let mut kinds = Vec::new();
         for option in options {
             let option = option
                 .as_object()
-                .ok_or_else(|| not_describable(at, "a choice that is not an object"))?;
+                .ok_or_else(|| not_describable(place(at), "a choice that is not an object"))?;
             if option.get("type") == Some(&Value::String("null".to_string())) {
                 nullable = true;
                 continue;
@@ -408,37 +549,66 @@ impl<'a> Reader<'a> {
             nullable |= also_null;
             kinds.push(kind);
         }
-        let all_words = !kinds.is_empty()
-            && kinds
-                .iter()
-                .all(|k| matches!(k, Kind::Text { choices } if !choices.is_empty()));
+        let bare_words = |k: &Kind| {
+            matches!(k, Kind::Text { choices, min_length: None, max_length: None, format: None }
+                if !choices.is_empty())
+        };
+        let all_words = !kinds.is_empty() && kinds.iter().all(bare_words);
         let kind = match kinds.len() {
-            0 => return Err(not_describable(at, "a choice of null alone")),
+            0 => return Err(not_describable(place(at), "a choice of null alone")),
             1 => kinds.remove(0),
-            _ if all_words => Kind::Text {
-                choices: kinds
+            _ if all_words => text_words(
+                kinds
                     .into_iter()
                     .flat_map(|k| match k {
-                        Kind::Text { choices } => choices,
+                        Kind::Text { choices, .. } => choices,
                         _ => Vec::new(),
                     })
                     .collect(),
-            },
+            ),
             _ => Kind::OneOf { options: kinds },
         };
         Ok((kind, nullable))
     }
 }
 
-fn words_of(words: &Value, at: &str) -> Result<Vec<String>, Error> {
+/// Text among `choices` (any text when there are none), with the length and format its schema
+/// states.
+fn text_kind(schema: &Map<String, Value>, choices: Vec<String>) -> Kind {
+    Kind::Text {
+        choices,
+        min_length: count(schema, "minLength"),
+        max_length: count(schema, "maxLength"),
+        format: schema
+            .get("format")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    }
+}
+
+fn text_words(choices: Vec<String>) -> Kind {
+    Kind::Text {
+        choices,
+        min_length: None,
+        max_length: None,
+        format: None,
+    }
+}
+
+fn count(schema: &Map<String, Value>, word: &str) -> Option<u64> {
+    schema.get(word).and_then(Value::as_u64)
+}
+
+fn words_in(words: &Value, at: &str) -> Result<Vec<String>, Error> {
     words
         .as_array()
         .and_then(|w| w.iter().map(|w| w.as_str().map(str::to_string)).collect())
-        .ok_or_else(|| not_describable(at, "a list of values that are not all text"))
+        .ok_or_else(|| not_describable(place(at), "a list of values that are not all text"))
 }
 
-/// An integer's bounds: its Rust type's (schemars' `format`) narrowed by any stated range. TOML's
-/// own bound is i64, so a type reaching past it has no bound there.
+/// An integer's bounds: its Rust type's (schemars' `format`) narrowed by any stated range, a
+/// fractional bound taken inward (1.5 to 9.5 is 2 to 9). TOML's own bound is i64, so a type
+/// reaching past it has no bound there.
 fn integer_bounds(schema: &Map<String, Value>) -> (Option<i64>, Option<i64>) {
     let (mut min, mut max) = match schema.get("format").and_then(Value::as_str) {
         Some("int8") => (Some(i64::from(i8::MIN)), Some(i64::from(i8::MAX))),
@@ -450,27 +620,29 @@ fn integer_bounds(schema: &Map<String, Value>) -> (Option<i64>, Option<i64>) {
         Some("uint64" | "uint" | "uint128") => (Some(0), None),
         _ => (None, None),
     };
-    if let Some(m) = schema.get("minimum").and_then(bound) {
+    if let Some(m) = schema.get("minimum").and_then(|v| bound(v, f64::ceil)) {
         min = Some(min.map_or(m, |old| old.max(m)));
     }
-    if let Some(m) = schema.get("maximum").and_then(bound) {
+    if let Some(m) = schema.get("maximum").and_then(|v| bound(v, f64::floor)) {
         max = Some(max.map_or(m, |old| old.min(m)));
     }
     (min, max)
 }
 
-fn bound(value: &Value) -> Option<i64> {
+/// A stated bound as an integer: past i64 it is TOML's own end; a fraction is `inward`'s.
+fn bound(value: &Value, inward: fn(f64) -> f64) -> Option<i64> {
+    if let Some(i) = value.as_i64() {
+        return Some(i);
+    }
+    if value.is_u64() {
+        return Some(i64::MAX);
+    }
     value
-        .as_i64()
-        .or_else(|| value.as_u64().map(|_| i64::MAX))
-        .or_else(|| {
-            value
-                .as_f64()
-                .map(|f| f.clamp(i64::MIN as f64, i64::MAX as f64) as i64)
-        })
+        .as_f64()
+        .map(|f| inward(f).clamp(i64::MIN as f64, i64::MAX as f64) as i64)
 }
 
-/// A default as TOML has it; null is "none".
+/// A default as TOML has it; null is "none", and a null inside a table is a key left out.
 fn to_toml(value: &Value, at: &str) -> Result<Option<toml::Value>, Error> {
     let bad = || Error::BadDefault {
         at: at.to_string(),
@@ -495,6 +667,7 @@ fn to_toml(value: &Value, at: &str) -> Result<Option<toml::Value>, Error> {
         Value::Object(fields) => toml::Value::Table(
             fields
                 .iter()
+                .filter(|(_, v)| !v.is_null())
                 .map(|(k, v)| Ok((k.clone(), to_toml(v, at)?.ok_or_else(bad)?)))
                 .collect::<Result<_, Error>>()?,
         ),

@@ -15,7 +15,10 @@
           "choices": [
             "little",
             "big"
-          ]
+          ],
+          "min_length": null,
+          "max_length": null,
+          "format": null
         }
       },
       {
@@ -27,7 +30,10 @@
           "type": "text",
           "choices": [
             "veredas-catalog"
-          ]
+          ],
+          "min_length": null,
+          "max_length": null,
+          "format": null
         }
       },
       {
@@ -37,7 +43,10 @@
         "default": null,
         "kind": {
           "type": "text",
-          "choices": []
+          "choices": [],
+          "min_length": null,
+          "max_length": null,
+          "format": null
         }
       },
       {
@@ -89,7 +98,10 @@
                         "default": null,
                         "kind": {
                           "type": "text",
-                          "choices": []
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
                         }
                       },
                       {
@@ -107,12 +119,18 @@
                             "I32",
                             "Ascii",
                             "Hex"
-                          ]
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
                         }
                       }
                     ],
                     "closed": true
-                  }
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
                 }
               },
               {
@@ -144,7 +162,10 @@
                 "default": null,
                 "kind": {
                   "type": "text",
-                  "choices": []
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
                 }
               },
               {
@@ -165,7 +186,10 @@
                 "default": null,
                 "kind": {
                   "type": "text",
-                  "choices": []
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
                 }
               },
               {
@@ -196,7 +220,10 @@
                         "default": null,
                         "kind": {
                           "type": "text",
-                          "choices": []
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
                         }
                       },
                       {
@@ -206,12 +233,18 @@
                         "default": null,
                         "kind": {
                           "type": "text",
-                          "choices": []
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
                         }
                       }
                     ],
                     "closed": true
-                  }
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
                 }
               },
               {
@@ -221,12 +254,18 @@
                 "default": null,
                 "kind": {
                   "type": "text",
-                  "choices": []
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
                 }
               }
             ],
             "closed": true
-          }
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
         }
       },
       {

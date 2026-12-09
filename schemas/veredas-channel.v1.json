@@ -14,7 +14,10 @@
           "type": "text",
           "choices": [
             "veredas-channel"
-          ]
+          ],
+          "min_length": null,
+          "max_length": null,
+          "format": null
         }
       },
       {
@@ -35,7 +38,10 @@
                 "choices": [
                   "little",
                   "big"
-                ]
+                ],
+                "min_length": null,
+                "max_length": null,
+                "format": null
               }
             },
             {
@@ -45,7 +51,10 @@
               "default": null,
               "kind": {
                 "type": "text",
-                "choices": []
+                "choices": [],
+                "min_length": null,
+                "max_length": null,
+                "format": null
               }
             },
             {
@@ -68,7 +77,10 @@
                         "choices": [
                           "little",
                           "big"
-                        ]
+                        ],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -78,7 +90,10 @@
                       "default": null,
                       "kind": {
                         "type": "text",
-                        "choices": []
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -93,7 +108,10 @@
                           "sequence",
                           "length",
                           "count"
-                        ]
+                        ],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -120,7 +138,10 @@
                     }
                   ],
                   "closed": true
-                }
+                },
+                "min_items": null,
+                "max_items": null,
+                "unique": false
               }
             },
             {
@@ -154,7 +175,10 @@
                         "choices": [
                           "little",
                           "big"
-                        ]
+                        ],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -164,7 +188,10 @@
                       "default": null,
                       "kind": {
                         "type": "text",
-                        "choices": []
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -179,7 +206,10 @@
                           "sequence",
                           "length",
                           "count"
-                        ]
+                        ],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -206,7 +236,10 @@
                     }
                   ],
                   "closed": true
-                }
+                },
+                "min_items": null,
+                "max_items": null,
+                "unique": false
               }
             },
             {
@@ -216,7 +249,10 @@
               "default": null,
               "kind": {
                 "type": "text",
-                "choices": []
+                "choices": [],
+                "min_length": null,
+                "max_length": null,
+                "format": null
               }
             },
             {
@@ -239,7 +275,10 @@
                         "choices": [
                           "little",
                           "big"
-                        ]
+                        ],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -249,7 +288,10 @@
                       "default": null,
                       "kind": {
                         "type": "text",
-                        "choices": []
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -264,7 +306,10 @@
                           "sequence",
                           "length",
                           "count"
-                        ]
+                        ],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
                       }
                     },
                     {
@@ -291,7 +336,10 @@
                     }
                   ],
                   "closed": true
-                }
+                },
+                "min_items": null,
+                "max_items": null,
+                "unique": false
               }
             }
           ],

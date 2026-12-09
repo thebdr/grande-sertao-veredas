@@ -75,15 +75,24 @@ pub enum Kind {
         min: Option<f64>,
         max: Option<f64>,
     },
-    /// Text: one of `choices` when they are given, any text otherwise.
+    /// Text: one of `choices` when they are given, any text otherwise; its length in characters
+    /// within its bounds where it has them (a `char`'s are 1 and 1); `format` the JSON Schema word
+    /// for what it spells where its type says one (`ip` for an IP address, `uuid`).
     Text {
         choices: Vec<String>,
+        min_length: Option<u64>,
+        max_length: Option<u64>,
+        format: Option<String>,
     },
     /// A table of named fields.
     Table(Table),
-    /// A list (a TOML array, or an array of tables) of one kind.
+    /// A list (a TOML array, or an array of tables) of one kind, its count within its bounds where
+    /// it has them (a fixed array's are equal), `unique` when no two items may be equal (a set).
     List {
         item: Box<Kind>,
+        min_items: Option<u64>,
+        max_items: Option<u64>,
+        unique: bool,
     },
     /// A table whose keys are the file's own, each holding one kind.
     Map {
@@ -116,7 +125,7 @@ impl Kind {
     pub fn table(&self) -> Option<&Table> {
         match self {
             Kind::Table(t) => Some(t),
-            Kind::List { item } => item.table(),
+            Kind::List { item, .. } => item.table(),
             Kind::Map { value } => value.table(),
             _ => None,
         }

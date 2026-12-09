@@ -1330,7 +1330,9 @@ fn main() {{
     }};
     let inner = table(vec![
         field("size", true, form::Kind::Integer {{ min: Some(1), max: Some(8) }}),
-        field("role", false, form::Kind::Text {{ choices: vec!["opaque".to_string()] }}),
+        field("role", false, form::Kind::Text {{
+            choices: vec!["opaque".to_string()], min_length: None, max_length: Some(16), format: None,
+        }}),
     ]);
     let d = form::Description {{
         form: form::FORM,
@@ -1338,8 +1340,12 @@ fn main() {{
         version: 1,
         text: "An x file.".to_string(),
         body: table(vec![
-            field("format", true, form::Kind::Text {{ choices: vec!["veredas-x".to_string()] }}),
-            field("list", true, form::Kind::List {{ item: Box::new(form::Kind::Table(inner.clone())) }}),
+            field("format", true, form::Kind::Text {{
+                choices: vec!["veredas-x".to_string()], min_length: None, max_length: None, format: None,
+            }}),
+            field("list", true, form::Kind::List {{
+                item: Box::new(form::Kind::Table(inner.clone())), min_items: Some(1), max_items: None, unique: false,
+            }}),
             field("map", false, form::Kind::Map {{ value: Box::new(form::Kind::Table(inner.clone())) }}),
             field("table", false, form::Kind::Table(inner)),
             field("either", false, form::Kind::OneOf {{

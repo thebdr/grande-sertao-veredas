@@ -244,7 +244,8 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
 - **The model, slim** (`form`): a description is the format, its version, its text, and its top
   table; a table is its fields and whether it is closed; a field is its key, text, whether
   required, its default (a TOML value) and its kind (bool, integer with bounds, float with bounds,
-  text with its choices, table, list, map, one of several, any). On serde and toml, so Oficina,
+  text with its choices, its length's bounds and its format word (`ip`, `uuid`), table, list with
+  its count's bounds and whether it is a set, map, one of several, any). On serde and toml, so Oficina,
   which takes core without its default features, reads descriptions; schemars and serde_json stay
   out of the slim graph, and `schema.rs`, which ábaco compiles by path, is untouched.
 - **The generator, with `net`** (`describe`): `describe::of::<T>(format, version)` reads the
@@ -252,9 +253,16 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   the same serde attributes) into a description, fixes the top table's `format` and `version` to
   the stamp, and refuses by name what a form could not show truly: a field without a text (its doc
   comment), a field neither required nor nullable with no default (schemars drops a default whose
-  type lacks `Serialize`: measured, 2026-12-08), a construct with no kind, a top table without the
-  stamp. `write_file` and `check_file` keep the description as a file the owner's test regenerates
-  and compares byte for byte, naming the first line that differs.
+  type lacks `Serialize`: measured, 2026-12-08), a top table without the stamp, and, since round 1
+  of C-075's critic (2026-12-09), any schema word it does not read. It reads a fixed list per JSON
+  type (a list's `items` and count, a text's length and `format`, a number's bounds, a table's
+  properties), so nothing the types say of a value is dropped on the way to its form: `allOf`,
+  `prefixItems`, `pattern`, `patternProperties`, a word beside a `$ref` are refused by their word.
+  It refuses too a choice beside a table's own keys (a flattened enum, `oneOf` beside `properties`),
+  a top that is not one table, a table whose other keys hold a kind of their own (a flattened map),
+  and a type that holds itself (followed by its `$ref`s, the top's `#` among them), which would
+  otherwise recurse without end. `write_file` and `check_file` keep the description as a file the
+  owner's test regenerates and compares byte for byte, naming the first line that differs.
 - **What an owner states beside the types:** a range (`#[schemars(range(min = 1, max = 8))]`) and
   a default the reader applies in code to an `Option` field (`#[schemars(extend("default" =
   65536))]`); and it derives `Serialize` where a default's type lacks it. Doc comments are the
@@ -270,6 +278,11 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   invisible to the generator until stated. And no description carries the rules a reader checks
   after reading (a rule across fields, a unique name, a reference to another file): the reader's
   own refusal stays the judge.
+- **Traps for an owner.** A range stated on a field whose type is a named type (a newtype,
+  `#[schemars(range(min = 10))] port: Port`) is dropped by schemars 1.2.3 before the generator sees
+  it: the field's schema is its `$ref` and its text alone (measured 2026-12-09). State the range on
+  the type. A reader whose types hold themselves (groups within groups) is refused until the model
+  has a kind for a table a field refers to by name.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);

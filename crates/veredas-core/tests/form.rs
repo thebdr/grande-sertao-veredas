@@ -49,6 +49,18 @@ fn keys(table: &Table) -> Vec<&str> {
 fn words(list: &[&str]) -> Kind {
     Kind::Text {
         choices: list.iter().map(|w| w.to_string()).collect(),
+        min_length: None,
+        max_length: None,
+        format: None,
+    }
+}
+
+fn list(item: Kind) -> Kind {
+    Kind::List {
+        item: Box::new(item),
+        min_items: None,
+        max_items: None,
+        unique: false,
     }
 }
 
@@ -140,6 +152,14 @@ fn the_channel_file_is_described_key_by_key_with_its_defaults_ranges_words_and_t
             false,
             &integer(Some(1), Some(16_777_216)),
             &Some(toml::Value::Integer(65536))
+        )
+    );
+    // The stated default and ceiling are the reader's own constants.
+    assert_eq!(
+        (&max_frame.kind, &max_frame.default),
+        (
+            &integer(Some(1), Some(schema::MAX_MAX_FRAME as i64)),
+            &Some(toml::Value::Integer(schema::DEFAULT_MAX_FRAME as i64))
         )
     );
     assert!(max_frame.text.starts_with("The largest frame in bytes"));
@@ -343,12 +363,7 @@ fn rusts_types_become_the_kinds_a_form_shows() {
     assert_eq!(kind("on"), Kind::Bool);
     let note = at(&d, "note");
     assert_eq!((note.required, &note.kind), (false, &words(&[])));
-    assert_eq!(
-        kind("many"),
-        Kind::List {
-            item: Box::new(integer(Some(0), Some(65535)))
-        }
-    );
+    assert_eq!(kind("many"), list(integer(Some(0), Some(65535))));
     assert_eq!(
         kind("named"),
         Kind::Map {
@@ -488,6 +503,20 @@ fn a_description_file_is_checked_byte_for_byte_and_the_first_differing_line_name
         generate::check_file(&path, &d),
         Err(FileError::Drift { .. })
     ));
+    // A file whose last line is gone: the end of the file is what was found there.
+    std::fs::write(&path, &text[..text.len() - "\n}\n".len()]).unwrap();
+    match generate::check_file(&path, &d) {
+        Err(FileError::Drift {
+            line: l,
+            found,
+            want,
+            ..
+        }) => assert_eq!(
+            (l, found.as_str(), want.as_str()),
+            (text.lines().count(), "(the end of the file)", "}")
+        ),
+        other => panic!("{other:?}"),
+    }
     // No file.
     std::fs::remove_file(&path).unwrap();
     match generate::check_file(&path, &d) {
@@ -508,4 +537,398 @@ fn a_field_is_found_by_its_path_through_tables_lists_and_maps() {
     assert!(d.field(&["framing", "nothing"]).is_none());
     assert!(d.field(&["format", "inner"]).is_none());
     assert!(d.field(&[]).is_none());
+}
+
+/// What a value's type says beside its kind is carried: a list's count and whether it is a set, a
+/// text's length and format; empty tables keep whether they are closed; a free table is a map of
+/// anything; a heading and the paragraphs of a doc comment stay in its text; a stated range wider
+/// than its type keeps the type's, and a fractional one is taken inward.
+#[test]
+fn a_kind_carries_what_its_type_says_of_counts_lengths_formats_sets_and_empty_tables() {
+    /// Stamped.
+    ///
+    /// Its second paragraph,
+    /// on two lines.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Shapes {
+        format: String,
+        version: u32,
+        /// Four bytes exactly.
+        address: [u8; 4],
+        /// One letter.
+        letter: char,
+        /// An address.
+        ip: std::net::IpAddr,
+        /// Names, none twice.
+        names: std::collections::BTreeSet<String>,
+        /// Values of any kind.
+        values: Vec<serde_json::Value>,
+        /// A table that takes no key.
+        shut: Shut,
+        /// A table whose other keys its reader sets aside.
+        open: Open,
+        /// Free values by name.
+        free: BTreeMap<String, serde_json::Value>,
+        /// Stations by name.
+        stations: BTreeMap<String, Station>,
+        /// # A heading
+        ///
+        /// The body under it.
+        headed: u8,
+        /// A byte stated wider than it is.
+        #[schemars(range(min = -5, max = 1000))]
+        small: u8,
+        /// A byte stated in fractions.
+        #[schemars(range(min = 1.5, max = 9.5))]
+        frac: u8,
+    }
+    /// Shut.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Shut {}
+    /// Open.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    struct Open {}
+    /// A station.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    #[allow(dead_code)]
+    struct Station {
+        /// Its address.
+        address: std::net::IpAddr,
+    }
+    let d = generate::of::<Shapes>("veredas-shapes", 1).unwrap();
+    assert_eq!(d.text, "Stamped.\n\nIts second paragraph, on two lines.");
+    assert!(!d.body.closed);
+    let kind = |k: &str| at(&d, k).kind.clone();
+    assert_eq!(
+        kind("address"),
+        Kind::List {
+            item: Box::new(integer(Some(0), Some(255))),
+            min_items: Some(4),
+            max_items: Some(4),
+            unique: false
+        }
+    );
+    assert_eq!(
+        kind("letter"),
+        Kind::Text {
+            choices: Vec::new(),
+            min_length: Some(1),
+            max_length: Some(1),
+            format: None
+        }
+    );
+    let ip = Kind::Text {
+        choices: Vec::new(),
+        min_length: None,
+        max_length: None,
+        format: Some("ip".to_string()),
+    };
+    assert_eq!(kind("ip"), ip);
+    assert_eq!(
+        kind("names"),
+        Kind::List {
+            item: Box::new(words(&[])),
+            min_items: None,
+            max_items: None,
+            unique: true
+        }
+    );
+    assert_eq!(kind("values"), list(Kind::Any));
+    assert_eq!(
+        kind("shut"),
+        Kind::Table(Table {
+            fields: Vec::new(),
+            closed: true
+        })
+    );
+    assert_eq!(
+        kind("open"),
+        Kind::Table(Table {
+            fields: Vec::new(),
+            closed: false
+        })
+    );
+    assert_eq!(
+        kind("free"),
+        Kind::Map {
+            value: Box::new(Kind::Any)
+        }
+    );
+    // Through a map of tables to one of its fields.
+    let address = d.field(&["stations", "address"]).unwrap();
+    assert_eq!(
+        (address.text.as_str(), &address.kind),
+        ("Its address.", &ip)
+    );
+    assert!(at(&d, "stations").kind.table().unwrap().closed);
+    assert_eq!(at(&d, "headed").text, "A heading\n\nThe body under it.");
+    assert_eq!(kind("small"), integer(Some(0), Some(255)));
+    assert_eq!(kind("frac"), integer(Some(2), Some(9)));
+}
+
+/// A table's default leaves out a field whose value is none, as a file would.
+#[test]
+fn a_table_default_leaves_out_what_it_holds_no_value_for() {
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Outer {
+        format: String,
+        version: u32,
+        /// Taken whole when absent.
+        #[serde(default)]
+        inner: Inner,
+    }
+    /// Inner.
+    #[derive(Deserialize, Serialize, JsonSchema, Default)]
+    #[allow(dead_code)]
+    struct Inner {
+        /// A number.
+        #[serde(default)]
+        n: u8,
+        /// Perhaps a name.
+        name: Option<String>,
+    }
+    let d = generate::of::<Outer>("veredas-x", 1).unwrap();
+    assert_eq!(
+        at(&d, "inner").default,
+        Some(toml::Value::Table(
+            [("n".to_string(), toml::Value::Integer(0))]
+                .into_iter()
+                .collect()
+        ))
+    );
+    assert_eq!(
+        (at(&d, "inner.name").required, &at(&d, "inner.name").default),
+        (false, &None)
+    );
+}
+
+/// A type that holds itself, a choice beside a table's own keys (a flattened enum), a top that is
+/// not one table, a word the description does not read, a table whose other keys hold a kind of
+/// their own, a field without text deep in the file, and a stamp's version that is optional or
+/// missing: each refused by name, where it is.
+#[test]
+fn what_no_kind_holds_is_refused_by_name_where_it_is() {
+    fn not(at: &str, what: &str) -> Result<Description, Error> {
+        Err(Error::NotDescribable {
+            at: at.into(),
+            what: what.into(),
+        })
+    }
+
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Tree {
+        format: String,
+        version: u32,
+        /// The top groups.
+        #[serde(default)]
+        groups: Vec<Group>,
+    }
+    /// A group.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Group {
+        /// Its name.
+        name: String,
+        /// Its groups.
+        #[serde(default)]
+        groups: Vec<Group>,
+    }
+    assert_eq!(
+        generate::of::<Tree>("veredas-x", 1),
+        not(
+            "groups[].groups[]",
+            "a type that holds itself (`#/$defs/Group`)"
+        )
+    );
+
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Chain {
+        format: String,
+        version: u32,
+        /// The next link.
+        next: Option<Box<Chain>>,
+    }
+    assert_eq!(
+        generate::of::<Chain>("veredas-x", 1),
+        not("next", "a type that holds itself (`#`)")
+    );
+
+    /// A transport.
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(tag = "kind", rename_all = "lowercase")]
+    #[allow(dead_code)]
+    enum Transport {
+        /// Over TCP.
+        Tcp {
+            /// The host.
+            host: String,
+        },
+        /// Over a serial line.
+        Serial {
+            /// The device.
+            path: String,
+        },
+    }
+    /// A pace.
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(tag = "pace", rename_all = "lowercase")]
+    #[allow(dead_code)]
+    enum Pace {
+        /// Slow.
+        Slow {
+            /// The interval.
+            interval_ms: u32,
+        },
+        /// As fast as it goes.
+        Flat {},
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct FlatTop {
+        format: String,
+        version: u32,
+        #[serde(flatten)]
+        transport: Transport,
+    }
+    assert_eq!(
+        generate::of::<FlatTop>("veredas-x", 1),
+        not(".", "a top that is not one table (`oneOf`)")
+    );
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct TwoFlat {
+        format: String,
+        version: u32,
+        #[serde(flatten)]
+        transport: Transport,
+        #[serde(flatten)]
+        pace: Pace,
+    }
+    assert_eq!(generate::of::<TwoFlat>("veredas-x", 1), not(".", "`allOf`"));
+    /// A device.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Device {
+        /// Its name.
+        name: String,
+        #[serde(flatten)]
+        transport: Transport,
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Nested {
+        format: String,
+        version: u32,
+        /// The device.
+        device: Device,
+    }
+    assert_eq!(
+        generate::of::<Nested>("veredas-x", 1),
+        not("device", "`oneOf` beside `properties`")
+    );
+
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Patterned {
+        format: String,
+        version: u32,
+        /// A code.
+        #[schemars(extend("pattern" = "^[a-z]+$"))]
+        code: String,
+    }
+    assert_eq!(
+        generate::of::<Patterned>("veredas-x", 1),
+        not("code", "`pattern`")
+    );
+    /// A port.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Port(u16);
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct BesideRef {
+        format: String,
+        version: u32,
+        /// A port, stated from 10.
+        #[schemars(extend("minimum" = 10))]
+        port: Port,
+    }
+    assert_eq!(
+        generate::of::<BesideRef>("veredas-x", 1),
+        not("port", "`minimum`")
+    );
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Rest {
+        format: String,
+        version: u32,
+        #[serde(flatten)]
+        rest: BTreeMap<String, u8>,
+    }
+    assert_eq!(
+        generate::of::<Rest>("veredas-x", 1),
+        not(
+            ".",
+            "`additionalProperties` holding a kind of its own beside the table's fields"
+        )
+    );
+
+    /// A row.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Row {
+        undocumented: u8,
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Rows {
+        format: String,
+        version: u32,
+        /// The rows.
+        rows: Vec<Row>,
+    }
+    assert_eq!(
+        generate::of::<Rows>("veredas-x", 1),
+        Err(Error::NoText {
+            at: "rows[].undocumented".into()
+        })
+    );
+
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct OptionalVersion {
+        format: String,
+        version: Option<u32>,
+    }
+    assert_eq!(
+        generate::of::<OptionalVersion>("veredas-x", 1),
+        Err(Error::NoStamp("version"))
+    );
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct NoVersion {
+        format: String,
+    }
+    assert_eq!(
+        generate::of::<NoVersion>("veredas-x", 1),
+        Err(Error::NoStamp("version"))
+    );
 }
