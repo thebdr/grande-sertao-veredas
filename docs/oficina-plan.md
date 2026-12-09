@@ -262,6 +262,12 @@ without its text and drops an unmatched one uncounted; nothing serves lines. Wha
 - **Oficina's edge to portal**: its `MAP` row (core and portal, the `peer` feature alone) and C-005's
   list of portal's users, a contract change carried with this first edge (L5), asked through the
   orchestrator.
+- **How the window reads a log** (C-255's sixteenth refute round): its kept lines first
+  (`log_lines` after its last place held, all of them when it starts), then its line stream after
+  them, read so again when the stream ends. The kept lines are placed by their stamps however far
+  behind another log's (an instance joined after it has read for a while serves them a log at a
+  time); a line read live more than ten seconds behind the newest line read from any log is taken
+  as read after the clock stepped back and goes last.
 
 What a tester does with them: **follow** (the newest line kept in view as lines arrive, on by
 default); **pause** (scrolling up or Pause stops following; arriving lines are kept and counted,

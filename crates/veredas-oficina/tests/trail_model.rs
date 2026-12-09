@@ -192,6 +192,28 @@ fn a_clock_stepped_back_keeps_each_log_in_its_order() {
         let want = if last { ["plant#0 p0", "plant#1 p1", "line#0 late"] } else { ["plant#0 p0", "line#0 late", "plant#1 p1"] };
         assert_eq!(texts(&l), want, "{late} ms late");
     }
+    // An instance's kept lines, served a log at a time as the window joins it, more than `LATE`
+    // apart: by their stamps, whichever log's come first, and counted as new while paused (the
+    // sixteenth round).
+    let at = |log: &str, n: u64, s: i64| line(log, n, t0 + s * 1_000, &format!("{log}{n}"), &[]);
+    let plant = || vec![at("plant", 0, 0), at("plant", 1, 30), at("plant", 2, 60)];
+    let lines = || vec![at("line", 0, 15), at("line", 1, 45)];
+    let joined = ["plant#0 plant0", "line#0 line0", "plant#1 plant1", "line#1 line1", "plant#2 plant2"];
+    for (n, batches) in [vec![plant(), lines()], vec![lines(), plant()], vec![[plant(), lines()].concat()]].into_iter().enumerate() {
+        let mut j = Trail::default();
+        j.pause();
+        for b in batches {
+            j.arrive_kept(b);
+        }
+        assert_eq!((texts(&j), j.unseen()), (joined.map(String::from).to_vec(), 5), "{n}");
+    }
+    // A page fetched of a log with nothing held, stamped a minute back: by its stamp, no step;
+    // another log's line read after it goes in its place.
+    let mut f = Trail::default();
+    f.arrive((0..5).map(|n| at("plant", n, n as i64)));
+    f.fill([at("line", 0, -60)]);
+    f.arrive([line("other", 0, t0 + 2_500, "between", &[])]);
+    assert_eq!(texts(&f), ["line#0 line0", "plant#0 plant0", "plant#1 plant1", "plant#2 plant2", "other#0 between", "plant#3 plant3", "plant#4 plant4"]);
     // A log's next line after a step back judged against its last line read, not its newest: a
     // line read after the step and before its log's next goes before that next.
     let mut after = Trail::default();

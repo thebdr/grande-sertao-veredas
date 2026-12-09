@@ -122,8 +122,9 @@ const RULES: i32 = 262;
 /// A shown entry as the view knows it: its id in the trail.
 type Key = u64;
 
-/// Lines the feed left for the window, and whether the window is told to take them.
-type Pending = std::sync::Arc<std::sync::Mutex<(Vec<Line>, bool)>>;
+/// Lines the feed left for the window (an instance's kept lines, served as a log's reading starts
+/// or starts again, and lines read live), and whether the window is told to take them.
+type Pending = std::sync::Arc<std::sync::Mutex<(Vec<Line>, Vec<Line>, bool)>>;
 
 /// How the rows the view knows (`before`) became the rows shown now (`after`) when the trail only
 /// let rows go at the front and took rows at the end, the common case: how many rows went, and how
@@ -429,25 +430,26 @@ impl qobject::LogTrail {
         self.follow_selection();
     }
 
-    /// Lines from the feed.
-    fn arrive(mut self: Pin<&mut Self>, lines: Vec<Line>) {
-        self.as_mut().rust_mut().trail.arrive(lines);
-        self.show();
-    }
-
     /// Every line the feed has left for the window since it was last told: one batch, however many
-    /// the feed made meanwhile.
-    fn take_pending(self: Pin<&mut Self>) {
-        let lines = match self.pending.lock() {
+    /// the feed made meanwhile, the kept lines first.
+    fn take_pending(mut self: Pin<&mut Self>) {
+        let (kept, live) = match self.pending.lock() {
             Ok(mut p) => {
-                p.1 = false;
-                std::mem::take(&mut p.0)
+                p.2 = false;
+                (std::mem::take(&mut p.0), std::mem::take(&mut p.1))
             }
             Err(_) => return,
         };
-        if !lines.is_empty() {
-            self.arrive(lines);
+        if kept.is_empty() && live.is_empty() {
+            return;
         }
+        if !kept.is_empty() {
+            self.as_mut().rust_mut().trail.arrive_kept(kept);
+        }
+        if !live.is_empty() {
+            self.as_mut().rust_mut().trail.arrive(live);
+        }
+        self.show();
     }
 
     fn start(mut self: Pin<&mut Self>, folder: &QString) -> bool {
@@ -570,8 +572,10 @@ fn line_of(source: &str, run: u32, l: PeerLine) -> Line {
     Line { source: source.to_string(), run, seq: l.seq, arrival_ms: l.arrival_ms, ts_ms: l.stamp_ms, text: l.text, rules: l.rules }
 }
 
-/// The feed: join the instance, then read each log's line stream, opening it again after its
-/// last place when it ends, until the instance goes.
+/// The feed: join the instance, then read each log: its kept lines after its last place (all of
+/// them when it starts), then its line stream after them, read again so when the stream ends, until
+/// the instance goes. The kept lines are left as kept, the stream's as live (C-255's sixteenth
+/// refute round).
 fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before: Option<(Joined, std::collections::BTreeMap<String, u64>)>, pending: Pending) {
     let say = {
         let thread = thread.clone();
@@ -616,25 +620,38 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
             let pending = pending.clone();
             let mut after: Option<u64> = lasts.get(&log).copied();
             tokio::spawn(async move {
+                // Left for the window, kept or live, which is told once until it takes them.
+                let leave = |lines: Vec<PeerLine>, kept: bool| {
+                    let tell = match pending.lock() {
+                        Ok(mut p) => {
+                            let to = if kept { &mut p.0 } else { &mut p.1 };
+                            to.extend(lines.into_iter().map(|l| line_of(&log, run, l)));
+                            !std::mem::replace(&mut p.2, true)
+                        }
+                        Err(_) => false,
+                    };
+                    if tell {
+                        let _ = thread.queue(|t| t.take_pending());
+                    }
+                };
                 loop {
-                    if let Ok(mut stream) = client.log_stream(&log, after).await {
-                        let (id, from) = (log.clone(), after);
-                        let _ = thread.queue(move |t| t.stream_opened(id, from));
-                        while let Ok(event) = stream.next_lines().await {
-                            if let PeerLineEvent::Lines(lines) = event {
-                                if let Some(last) = lines.last() {
-                                    after = Some(last.seq);
-                                }
-                                // Left for the window, which is told once until it takes them.
-                                let tell = match pending.lock() {
-                                    Ok(mut p) => {
-                                        p.0.extend(lines.into_iter().map(|l| line_of(&log, run, l)));
-                                        !std::mem::replace(&mut p.1, true)
+                    let from = after;
+                    if let Ok(kept) = client.log_lines(&log, after, None).await {
+                        if let Some(last) = kept.lines.last() {
+                            after = Some(last.seq);
+                        }
+                        if !kept.lines.is_empty() {
+                            leave(kept.lines, true);
+                        }
+                        if let Ok(mut stream) = client.log_stream(&log, after).await {
+                            let id = log.clone();
+                            let _ = thread.queue(move |t| t.stream_opened(id, from));
+                            while let Ok(event) = stream.next_lines().await {
+                                if let PeerLineEvent::Lines(lines) = event {
+                                    if let Some(last) = lines.last() {
+                                        after = Some(last.seq);
                                     }
-                                    Err(_) => false,
-                                };
-                                if tell {
-                                    let _ = thread.queue(|t| t.take_pending());
+                                    leave(lines, false);
                                 }
                             }
                         }

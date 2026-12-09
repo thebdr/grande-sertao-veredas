@@ -176,6 +176,17 @@ struct Mark {
     fresh: bool,
 }
 
+/// How lines come to the trail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Taken {
+    /// Read as they come on a log's stream.
+    Live,
+    /// An instance's kept lines, served as a log's reading starts or starts again.
+    Kept,
+    /// Fetched from an instance's kept lines (a page back).
+    Fetched,
+}
+
 /// How lines sort among each other: by arrival, then log, run and number (a run started again
 /// numbers its lines from 0 again, after the last run's).
 fn order(l: &Line) -> (i64, &str, u32, u64) {
@@ -200,7 +211,7 @@ pub struct Trail {
     /// Per source, the stamp of its line read last (placed after its others, of any run), held or
     /// let go: a stamp gone back is judged against it (C-255's fourteenth refute round).
     read: HashMap<String, i64>,
-    /// The newest stamp of a line arrived on a stream since the clock last stepped back, and the
+    /// The newest stamp of a line read (live or kept) since the clock last stepped back, and the
     /// first id given since: an entry of a lower id was held before the step, and no line read
     /// after it goes before one (the fifteenth round).
     newest: Option<i64>,
@@ -220,9 +231,10 @@ pub struct Trail {
 /// How many lines the window holds across sources (docs/oficina-plan.md).
 pub const CAPACITY: usize = 50_000;
 
-/// How far, in milliseconds, a line arriving on a stream may be stamped before the newest line
-/// read from any log and still be placed by its stamp (a batch of one log late behind another's):
-/// further back, the clock stepped back, and the line goes last (C-255's fifteenth refute round).
+/// How far, in milliseconds, a line read live may be stamped before the newest line read from any
+/// log and still be placed by its stamp (a batch of one log late behind another's): further back,
+/// the clock stepped back, and the line goes last (C-255's fifteenth refute round). An instance's
+/// kept lines go by their stamps however far back (the sixteenth).
 pub const LATE: i64 = 10_000;
 
 impl Default for Trail {
@@ -373,7 +385,16 @@ impl Trail {
     /// or that sorts before that line, and a line older than its log's newest, are placed each by
     /// itself, the lines before it in the arrival placed first.
     pub fn arrive(&mut self, lines: impl IntoIterator<Item = Line>) {
-        self.take(lines.into_iter().collect(), true);
+        self.take(lines.into_iter().collect(), Taken::Live);
+    }
+
+    /// The lines an instance kept of a log, served as its reading starts or starts again (the
+    /// window joining an instance that has been reading, or reading on after its last place):
+    /// taken as [`Trail::arrive`] takes lines, but placed by their stamps however far behind
+    /// another log's they are, their logs' kept lines coming one log at a time (C-255's sixteenth
+    /// refute round).
+    pub fn arrive_kept(&mut self, lines: impl IntoIterator<Item = Line>) {
+        self.take(lines.into_iter().collect(), Taken::Kept);
     }
 
     /// Lines fetched from portal's kept lines (newest first or in any order): they fill gaps and
@@ -381,13 +402,14 @@ impl Trail {
     pub fn fill(&mut self, lines: impl IntoIterator<Item = Line>) {
         let mut lines: Vec<Line> = lines.into_iter().collect();
         lines.sort_by_key(|l| l.seq);
-        self.take(lines, false);
+        self.take(lines, Taken::Fetched);
     }
 
-    /// Lines taken in, in their order, as [`Trail::arrive`] tells; `live`, arrived on a stream (a
-    /// line arrived while paused counted as unseen).
-    fn take(&mut self, lines: Vec<Line>, live: bool) {
-        let fresh = live && !self.following;
+    /// Lines taken in, in their order, as [`Trail::arrive`] tells.
+    fn take(&mut self, lines: Vec<Line>, how: Taken) {
+        // A line read while paused counts as unseen; one fetched does not.
+        let fresh = how != Taken::Fetched && !self.following;
+        let live = how == Taken::Live;
         let mut tails = self.tails(lines.iter().map(|l| l.source.as_str()));
         let mut merged: Vec<(Option<Gap>, Line)> = Vec::new();
         let mut taken: HashSet<(String, u32, u64)> = HashSet::new();
@@ -407,10 +429,11 @@ impl Trail {
             }
             let tail = tails.get(&line.source).copied().flatten();
             // A stamp gone back against its own log's last line read (the clock stepped back
-            // between two reads), that line held or let go, or one arrived on a stream further
-            // back than `LATE` behind the newest line read from any log (a quiet log's, or one
-            // with nothing read yet: the fifteenth round): the line just read goes last; after the
-            // latter, no line read goes before the entries held until then.
+            // between two reads), that line held or let go, or one read live further back than
+            // `LATE` behind the newest line read from any log (a quiet log's, or one with nothing
+            // read yet: the fifteenth round; an instance's kept lines, served a log at a time, go
+            // by their stamps: the sixteenth): the line just read goes last; after the latter, no
+            // line read goes before the entries held until then.
             let all_back = live && self.newest.is_some_and(|newest| newest - line.arrival_ms > LATE);
             let stepped_back = all_back || self.read.get(&line.source).is_some_and(|&ms| ms > line.arrival_ms);
             if all_back {
@@ -418,7 +441,7 @@ impl Trail {
                 taken.clear();
                 self.floor = self.next_id + 1;
                 self.newest = Some(line.arrival_ms);
-            } else if live {
+            } else if how != Taken::Fetched {
                 self.newest = Some(self.newest.map_or(line.arrival_ms, |n| n.max(line.arrival_ms)));
             }
             let after_its_log = tail.is_none_or(|(ms, run, seq)| (ms, run, seq) < (line.arrival_ms, line.run, line.seq));

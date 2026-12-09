@@ -822,3 +822,46 @@ fn a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room(
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }
+
+#[test]
+fn a_running_instance_s_kept_lines_are_held_in_arrival_order_when_joined() {
+    // Another member keeps the instance (as supervisão or comissionador would) while the logs are
+    // written more than `LATE` apart: the window, joining it, takes each log's kept lines by their
+    // stamps, the logs' lines interleaved, as if it had read them as they came (C-255's sixteenth
+    // refute round).
+    let portal = portal();
+    let t = Trail::new("project.toml");
+    std::fs::create_dir_all(t.instances()).expect("the instances' folder");
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("a runtime");
+    let opts = veredas_portal::shared::OpenOptions { dir: Some(t.instances()), ..veredas_portal::shared::OpenOptions::new("keeper") };
+    let keeper = rt.block_on(veredas_portal::shared::open(&t.dir.path().join("project.toml"), &portal, &opts)).expect("the instance");
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    let gap = Duration::from_millis(veredas_oficina::trail::LATE as u64 + 1_000);
+    append(&t.log("plant.log"), &["p0 first"]);
+    std::thread::sleep(gap);
+    append(&t.log("line.log"), &["l0 second"]);
+    std::thread::sleep(gap);
+    append(&t.log("plant.log"), &["p1 third"]);
+    // Its kept lines read once the instance has read the last.
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let lines = rt.block_on(keeper.client.log_lines("plant", None, None)).expect("plant's kept lines");
+        if lines.lines.len() == 2 {
+            break;
+        }
+        assert!(Instant::now() < until, "the instance read {} of plant's lines", lines.lines.len());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let shell = t.start();
+    let status = trail(&shell);
+    assert!(status.ends_with("(joined)"), "{status}");
+    shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
+    let drawn = wait_full_rows(&shell, 3);
+    let texts: Vec<&str> = drawn.iter().map(|r| r[9].as_str()).collect();
+    assert_eq!(texts, ["p0 first", "l0 second", "p1 third"]);
+    assert!(drawn.windows(2).all(|w| w[0][4] <= w[1][4]), "arrivals in order: {drawn:?}");
+    drop(shell);
+    drop(keeper);
+    drop(rt);
+    wait_gone(pid, Duration::from_secs(40));
+}
