@@ -22,6 +22,8 @@ machine's local time, so read `date` before stating a time.
   orchestrator's guard, which sends TERM to every `cc1plus` under 5 GB available.
 - `/tmp` is a tmpfs with a quota per user, and every scratchpad is under it: memory, emptied by a
   reboot.
+- No session reads, writes or names files on the architect's Drive (the plan's decisions log,
+  2026-12-09).
 
 **Where things live**
 - Toolchain: Rust through rustup (`~/.cargo/bin`), cargo-nextest, sccache, Node in
@@ -73,11 +75,14 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   under `timeout 120` and stop at `Compiling libduckdb-sys`.
 - **The compile cache.** sccache fronts every compile (`rustc-wrapper` in `~/.cargo/config.toml`).
   It shares compile time, not bytes, among the trees listed as `basedirs` in
-  `~/.config/sccache/config`; a tree shares only if it is listed (the orchestrator adds it) and
-  builds into its own `target/`. On an error naming sccache, rerun that command with
+  `~/.config/sccache/config`; a tree shares only if it is listed and builds into its own build
+  folder. The orchestrator adds a tree, then stops the cache's server (`sccache --stop-server`):
+  it reads the list only when it starts, and the next compile starts it again. On an error naming sccache, rerun that command with
   `RUSTC_WRAPPER=` in front and tell the orchestrator.
 - One kept build folder per tree. No seed is copied, per round or per suite run. A folder is not
-  reset for its size (the orchestrator sweeps stale units), is never renamed or copied (build
+  reset for its size: its member sweeps it of the units its gate no longer uses
+  (`python3 -I ~/.cache/veredas/orquestrador/tools/sweep-target.py [--apply] <cargo's selection>`
+  from the tree's root, when nothing of the tree runs). It is never renamed or copied (build
   scripts record its absolute path), and its tree is not removed while a background job builds
   from it. A folder cargo did not create itself lacks `CACHEDIR.TAG`, which a test of the bench
   uses to find its own build folder: let cargo create the folder.
@@ -90,6 +95,13 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   <each package of the reach>` (contract C-300). It builds, runs every test the runner's file
   puts in no test group with no lock, then the grouped tests behind `/tmp/veredas-suite.lock`.
   Its arguments are a selection and nothing else; run it bare and read its exit code.
+- **A verdict is read from the gate's own exit code**, and a gate is a suite, a linter's run, a
+  zen run record, the push itself. Besides a pipe, three ways have hidden a red one from the
+  command that pushed: `cat <log> && git push` succeeds whatever the log holds; a background
+  run's "completed (exit code 0)" is the exit code of the call's last command, the gate's only
+  when the gate is that command; `grep "HEAD -> main"` also matches git's
+  `! [rejected] HEAD -> main`. A push is judged by `git push`'s own exit code, or afterwards by
+  `git log origin/main..HEAD` being empty after a fetch.
 - One test by name is `cargo nextest run` of one's own, behind
   `flock /tmp/veredas-suite.lock` when the test is grouped.
 - A test that measures time, drives a browser or otherwise needs the machine to itself is given a
@@ -99,6 +111,10 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
 - A test red at the machine's full width and green alone is sensitive to load. It waits for what
   it reads (a row drawn, a focus taken, a file written), never for a while; a window it opens
   takes no input method of the machine's.
+- A test that bounds how long a program ran bounds it from above by a stamp the program makes
+  before it writes its output (in aranha, a scan's `taken_ns`), and by the process's exit from
+  below only: a process's whole run includes the sync of its output files, which other sessions'
+  builds stretch by seconds.
 - **Every wait has a deadline** and a message naming what it waited for: a read, a child's exit,
   a file or a state to appear (`try_wait` in a loop, never `wait()` on a process that may not
   end). A child test process speaks through files in the test's temporary folder, not through
