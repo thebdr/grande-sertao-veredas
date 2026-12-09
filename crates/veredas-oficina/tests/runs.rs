@@ -267,6 +267,15 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     assert!(shell.property(&item("runRefusals"), "text").starts_with("confirmation: "));
     assert_eq!(shell.property(&item("write1"), "text"), "write plc_main.run := 1", "the edited test's second write");
     assert_ne!(shell.property(&item("confirmFingerprint"), "text"), before);
+    // A test written for another session and for replay alone: refused with each reason, by kind.
+    std::fs::write(t.dir.path().join("elsewhere.test"), test_of("E", "  portal \"another hall\"\n  modes replay\n  step r report plc_main.level\n")).expect("a test of another session");
+    check(&shell, "elsewhere.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "refused", Duration::from_secs(60));
+    let kinds: Vec<String> = shell.property(&item("runRefusals"), "text").lines().map(|l| l.split(": ").next().unwrap_or("").to_string()).collect();
+    assert_eq!(kinds, ["session_name", "mode"], "each reason on its line");
     // A tag the session lacks: refused with its kind, nothing kept.
     check(&shell, "gone.test");
     phase(&shell, "confirm", Duration::from_secs(30));

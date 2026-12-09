@@ -427,6 +427,25 @@ critic's mutants named there):
   wait's check showing the membership itself, and a press while waiting leaving a membership of
   the project the wait took and the pane has not shown.
 
+## C-257, a test run and its report: verified 2026-12-09 after five rounds
+
+Rounds 4 and 5 found gaps in the tests only, answered by tests. Left, as limits the statement names
+(the accounts are the last sections of `.zen/evidence/C-257.md`):
+
+- **A run on an instance running an earlier version holds its switch with the files' list of
+  replies**, while the instance lets its own version's replies through (round 3). Said beside the
+  button; comissionador's repair (a run that would place a hold refused on an edited instance, by
+  kind) is routed by the orchestrator, after which the pane offers the restart on the saved files
+  there and the sentence goes.
+- **A kept report is read for the keys the pane shows** (round 3): a report comissionador refuses
+  for another key may show a standing, the engine refusing at the first change; C-259's reader of
+  the whole report closes it.
+- **No line while a wait waits**: a wait shows `under way` with no value read or time left; asked of
+  comissionador when the screen needs them.
+- **Not offered yet:** a replay (C-203's), an earlier run's record opened, the record drawn (C-259).
+- **The members' look that fails** (rounds 4 and 5, not counted): a look timing out says no instance
+  runs, beside the general sentence on other members' writes.
+
 ## C-258, the form shaped by a format's description: verified 2026-12-09 after four rounds
 
 Round 3 found gaps in the tests only, answered by tests, and round 4 nothing. Left (the accounts
