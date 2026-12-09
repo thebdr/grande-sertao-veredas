@@ -419,3 +419,24 @@ the critic's mutants and their exact edits are named there):
   in device pixels (its S5) stayed green. The suggested hold: the slop's cases replayed under a
   device scale factor of 2 (3 px and (2, 2) clicks, 4 px a pan). The browser's own Ctrl-zoom is not
   driven headless: a limit, the emulated ratio standing in for it.
+
+## C-055, the two files' descriptions: verified 2026-12-09 by the stopping rule
+
+Rounds 3 and 4 found gaps in the tests only, the code right; round 3's were answered by tests
+(6da47bf4). Left from round 4 (its account is the last round's section of `.zen/evidence/C-055.md`;
+the critic's mutants and their exact edits are named there):
+
+- **A rule's `equals`, the kinds it does not state.** The test tries the kinds of a short hand list,
+  of which three are stated, so only a boolean is tried as foreign: a list, a table and a datetime
+  never are. The reader taking a list as a text (its M1) stayed green. The suggested hold: every
+  variant of `toml::Value` (a boolean, a datetime, an array, a table beside the three stated) tried
+  at both rule places and refused for its kind. (A TOML datetime is a kind core's model cannot state:
+  the clause's "each kind it does not state" then reaches TOML's own kinds.)
+- **The eight panel tables, each held by its word alone.** Nothing ties the reader's arm for a kind
+  to the table the description states for it: the grid's arm reading a timeline's table (its M2)
+  stayed green, a grid's `minutes` then read though the described grid holds none. The suggested
+  hold: a foreign key on the example's panel of each kind, serde's refusal listing the keys that
+  arm's table reads, compared both ways with the option's described keys.
+- **A text for review:** the `session` field's text carries a developer's note ("its absence is
+  refused as a missing field; an empty list by the reader's own words"), which the clause would have
+  in a plain comment; the texts' audience is a review matter.

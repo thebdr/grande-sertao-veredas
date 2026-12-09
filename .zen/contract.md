@@ -431,7 +431,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** `veredas-supervisao` v1 and `veredas-binding` v1 are described by core's mechanism (C-075) from their readers' own raw types, every type and field with its text, each default, word, range and length the reader applies stated beside them and held to what the reader does, and kept as `schemas/veredas-supervisao.v1.json` and `schemas/veredas-binding.v1.json`, the files Oficina builds each file's form from without linking supervisão. The panels the reader takes by hand on `kind` are stated as one of eight closed tables, held equal to the reader's kinds both ways; what a description cannot say (the rules a reader checks after reading, the references to the project, the layout and other entries) stays the reader's to refuse (C-048), listed in the plan for the forms. Every case and every limit, as they stand, are the evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-supervisao/tests/description.rs
 - **Evidence:** .zen/evidence/C-055.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-070: The controller's state text: one writer, one reader, the table of reasons
 - **Date:** 2026-11-22
