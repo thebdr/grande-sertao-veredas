@@ -256,18 +256,39 @@ impl Workspace<'_> {
                     }
                     return Err(format!("its Cargo.lock does not pin {} {}: the lock file is not this workspace's", m.name, m.version));
                 };
+                // `*` is cargo's "any version" for a git or path dependency stated without one,
+                // which a pre-release meets too (SemVer's `*` would refuse it).
+                let meets = |req: &Option<semver::VersionReq>, l: &Locked| match (req, semver::Version::parse(&l.version)) {
+                    (Some(r), Ok(v)) => r.comparators.is_empty() || r.matches(&v),
+                    _ => true,
+                };
+                // Which of the dependencies it states its entry pins, each at a version it allows.
+                let mut met = vec![false; wanted_by.len()];
                 for d in &own.dependencies {
                     let at = resolve(lock, d)?;
                     let l = &lock[at];
-                    // `*` is cargo's "any version" for a git or path dependency stated without one,
-                    // which a pre-release meets too (SemVer's `*` would refuse it).
-                    let meets = |req: &Option<semver::VersionReq>| match (req, semver::Version::parse(&l.version)) {
-                        (Some(r), Ok(v)) => r.comparators.is_empty() || r.matches(&v),
-                        _ => true,
-                    };
-                    if wanted_by.iter().any(|(n, req)| *n == l.name && meets(req)) {
+                    let mut wanted_here = false;
+                    for (i, (n, req)) in wanted_by.iter().enumerate() {
+                        if *n == l.name && meets(req, l) {
+                            met[i] = true;
+                            wanted_here = true;
+                        }
+                    }
+                    if wanted_here {
                         queue.push((at, None));
                     }
+                }
+                // A member's own entry names every dependency it states of the registry or git,
+                // whatever the features or the platform (an optional one nothing turns on, one of
+                // another platform alone, a build one), as cargo writes the lock: one it does not
+                // pin at a version the member allows was stated after the lock was written, which is
+                // then not this workspace's, and what its build reads of it would go uncharged. A
+                // package of another workspace (a fork) is read as its entry stands: its lock names
+                // what its build resolves alone.
+                if m.workspace.is_empty()
+                    && let Some(d) = met.iter().position(|hit| !hit).and_then(|i| m.deps.iter().filter(|d| d.dir.is_none()).nth(i))
+                {
+                    return Err(format!("its Cargo.lock pins no `{}` meeting {}'s requirement `{}`: the lock file is not this workspace's", d.name, m.name, d.req));
                 }
                 continue;
             }

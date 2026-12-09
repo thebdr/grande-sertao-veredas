@@ -3391,10 +3391,57 @@ fn a_commit_without_a_lock_is_read_without_one_whatever_cargo_resolves_on_the_wa
     // Cargo's reason after the prefix (a busy machine's "Blocking waiting for file lock" line may
     // come first).
     let locked_out = "error: cannot update the lock file Cargo.lock because --locked was passed";
-    assert!(a.starts_with("cargo cannot tree veredas-a's executables with what they need offline: ") && a.contains(locked_out), "{a}");
+    // The bench's walk reaches c, whose optional serde the lock does not pin either.
+    assert!(
+        a.starts_with("its Cargo.lock pins no `serde` meeting veredas-c's requirement `^1`: the lock file is not this workspace's; and cargo cannot tree veredas-a's executables with what they need offline: ")
+            && a.contains(locked_out),
+        "{a}"
+    );
     let portal = held["veredas-a"].portal.as_ref().unwrap_err();
     assert!(portal.starts_with("cargo cannot tree veredas-a's executables offline: ") && portal.contains(locked_out), "{portal}");
     // Core read against that lock, as the commit holds it (a lock cargo rewrote would pin serde).
     assert_eq!(held["veredas-b"].inputs, Err("its Cargo.lock names `serde` and pins no such package".to_string()));
     assert_eq!(r.git(&["status", "--porcelain", "--ignored"]), "");
+}
+
+#[test]
+fn a_members_dependency_its_lock_does_not_pin_at_a_version_it_allows_is_refused() {
+    // A lock cargo wrote names every dependency a member states, whatever the features or the
+    // platform: an optional one nothing turns on, one of another platform alone and a build one,
+    // each charged. A fork kept in the tree (a workspace of its own) is named with what its build
+    // resolves alone: its optional `bytes`, which nothing turns on, is in no entry, and refuses
+    // nothing.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\nexclude = [\"forks\"]\n");
+    r.write("forks/garfo/Cargo.toml", "[package]\nname = \"garfo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbytes = { version = \"1\", optional = true }\nitoa = \"1\"\n\n[workspace]\n");
+    r.write("forks/garfo/src/lib.rs", "\n");
+    let manifest = |deps: &str| format!("[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n{deps}");
+    let stated = "\n[dependencies]\nserde = { version = \"1\", optional = true }\nbitflags = \"2\"\ngarfo = { path = \"../../forks/garfo\" }\n\n[target.'cfg(windows)'.dependencies]\nitoa = \"1\"\n\n[build-dependencies]\nryu = \"1\"\n";
+    r.write("crates/veredas-b/Cargo.toml", &manifest(stated));
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write("crates/veredas-b/build.rs", "fn main() {}\n");
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())).args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = r.commit("a lock cargo wrote");
+    let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+    let named = held["veredas-b"].inputs.as_ref().unwrap();
+    for name in ["bitflags", "itoa", "ryu", "serde"] {
+        assert!(named.0.keys().any(|k| k.starts_with(&format!("Cargo.lock: {name} "))), "{name}: {named:?}");
+    }
+    assert!(named.0.contains_key("forks/garfo/") && !named.0.keys().any(|k| k.starts_with("Cargo.lock: bytes ")), "{named:?}");
+    // A dependency stated after the lock was written, and one whose requirement the version the lock
+    // pins does not meet: the lock is not this workspace's, and what the build reads of it would go
+    // uncharged. Refused, naming it.
+    for (deps, want) in [
+        (format!("{stated}half = \"2\"\n"), "its Cargo.lock pins no `half` meeting veredas-b's requirement `^2`: the lock file is not this workspace's"),
+        (stated.replace("ryu = \"1\"", "ryu = \"2\""), "its Cargo.lock pins no `ryu` meeting veredas-b's requirement `^2`: the lock file is not this workspace's"),
+        // A crate stated twice, at two requirements (its build's at 1, its library's at 2): each is
+        // judged, the lock pinning 2 alone.
+        (format!("{stated}bitflags = \"1\"\n"), "its Cargo.lock pins no `bitflags` meeting veredas-b's requirement `^1`: the lock file is not this workspace's"),
+    ] {
+        r.write("crates/veredas-b/Cargo.toml", &manifest(&deps));
+        let c = r.commit("stated after the lock");
+        let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+        assert_eq!(held["veredas-b"].inputs, Err(want.to_string()), "{deps}");
+    }
 }
