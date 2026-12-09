@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include <QClipboard>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMetaObject>
@@ -52,6 +53,11 @@ private:
 };
 
 } // namespace
+
+void oficina_set_clipboard(const QString &text)
+{
+    QGuiApplication::clipboard()->setText(text);
+}
 
 ::std::int32_t oficina_run(::rust::Vec<::rust::String> args)
 {

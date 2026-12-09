@@ -3,8 +3,10 @@
 //! paused, filtered, copied. No Qt: the window's view reads it through the bridge.
 //!
 //! A line is what portal reads and serves of it ([`Line`]): its source, portal's number for it in
-//! that source (`seq`, dense from 0), when portal read it, the log's own stamp if one parsed, its
-//! text, and the names of the rules that matched it (none for an unmatched line). The trail holds
+//! that source (`seq`, dense from 0 at the session's start), when portal read it, the log's own
+//! stamp if one parsed, its text, and the names of the rules that matched it (none for an unmatched
+//! line); and the run it came in, the window's count of the instances it joined, since a session
+//! started again numbers its lines from 0 again. The trail holds
 //! at most [`Trail::capacity`] lines across sources, the oldest leaving first while it follows; a
 //! stretch of a source's numbers that never arrived is held as a [`Gap`] where it belongs, until its
 //! lines are fetched and fill it. A filter hides lines and never drops one.
@@ -16,7 +18,9 @@ use std::collections::BTreeMap;
 pub struct Line {
     /// The log source's id in the project.
     pub source: String,
-    /// Portal's number for the line in its source, dense from 0.
+    /// The run the line came in: the window's count of the instances it joined, from 0.
+    pub run: u32,
+    /// Portal's number for the line in its source, dense from 0 in its run.
     pub seq: u64,
     /// When portal read it, milliseconds since 1970 (UTC).
     pub arrival_ms: i64,
@@ -32,6 +36,7 @@ pub struct Line {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gap {
     pub source: String,
+    pub run: u32,
     pub from: u64,
     pub to: u64,
 }
@@ -116,8 +121,8 @@ pub struct Trail {
     unseen: u64,
     /// Lines that left the front for the capacity.
     left: u64,
-    /// Per source, the highest number held or known missing.
-    last: BTreeMap<String, u64>,
+    /// Per source and run, the highest number held or known missing.
+    last: BTreeMap<(String, u32), u64>,
     filter: Filter,
     /// The entries the filter shows, by their place in `entries`.
     shown: Vec<usize>,
@@ -229,20 +234,22 @@ impl Trail {
         self.set_shown();
     }
 
-    fn holds(&self, source: &str, seq: u64) -> bool {
-        self.entries.iter().any(|e| matches!(e, Entry::Line(l) if l.source == source && l.seq == seq))
+    fn holds(&self, line: &Line) -> bool {
+        self.entries.iter().any(|e| matches!(e, Entry::Line(l) if l.source == line.source && l.run == line.run && l.seq == line.seq))
     }
 
     fn insert(&mut self, line: Line, live: bool) {
-        if self.holds(&line.source, line.seq) {
+        if self.holds(&line) {
             return;
         }
         let shows = self.filter.shows(&Entry::Line(line.clone()));
-        let last = self.last.get(&line.source).copied();
+        let stream = (line.source.clone(), line.run);
+        let last = self.last.get(&stream).copied();
         match last {
             Some(last) if line.seq <= last => self.insert_older(line),
             _ => {
                 let source = line.source.clone();
+                let run = line.run;
                 let seq = line.seq;
                 let at = self.place_newer(&line);
                 // A source's first line held needs no gap before it: what came before is older
@@ -251,11 +258,11 @@ impl Trail {
                 if let Some(last) = last
                     && seq > last + 1
                 {
-                    new.push(Entry::Gap(Gap { source: source.clone(), from: last + 1, to: seq - 1 }));
+                    new.push(Entry::Gap(Gap { source: source.clone(), run, from: last + 1, to: seq - 1 }));
                 }
                 new.push(Entry::Line(line));
                 self.entries.splice(at..at, new);
-                self.last.insert(source, seq);
+                self.last.insert(stream, seq);
                 if live && !self.following && shows {
                     self.unseen += 1;
                 }
@@ -268,24 +275,24 @@ impl Trail {
     /// after the source's lower numbers and before its first higher one, among other sources by
     /// arrival.
     fn insert_older(&mut self, line: Line) {
-        let in_gap = self.entries.iter().position(|e| matches!(e, Entry::Gap(g) if g.source == line.source && g.from <= line.seq && line.seq <= g.to));
+        let in_gap = self.entries.iter().position(|e| matches!(e, Entry::Gap(g) if g.source == line.source && g.run == line.run && g.from <= line.seq && line.seq <= g.to));
         if let Some(i) = in_gap {
             let Entry::Gap(g) = self.entries[i].clone() else { return };
             let mut new = Vec::new();
             if g.from < line.seq {
-                new.push(Entry::Gap(Gap { source: g.source.clone(), from: g.from, to: line.seq - 1 }));
+                new.push(Entry::Gap(Gap { source: g.source.clone(), run: g.run, from: g.from, to: line.seq - 1 }));
             }
             let after = line.seq + 1;
             new.push(Entry::Line(line));
             if after <= g.to {
-                new.push(Entry::Gap(Gap { source: g.source, from: after, to: g.to }));
+                new.push(Entry::Gap(Gap { source: g.source, run: g.run, from: after, to: g.to }));
             }
             self.entries.splice(i..=i, new);
             return;
         }
         let higher = |e: &Entry| match e {
-            Entry::Line(l) => l.source == line.source && l.seq > line.seq,
-            Entry::Gap(g) => g.source == line.source && g.from > line.seq,
+            Entry::Line(l) => l.source == line.source && l.run == line.run && l.seq > line.seq,
+            Entry::Gap(g) => g.source == line.source && g.run == line.run && g.from > line.seq,
         };
         let first = self.entries.iter().position(higher).unwrap_or(self.entries.len());
         let k = (line.arrival_ms, line.source.as_str(), line.seq);
@@ -357,18 +364,23 @@ impl Trail {
     }
 }
 
-/// A line's text as drawn: every character as itself, a control character (an escape among them)
-/// as its picture (U+2400 and on, `␛` for ESC), a tab kept, so a terminal's escapes show and act on
-/// nothing (the review's entry 34).
+/// A line's text as drawn: every character as itself, a C0 control character (an escape among
+/// them) as its picture (U+2400 and on, `␛` for ESC), DEL as `␡`, a C1 control character (U+0080 to
+/// U+009F: NEL, the 8-bit CSI) as its number between angle brackets (`⟨U+009B⟩`, Unicode drawing no
+/// picture for them), a tab kept, so a terminal's escapes show and act on nothing (the review's
+/// entry 34).
 pub fn drawn(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\t' => '\t',
-            c if (c as u32) < 0x20 => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
-            '\u{7f}' => '\u{2421}',
-            c => c,
-        })
-        .collect()
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\t' => out.push('\t'),
+            c if (c as u32) < 0x20 => out.push(char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}')),
+            '\u{7f}' => out.push('\u{2421}'),
+            c if ('\u{80}'..='\u{9f}').contains(&c) => out.push_str(&format!("\u{27e8}U+{:04X}\u{27e9}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Milliseconds since 1970 as UTC, `2026-12-09T10:00:00.123Z`.

@@ -15,7 +15,7 @@ use serde_json::Value;
 use veredas_oficina::trail::{CAPACITY, Entry, Filter, Gap, Line, Matched, Trail, drawn, utc};
 
 fn line(source: &str, seq: u64, arrival_ms: i64, text: &str, rules: &[&str]) -> Line {
-    Line { source: source.into(), seq, arrival_ms, ts_ms: None, text: text.into(), rules: rules.iter().map(|r| r.to_string()).collect() }
+    Line { source: source.into(), run: 0, seq, arrival_ms, ts_ms: None, text: text.into(), rules: rules.iter().map(|r| r.to_string()).collect() }
 }
 
 /// The recorded events, each a batch of lines as portal's stream would carry them.
@@ -31,6 +31,7 @@ fn recorded() -> Vec<Vec<Line>> {
                 .iter()
                 .map(|l| Line {
                     source: l["source"].as_str().expect("source").into(),
+                    run: 0,
                     seq: l["seq"].as_u64().expect("seq"),
                     arrival_ms: l["arrival_ms"].as_i64().expect("arrival"),
                     ts_ms: l["ts_ms"].as_i64(),
@@ -105,7 +106,7 @@ fn missing_numbers_are_a_gap_until_their_lines_fill_it() {
     // A gap copies as the numbers missing.
     let mut g = Trail::default();
     g.arrive([line("s", 0, 1, "x", &[]), line("s", 2, 2, "y", &[])]);
-    assert_eq!(g.entries()[1], Entry::Gap(Gap { source: "s".into(), from: 1, to: 1 }));
+    assert_eq!(g.entries()[1], Entry::Gap(Gap { source: "s".into(), run: 0, from: 1, to: 1 }));
     assert_eq!(g.copy(&[0, 1, 2], false), "x\n[s: lines 1 to 1 not received]\ny\n");
 }
 
@@ -156,8 +157,23 @@ fn paused_lines_are_counted_and_resume_goes_to_the_newest() {
 }
 
 #[test]
+fn a_run_joined_again_numbers_its_lines_anew_and_every_one_is_held() {
+    // An instance that started again numbers its lines from 0: they are another run's, never
+    // taken for lines already held.
+    let mut t = Trail::default();
+    t.arrive((0..3).map(|i| line("plant", i, i as i64, &format!("a{i}"), &[])));
+    let again = |i: u64| Line { run: 1, ..line("plant", i, 10 + i as i64, &format!("b{i}"), &[]) };
+    t.arrive((0..5).map(again));
+    assert_eq!(texts(&t), ["plant#0 a0", "plant#1 a1", "plant#2 a2", "plant#0 b0", "plant#1 b1", "plant#2 b2", "plant#3 b3", "plant#4 b4"]);
+    // Each run's numbers are its own: a jump in the second leaves a gap of the second's.
+    t.arrive([again(7)]);
+    assert_eq!(t.entries()[8], Entry::Gap(Gap { source: "plant".into(), run: 1, from: 5, to: 6 }));
+}
+
+#[test]
 fn the_oldest_lines_leave_at_capacity_and_wait_while_paused() {
     assert_eq!(CAPACITY, 50_000);
+    assert_eq!(Trail::default().capacity(), CAPACITY, "the window's trail holds the capacity");
     let mut t = Trail::with_capacity(3);
     t.arrive((0..5).map(|i| line("a", i, i as i64, &format!("l{i}"), &[])));
     assert_eq!(texts(&t), ["a#2 l2", "a#3 l3", "a#4 l4"]);
@@ -197,6 +213,8 @@ fn copy_gives_the_text_exactly_or_with_its_time_and_source() {
 fn a_line_is_drawn_as_its_characters_escapes_shown_not_acted_on() {
     assert_eq!(drawn("\u{1b}[31mALARM\u{1b}[0m\tM1\r\u{7f}"), "\u{241b}[31mALARM\u{241b}[0m\tM1\u{240d}\u{2421}");
     assert_eq!(drawn("ação <b>"), "ação <b>");
+    // C1 controls, NEL and the 8-bit CSI among them, which Unicode gives no picture: their number.
+    assert_eq!(drawn("\u{85}NEL \u{9b}31mCSI \u{a0}"), "\u{27e8}U+0085\u{27e9}NEL \u{27e8}U+009B\u{27e9}31mCSI \u{a0}");
 }
 
 #[test]

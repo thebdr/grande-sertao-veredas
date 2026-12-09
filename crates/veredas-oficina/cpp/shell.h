@@ -8,3 +8,9 @@
 
 // Run the application until its window closes; `args` are the process's arguments.
 ::std::int32_t oficina_run(::rust::Vec<::rust::String> args);
+
+class QString;
+
+// Put `text` on the system's clipboard as it is (a hidden QML text edit's copy would rewrite a
+// no-break space).
+void oficina_set_clipboard(const QString &text);

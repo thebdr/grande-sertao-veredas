@@ -14,6 +14,9 @@ Rectangle {
     property string folder: ""
     // What the last copy put on the clipboard, for a test to read.
     property string lastCopied: ""
+    // The filter's choices, kept whatever the boxes' lists become as rules and logs arrive.
+    property string matchedChoice: "all"
+    property string sourceChoice: ""
     // The rows as drawn, for a test to read: set by `describe`.
     property string rowsJson: ""
     // The row a selection began at and ends at; -1 for none.
@@ -25,7 +28,7 @@ Rectangle {
         for (let i = 0; i < list.count; i++) {
             const item = list.itemAtIndex(i);
             if (item)
-                out.push([item.kind, item.source, item.text, item.rules]);
+                out.push([item.kind, item.source, item.text, item.rules, item.arrival, item.textFormat]);
         }
         rowsJson = JSON.stringify(out);
     }
@@ -37,29 +40,27 @@ Rectangle {
     }
 
     function applyFilter() {
-        trail.setFilter(filterText.text, caseBox.checked, matchedBox.currentValue ?? "all", sourceBox.currentValue ?? "");
+        trail.setFilter(filterText.text, caseBox.checked, matchedChoice, sourceChoice);
     }
 
+    // The selected rows on the clipboard, as the trail writes them.
     function copyRows(context) {
         if (anchorRow < 0)
             return;
         lastCopied = trail.copy(anchorRow, currentRow < 0 ? anchorRow : currentRow, context);
-        clip.text = lastCopied;
-        clip.selectAll();
-        clip.copy();
+    }
+
+    function followEnd() {
+        if (trail.following)
+            list.positionViewAtEnd();
     }
 
     LogTrail {
         id: trail
         objectName: "logTrail"
-        onModelReset: if (following) list.positionViewAtEnd()
-    }
-
-    // The clipboard's way in from QML: a text edit never shown.
-    TextEdit {
-        id: clip
-        visible: false
-        textFormat: TextEdit.PlainText
+        // Following, the newest row in view once the view has laid the rows out.
+        onRowsInserted: Qt.callLater(pane.followEnd)
+        onModelReset: Qt.callLater(pane.followEnd)
     }
 
     ColumnLayout {
@@ -131,7 +132,12 @@ Rectangle {
                 valueRole: "value"
                 model: [{ label: qsTr("All lines"), value: "all" }, { label: qsTr("Matched"), value: "matched" }, { label: qsTr("Unmatched"), value: "unmatched" }]
                     .concat(trail.rules.length > 0 ? trail.rules.split(",").map((r) => ({ label: r, value: r })) : [])
-                onActivated: pane.applyFilter()
+                onActivated: {
+                    pane.matchedChoice = currentValue;
+                    pane.applyFilter();
+                }
+                // A rule arriving rebuilds the list: the choice stays chosen.
+                onModelChanged: Qt.callLater(() => currentIndex = Math.max(0, indexOfValue(pane.matchedChoice)))
             }
             ComboBox {
                 id: sourceBox
@@ -139,7 +145,11 @@ Rectangle {
                 textRole: "label"
                 valueRole: "value"
                 model: [{ label: qsTr("All logs"), value: "" }].concat(trail.sources.length > 0 ? trail.sources.split(",").map((s) => ({ label: s, value: s })) : [])
-                onActivated: pane.applyFilter()
+                onActivated: {
+                    pane.sourceChoice = currentValue;
+                    pane.applyFilter();
+                }
+                onModelChanged: Qt.callLater(() => currentIndex = Math.max(0, indexOfValue(pane.sourceChoice)))
             }
             Button {
                 objectName: "copyButton"
@@ -163,8 +173,9 @@ Rectangle {
             clip: true
             model: trail
             reuseItems: false
-            // Scrolling away from the newest line stops following.
-            onMovementStarted: if (trail.following && !atYEnd) trail.pause()
+            // Scrolling away from the newest line stops following: once a person's drag or flick
+            // has taken the view off the end (it starts at the end, so its start says nothing).
+            onContentYChanged: if (moving && trail.following && !atYEnd) trail.pause()
             delegate: Rectangle {
                 id: row
                 required property int index
@@ -173,6 +184,8 @@ Rectangle {
                 required property string arrival
                 required property string text
                 required property string rules
+                // How the row's text is drawn, for a test to read: plain text alone.
+                readonly property int textFormat: rowText.textFormat
                 objectName: "trailRow" + index
                 width: list.width
                 height: 20
@@ -194,6 +207,7 @@ Rectangle {
                         font.family: "monospace"
                     }
                     Text {
+                        id: rowText
                         // A line is the plant's text, drawn as its characters (the review's entry 34).
                         text: row.text
                         textFormat: Text.PlainText

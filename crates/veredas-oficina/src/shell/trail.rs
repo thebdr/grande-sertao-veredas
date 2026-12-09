@@ -26,6 +26,9 @@ pub mod qobject {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
+        include!("veredas-oficina/cpp/shell.h");
+        /// Put the text on the system's clipboard as it is.
+        fn oficina_set_clipboard(text: &QString);
     }
 
     unsafe extern "RustQt" {
@@ -58,6 +61,18 @@ pub mod qobject {
         #[inherit]
         #[cxx_name = "endResetModel"]
         unsafe fn end_reset_model(self: Pin<&mut LogTrail>);
+        #[inherit]
+        #[cxx_name = "beginInsertRows"]
+        unsafe fn begin_insert_rows(self: Pin<&mut LogTrail>, parent: &QModelIndex, first: i32, last: i32);
+        #[inherit]
+        #[cxx_name = "endInsertRows"]
+        unsafe fn end_insert_rows(self: Pin<&mut LogTrail>);
+        #[inherit]
+        #[cxx_name = "beginRemoveRows"]
+        unsafe fn begin_remove_rows(self: Pin<&mut LogTrail>, parent: &QModelIndex, first: i32, last: i32);
+        #[inherit]
+        #[cxx_name = "endRemoveRows"]
+        unsafe fn end_remove_rows(self: Pin<&mut LogTrail>);
 
         /// Join the portal instance of the project in `folder` (its TOML file stamped
         /// `veredas-project` at the folder's root), starting it when none runs, and trail its logs.
@@ -74,8 +89,8 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut LogTrail>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString);
-        /// The shown rows `first` to `last` as text to copy, exactly or with each line's arrival
-        /// (UTC) and source before it.
+        /// The shown rows `first` to `last` put on the clipboard, exactly or with each line's
+        /// arrival (UTC) and source before it; the text put there.
         #[qinvokable]
         fn copy(self: &LogTrail, first: i32, last: i32, context: bool) -> QString;
     }
@@ -91,8 +106,36 @@ const STAMP: i32 = 260;
 const TEXT: i32 = 261;
 const RULES: i32 = 262;
 
+/// A shown entry as the view knows it: its log, run, place, and whether it is a gap.
+type Key = (String, u32, u64, bool);
+
+fn keys(trail: &Trail) -> Vec<Key> {
+    trail
+        .shown()
+        .map(|e| match e {
+            Entry::Line(l) => (l.source.clone(), l.run, l.seq, false),
+            Entry::Gap(g) => (g.source.clone(), g.run, g.from, true),
+        })
+        .collect()
+}
+
+/// How the rows the view knows (`before`) became the rows shown now (`after`): some removed at the
+/// front and some added at the end, as a following trail changes; `None` for any other change.
+fn front_and_end(before: &[Key], after: &[Key]) -> Option<(usize, usize)> {
+    let removed = match after.first() {
+        None => before.len(),
+        Some(first) => before.iter().position(|b| b == first).unwrap_or(before.len()),
+    };
+    let kept = before.len() - removed;
+    (after.len() >= kept && before[removed..] == after[..kept]).then(|| (removed, after.len() - kept))
+}
+
 pub struct LogTrailRust {
     trail: Trail,
+    /// The rows the view knows, by key, and so how many it has.
+    rows: Vec<Key>,
+    /// The instances joined so far: a line's run.
+    run: u32,
     status: QString,
     sources: QString,
     rules: QString,
@@ -108,6 +151,8 @@ impl Default for LogTrailRust {
     fn default() -> LogTrailRust {
         LogTrailRust {
             trail: Trail::default(),
+            rows: Vec::new(),
+            run: 0,
             status: QString::default(),
             sources: QString::default(),
             rules: QString::default(),
@@ -131,11 +176,11 @@ fn count(n: impl TryInto<i32>) -> i32 {
 
 impl qobject::LogTrail {
     fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        count(self.trail.shown_count())
+        count(self.rows.len())
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let Some(entry) = usize::try_from(index.row()).ok().and_then(|r| self.trail.shown_at(r)) else { return QVariant::default() };
+        let Some(entry) = usize::try_from(index.row()).ok().filter(|&r| r < self.rows.len()).and_then(|r| self.trail.shown_at(r)) else { return QVariant::default() };
         match entry {
             Entry::Line(l) => match role {
                 KIND => QVariant::from(&qs("line")),
@@ -166,11 +211,35 @@ impl qobject::LogTrail {
         roles
     }
 
-    /// The rows and the counts, from the trail as it now stands.
+    /// The rows and the counts, from the trail as it now stands: rows let go at the front and
+    /// rows come at the end announced as such, so the view keeps its place; any other change resets
+    /// the rows.
     fn show(mut self: Pin<&mut Self>) {
-        // SAFETY: the rows change whole between the two calls.
-        unsafe { self.as_mut().begin_reset_model() };
-        unsafe { self.as_mut().end_reset_model() };
+        let after = keys(&self.trail);
+        let root = QModelIndex::default();
+        match front_and_end(&self.rows, &after) {
+            Some((removed, added)) => {
+                if removed > 0 {
+                    // SAFETY: the rows are taken away between the two calls.
+                    unsafe { self.as_mut().begin_remove_rows(&root, 0, count(removed - 1)) };
+                    self.as_mut().rust_mut().rows.drain(..removed);
+                    unsafe { self.as_mut().end_remove_rows() };
+                }
+                if added > 0 {
+                    let first = after.len() - added;
+                    // SAFETY: the rows are added between the two calls.
+                    unsafe { self.as_mut().begin_insert_rows(&root, count(first), count(after.len() - 1)) };
+                    self.as_mut().rust_mut().rows = after;
+                    unsafe { self.as_mut().end_insert_rows() };
+                }
+            }
+            None => {
+                // SAFETY: the rows change whole between the two calls.
+                unsafe { self.as_mut().begin_reset_model() };
+                self.as_mut().rust_mut().rows = after;
+                unsafe { self.as_mut().end_reset_model() };
+            }
+        }
         let (held, hidden) = self.trail.counts();
         let (following, unseen, left) = (self.trail.following(), self.trail.unseen(), self.trail.left());
         let mut rules: Vec<String> = self.trail.entries().iter().filter_map(|e| if let Entry::Line(l) = e { Some(l.rules.clone()) } else { None }).flatten().collect();
@@ -194,6 +263,9 @@ impl qobject::LogTrail {
         if self.trailing {
             return true;
         }
+        // A join after an instance ended is another run: its lines number from 0 again.
+        let run = self.run;
+        self.as_mut().rust_mut().run = run + 1;
         let project = match project_in(Path::new(&folder.to_string())) {
             Ok(p) => p,
             Err(why) => {
@@ -204,7 +276,7 @@ impl qobject::LogTrail {
         self.as_mut().set_trailing(true);
         self.as_mut().set_status(qs(&format!("joining the portal instance of {}", project.display())));
         let thread = self.qt_thread();
-        std::thread::spawn(move || feed(thread, project));
+        std::thread::spawn(move || feed(thread, project, run));
         true
     }
 
@@ -234,7 +306,9 @@ impl qobject::LogTrail {
     fn copy(&self, first: i32, last: i32, context: bool) -> QString {
         let (Ok(a), Ok(b)) = (usize::try_from(first.min(last)), usize::try_from(first.max(last))) else { return QString::default() };
         let rows: Vec<usize> = (a..=b).collect();
-        qs(&self.trail.copy(&rows, context))
+        let text = qs(&self.trail.copy(&rows, context));
+        qobject::oficina_set_clipboard(&text);
+        text
     }
 }
 
@@ -260,13 +334,13 @@ fn portal_exe() -> PathBuf {
     std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name))
 }
 
-fn line_of(source: &str, l: PeerLine) -> Line {
-    Line { source: source.to_string(), seq: l.seq, arrival_ms: l.arrival_ms, ts_ms: l.stamp_ms, text: l.text, rules: l.rules }
+fn line_of(source: &str, run: u32, l: PeerLine) -> Line {
+    Line { source: source.to_string(), run, seq: l.seq, arrival_ms: l.arrival_ms, ts_ms: l.stamp_ms, text: l.text, rules: l.rules }
 }
 
 /// The feed: join the instance, then read each log's line stream, opening it again after its
 /// last place when it ends, until the instance goes.
-fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf) {
+fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, run: u32) {
     let say = {
         let thread = thread.clone();
         move |status: String, trailing: bool| {
@@ -293,7 +367,7 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf) {
             let ids = logs.join(",");
             let _ = thread.queue(move |mut t| t.as_mut().set_sources(qs(&ids)));
         }
-        say(format!("trailing {} of {} ({})", plural(logs.len()), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
+        say(format!("trailing {} ({}) of {} ({})", plural(logs.len()), logs.join(", "), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
         for log in logs {
             let client = joined.client.clone();
             let thread = thread.clone();
@@ -306,7 +380,7 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf) {
                                 if let Some(last) = lines.last() {
                                     after = Some(last.seq);
                                 }
-                                let lines: Vec<Line> = lines.into_iter().map(|l| line_of(&log, l)).collect();
+                                let lines: Vec<Line> = lines.into_iter().map(|l| line_of(&log, run, l)).collect();
                                 let _ = thread.queue(move |t| t.arrive(lines));
                             }
                         }
