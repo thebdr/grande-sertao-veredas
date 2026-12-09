@@ -1191,23 +1191,62 @@ fn after_the_build_the_cut_stops_on_another_toolchain_an_executable_too_new_and_
     assert_eq!(std::fs::read_to_string(extracted.join("release.toml")).unwrap(), text);
     assert!(extracted.join("planta/bench.toml").is_file());
 
-    // The same executables able to join portal's shared instance, the bundle holding no
-    // `veredas-portal` beside them: refused once extracted again, each named.
+    // The same executables, and a second component's, able to join portal's shared instance, the
+    // bundle holding no `veredas-portal` beside them: refused once extracted again, each named.
+    let joins = || {
+        Ok(vec![alforge::manifest::Linked {
+            version: "2.0.0".into(),
+            dir: Some("crates/veredas-portal".into()),
+            from: "crates/veredas-portal".into(),
+            features: ["peer".to_string()].into_iter().collect(),
+        }])
+    };
+    // A component built as the others are: its executable, its dep-info and its trace.
+    let component = |name: &str, bin_name: &str, input: &str, portal: Result<Vec<alforge::manifest::Linked>, String>| {
+        stand_in(&bin, bin_name);
+        let folder = format!("crates/{name}");
+        std::fs::write(deps.join(format!("{bin_name}.d")), format!("/build/src/target/release/{bin_name}: /build/src/{folder}/src/main.rs\n")).unwrap();
+        std::fs::write(
+            traces.join(format!("{name}.trace")),
+            format!("1 execve(\"/opt/cargo/bin/cargo\", [\"cargo\"], 0x1 /* 1 vars */) = 0\n1 vfork() = 2\n2 execve(\"/opt/cargo/bin/rustc\", [\"rustc\"], 0x1 /* 1 vars */) = 0\n2 openat(AT_FDCWD</build/src>, \"{folder}/src/main.rs\", O_RDONLY|O_CLOEXEC) = 3</build/src/{folder}/src/main.rs>\n"),
+        )
+        .unwrap();
+        alforge::manifest::Held {
+            dir: folder.clone(),
+            name: name.into(),
+            version: "2.0.0".into(),
+            bins: [bin_name.to_string()].into_iter().collect(),
+            features: Default::default(),
+            unshipped: Default::default(),
+            never: Default::default(),
+            lib: None,
+            inputs: Ok(alforge::inputs::Inputs([(format!("{folder}/"), input.to_string())].into_iter().collect())),
+            packages: alforge::inputs::Packages { names: [name.to_string()].into_iter().collect(), vendored: Default::default() },
+            portal,
+        }
+    };
     let mut joined = held.clone();
-    joined.get_mut("veredas-core").unwrap().portal = Ok(vec![alforge::manifest::Linked {
-        version: "2.0.0".into(),
-        dir: Some("crates/veredas-portal".into()),
-        from: "crates/veredas-portal".into(),
-        features: ["peer".to_string()].into_iter().collect(),
-    }]);
+    joined.get_mut("veredas-core").unwrap().portal = joins();
+    joined.insert("veredas-oficina".into(), component("veredas-oficina", "terceiro", "5", joins()));
     match cut::after_build(&recipe(), c.path(), &commit, rustc, &built(rustc), name, &joined, text, SBOM, work.path()) {
         Err(CutError::Refused(e)) => assert_eq!(
             e,
             "`primeiro` can join portal's shared instance and the bundle holds no `bin/veredas-portal` (portal's executable beside it)\n\
-             `segundo` can join portal's shared instance and the bundle holds no `bin/veredas-portal` (portal's executable beside it)"
+             `segundo` can join portal's shared instance and the bundle holds no `bin/veredas-portal` (portal's executable beside it)\n\
+             `terceiro` can join portal's shared instance and the bundle holds no `bin/veredas-portal` (portal's executable beside it)"
         ),
         other => panic!("not refused: {other:?}"),
     }
+    // The release holding portal: its executable built with the others and packed beside them, the
+    // joiners passed.
+    joined.insert("veredas-portal".into(), component("veredas-portal", "veredas-portal", "6", Ok(Vec::new())));
+    let (_, extracted) = cut::after_build(&recipe(), c.path(), &commit, rustc, &built(rustc), name, &joined, text, SBOM, work.path()).unwrap();
+    for b in ["primeiro", "segundo", "terceiro", "veredas-portal"] {
+        let shipped = std::fs::symlink_metadata(extracted.join("bin").join(b)).unwrap();
+        assert!(shipped.is_file(), "{b}");
+        assert_eq!(std::fs::read(extracted.join("bin").join(b)).unwrap(), std::fs::read(bin.join(b)).unwrap(), "{b}");
+    }
+    assert_eq!(bundle::verify_sums(&extracted).unwrap(), Vec::<String>::new());
 
     // The archive changed after it was packed (a file changed, one added, one taken out): its
     // extraction is refused, each file named.
@@ -2260,15 +2299,17 @@ fn a_components_tests_are_run_built_alone_and_a_feature_only_another_member_turn
 /// instance (docs/alforge-plan.md, "Portal beside the executables that join its instance"): portal
 /// 2.0.0 as `veredas-portal` gives itself (its client under `peer`, `serve` turning it on, its
 /// executable requiring `serve`, on by default), Oficina linking portal with `peer` alone,
-/// supervisão with portal's defaults, a `ponte` linking portal without `peer` and the bench linking
-/// none; each of `change` written over (or beside) those files, then committed with the recipe.
+/// supervisão with portal's defaults, a `janela` linking portal without features whose executable
+/// requires its own feature `join` (`veredas-portal/peer`), a `ponte` linking portal without `peer`
+/// and the bench linking none; each of `change` written over (or beside) those files, then
+/// committed with the recipe.
 fn repo_with_joiners(change: &[(&str, &str)]) -> (Repo, String) {
     let r = Repo { dir: tempfile::tempdir().unwrap() };
     r.git(&["init", "-q", "-b", "main"]);
     r.write(".gitignore", "/target/\n");
     r.write(
         "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-maquinar\", \"crates/veredas-oficina\", \"crates/veredas-ponte\", \"crates/veredas-portal\", \"crates/veredas-supervisao\"]\nexclude = [\"forks\"]\n",
+        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-janela\", \"crates/veredas-maquinar\", \"crates/veredas-oficina\", \"crates/veredas-ponte\", \"crates/veredas-portal\", \"crates/veredas-supervisao\"]\nexclude = [\"forks\"]\n",
     );
     let package = |name: &str, version: &str, rest: &str| format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\nlicense = \"MIT OR Apache-2.0\"\n{rest}");
     r.write(
@@ -2286,6 +2327,17 @@ fn repo_with_joiners(change: &[(&str, &str)]) -> (Repo, String) {
         r.write(&format!("crates/{name}/Cargo.toml"), &package(name, "2.0.0", &format!("\n[dependencies]\n{dep}")));
         r.write(&format!("crates/{name}/src/main.rs"), "fn main() {}\n");
     }
+    // A joiner whose executable alone turns `peer` on, through a feature of its own: cargo resolves
+    // it with the features the builder passes.
+    r.write(
+        "crates/veredas-janela/Cargo.toml",
+        &package(
+            "veredas-janela",
+            "2.0.0",
+            "\n[features]\njoin = [\"veredas-portal/peer\"]\n\n[dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false }\n\n[[bin]]\nname = \"veredas-janela\"\npath = \"src/main.rs\"\nrequired-features = [\"join\"]\n",
+        ),
+    );
+    r.write("crates/veredas-janela/src/main.rs", "fn main() {}\n");
     // A portal of another release kept in the tree, its workspace its own, for a joiner to link.
     r.write("forks/veredas-portal/Cargo.toml", &format!("{}\n[workspace]\n", package("veredas-portal", "1.0.0", "\n[features]\npeer = []\n")));
     r.write("forks/veredas-portal/src/lib.rs", "\n");
@@ -2304,6 +2356,8 @@ fn joiner(name: &str) -> String {
 
 #[test]
 fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name() {
+    // Each joiner's refusal for the same reason, one a line.
+    let each = |why: &str| ["veredas-janela", "veredas-oficina", "veredas-supervisao"].map(|n| format!("{}: {why}", joiner(n))).join("\n");
     let refusal = |change: &[(&str, &str)]| -> (String, String) {
         let (r, c) = repo_with_joiners(change);
         let (got, left) = trial_cut(r.dir.path());
@@ -2314,8 +2368,8 @@ fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_re
         }
     };
 
-    // Its plan: Oficina (portal with `peer` alone) and supervisão (portal's defaults, `peer` among
-    // them) can join; ponte, which links portal without `peer`, the bench, which links none, and
+    // Its plan: janela (`peer` through its executable's required feature), Oficina (portal with
+    // `peer` alone) and supervisão (portal's defaults, `peer` among them) can join; ponte, which links portal without `peer`, the bench, which links none, and
     // portal's own executable, which is the instance, are not named; the manifest printed alone on
     // the standard output, the check's line beside the tool's notes.
     let (r, commit) = repo_with_joiners(&[]);
@@ -2329,7 +2383,7 @@ fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_re
     assert_eq!(
         stderr,
         format!(
-            "alforge: portal's shared instance: `veredas-oficina` (veredas-oficina) and `veredas-supervisao` (veredas-supervisao) can join it; `veredas-portal` of veredas-portal 2.0.0, built at {commit_gated}, ships beside them in `bin/`\n"
+            "alforge: portal's shared instance: `veredas-janela` (veredas-janela), `veredas-oficina` (veredas-oficina) and `veredas-supervisao` (veredas-supervisao) can join it; `veredas-portal` of veredas-portal 2.0.0, built at {commit_gated}, ships beside them in `bin/`\n"
         )
     );
     assert_eq!(log, Vec::<String>::new());
@@ -2343,12 +2397,42 @@ fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_re
         held[name].portal.as_ref().unwrap().iter().map(|l| (l.version.clone(), l.dir.clone(), l.features.iter().cloned().collect())).collect()
     };
     let crates_portal = Some("crates/veredas-portal".to_string());
+    assert_eq!(linked("veredas-janela"), [("2.0.0".to_string(), crates_portal.clone(), vec!["peer".to_string()])]);
     assert_eq!(linked("veredas-oficina"), [("2.0.0".to_string(), crates_portal.clone(), vec!["peer".to_string()])]);
     assert_eq!(linked("veredas-supervisao"), [("2.0.0".to_string(), crates_portal.clone(), vec!["default".to_string(), "peer".to_string(), "serve".to_string()])]);
     assert_eq!(linked("veredas-ponte"), [("2.0.0".to_string(), crates_portal.clone(), Vec::<String>::new())]);
     assert_eq!(linked("veredas-maquinar"), []);
     let joining: Vec<&str> = cut::joiners(&held).iter().map(|(h, _)| h.name.as_str()).collect();
-    assert_eq!(joining, ["veredas-oficina", "veredas-supervisao"]);
+    assert_eq!(joining, ["veredas-janela", "veredas-oficina", "veredas-supervisao"]);
+
+    // Portal turned on with `peer` for another platform alone, or in a build script's or a test's
+    // dependency alone: no executable of the release links it so, and no joiner is named (a real
+    // build compiles the executable's portal without the feature, the build script's with it).
+    let (r, c) = repo_with_joiners(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-alvo\", \"crates/veredas-obra\", \"crates/veredas-portal\"]\nexclude = [\"forks\"]\n",
+        ),
+        (
+            "crates/veredas-alvo/Cargo.toml",
+            "[package]\nname = \"veredas-alvo\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[target.'cfg(windows)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\", features = [\"peer\"] }\n\n[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false }\n",
+        ),
+        ("crates/veredas-alvo/src/main.rs", "fn main() {}\n"),
+        (
+            "crates/veredas-obra/Cargo.toml",
+            "[package]\nname = \"veredas-obra\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false }\n\n[build-dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false, features = [\"peer\"] }\n\n[dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false, features = [\"peer\"] }\n",
+        ),
+        ("crates/veredas-obra/src/main.rs", "fn main() {}\n"),
+        ("crates/veredas-obra/build.rs", "fn main() {}\n"),
+    ]);
+    let held = manifest::components_at(r.dir.path(), &c, &mut Vec::new()).unwrap();
+    for name in ["veredas-alvo", "veredas-obra"] {
+        let linked: Vec<(String, Vec<String>)> = held[name].portal.as_ref().unwrap().iter().map(|l| (l.version.clone(), l.features.iter().cloned().collect())).collect();
+        assert_eq!(linked, [("2.0.0".to_string(), Vec::<String>::new())], "{name}");
+    }
+    assert!(cut::joiners(&held).is_empty());
+    let (held, left_out) = manifest::released_at(r.dir.path(), &c, &mut Vec::new()).unwrap().unwrap();
+    assert_eq!(cut::portal_beside_joiners(r.dir.path(), &c, &held, &left_out).unwrap(), "portal's shared instance: no executable of the release can join it");
 
     // Portal's executable built never (its required feature undefined): each joiner refused by
     // name, before anything runs.
@@ -2357,18 +2441,18 @@ fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_re
         "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[features]\ndefault = [\"serve\"]\nserve = [\"peer\"]\npeer = []\n\n[[bin]]\nname = \"veredas-portal\"\npath = \"src/main.rs\"\nrequired-features = [\"servir\"]\n",
     )]);
     let why = "veredas-portal 2.0.0 ships no `veredas-portal` (cargo never builds it: it requires `servir`, which the package does not define)";
-    assert_eq!(e, format!("{}: {why}\n{}: {why}", joiner("veredas-oficina"), joiner("veredas-supervisao")));
+    assert_eq!(e, each(why));
     // Portal not shipping it: its folder naming a toolchain of its own (docs/questions.md Q449).
     let (e, _) = refusal(&[("crates/veredas-portal/rust-toolchain", "nightly-2026-11-21\n")]);
     let why = "veredas-portal 2.0.0 ships no `veredas-portal` (not shipped: its folder names a toolchain of its own)";
-    assert_eq!(e, format!("{}: {why}\n{}: {why}", joiner("veredas-oficina"), joiner("veredas-supervisao")));
+    assert_eq!(e, each(why));
     // Portal's executable named otherwise: no `veredas-portal` for a joiner to start.
     let (e, _) = refusal(&[(
         "crates/veredas-portal/Cargo.toml",
         "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[features]\ndefault = [\"serve\"]\nserve = [\"peer\"]\npeer = []\n\n[[bin]]\nname = \"portal-servidor\"\npath = \"src/main.rs\"\nrequired-features = [\"serve\"]\n",
     )]);
     let why = "veredas-portal 2.0.0 ships no `veredas-portal` (it has no such executable)";
-    assert_eq!(e, format!("{}: {why}\n{}: {why}", joiner("veredas-oficina"), joiner("veredas-supervisao")));
+    assert_eq!(e, each(why));
 
     // A joiner linking a portal of another release (one kept in the tree, by path): the instance
     // the release's portal serves would refuse it.
@@ -2380,6 +2464,38 @@ fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_re
         e,
         format!("{}: it links veredas-portal 1.0.0 (forks/veredas-portal), not the release's 2.0.0 (crates/veredas-portal), the one it ships beside", joiner("veredas-oficina"))
     );
+    // A joiner linking the release's portal and, under another name, a second one of a later
+    // release (listed after the release's): the second is refused all the same.
+    let (e, _) = refusal(&[
+        ("forks/veredas-portal/Cargo.toml", "[package]\nname = \"veredas-portal\"\nversion = \"3.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[features]\npeer = []\n\n[workspace]\n"),
+        (
+            "crates/veredas-oficina/Cargo.toml",
+            "[package]\nname = \"veredas-oficina\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false, features = [\"peer\"] }\nportal_novo = { package = \"veredas-portal\", path = \"../../forks/veredas-portal\", features = [\"peer\"] }\n",
+        ),
+    ]);
+    assert_eq!(
+        e,
+        format!("{}: it links veredas-portal 3.0.0 (forks/veredas-portal), not the release's 2.0.0 (crates/veredas-portal), the one it ships beside", joiner("veredas-oficina"))
+    );
+    // A portal kept in the tree at the release's own version: cargo's lock cannot hold it beside
+    // the release's, so what the executables link cannot be told, and the cut is refused so, each
+    // component cargo cannot resolve named (the folder's comparison is never reached).
+    let (e, _) = refusal(&[
+        ("forks/veredas-portal/Cargo.toml", "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[features]\npeer = []\n\n[workspace]\n"),
+        (
+            "crates/veredas-oficina/Cargo.toml",
+            "[package]\nname = \"veredas-oficina\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-portal = { path = \"../../forks/veredas-portal\", features = [\"peer\"] }\n",
+        ),
+    ]);
+    let untold: Vec<&str> = e
+        .lines()
+        .map(|l| {
+            let name = l.strip_prefix("whether ").and_then(|r| r.split_once("'s executables join portal's shared instance cannot be told: cargo cannot tree ")).map(|(n, _)| n);
+            assert!(l.contains("package collision in the lockfile"), "{l}");
+            name.unwrap_or_else(|| panic!("{l}"))
+        })
+        .collect();
+    assert!(untold.contains(&"veredas-oficina"), "{e}");
     // A joiner where the release holds no portal: the commit holds none, or leaves it out
     // (docs/questions.md Q451; no listed component's version naming it).
     let fork_oficina = (
@@ -2397,12 +2513,19 @@ fn portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_re
     ]);
     assert_eq!(e, format!("{}: the release holds no veredas-portal (the commit leaves it out)", joiner("veredas-oficina")));
 
-    // The release's portal defining no `peer`: which executables join cannot be told.
-    let (e, c) = refusal(&[
-        ("crates/veredas-portal/Cargo.toml", "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[features]\ndefault = [\"serve\"]\nserve = []\n\n[[bin]]\nname = \"veredas-portal\"\npath = \"src/main.rs\"\nrequired-features = [\"serve\"]\n"),
-        ("crates/veredas-oficina/Cargo.toml", "[package]\nname = \"veredas-oficina\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false }\n"),
-    ]);
-    assert_eq!(e, format!("veredas-portal 2.0.0 at {c} defines no `peer` feature, which compiles its shared instance's client (`shared::open`): which executables join the instance cannot be told"));
+    // The release's portal defining no `peer`, its features without it or none stated at all:
+    // which executables join cannot be told.
+    for portal in [
+        "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[features]\ndefault = [\"serve\"]\nserve = []\n\n[[bin]]\nname = \"veredas-portal\"\npath = \"src/main.rs\"\nrequired-features = [\"serve\"]\n",
+        "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[[bin]]\nname = \"veredas-portal\"\npath = \"src/main.rs\"\n",
+    ] {
+        let (e, c) = refusal(&[
+            ("crates/veredas-portal/Cargo.toml", portal),
+            ("crates/veredas-oficina/Cargo.toml", "[package]\nname = \"veredas-oficina\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false }\n"),
+            ("crates/veredas-janela/Cargo.toml", "[package]\nname = \"veredas-janela\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-portal = { path = \"../veredas-portal\", default-features = false }\n"),
+        ]);
+        assert_eq!(e, format!("veredas-portal 2.0.0 at {c} defines no `peer` feature, which compiles its shared instance's client (`shared::open`): which executables join the instance cannot be told"), "{portal}");
+    }
 }
 
 #[test]

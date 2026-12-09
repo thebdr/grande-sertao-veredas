@@ -158,7 +158,8 @@ starts the instance, when none runs, from the executable it is given.
   package by path in portal's folder, whose version cargo reads there (a fork kept in the tree, or
   a crate of a registry or git, refused). The commit's portal must define `peer`, or which
   executables join cannot be told and the cut is refused; so is a component whose executables cargo
-  cannot resolve. Portal is then built at the commit with every component (C-291), so what ships is
+  cannot resolve (a portal kept in the tree at the release's own version, which cargo's lock cannot
+  hold beside the release's). Portal is then built at the commit with every component (C-291), so what ships is
   of the release.
 - **What the cut checks after packing:** the bundle, extracted again and held to its sums, holds
   `bin/veredas-portal` as a file beside each joiner's executable, or it is refused by name.
