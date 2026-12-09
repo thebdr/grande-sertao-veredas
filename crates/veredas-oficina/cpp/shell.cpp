@@ -98,7 +98,9 @@ protected:
         c.selectionEnd = watched->property("selectionEnd").toInt();
         c.replacementStart = im->replacementStart();
         c.replacementLength = im->replacementLength();
-        c.committed = int(im->commitString().size());
+        // As Qt's edit inserts it: a CR LF one line break (C-253's eleventh refute round).
+        const QString commit = im->commitString();
+        c.committed = int(commit.size() - commit.count(QStringLiteral("\r\n")));
         watched->event(ev);
         c.inside = false;
         return true;
@@ -255,12 +257,12 @@ bool oficina_compose(QObject *edit, const QString &text)
     return true;
 }
 
-bool oficina_commit(QObject *edit, const QString &text)
+bool oficina_commit(QObject *edit, const QString &text, int start, int length)
 {
     if (!edit)
         return false;
     QInputMethodEvent committing;
-    committing.setCommitString(text);
+    committing.setCommitString(text, start, length);
     QCoreApplication::sendEvent(edit, &committing);
     return true;
 }

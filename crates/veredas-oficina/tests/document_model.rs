@@ -736,6 +736,14 @@ fn a_cr_left_before_a_line_s_end_is_refused_in_toml_where_it_stands() {
         let d = Document::toml_from_bytes(twice.as_bytes()).expect("opens as its text");
         let e = d.unparsed().cloned().expect("refused");
         assert_eq!((e.line, e.column, e.message.as_str()), (3, 9, "carriage return must be followed by newline, expected newline"), "{quote} twice");
+        // The lines before it ended by CR LF: the CR's place in the file counted over them (the
+        // eleventh round), alone and before a CR LF.
+        for cr in ["\r", "\r\r\n"] {
+            let crlf = format!("format = \"veredas-x\"\r\nversion = 1\r\ns = {quote}a{cr}b{quote}\r\n");
+            let d = Document::toml_from_bytes(crlf.as_bytes()).expect("opens as its text");
+            let e = d.unparsed().cloned().expect("refused");
+            assert_eq!((e.line, e.column, e.message.as_str()), (3, 9, "carriage return must be followed by newline, expected newline"), "{quote} {cr:?} after CR LF lines");
+        }
     }
     // An error before the CR is the one said.
     let earlier = Document::toml_from_bytes(b"a = = 1\r\r\nb = 2\r\n").expect("opens");

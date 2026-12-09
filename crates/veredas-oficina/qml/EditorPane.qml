@@ -63,7 +63,13 @@ Rectangle {
     // What an input method does as a person's composition is done: `text` committed at the caret.
     // For a test.
     function commit(text) {
-        return doc.commit(textView, text);
+        return doc.commit(textView, text, 0, 0);
+    }
+
+    // The same over the `length` characters from `start` (from the caret, before it when negative:
+    // a correction of the word before the caret). For a test.
+    function commitOver(text, start, length) {
+        return doc.commit(textView, text, start, length);
     }
 
     // True while the text view hands its text to the document, so the document's answer is not

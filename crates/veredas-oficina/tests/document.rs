@@ -974,3 +974,34 @@ fn an_input_method_s_change_is_the_one_its_event_makes() {
     shell.wait_for(&ed(3, "textView"), "text", "abZ\ncd\nef\n");
     assert_eq!(saved(3, "b.txt"), b"abZ\r\ncd\nef\n");
 }
+
+#[test]
+fn an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own() {
+    let text: &[u8] = b"ab\r\ncd\nef\n";
+    let files: [(&str, &[u8]); 4] = [("c.txt", text), ("w.txt", text), ("j.txt", text), ("e.txt", b"a\r\n\nc\n")];
+    let dir = project(&files);
+    let shell = start(dir.path());
+    // A commit holding a CR LF: one line break, as Qt inserts it, written as typed; the line it
+    // splits keeps its own CR LF (C-253's eleventh refute round).
+    let cases: [(&str, &str, i64, &str, i64, i64, &str, &[u8]); 4] = [
+        ("c.txt", "ab\ncd\nef\n", 1, "x\r\ny", 0, 0, "ax\nyb\ncd\nef\n", b"ax\nyb\r\ncd\nef\n"),
+        // The word before the caret replaced, on a CR LF line among LF lines: its CR LF kept.
+        ("w.txt", "ab\ncd\nef\n", 2, "XY", -2, 2, "XY\ncd\nef\n", b"XY\r\ncd\nef\n"),
+        // The character before the caret removed at a line's start: the lines joined, as a
+        // Backspace joins them.
+        ("j.txt", "ab\ncd\nef\n", 3, "", -1, 1, "abcd\nef\n", b"abcd\nef\n"),
+        // The line break before an empty line removed: that CR LF, not the empty line's LF.
+        ("e.txt", "a\n\nc\n", 2, "", -1, 1, "a\nc\n", b"a\nc\n"),
+    ];
+    for (n, (name, read, caret, commit, start, length, shown, saved)) in cases.into_iter().enumerate() {
+        pick(&shell, name);
+        shell.wait_for(&ed(n, "textView"), "text", read);
+        select_in_text(&shell, n, read, &read[..1]);
+        select_range(&shell, n, caret, caret);
+        assert_eq!(shell.invoke(&format!("oficina/editor{n}"), "commitOver", &[X::Str(commit.into()), X::Int(start), X::Int(length)]), X::Bool(true), "{name}");
+        shell.wait_for(&ed(n, "textView"), "text", shown);
+        shell.click(&ed(n, "save"));
+        shell.wait_for(&ed(n, "save"), "enabled", "false");
+        assert_eq!(fs::read(dir.path().join(name)).expect("read"), saved, "{name}");
+    }
+}

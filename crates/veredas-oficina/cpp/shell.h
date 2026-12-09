@@ -37,5 +37,6 @@ bool oficina_forget_steps(QObject *edit);
 bool oficina_compose(QObject *edit, const QString &text);
 
 // What an input method does when a person's composition is done (a dead key's letter, a word of an
-// engine's): `text` committed at the caret of the QML text edit `edit`, written as typed. For a test.
-bool oficina_commit(QObject *edit, const QString &text);
+// engine's): `text` committed at the caret of the QML text edit `edit`, written as typed, over the
+// `length` characters from `start` (from the caret, before it when negative). For a test.
+bool oficina_commit(QObject *edit, const QString &text, int start, int length);
