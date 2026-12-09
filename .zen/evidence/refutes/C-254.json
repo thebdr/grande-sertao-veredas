@@ -1,0 +1,20 @@
+{
+  "clause": "C-254",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T16:46:38.481Z",
+  "headCommit": "e0ac6e6f153a3811cb370e836ad94200769e0ac3",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/session.rs",
+      "file": "crates/veredas-oficina/tests/session.rs",
+      "symbolSha": "c0e7ebc5c7d81a0c1e5646f2942e7065a351f54af24839f36b691b343a5a77cd"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/session_model.rs",
+      "file": "crates/veredas-oficina/tests/session_model.rs",
+      "symbolSha": "bc8d2a2a3e1139d63e334d9ac2907e503961eb079650817da19ef71b33d510d7"
+    }
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 4 and 5 found gaps in the tests only, the code right, both answered by tests; what is left is in .zen/residuals.md (C-254) and the last sections of .zen/evidence/C-254.md"
+}
