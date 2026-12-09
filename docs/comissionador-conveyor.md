@@ -69,6 +69,20 @@ reactions = [
 ]
 ```
 
+Saved as `bench.toml` in the folder that will hold the project, the test and its function file,
+the bench is started first and left running (`docs/bench-schema.md`):
+
+```sh
+veredas-maquinar bench.toml
+```
+
+It writes its logs under `logs/` beside its own file, where the project below reads them, beside
+its own; port 4856 must be free (a part that cannot start ends the bench). The run does not tell
+the plant missing: with no bench, it waits 30 s for the controller and then lists its writes for
+confirmation all the same, so start the bench first. On the tester machine the conveyor already
+runs on that port, with a project of its own beside it: there the tester uses that project and
+leaves this stand-in aside.
+
 ## The portal project
 
 What the tester's portal reads: the controller's tags into a table `transporte` (`cmd` the one it
@@ -194,11 +208,13 @@ The run arms the switch for itself, prints every step as it ends, and passes at 
 parcels counted; it disarms the switch at its end and keeps the run under `runs/cnv-001/0001/`,
 its acceptance report with the evidence of `transporte` and `outs` over the run's window.
 
-The executable starts a fresh portal session for every run, so its store holds a controller's tags
-from that session's start alone: the live run's own window, replayed afterwards with the
-executable, is refused, a tag of `transporte` named as held from the new session's start
-(`docs/questions.md` Q313; a replay of a live run's window over its OPC UA data needs the session
-that ran it, which Oficina and portal's shared instance will hold).
+The executable starts a fresh portal session for every run, and this project reads no history at
+its start (it has no `[session] start`), so the new session's store holds the controller's tags and
+the logs' lines from that session's start alone: the live run's own window, replayed afterwards
+with the executable, is refused, a tag of `transporte` and the table `outs` each named as held from
+the new session's start (`docs/questions.md` Q313). A replay of a live run's window needs the
+session that ran it, which Oficina and portal's shared instance will hold; for the logs alone, a
+project whose start reads them back (`[session] start = { last_hours = 1 }`) holds their lines.
 
 ## What comes next
 

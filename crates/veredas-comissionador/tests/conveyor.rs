@@ -31,7 +31,23 @@ fn the_tester_s_conveyor_runs_as_its_page_says() {
     let bench_text = toml[0].replace("port = 4856", &format!("port = {port}"));
     let project = toml[1].replace("127.0.0.1:4856", &format!("127.0.0.1:{port}"));
     assert!(bench_text != toml[0] && project != toml[1], "the page names port 4856 in both");
-    let bench = veredas_maquinar::bench::Bench::start(veredas_maquinar::bench::load(&bench_text, dir.path()).unwrap()).unwrap();
+    // Refute round 1: the page's numbers about the plant are its bench block's, and the bench is a
+    // file of its own beside the project, writing its logs under `logs/` beside it.
+    let prose = doc("comissionador-conveyor.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in ["the trunk runs within 300 ms and a parcel breaks the scanner's barrier at 800 ms for 200 ms", "a line every 200 ms each", "Saved as `bench.toml`"] {
+        assert!(prose.contains(said), "the page no longer says: {said}");
+    }
+    for (tag, then) in [
+        ("t1_running", "[ { after_ms = 100, set = \"true\" } ]"),
+        ("t2_running", "[ { after_ms = 200, set = \"true\" } ]"),
+        ("t3_running", "[ { after_ms = 300, set = \"true\" } ]"),
+        ("pe_scan", "[ { after_ms = 800, set = \"true\" }, { after_ms = 1000, set = \"false\" } ]"),
+    ] {
+        assert!(toml[0].contains(&format!("{{ on_write = \"cmd\", equals = \"1\", tag = \"{tag}\", then = {then} }}")), "{tag}: the bench block no longer does what the page says");
+    }
+    assert_eq!(toml[0].matches("interval_ms = 200\n").count(), 2, "both logs a line every 200 ms");
+    std::fs::write(dir.path().join("bench.toml"), &bench_text).unwrap();
+    let bench = veredas_maquinar::bench::Bench::start(veredas_maquinar::bench::load_file(&dir.path().join("bench.toml")).unwrap()).unwrap();
     // The page's node ids are the bench's own.
     let transporte = bench.server("transporte").unwrap();
     for id in ["cmd", "state", "t1_running", "t2_running", "t3_running", "pe_scan"] {
@@ -55,19 +71,34 @@ fn the_tester_s_conveyor_runs_as_its_page_says() {
         ]
     );
     assert_eq!(transporte.get("cmd").map(|v| format!("{v:?}")), Some("Int32(0)".to_string()), "nothing written");
-    // Confirmed by it: passed at `summary`, 20 parcels counted, the switch off again, kept.
+    // Confirmed by it: every step printed as it ends and passed, the conveyor running and a parcel at
+    // the scanner's barrier each met, passed at `summary`, 20 parcels counted, the switch off again,
+    // kept.
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "conveyor.test", "--project", "project.toml", "--arm", &fp]));
-    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
-    assert_eq!(stdout[stdout.len() - 2], "passed at summary: `summary` passed the run", "{stdout:?}");
-    assert_eq!(stdout[stdout.len() - 1], format!("kept: {}", Path::new("runs/cnv-001/0001").display()));
+    assert_eq!((code, stdout.len()), (0, 10), "{stdout:?} {stderr:?}");
+    for (line, step) in stdout.iter().zip(["start", "running", "scanned", "out", "enough", "off", "stopped", "summary"]) {
+        assert!(line.starts_with(&format!("{step} #1 pass: ")), "{stdout:?}");
+    }
+    assert!(stdout[1].starts_with("running #1 pass: transporte.state == 1 and transporte.t1_running == 1 and transporte.t2_running == 1 and transporte.t3_running == 1 held after "), "{stdout:?}");
+    assert!(stdout[2].starts_with("scanned #1 pass: transporte.pe_scan == 1 held after "), "{stdout:?}");
+    assert!(stdout[6].starts_with("stopped #1 pass: transporte.state == 0 held after "), "{stdout:?}");
+    assert_eq!(stdout[8], "passed at summary: `summary` passed the run", "{stdout:?}");
+    assert_eq!(stdout[9], format!("kept: {}", Path::new("runs/cnv-001/0001").display()));
     let report = record::read(&dir.path().join("runs/cnv-001/0001")).unwrap();
     assert_eq!((report.run.verdict.as_str(), report.reported[0].text.as_str()), ("passed", "counted = 20"));
     assert!(report.evidence.iter().any(|e| e.table == "transporte") && report.evidence.iter().any(|e| e.table == "outs"), "{:?}", report.evidence);
+    // The parcel at the barrier is in the evidence the run kept.
+    let csv = std::fs::read_to_string(dir.path().join("runs/cnv-001/0001/evidence/transporte.csv")).unwrap();
+    let mut rows = csv.lines().map(|l| l.split(',').map(str::to_string).collect::<Vec<_>>());
+    let head = rows.next().unwrap();
+    let at = head.iter().position(|c| c == "pe_scan").unwrap();
+    assert!(rows.any(|r| r.get(at).map(String::as_str) == Some("1")), "no row of `transporte` with `pe_scan` 1: {csv}");
     assert_eq!(transporte.get("cmd").map(|v| format!("{v:?}")), Some("Int32(0)".to_string()), "the conveyor stopped");
-    // Its window replayed with the executable: refused, the controller's tags held from the new
-    // session's start, as the page says.
+    // Its window replayed with the executable: refused, the controller's tags and the outfeed's table
+    // held from the new session's start, as the page says.
     let (from, to) = (report.run.from.clone(), report.run.to.clone());
     let (code, _, stderr) = out(&exe(dir.path(), &["replay", "conveyor.test", "--project", "project.toml", "--from", &from, "--to", &to, "--runs", "replays"]));
     assert_eq!(code, 4, "{stderr:?}");
     assert!(stderr[0].starts_with(&format!("the run is refused: the window opens at {from}, before the session's store holds `transporte.")), "{stderr:?}");
+    assert!(stderr[0].contains(&format!("; the window opens at {from}, before the session's store holds `outs`, from ")), "{stderr:?}");
 }
