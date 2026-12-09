@@ -3605,8 +3605,12 @@ fn round_forty_five_what_lies_above_the_cache_steers_no_reading() {
     // from, or of a crate the lock names: refused by its file, before cargo reads the commit.
     for (config, finding) in [
         ("[source.crates-io]\nreplace-with = \"elsewhere\"\n\n[source.elsewhere]\ndirectory = \"/nonexistent\"\n", "`[source]` puts other sources in place of where crates come from"),
-        // crates.io given a place of its own, with no `replace-with`: cargo reads crates from there.
+        // crates.io given a place of its own, with no `replace-with`, by each key that states one:
+        // cargo reads crates from there.
         ("[source.crates-io]\ndirectory = \"/nonexistent\"\n", "`[source]` puts other sources in place of where crates come from"),
+        ("[source.crates-io]\nregistry = \"sparse+https://example.invalid/index/\"\n", "`[source]` puts other sources in place of where crates come from"),
+        ("[source.crates-io]\nlocal-registry = \"/nonexistent\"\n", "`[source]` puts other sources in place of where crates come from"),
+        ("[source.crates-io]\ngit = \"https://example.invalid/crates.git\"\n", "`[source]` puts other sources in place of where crates come from"),
         ("[patch.crates-io]\nitoa = { path = \"/nonexistent\" }\n", "`[patch]` puts other sources in place of crates the lock names"),
     ] {
         let above = tempfile::tempdir().unwrap();
