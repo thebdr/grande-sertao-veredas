@@ -1,8 +1,8 @@
 {
   "clause": "C-253",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T11:57:46.564Z",
-  "headCommit": "bf193416c8325800a96547174137d41d002ca84d",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T12:10:02.155Z",
+  "headCommit": "3d82f671720e7cc97d5fae02f1de7f0eac0b6a32",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/document.rs",
@@ -14,5 +14,6 @@
       "file": "crates/veredas-oficina/tests/document_model.rs",
       "symbolSha": "a765897f1d45ebff05d9c707e2db87b03b35839efdb5c286996ad41ba1b87fc8"
     }
-  ]
+  ],
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): round 13 found a gap in the tests only, the code right, and round 14 held"
 }

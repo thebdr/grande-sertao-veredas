@@ -1027,7 +1027,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** A file of the project picked in the tree opens in an editor docked beside it, once: a TOML file (by its name's extension) as a form of its values and as its text, two views of one document, any other text file as its text alone, and a file that is not text refused with the reason. An edit in either view is written where it was made and shows in the other, a text that does not parse is held as written and marked where TOML and core's reader refuse the file's own text, and nothing reaches the disk but Save, which writes the file whole with its mark and each line's own ending as read, never over a file changed on disk until the person overwrites it, and nothing unsaved is lost by closing. Its limits and fine print (the form, comments and quoting, line endings through edits, undo and input methods, the save's steps) and the cases its tests hold are its evidence file's section "The clause in full", the statement a critic judges.
 - **Verification:** automated → crates/veredas-oficina/tests/document.rs, crates/veredas-oficina/tests/document_model.rs
 - **Evidence:** .zen/evidence/C-253.md
-- **Status:** implemented
+- **Status:** verified
 
 ## C-255: Log trailing: the project's logs' lines as they arrive, matched and unmatched, followed or paused, filtered and copied, from its portal instance
 - **Date:** 2026-12-09

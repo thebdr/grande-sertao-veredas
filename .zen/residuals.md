@@ -234,3 +234,11 @@ accounts are the last sections of `.zen/evidence/C-255.md`; the critics' mutants
   answer it.
 - **The window telling the view of changes one by one with no copy of its rows for each** (round
   13): measured (two logs of ten thousand lines written at once, at capacity), not tested.
+
+## C-253, form and text: verified 2026-12-09 after fourteen rounds
+
+Round 13 found a gap in the tests only, the code right (answered by tests, bf193416), and round 14
+held, finding nothing (its account is the last section of `.zen/evidence/C-253.md`). Nothing is
+left unanswered. The limits its statement names stay the clause's, not residuals: an input method's
+event that both removes a selection and replaces a range apart from it taken as one change (a line
+end between them written anew), and an inline array's elements shown with no comment.
