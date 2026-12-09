@@ -644,6 +644,18 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             drop(plant);
             return talk.refused("edited_hold", edited_hold());
         }
+        // Without `--join-edited`, an instance running other files than the run read (they changed
+        // between the run's reading and portal's own, so portal found them alike) is left at once,
+        // as portal refuses an edited one: joined only by the tester's choice.
+        if plant.edited() && !join_edited {
+            let theirs = plant.joined().digest.clone();
+            drop(plant);
+            let ours = read_digest.map_or("its files no longer read".to_string(), |d| format!("the run read digest {d}"));
+            return talk.refused(
+                "edited",
+                format!("{}: the run did not join its project's portal instance: the project's files changed while the run joined (the instance runs digest {theirs}, {ours}): run again, or join what runs (`--join-edited`)", project.display()),
+            );
+        }
         return with_instance(project, c, runs, mode, plant, talk);
     }
     // A store or a record on the drive is named by its session's start, to the second, and portal

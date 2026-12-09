@@ -382,6 +382,11 @@ fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_bo
     std::fs::write(dir.path().join("held.test"), test_of(WRITES)).unwrap();
     let (_, _, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     let fp = stderr[0].split('`').nth(1).unwrap().to_string();
+    // Round 5: without the flag the hold is not known before joining (the file arms the switch):
+    // portal's own refusal of an edited instance, `edited`, comes first.
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
+    assert_eq!((code, stdout.len(), stderr.len()), (4, 0, 1), "{stderr:?}");
+    assert!(stderr[0].starts_with("project.toml: the run did not join its project's portal instance: ") && stderr[0].contains("was edited since its instance started"), "{stderr:?}");
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]).output().unwrap());
     assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]));
     assert!(!dir.path().join("runs/t").exists(), "nothing kept");

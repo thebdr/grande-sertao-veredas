@@ -140,8 +140,8 @@ program"):
 |---|---|
 | `project` | the project does not load; its store keeps only a window; a replay over a project arming itself (Q323) |
 | `instance` | portal's executable not beside this one; an instance of another release, one that cannot start, none answering; its session not answering |
-| `edited` | the instance runs the project as it was before an edit: joined with `--join-edited` by a run that holds no switch |
-| `edited_hold` | the run would hold portal's write switch (a confirmed test that writes, the switch not armed by both the project file and the project the instance runs) over an instance running the project as it was before an edit, `--join-edited` or not: the replies the held switch lets through are the instance's, not the ones confirmed; refused before any hold, to restart the instance on the saved files or run without a hold |
+| `edited` | the instance runs the project as it was before an edit, or other files than the run read (they changed while it joined), and `--join-edited` was not given: joined with it by a run that holds no switch (a confirmed run of a test that writes, over a project file arming the switch, is then refused `edited_hold` when the instance's project does not arm it) |
+| `edited_hold` | the run would hold portal's write switch (a confirmed test that writes, the switch not armed by both the project file and the project the instance runs) over an instance running other files than the run read: the replies the held switch lets through are the instance's, not the ones confirmed; refused before any hold, with `--join-edited` or without where the project file leaves the switch off, with it where the file arms the switch (without it `edited` comes first); restart the instance on the saved files, or run without a hold |
 | `session` | the session of the run's own did not start (its store refused) |
 | `history` | a log's history not in the store at the bound |
 | `store` | the store could not be read (the catalog, a replay's tables) |
