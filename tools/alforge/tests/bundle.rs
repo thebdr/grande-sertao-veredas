@@ -811,21 +811,26 @@ fn with_gate(r: &Repo, lock: Option<&Path>) {
 }
 
 /// What the stand-ins log of a run of the gate on `selection` after its build: its tests in no
-/// group with no lock, then its grouped tests behind the suite's lock, each with every test run and
-/// a selection without tests passing.
-fn gate_passes(selection: &str, env: &str) -> [String; 3] {
-    [
-        format!("{selection} --no-fail-fast --no-tests=pass -E group(@global){env}"),
-        format!("flock /tmp/veredas-suite.lock {selection} --no-fail-fast --no-tests=pass -E not group(@global)"),
-        format!("{selection} --no-fail-fast --no-tests=pass -E not group(@global){env}"),
-    ]
+/// group with no lock, each with every test run and a selection without tests passing; then the
+/// runner asked which of the selection's tests are grouped (C-300), and, where the listing fails or
+/// names one (`locked`), those behind the suite's lock. The stand-in cargo answers the listing as
+/// it runs a suite: a script that exits 0 printing nothing lists no grouped test.
+fn gate_passes(selection: &str, env: &str, locked: bool) -> Vec<String> {
+    let list = selection.replacen("cargo nextest run", "cargo nextest list", 1);
+    let mut log = vec![format!("{selection} --no-fail-fast --no-tests=pass -E group(@global){env}"), format!("{list} --message-format oneline -E not group(@global){env}")];
+    if locked {
+        log.push(format!("flock /tmp/veredas-suite.lock {selection} --no-fail-fast --no-tests=pass -E not group(@global)"));
+        log.push(format!("{selection} --no-fail-fast --no-tests=pass -E not group(@global){env}"));
+    }
+    log
 }
 
 /// What the stand-ins log of a real cut's run of `selection`: built behind the engine's lock, then
-/// through the gate, whose own build of the same selection compiles nothing, and its two passes.
-fn gated(selection: &str, env: &str) -> Vec<String> {
+/// through the gate, whose own build of the same selection compiles nothing, and its passes
+/// ([`gate_passes`]).
+fn gated(selection: &str, env: &str, locked: bool) -> Vec<String> {
     let mut log = vec![format!("flock /tmp/veredas-engine.lock {selection} --no-run"), format!("{selection} --no-run{env}"), format!("{selection} --no-run{env}")];
-    log.extend(gate_passes(selection, env));
+    log.extend(gate_passes(selection, env, locked));
     log
 }
 
@@ -880,11 +885,12 @@ fn a_real_cuts_suite_is_the_whole_default_profile_through_the_commits_gate_and_t
 
     // The suite the manifest names is the one run: built first behind the engine's lock, then
     // through the commit's gate (its build compiling nothing, its tests in no group with no lock,
-    // its grouped ones behind the suite's lock), the default profile each time, none of the shell's
-    // steering, its temporary files in the cache.
+    // the runner asked for its grouped ones, which run behind the suite's lock where it names any
+    // or cannot say), the default profile each time, none of the shell's steering, its temporary
+    // files in the cache.
     let env = format!(" | TMPDIR={} NEXTEST_PROFILE=unset CARGO_TARGET_DIR=unset", cache.path().join("tmp").display());
     let whole = "cargo nextest run --workspace --profile default";
-    let suite = gated(whole, &env);
+    let suite = gated(whole, &env, false);
     let start = |at: &str| format!("alforge: the whole suite at {at}, through its tools/gate.sh\n");
 
     // A suite that does not build: refused, the gate never run, nothing built, no manifest.
@@ -894,11 +900,12 @@ fn a_real_cuts_suite_is_the_whole_default_profile_through_the_commits_gate_and_t
     assert_eq!(log, suite[..2]);
     assert!(!work.exists() && !manifest.exists());
 
-    // A red suite: both of the gate's passes run, and the cut is refused.
+    // A red suite: the runner's listing failing too, both of the gate's passes run, and the cut is
+    // refused.
     let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 1", &[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(stderr(&out), format!("{}the suite is not green at {commit} (exit status: 1): no release is cut from it\n", start(&commit)));
-    assert_eq!(log, suite);
+    assert_eq!(log, gated(whole, &env, true));
     assert!(!work.exists() && !manifest.exists());
 
     // A green suite while a file was added: the tree it tested is not the commit's.
@@ -924,7 +931,8 @@ fn a_real_cuts_suite_is_the_whole_default_profile_through_the_commits_gate_and_t
     // Each component's own tests, built alone after the suite (docs/questions.md Q444): built
     // first behind the engine's lock, then through the gate, in the suite's environment; a red one
     // refuses.
-    let alone = [suite.clone(), gated("cargo nextest run -p veredas-core@2.0.0 --profile default", &env)].concat();
+    let alone_selection = "cargo nextest run -p veredas-core@2.0.0 --profile default";
+    let alone = [suite.clone(), gated(alone_selection, &env, true)].concat();
     let (out, log) = cut_with_suite(&r, cache.path(), 0, "case \" $* \" in *' -p '*) exit 1;; esac; exit 0", &[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
@@ -937,7 +945,7 @@ fn a_real_cuts_suite_is_the_whole_default_profile_through_the_commits_gate_and_t
     // A green suite, the tree untouched: the cut goes on to the builder (whose first download, from
     // an address nothing answers, fails here), still without a manifest.
     let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &[]);
-    assert_eq!(log, alone);
+    assert_eq!(log, [suite.clone(), gated(alone_selection, &env, false)].concat());
     assert_eq!(out.status.code(), Some(2));
     let text = stderr(&out);
     assert!(text.starts_with(&start(&moved)), "{text}");
@@ -998,7 +1006,7 @@ fn a_real_cut_refuses_a_cargo_configuration_that_changes_its_suites_build() {
             "alforge: the whole suite at {commit}, through its tools/gate.sh\nalforge: veredas-core's own tests, built alone\nwhile the suite and the components' tests ran, {why}{found}\n"
         )
     );
-    assert_eq!(log, [gated("cargo nextest run --workspace --profile default", &env), gated("cargo nextest run -p veredas-core@2.0.0 --profile default", &env)].concat());
+    assert_eq!(log, [gated("cargo nextest run --workspace --profile default", &env, false), gated("cargo nextest run -p veredas-core@2.0.0 --profile default", &env, false)].concat());
     assert!(!work.exists());
 }
 
@@ -2273,6 +2281,9 @@ fn a_components_tests_are_run_built_alone_and_a_feature_only_another_member_turn
     r.write("crates/veredas-maquinar/src/lib.rs", "\n");
     r.write("crates/veredas-portal/Cargo.toml", "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nveredas-core = { path = \"../veredas-core\" }\n");
     r.write("crates/veredas-portal/src/main.rs", "fn main() {}\n#[test]\nfn loud() { assert!(veredas_core::loud()); }\n");
+    // Portal's test in a test group of the runner's file, as a test that needs the machine to itself
+    // is (C-300): the gate runs it behind its lock, and the others' tests, in no group, never ask.
+    r.write(".config/nextest.toml", "[test-groups]\ntimed = { max-threads = 1 }\n\n[[profile.default.overrides]]\nfilter = 'package(veredas-portal) & test(loud)'\ntest-group = 'timed'\n");
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("lock");
     let engine = tmp.path().join("engine.lock");
@@ -2288,11 +2299,14 @@ fn a_components_tests_are_run_built_alone_and_a_feature_only_another_member_turn
         Err(CutError::Refused(e)) => assert_eq!(e, format!("veredas-portal's own tests, built alone, are not green at {commit} (exit status: 100): no release is cut from it")),
         other => panic!("not refused: {other:?}"),
     }
-    // Without portal, every other component's tests alone are green.
+    // The gate took its lock for portal's grouped test: the file it locks is there.
+    assert!(lock.is_file());
+    // Without portal, every other component's tests alone are green, and with no grouped test
+    // among them the gate never asks for its lock (the file made again is not).
+    std::fs::remove_file(&lock).unwrap();
     let rest: std::collections::BTreeMap<String, alforge::manifest::Held> = held.into_iter().filter(|(n, _)| n != "veredas-portal").collect();
     cut::tests_alone(r.dir.path(), tmp.path(), &commit, &rest, &engine.display().to_string()).unwrap();
-    // The gate took its lock: the file it locks is there.
-    assert!(lock.is_file());
+    assert!(!lock.exists());
 }
 
 /// A repository a cut reads up to its build, for portal beside the executables that join its
