@@ -1,8 +1,8 @@
 {
   "clause": "C-205",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T10:40:15.689Z",
-  "headCommit": "8976a3a6ee4562a3e44116baff0d56409145b628",
+  "ranAt": "2026-12-09T10:49:21.406Z",
+  "headCommit": "2c46d87112873590bb1dfe7e15d701f98a6f5ea6",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/executable.rs",
