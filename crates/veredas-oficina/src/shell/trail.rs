@@ -574,8 +574,9 @@ async fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, 
             });
         }
     };
-    let joined = match link::join(&project, false).await {
-        Ok(j) => j,
+    let joined = match link::join(&project, false, || true).await {
+        Ok(Some(j)) => j,
+        Ok(None) => return say("cannot join the portal instance".to_string(), false),
         Err(e) => return say(format!("cannot join the portal instance: {e}"), false),
     };
     // The instance joined before (stalled, and its end said too soon) is the same run, each log

@@ -16,7 +16,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+
 use common::Shell;
+use veredas_oficina::session::{moment, size};
+use veredas_portal::peer::PeerClient;
 use veredas_portal::shared::{self, OpenOptions};
 
 /// Two logs, one stamped, and a rule.
@@ -58,6 +62,17 @@ fn append(log: &Path, lines: &[&str]) {
     f.flush().expect("flushed");
 }
 
+/// The same project, its sources taken for idle after a second of silence: a state with portal's
+/// detail.
+fn idle_project() -> String {
+    PROJECT.replace("name = \"the session\"\n", "name = \"the session\"\n\n[session]\nidle_after_ms = 1000\n")
+}
+
+/// Now on the unix clock, in milliseconds.
+fn now_ms() -> i64 {
+    i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("after 1970").as_millis()).expect("a time")
+}
+
 /// A project folder with its two logs, empty, and a home of the test's own (the instance's
 /// rendezvous lives there, apart from the machine's).
 struct Plant {
@@ -77,6 +92,13 @@ impl Other {
         self.joined.as_ref().expect("joined").instance.pid
     }
 
+    /// Hold the instance's write switch armed, as a member may.
+    fn arm(&self) {
+        let j = self.joined.as_ref().expect("joined");
+        let arming = self.rt.block_on(j.client.arm(j.membership.id(), true)).expect("armed");
+        assert!(arming.armed);
+    }
+
     /// Leave: the membership's connection closed.
     fn leave(&mut self) {
         let joined = self.joined.take();
@@ -86,8 +108,12 @@ impl Other {
 
 impl Plant {
     fn new() -> Plant {
+        Plant::with(PROJECT)
+    }
+
+    fn with(project: &str) -> Plant {
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
-        std::fs::write(dir.path().join("project.toml"), PROJECT).expect("the project");
+        std::fs::write(dir.path().join("project.toml"), project).expect("the project");
         for log in ["plant.log", "line.log"] {
             std::fs::write(dir.path().join(log), "").expect("a log");
         }
@@ -102,10 +128,16 @@ impl Plant {
         self.dir.path().join(name)
     }
 
-    fn start(&self) -> Shell {
+    /// The window on the project, as it opens.
+    fn open(&self) -> Shell {
         let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).expect("a cache folder");
         let (home, cache) = (self.home.path().display().to_string(), cache.display().to_string());
-        let shell = Shell::start(&[self.dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home), ("XDG_CACHE_HOME", &cache)]);
+        Shell::start(&[self.dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home), ("XDG_CACHE_HOME", &cache)])
+    }
+
+    /// The window on the project, its session tab brought in front.
+    fn start(&self) -> Shell {
+        let shell = self.open();
         shell.invoke("oficina/area", "showSession", &[]);
         shell
     }
@@ -134,12 +166,29 @@ impl Plant {
         self.rendezvous("pid").and_then(|v| v.parse().ok())
     }
 
+    /// The instance's client, with the token its rendezvous holds.
+    fn client(&self) -> PeerClient {
+        PeerClient::new(self.rendezvous("address").expect("its address")).with_token(self.rendezvous("token").expect("its token"))
+    }
+
+    fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime").block_on(f)
+    }
+
     /// The members the instance lists, by name, asked of the instance itself with its token.
     fn members(&self) -> Vec<String> {
-        let (address, token) = (self.rendezvous("address").expect("its address"), self.rendezvous("token").expect("its token"));
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
-        let instance = rt.block_on(veredas_portal::peer::PeerClient::new(address).with_token(token).instance()).expect("the instance answers");
+        let instance = Plant::block(self.client().instance()).expect("the instance answers");
         instance.members.into_iter().map(|m| m.name).collect()
+    }
+
+    /// The session's snapshot as the instance serves it.
+    fn served(&self) -> serde_json::Value {
+        Plant::block(self.client().snapshot()).expect("the session answers").as_served
+    }
+
+    /// How many lines the instance keeps of `log`.
+    fn kept(&self, log: &str) -> usize {
+        Plant::block(self.client().log_lines(log, None, None)).map_or(0, |l| l.lines.len())
     }
 }
 
@@ -212,76 +261,221 @@ fn is_moment(s: &str) -> bool {
     s.len() == 20 && b[4] == b'-' && b[10] == b'T' && b[19] == b'Z' && s[..4].bytes().all(|c| c.is_ascii_digit())
 }
 
+
+/// The first cell of a source's row: its display name, with its id where they differ.
+fn row_name(source: &Value) -> String {
+    let (id, name) = (source["id"].as_str().expect("an id"), source["display_name"].as_str().expect("a name"));
+    if id == name { id.to_string() } else { format!("{name} ({id})") }
+}
+
+/// What the page draws checked against the session as the instance serves it, read before and
+/// after a refresh made after the first read: every count and age lies between the two reads (a
+/// count only grows, an age only grows once its source is silent), every word, state, stamp and
+/// history is one of the two reads'. Tried again a few times, as a state or the store's size may
+/// move between two reads; the page as checked.
+fn check_page(shell: &Shell, t: &Plant) -> Page {
+    const COUNTS: [(&str, &str); 12] = [
+        ("Lines read", "/counters/lines"),
+        ("Polls", "/counters/polls"),
+        ("Messages", "/counters/messages"),
+        ("Rows stored", "/counters/rows"),
+        ("Failures", "/counters/failures"),
+        ("Store errors", "/counters/store_errors"),
+        ("Live frames", "/counters/frames"),
+        ("Pump passes", "/counters/passes"),
+        ("Rows let go by the window", "/counters/evicted"),
+        ("Fault copies", "/counters/fault_copies"),
+        ("Samples stored", "/samples"),
+        ("Type conflicts", "/type_conflicts"),
+    ];
+    let mut last = String::new();
+    for _ in 0..10 {
+        let before = t.served();
+        let r: i64 = shell.property("oficina/sessionPane", "refreshed").parse().expect("a count");
+        shell.wait_until("oficina/sessionPane", "refreshed", Duration::from_secs(10), |s| s.parse::<i64>().is_ok_and(|n| n >= r + 2), "a refresh after the read");
+        let p = page(shell);
+        let after = t.served();
+        let mut wrong = Vec::new();
+        let num = |v: &Value, at: &str| v.pointer(at).and_then(Value::as_u64).unwrap_or_else(|| panic!("{at} served: {v}"));
+        let between = |shown: &str, lo: u64, hi: u64| shown.parse::<u64>().is_ok_and(|n| lo <= n && n <= hi);
+        for (label, at) in COUNTS {
+            let (lo, hi, shown) = (num(&before, at), num(&after, at), p.counter(label));
+            if !between(shown, lo, hi) {
+                wrong.push(format!("{label}: {shown} not in {lo}..={hi}"));
+            }
+        }
+        for (label, at) in [("Last fault copy", "/counters/last_fault_copy"), ("Last error", "/counters/last_error")] {
+            let words: Vec<String> = [&before, &after].iter().map(|v| v.pointer(at).and_then(Value::as_str).unwrap_or("none").to_string()).collect();
+            if !words.iter().any(|w| w == p.counter(label)) {
+                wrong.push(format!("{label}: {} not {words:?}", p.counter(label)));
+            }
+        }
+        let sizes: Vec<String> = [&before, &after].iter().map(|v| size(num(v, "/store_bytes"))).collect();
+        if !sizes.iter().any(|s| s == p.counter("Store size")) {
+            wrong.push(format!("Store size: {} not {sizes:?}", p.counter("Store size")));
+        }
+        assert!(after["recording"].is_null(), "the project records nothing");
+        if p.counter("Recording") != "none" {
+            wrong.push(format!("Recording: {}", p.counter("Recording")));
+        }
+        let sources = after["sources"].as_array().expect("the sources");
+        if p.sources.len() != sources.len() {
+            wrong.push(format!("{} rows for {} sources", p.sources.len(), sources.len()));
+        }
+        for src in sources {
+            let id = src["id"].as_str().expect("an id");
+            let Some(row) = p.sources.iter().find(|r| r[0] == row_name(src)) else {
+                wrong.push(format!("no row {}", row_name(src)));
+                continue;
+            };
+            let health = |v: &Value, k: &str| v["health"][id][k].clone();
+            if row[1] != src["kind"].as_str().expect("a kind") {
+                wrong.push(format!("{id}: kind {}", row[1]));
+            }
+            let states: Vec<String> = [&before, &after]
+                .iter()
+                .map(|v| match health(v, "detail").as_str() {
+                    Some(d) => format!("{}: {d}", health(v, "state").as_str().expect("a state")),
+                    None => health(v, "state").as_str().expect("a state").to_string(),
+                })
+                .collect();
+            if !states.contains(&row[2]) {
+                wrong.push(format!("{id}: state {} not {states:?}", row[2]));
+            }
+            let (lo, hi) = (health(&before, "count").as_u64().expect("a count"), health(&after, "count").as_u64().expect("a count"));
+            if !between(&row[3], lo, hi) {
+                wrong.push(format!("{id}: count {} not in {lo}..={hi}", row[3]));
+            }
+            let last = health(&after, "last_arrival_ms").as_i64().expect("an arrival");
+            let age_ok = if last == 0 {
+                row[4] == "never"
+            } else {
+                let at = |v: &Value| (v["arrival_now_ms"].as_i64().expect("portal's now") - last).max(0) as u64 / 1000;
+                row[4].strip_suffix(" s ago").is_some_and(|n| between(n, at(&before), at(&after)))
+            };
+            if !age_ok || health(&before, "last_arrival_ms") != health(&after, "last_arrival_ms") {
+                wrong.push(format!("{id}: arrival {}", row[4]));
+            }
+            let stamps: Vec<String> = [&before, &after].iter().map(|v| health(v, "last_ts").as_i64().map(veredas_oficina::session::plant_time).unwrap_or_default()).collect();
+            if !stamps.contains(&row[5]) {
+                wrong.push(format!("{id}: stamp {} not {stamps:?}", row[5]));
+            }
+            let histories: Vec<&str> = [&before, &after].iter().map(|v| if health(v, "history_read").as_bool().expect("a flag") { "read" } else { "reading" }).collect();
+            if !histories.contains(&row[6].as_str()) {
+                wrong.push(format!("{id}: history {} not {histories:?}", row[6]));
+            }
+        }
+        if wrong.is_empty() {
+            return p;
+        }
+        last = wrong.join("; ");
+    }
+    panic!("the page is not what the instance serves: {last}");
+}
+
+impl Plant {
+    /// The members the instance lists, if one answers.
+    fn try_members(&self) -> Option<Vec<String>> {
+        let client = PeerClient::new(self.rendezvous("address")?).with_token(self.rendezvous("token")?).with_timeout(Duration::from_secs(2));
+        Plant::block(client.instance()).ok().map(|i| i.members.into_iter().map(|m| m.name).collect())
+    }
+}
+
+/// The notice of an earlier version, shown, reading `text`.
+fn notice(shell: &Shell, text: &str) {
+    shell.wait_until("oficina/earlierNotice", "visible", Duration::from_secs(20), |v| v == "true", "the notice shown");
+    shell.wait_for("oficina/earlierNotice", "text", text);
+}
+
+/// The page holds nothing of a session: no session line, no source, no counter.
+fn nothing_of_a_session(shell: &Shell) {
+    shell.wait_for("oficina/sessionLine", "text", "");
+    let p = page(shell);
+    assert!(p.sources.is_empty() && p.counters.is_empty(), "{p:?}");
+}
+
+const NOTICE: &str = "It runs an earlier version of the project's files: a saved change takes effect when it restarts.";
+const NOTICE_WITH_OTHERS: &str = "It runs an earlier version of the project's files: a saved change takes effect when it restarts. No restart while other members use it.";
+
 #[test]
 fn a_session_is_started_watched_and_left_and_the_logs_pane_reads_through_the_same_membership() {
     portal();
     let t = Plant::new();
-    let shell = t.start();
-    let project = t.project().canonicalize().expect("the project's path").display().to_string();
+    let shell = t.open();
     let shown = t.project().display().to_string();
+    // The logs in front as the window opens, their pane keeping the room it had alone.
+    shell.wait_for("oficina/trailLogs", "enabled", "true");
+    assert!(shell.visible("oficina/trailPane"), "the logs in front");
+    assert!(!shell.visible("oficina/sessionPane"), "the session behind");
+    let rect: Vec<f64> = serde_json::from_str(shell.invoke("oficina/area", "paneRect", &[common::X::Str("logs".into())]).str()).expect("the logs pane's place");
+    assert!(rect[3] >= 208.0, "the logs pane's height: {rect:?}");
+    shell.invoke("oficina/area", "showSession", &[]);
     // No instance runs: the pane says so and offers to start one.
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
     assert_eq!(shell.property("oficina/sessionJoin", "text"), "Start");
     assert!(!shell.visible("oficina/sessionLeave"), "nothing to leave");
+    let clicked = moment(now_ms());
     shell.click("oficina/sessionJoin");
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
+    let joined = moment(now_ms());
     let pid = t.instance_pid().expect("the instance's rendezvous");
     // The instance as it answers: its process, its release, its start, its switch; the window its
-    // one member.
-    let instance = shell.wait_until("oficina/sessionInstance", "text", Duration::from_secs(10), |s| !s.is_empty(), "the instance");
-    let prefix = format!("process {pid}, portal {}, since ", veredas_portal::shared::PORTAL_VERSION);
-    assert!(instance.starts_with(&prefix) && instance.ends_with(", writes disarmed"), "{instance}");
-    assert!(is_moment(&instance[prefix.len()..prefix.len() + 20]), "{instance}");
+    // one member, joined between the click and the line saying so.
+    let started: i64 = t.rendezvous("started_ms").expect("its start").parse().expect("a time");
+    let line = format!("process {pid}, portal {}, since {}, writes disarmed", shared::PORTAL_VERSION, moment(started));
+    shell.wait_for("oficina/sessionInstance", "text", &line);
     let p = wait_page(&shell, Duration::from_secs(10), "the window as the one member and both sources", |p| p.members.len() == 1 && p.sources.len() == 2);
     assert_eq!(p.member_names(), ["oficina"]);
-    assert!(is_moment(&p.members[0].1) && !p.members[0].2, "{p:?}");
+    assert!(is_moment(&p.members[0].1) && clicked <= p.members[0].1 && p.members[0].1 <= joined && !p.members[0].2, "{p:?}");
     assert_eq!(t.members(), ["oficina"]);
-    shell.wait_until("oficina/sessionLine", "text", Duration::from_secs(10), |s| s.starts_with("session the session, running since "), "the session's line");
+    let session = shell.wait_until("oficina/sessionLine", "text", Duration::from_secs(10), |s| s.starts_with("session the session, running since "), "the session's line");
+    let since = &session["session the session, running since ".len()..];
+    assert!(is_moment(since) && clicked.as_str() <= since && since <= joined.as_str(), "{session}");
     // Each source before anything arrived: its name (and id where they differ), kind, waiting,
     // nothing counted, never arrived, no stamp.
     let p = page(&shell);
     assert_eq!(p.source("The plant (plant)")[1..6], ["log", "waiting", "0", "never", ""]);
     assert_eq!(p.source("line")[1..6], ["log", "waiting", "0", "never", ""]);
     // Lines written: each source live with its count and last arrival, the stamped log's last
-    // stamp on the plant's clock; the session's counters count them.
+    // stamp on the plant's clock, its history read; the session's counters count them.
     append(&t.log("plant.log"), &["2026-12-09 10:00:00 temp=21.5", "2026-12-09 10:00:07 temp=21.7"]);
     append(&t.log("line.log"), &["hello"]);
     let p = wait_page(&shell, Duration::from_secs(20), "the lines counted", |p| p.source("The plant (plant)")[3] == "2" && p.source("line")[3] == "1" && p.counter("Lines read") == "3");
-    let plant = p.source("The plant (plant)");
-    assert_eq!(plant[2], "live");
-    assert!(plant[4].ends_with(" s ago"), "{plant:?}");
-    assert_eq!(plant[5], "2026-12-09 10:00:07");
-    let line = p.source("line");
-    assert_eq!((line[2].as_str(), line[5].as_str()), ("live", ""));
-    for label in ["Polls", "Messages", "Rows stored", "Values refused", "Store errors", "Live frames", "Pump passes", "Rows let go by the window", "Fault copies", "Last fault copy", "Last error", "Samples stored", "Store size", "Type conflicts", "Recording"] {
-        p.counter(label);
-    }
-    assert_eq!(p.counter("Store errors"), "0");
-    assert_eq!(p.counter("Last error"), "none");
-    // Refreshed every second: the count of refreshes moves while the person watches.
-    let before: i64 = shell.property("oficina/sessionPane", "refreshed").parse().expect("a count");
-    shell.wait_until("oficina/sessionPane", "refreshed", Duration::from_secs(10), |s| s.parse::<i64>().is_ok_and(|n| n >= before + 2), "two refreshes more");
+    assert_eq!(p.source("The plant (plant)")[2], "live");
+    assert_eq!(p.source("The plant (plant)")[5], "2026-12-09 10:00:07");
+    assert_eq!((p.source("line")[2].as_str(), p.source("line")[5].as_str()), ("live", ""));
+    // Every cell and every counter as the instance serves it, the ages growing once the lines stop.
+    wait_page(&shell, Duration::from_secs(20), "the plant's age past two seconds", |p| {
+        p.source("The plant (plant)")[4].strip_suffix(" s ago").and_then(|n| n.parse::<u64>().ok()).is_some_and(|n| n >= 2)
+    });
+    let p = check_page(&shell, &t);
+    assert_eq!(p.source("The plant (plant)")[6], "read");
+    assert_eq!(p.source("line")[6], "read");
+    assert!(p.counter("Rows stored") != "0" && p.counter("Failures") == "0", "{p:?}");
     // The logs pane trails through the same membership: still one member.
     shell.invoke("oficina/area", "showLogs", &[]);
     shell.click("oficina/trailLogs");
     shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(40), |s| s == format!("trailing 2 logs (plant, line) of {shown} (started here)"), "trailing through the session's membership");
     assert_eq!(t.members(), ["oficina"], "one membership for both panes");
-    // Leave: the logs' reading ends with the membership, and the instance, its last member gone,
-    // stops after its grace; the pane says none runs.
+    // Leave: the logs' reading ends with the membership, nothing of the session stays shown, and
+    // the instance, its last member gone, stops after its grace; the pane says none runs.
     shell.invoke("oficina/area", "showSession", &[]);
     shell.click("oficina/sessionLeave");
     shell.wait_for("oficina/sessionNote", "text", "left the portal instance");
     shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(10), |s| s == "left the portal instance", "the trail ended with the membership");
+    nothing_of_a_session(&shell);
     wait_gone(pid, Duration::from_secs(40));
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
-    assert!(page(&shell).sources.is_empty(), "no health shown once left");
-    // Trailing again from the logs pane joins anew: the session pane shows the membership.
+    shell.wait_for("oficina/sessionInstance", "text", "");
+    assert!(page(&shell).members.is_empty());
+    // Trailing again from the logs pane joins anew: the session pane shows the membership, the
+    // note of before gone.
     shell.invoke("oficina/area", "showLogs", &[]);
     shell.click("oficina/trailLogs");
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
+    shell.wait_for("oficina/sessionNote", "text", "");
     let again = t.instance_pid().expect("a new instance");
     assert_ne!(again, pid);
-    assert!(project.ends_with("project.toml"));
     drop(shell);
     wait_gone(again, Duration::from_secs(40));
 }
@@ -292,25 +486,54 @@ fn an_instance_already_running_is_shown_and_joined_beside_its_other_member() {
     let t = Plant::new();
     let mut other = t.other("supervisao");
     let pid = other.pid();
+    other.arm();
     let shell = t.start();
     let shown = t.project().display().to_string();
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
     assert_eq!(shell.property("oficina/sessionJoin", "text"), "Join");
-    // Not joined, its members as it lists them.
+    // Not joined, the instance as it answers: the switch armed by its member's hold.
+    let started: i64 = t.rendezvous("started_ms").expect("its start").parse().expect("a time");
+    let line = format!("process {pid}, portal {}, since {}, writes armed", shared::PORTAL_VERSION, moment(started));
+    shell.wait_for("oficina/sessionInstance", "text", &line);
     let p = wait_page(&shell, Duration::from_secs(10), "the other member", |p| p.members.len() == 1);
-    assert_eq!(p.member_names(), ["supervisao"]);
-    assert!(p.sources.is_empty(), "no health before joining");
-    assert!(shell.property("oficina/sessionInstance", "text").starts_with(&format!("process {pid}, ")));
+    assert_eq!((p.members[0].0.as_str(), p.members[0].2), ("supervisao", true), "{p:?}");
+    assert!(p.sources.is_empty() && p.counters.is_empty(), "no health before joining");
     shell.click("oficina/sessionJoin");
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (joined)"));
-    wait_page(&shell, Duration::from_secs(10), "both members", |p| p.member_names() == ["supervisao", "oficina"]);
-    assert!(!shell.visible("oficina/restart"), "no restart: it runs the files as they are");
-    // Left, the instance runs on for its other member.
+    let p = wait_page(&shell, Duration::from_secs(10), "both members", |p| p.member_names() == ["supervisao", "oficina"]);
+    assert_eq!((p.members[0].2, p.members[1].2), (true, false), "{p:?}");
+    shell.wait_for("oficina/sessionInstance", "text", &line);
+    assert!(!shell.visible("oficina/restart") && !shell.visible("oficina/earlierNotice"), "it runs the files as they are");
+    // The logs pane reads through the membership: a line held.
+    shell.invoke("oficina/area", "showLogs", &[]);
+    shell.click("oficina/trailLogs");
+    shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(40), |s| s == format!("trailing 2 logs (plant, line) of {shown} (joined)"), "trailing");
+    append(&t.log("line.log"), &["one"]);
+    shell.wait_for("oficina/counts", "text", "1 lines, 0 hidden");
+    // The project's file saved while joined: the instance runs an earlier version, and with another
+    // member no restart is offered.
+    shell.invoke("oficina/area", "showSession", &[]);
+    edit(&t);
+    notice(&shell, NOTICE_WITH_OTHERS);
+    assert!(!shell.visible("oficina/restart"));
+    // Left: the logs' reading ends; the instance runs on for its other member, the files on disk
+    // now another version than it runs.
     shell.click("oficina/sessionLeave");
-    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
+    shell.wait_for("oficina/sessionNote", "text", "left the portal instance");
+    shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(10), |s| s == "left the portal instance", "the trail ended");
+    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs an earlier version of its files"));
     wait_page(&shell, Duration::from_secs(10), "the other member alone", |p| p.member_names() == ["supervisao"]);
     assert!(running(pid));
     assert_eq!(t.members(), ["supervisao"]);
+    // A line the instance reads after the window left: the logs pane holds nothing more.
+    append(&t.log("line.log"), &["two"]);
+    let until = Instant::now() + Duration::from_secs(20);
+    while t.kept("line") < 2 {
+        assert!(Instant::now() < until, "the instance never read the second line");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(shell.property("oficina/counts", "text"), "1 lines, 0 hidden", "no reading after leaving");
     // Its last member gone, it stops; the pane says none runs.
     other.leave();
     wait_gone(pid, Duration::from_secs(40));
@@ -340,27 +563,49 @@ fn an_instance_of_an_earlier_version_is_joined_by_choice_and_restarted_from_the_
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (joined)"));
     // Joined to it: the pane says it runs an earlier version, and no restart while another member
     // uses it.
-    shell.wait_until(
-        "oficina/earlierNotice",
-        "text",
-        Duration::from_secs(10),
-        |s| s == "It runs an earlier version of the project's files: a saved change takes effect when it restarts. No restart while other members use it.",
-        "the notice with others",
-    );
+    notice(&shell, NOTICE_WITH_OTHERS);
     assert!(!shell.visible("oficina/restart"));
     // The other member leaves: the window alone, a restart offered.
     other.leave();
-    shell.wait_until("oficina/earlierNotice", "text", Duration::from_secs(20), |s| s == "It runs an earlier version of the project's files: a saved change takes effect when it restarts.", "the notice alone");
+    notice(&shell, NOTICE);
     shell.wait_for("oficina/restart", "visible", "true");
     shell.click("oficina/restart");
     shell.wait_for("oficina/sessionNote", "text", "restarting with the saved files");
     // The old instance stops after its grace and one is started from the files on disk.
     wait_gone(pid, Duration::from_secs(40));
     status(&shell, Duration::from_secs(60), &format!("joined the portal instance of {shown} (started here)"));
+    shell.wait_for("oficina/sessionNote", "text", "");
     let fresh = t.instance_pid().expect("a fresh instance");
     assert_ne!(fresh, pid);
     assert!(!shell.visible("oficina/earlierNotice"), "it runs the saved files");
     assert_eq!(t.members(), ["oficina"]);
+    drop(shell);
+    wait_gone(fresh, Duration::from_secs(40));
+}
+
+#[test]
+fn a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_saved_files() {
+    portal();
+    let t = Plant::new();
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    shell.click("oficina/sessionJoin");
+    status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    assert!(!shell.visible("oficina/earlierNotice"));
+    // Saved while joined: the running instance is now an earlier version, the window alone.
+    edit(&t);
+    notice(&shell, NOTICE);
+    shell.wait_for("oficina/restart", "visible", "true");
+    shell.click("oficina/restart");
+    shell.wait_for("oficina/sessionNote", "text", "restarting with the saved files");
+    wait_gone(pid, Duration::from_secs(40));
+    status(&shell, Duration::from_secs(60), &format!("joined the portal instance of {shown} (started here)"));
+    shell.wait_for("oficina/sessionNote", "text", "");
+    let fresh = t.instance_pid().expect("a fresh instance");
+    assert_ne!(fresh, pid);
+    assert!(!shell.visible("oficina/earlierNotice"), "it runs the saved files");
     drop(shell);
     wait_gone(fresh, Duration::from_secs(40));
 }
@@ -399,6 +644,122 @@ fn an_instance_of_an_earlier_version_is_waited_out_and_one_started_from_the_file
 }
 
 #[test]
+fn a_wait_stopped_while_its_join_is_under_way_joins_nothing() {
+    portal();
+    let t = Plant::new();
+    let mut other = t.other("comissionador");
+    let pid = other.pid();
+    edit(&t);
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs an earlier version of its files"));
+    shell.click("oficina/waitUntilItEnds");
+    status(&shell, Duration::from_secs(10), &format!("waiting for the portal instance of {shown} to end"));
+    other.leave();
+    // The moment the old instance is gone, the wait starting its successor: Stop waiting.
+    let until = Instant::now() + Duration::from_secs(40);
+    while running(pid) {
+        assert!(Instant::now() < until, "the old instance still runs");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    shell.click("oficina/sessionLeave");
+    shell.wait_for("oficina/sessionNote", "text", "stopped waiting");
+    // Never joined: the note stays, the pane never says joined, and no instance lists the window.
+    for _ in 0..40 {
+        assert_eq!(shell.property("oficina/sessionNote", "text"), "stopped waiting");
+        let s = shell.property("oficina/sessionStatus", "text");
+        assert!(!s.starts_with("joined"), "{s}");
+        if let Some(members) = t.try_members() {
+            assert!(!members.iter().any(|m| m == "oficina"), "{members:?}");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // An instance the wait started and let go stops after its grace: none runs.
+    status(&shell, Duration::from_secs(60), &format!("no portal instance of {shown} runs"));
+}
+
+#[test]
+fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
+    portal();
+    let t = Plant::new();
+    let mut other = t.other("supervisao");
+    let pid = other.pid();
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
+    // Saved mid-edit: the instance still found and shown, no join offered.
+    let whole = std::fs::read_to_string(t.project()).expect("the project");
+    let broken = whole.replace("name = \"the session\"", "name = ");
+    std::fs::write(t.project(), &broken).expect("saved mid-edit");
+    let prefix = format!("a portal instance of {shown} runs, and the project's files do not load: ");
+    shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's refusal beside the instance");
+    assert!(!shell.visible("oficina/sessionJoin") && !shell.visible("oficina/joinAsItRuns"), "nothing to join with");
+    assert!(shell.property("oficina/sessionInstance", "text").starts_with(&format!("process {pid}, ")));
+    assert_eq!(page(&shell).member_names(), ["supervisao"]);
+    // Saved whole again: the files the instance runs.
+    std::fs::write(t.project(), &whole).expect("saved whole");
+    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
+    other.leave();
+    wait_gone(pid, Duration::from_secs(40));
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    // None running and the file broken: said so too.
+    std::fs::write(t.project(), &broken).expect("saved mid-edit");
+    let prefix = format!("no portal instance of {shown} runs, and the project's files do not load: ");
+    shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's refusal");
+    assert!(!shell.visible("oficina/sessionJoin"), "nothing to start");
+}
+
+#[test]
+fn an_instance_that_goes_under_a_joined_window_is_said_to_have_ended() {
+    portal();
+    let t = Plant::new();
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    shell.click("oficina/sessionJoin");
+    status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    wait_page(&shell, Duration::from_secs(10), "its health", |p| p.sources.len() == 2 && !p.counters.is_empty());
+    // Stalled past its members' silence: said ended, nothing of the session left shown, and none
+    // answering, none said to run.
+    let _ = std::process::Command::new("kill").args(["-STOP", &pid.to_string()]).status();
+    shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(40), |s| s == "the portal instance ended", "the stalled instance said ended");
+    nothing_of_a_session(&shell);
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    let _ = std::process::Command::new("kill").args(["-CONT", &pid.to_string()]).status();
+    wait_gone(pid, Duration::from_secs(40));
+    // Started again, and killed outright.
+    shell.click("oficina/sessionJoin");
+    status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
+    shell.wait_for("oficina/sessionNote", "text", "");
+    let again = t.instance_pid().expect("another instance");
+    wait_page(&shell, Duration::from_secs(10), "its health", |p| p.sources.len() == 2);
+    let _ = std::process::Command::new("kill").args(["-KILL", &again.to_string()]).status();
+    shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(40), |s| s == "the portal instance ended", "the killed instance said ended");
+    nothing_of_a_session(&shell);
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+}
+
+#[test]
+fn a_source_s_state_carries_portal_s_detail_after_a_colon() {
+    portal();
+    let t = Plant::with(&idle_project());
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    shell.click("oficina/sessionJoin");
+    status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    append(&t.log("line.log"), &["hello"]);
+    // Silent past a second: idle, with portal's detail after a colon.
+    let p = wait_page(&shell, Duration::from_secs(20), "the line idle", |p| p.sources.len() == 2 && p.source("line")[2].starts_with("idle: silent for "));
+    assert!(p.source("line")[2].ends_with(" s"), "{p:?}");
+    check_page(&shell, &t);
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
+}
+
+#[test]
 fn a_folder_with_no_project_file_says_so_and_offers_nothing_to_start() {
     portal();
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder");
@@ -410,4 +771,66 @@ fn a_folder_with_no_project_file_says_so_and_offers_nothing_to_start() {
     status(&shell, Duration::from_secs(20), &format!("no project file (a TOML file stamped veredas-project) in {}", dir.path().display()));
     assert_eq!(shell.property("oficina/sessionJoin", "enabled"), "false");
     assert!(!home.path().join(".local/state/veredas/portal").exists(), "no instance started");
+}
+
+/// A stand-in for an instance of another release: its rendezvous in the test's home, written as
+/// portal writes it, naming a listener that answers `/api/instance` as that release would.
+fn other_release(t: &Plant, release: &str) -> std::thread::JoinHandle<()> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address").to_string();
+    let canonical = t.project().canonicalize().expect("the project's path");
+    let started = now_ms();
+    let body = serde_json::json!({
+        "pid": std::process::id(),
+        "portal_version": release,
+        "project_file": canonical,
+        "digest": "0".repeat(64),
+        "started_ms": started,
+        "stopping": false,
+        "writes_armed": false,
+        "base_armed": false,
+        "members": [{"id": "m1", "name": "supervisao", "holds_arm": false, "joined_ms": started}],
+    })
+    .to_string();
+    shared::ensure_dir(&t.instances()).expect("the instances' folder");
+    let place = shared::Place::new(&t.instances(), &canonical);
+    let r = shared::Rendezvous {
+        format: shared::FORMAT.to_string(),
+        format_version: shared::VERSION,
+        pid: std::process::id(),
+        address,
+        token: "0".repeat(64),
+        project_file: canonical,
+        digest: "0".repeat(64),
+        portal_version: release.to_string(),
+        started_ms: started,
+    };
+    shared::write_rendezvous(&place, &r).expect("the rendezvous");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut byte) {
+                    Ok(1) => head.push(byte[0]),
+                    _ => break,
+                }
+            }
+            let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    })
+}
+
+#[test]
+fn an_instance_of_another_release_is_said_so_and_offers_no_join() {
+    portal();
+    let t = Plant::new();
+    let _listener = other_release(&t, "1.9.9");
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs, of portal 1.9.9: this Oficina joins portal {}'s alone", shared::PORTAL_VERSION));
+    assert!(!shell.visible("oficina/sessionJoin") && !shell.visible("oficina/joinAsItRuns"), "nothing to join");
+    assert_eq!(page(&shell).member_names(), ["supervisao"]);
 }

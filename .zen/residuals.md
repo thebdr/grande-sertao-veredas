@@ -232,6 +232,14 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
 
+## C-254, session control and health: refute rounds under way
+
+- **The cadence** (round 1's T11): the pane reads every second while joined, looks every second
+  while not, and looks at once when the membership is taken or ends; a critic's mutant reading every
+  three seconds and looking every five, the wake removed, stayed green. A test that counts the
+  refreshes over a span measures time and would go behind the suite's lock (a timed test asked of
+  the orchestrator, by name); none is written.
+
 ## C-255, log trailing: verified 2026-12-09 after eighteen rounds
 
 Rounds 17 and 18 found gaps in the tests only, the code right; round 17's gaps were answered by

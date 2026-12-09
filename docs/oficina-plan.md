@@ -91,7 +91,9 @@ users, the PLC programmer, the commissioning technician and the software enginee
   only what that controller reads. A program download to a controller older than Oficina's release
   is refused, the controller's update offered first. No interface is frozen as a rescue path. How
   far back Oficina speaks is Q371.
-- **Portal to portal.** Oficina embeds a portal, and that portal talks to the portal embedded in
+- **Portal to portal.** Oficina embeds a portal (amended: it runs no session in its own process,
+  but starts or joins the host's shared instance, Q31 entry 22 and the decision of 2026-12-08;
+  C-254), and that portal talks to the portal embedded in
   controlador (the architect, 2026-11-15) over portal's own HTTP interface, "http (https, later)"
   (2026-11-16): the event stream, the windowed reads, the gated write surface. The interface
   answers on the controller's loopback only. On a host that runs supervisão too, Oficina and
@@ -142,7 +144,8 @@ first, the rest in point releases.
   - a capture-rule tester: sample log lines against a rule, live;
   - a telegram frame designer with a live hex view of real traffic, decoded by field;
   - certificates (the OPC UA trust list) and the project's sealed secrets file;
-  - session control and health: start, stop, per-source state, lag, reconnects;
+  - session control and health: start or join, leave (a shared instance stops when its last
+    member leaves, C-099), per-source state, lag, reconnects;
   - log trailing, and grep over logs at rest, very large files included;
   - a database explorer for the DuckDB store: tables and views, SQL through portal's read-only
     route, a result grid, CSV export (a cell that would read as a formula neutralised, entry 34),
@@ -326,11 +329,19 @@ the one running on the host, leaves it, and watches it as a page:
   (`/api/session`: its name, whether it runs, its start; each source with its name and id, kind,
   state and the state's detail, count, last arrival as an age on portal's own clock, last stamp on
   the plant's clock, whether its history is read; the session's counters and the store's vitals:
-  lines read, polls, messages, rows stored, values refused, store errors, live frames, pump
+  lines read, polls, messages, rows stored, failures (portal's own word: values refused, polls not
+  mapped, frames and replies refused), store errors, live frames, pump
   passes, rows let go by the window, fault copies and the last one, the last error, samples
   stored, the store's size, type conflicts, the recording). Left or ended, nothing of the session
   stays shown. The health and the counters are read from the snapshot as portal serves it
-  (`PeerSnapshot::as_served`) until portal's client types them.
+  (`PeerSnapshot::as_served`) until portal's client types them. The pane arms nothing: it shows
+  the switch and each member's hold as the instance says them.
+- **What else a look finds:** an instance of another release (said so, no join: one release
+  serves its users, C-099), and project files that do not load by portal's reader (said beside
+  the instance found, nothing to start or join). A session another program runs in its own
+  process (portal's executable, supervisão's host, comissionador's executable) has no rendezvous:
+  the pane does not see it, and Start makes a second session beside it, as the decision of
+  2026-12-08 accepts until they join the instance.
 - **Not yet, asked of portal** (2026-12-09, through the orchestrator): each source's reconnects
   counted and its lag as a figure in `/api/session`'s health, the health and the counters typed in
   `PeerSnapshot`; the files that differ in `Edited`'s refusal and in a call the window makes
@@ -490,8 +501,9 @@ only, on Linux laptops only: on a Windows laptop it goes through a target (Q45, 
 ## Rules
 - **One seam for the bridge.** Nothing outside it knows which bridge joins QML and Rust.
 - **No project or plant logic in QML.**
-- **Through portal.** Oficina owns no plant connection: it reaches a plant through the portal it
-  embeds, and a target through SSH. The one exception is the IO check from a laptop: the light
+- **Through portal.** Oficina owns no plant connection: it reaches a plant through the host's
+  shared portal instance, which it starts or joins (C-254), linking portal's client alone, and a
+  target through SSH. The one exception is the IO check from a laptop: the light
   controlador session Oficina starts there drives a module itself, on controlador's real-time
   path, behind Oficina's own arming step. It embeds supervisão's pages, never supervisão's code.
 - **Oficina changes a plant only through gates it does not own:** the commissioning switch armed

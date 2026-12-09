@@ -14,9 +14,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::{Value, json};
 use veredas_portal::peer::{PeerInstance, PeerSnapshot};
-use veredas_portal::shared::SharedError;
+use veredas_portal::shared::{PORTAL_VERSION, SharedError};
 
-use super::link::{self, Gone, MEMBER};
+use super::link::{self, Gone, Look, MEMBER};
 use crate::session::{age, moment, plant_time, size};
 
 #[cxx_qt::bridge]
@@ -75,11 +75,14 @@ pub mod qobject {
 pub struct PortalSessionRust {
     /// The project file watched, once a folder is.
     file: Option<PathBuf>,
-    /// What the last look found running when not joined: the instance, and whether it runs an
-    /// earlier version of the files.
-    seen: Option<(PeerInstance, bool)>,
-    /// Each action's number: a wait started by one action stops when another is taken.
+    /// What the last look found when not joined: the instance running for the project, and the
+    /// digest of the project's files on disk, or why they do not load.
+    seen: Option<PeerInstance>,
+    files: Result<String, String>,
+    /// Each action's number: a join's answer is taken only if no action came after it.
     intent: Arc<AtomicU64>,
+    /// Each action of a person's: a wait stops when its number is no longer the last.
+    waits: Arc<AtomicU64>,
     phase: QString,
     status: QString,
     note: QString,
@@ -101,7 +104,9 @@ impl Default for PortalSessionRust {
         PortalSessionRust {
             file: None,
             seen: None,
+            files: Ok(String::new()),
             intent: Arc::default(),
+            waits: Arc::default(),
             phase: qs("none"),
             status: qs("no project open"),
             note: QString::default(),
@@ -203,7 +208,7 @@ fn counters_json(s: &PeerSnapshot) -> String {
         ("Polls", counter("polls")),
         ("Messages", counter("messages")),
         ("Rows stored", counter("rows")),
-        ("Values refused", counter("failures")),
+        ("Failures", counter("failures")),
         ("Store errors", counter("store_errors")),
         ("Live frames", counter("frames")),
         ("Pump passes", counter("passes")),
@@ -219,51 +224,71 @@ fn counters_json(s: &PeerSnapshot) -> String {
     Value::from(rows.iter().map(|(l, v)| json!([l, v])).collect::<Vec<_>>()).to_string()
 }
 
-/// What one look at a joined instance read: the session and the instance, or why not.
+/// What one look at a joined instance read: the session, the instance, and the digest of the
+/// project's files on disk now, or why not.
 struct Tick {
     snapshot: Result<PeerSnapshot, String>,
     instance: Result<PeerInstance, String>,
+    files: Result<String, String>,
 }
+
+/// The note a failed read leaves, cleared by the next read that succeeds.
+const READ_FAILED: [&str; 3] = ["cannot read the ", "the project file does not load", "the project's files do not load"];
 
 impl qobject::PortalSession {
     fn project_text(&self) -> String {
         self.file.as_deref().map(|p| p.display().to_string()).unwrap_or_default()
     }
 
-    /// The phase and its line, from what the last look found when nothing is under way.
+    /// The phase and its line, from what the last look found, when nothing is under way.
     fn settle(mut self: Pin<&mut Self>) {
         let project = self.project_text();
-        let (phase, status) = match &self.seen {
-            None => ("none", format!("no portal instance of {project} runs")),
-            Some((_, false)) => ("runs", format!("a portal instance of {project} runs")),
-            Some((_, true)) => ("earlier", format!("a portal instance of {project} runs an earlier version of its files")),
-        };
-        let (instance, members, writes) = match &self.seen {
-            Some((i, _)) => (instance_line(i), members_json(i), writes_line(i)),
-            None => (String::new(), "[]".to_string(), String::new()),
+        let running = self.seen.is_some();
+        let (phase, status) = match (&self.seen, &self.files) {
+            (_, Err(why)) => (
+                "unreadable",
+                format!("{} portal instance of {project} runs, and the project's files do not load: {why}", if running { "a" } else { "no" }),
+            ),
+            (None, Ok(_)) => ("none", format!("no portal instance of {project} runs")),
+            (Some(i), Ok(_)) if i.portal_version != PORTAL_VERSION => (
+                "release",
+                format!("a portal instance of {project} runs, of portal {}: this Oficina joins portal {PORTAL_VERSION}'s alone", i.portal_version),
+            ),
+            (Some(i), Ok(digest)) if &i.digest == digest => ("runs", format!("a portal instance of {project} runs")),
+            (Some(_), Ok(_)) => ("earlier", format!("a portal instance of {project} runs an earlier version of its files")),
         };
         self.as_mut().set_phase(qs(phase));
         self.as_mut().set_status(qs(&status));
         self.as_mut().set_earlier(false);
         self.as_mut().set_started_here(false);
         self.as_mut().set_alone(false);
-        self.as_mut().set_instance(qs(&instance));
-        self.as_mut().set_members_json(qs(&members));
-        self.as_mut().set_writes(qs(&writes));
+        self.as_mut().show_seen();
         self.as_mut().set_session(QString::default());
         self.as_mut().set_sources_json(qs("[]"));
         self.as_mut().set_counters_json(qs("[]"));
     }
 
-    /// A phase under way (joining, waiting): its own line, the last look's instance kept shown.
+    /// The instance the last look found, or nothing.
+    fn show_seen(mut self: Pin<&mut Self>) {
+        let (instance, members, writes) = match &self.seen {
+            Some(i) => (instance_line(i), members_json(i), writes_line(i)),
+            None => (String::new(), "[]".to_string(), String::new()),
+        };
+        self.as_mut().set_instance(qs(&instance));
+        self.as_mut().set_members_json(qs(&members));
+        self.as_mut().set_writes(qs(&writes));
+    }
+
+    /// A phase under way (joining, waiting, looking): its own line, the last look's instance kept.
     fn under_way(mut self: Pin<&mut Self>, phase: &str, status: String) {
         self.as_mut().set_phase(qs(phase));
         self.as_mut().set_status(qs(&status));
     }
 
-    /// Not joined: what the last look found running for the project.
-    fn seen(mut self: Pin<&mut Self>, seen: Option<(PeerInstance, bool)>) {
-        self.as_mut().rust_mut().seen = seen;
+    /// Not joined: what the last look found for the project.
+    fn seen(mut self: Pin<&mut Self>, look: Look) {
+        self.as_mut().rust_mut().seen = look.instance;
+        self.as_mut().rust_mut().files = look.files;
         let phase = self.phase.to_string();
         // A look made while the membership was being taken, read after it: the membership stands
         // until it ends, which the watch says.
@@ -272,13 +297,7 @@ impl qobject::PortalSession {
         }
         if phase == "joining" || phase == "waiting" {
             // The instance shown is the one now running, the phase still under way.
-            let (instance, members, writes) = match &self.seen {
-                Some((i, _)) => (instance_line(i), members_json(i), writes_line(i)),
-                None => (String::new(), "[]".to_string(), String::new()),
-            };
-            self.as_mut().set_instance(qs(&instance));
-            self.as_mut().set_members_json(qs(&members));
-            self.as_mut().set_writes(qs(&writes));
+            self.show_seen();
             return;
         }
         self.settle();
@@ -286,7 +305,6 @@ impl qobject::PortalSession {
 
     /// The window's membership taken (by this pane or the logs pane): what it joined.
     fn joined(mut self: Pin<&mut Self>, instance: PeerInstance, started_here: bool, earlier: bool) {
-        self.as_mut().rust_mut().intent.fetch_add(1, Ordering::SeqCst);
         let status = format!("joined the portal instance of {} ({})", self.project_text(), if started_here { "started here" } else { "joined" });
         self.as_mut().set_note(QString::default());
         self.as_mut().set_phase(qs("joined"));
@@ -304,14 +322,24 @@ impl qobject::PortalSession {
         self.as_mut().set_writes(qs(&writes_line(i)));
     }
 
-    /// One look at the joined instance: its state and its session's health, or why not.
+    /// One look at the joined instance: its state, its session's health, and whether it runs the
+    /// project's files as they are on disk now (a file saved while joined makes it an earlier
+    /// version), or why not.
     fn tick(mut self: Pin<&mut Self>, tick: Tick) {
         if self.phase.to_string() != "joined" {
             return;
         }
-        let failed = tick.instance.is_err() || tick.snapshot.is_err();
-        if !failed && self.note.to_string().starts_with("cannot read the ") {
+        let read = tick.instance.is_ok() && tick.snapshot.is_ok() && tick.files.is_ok();
+        if read && READ_FAILED.iter().any(|f| self.note.to_string().starts_with(f)) {
             self.as_mut().set_note(QString::default());
+        }
+        match &tick.files {
+            Ok(digest) => {
+                if let Ok(i) = &tick.instance {
+                    self.as_mut().set_earlier(&i.digest != digest);
+                }
+            }
+            Err(why) => self.as_mut().set_note(qs(&format!("the project's files do not load: {why}"))),
         }
         match tick.instance {
             Ok(i) => self.as_mut().apply_instance(&i),
@@ -330,7 +358,8 @@ impl qobject::PortalSession {
         self.as_mut().set_refreshed(n);
     }
 
-    /// The membership ended: left by a person, or the instance gone.
+    /// The membership ended: left by a person, or the instance gone. Nothing of the session stays
+    /// shown; whether an instance still runs (for other members) is the next look's to say, at once.
     fn gone(mut self: Pin<&mut Self>, why: Gone) {
         self.as_mut().set_earlier(false);
         self.as_mut().set_alone(false);
@@ -345,12 +374,10 @@ impl qobject::PortalSession {
             Gone::Left => "left the portal instance",
             Gone::Ended => "the portal instance ended",
         }));
-        // Whether the instance still runs (for other members) is the next look's to say, at once.
         let status = format!("looking for the portal instance of {}", self.project_text());
         self.as_mut().under_way("looking", status);
-        self.as_mut().set_instance(QString::default());
-        self.as_mut().set_members_json(qs("[]"));
-        self.as_mut().set_writes(QString::default());
+        self.as_mut().rust_mut().seen = None;
+        self.as_mut().show_seen();
     }
 
     fn watch(mut self: Pin<&mut Self>, folder: &QString) -> bool {
@@ -373,9 +400,17 @@ impl qobject::PortalSession {
         };
         self.as_mut().set_project(qs(&file.display().to_string()));
         self.as_mut().rust_mut().file = Some(file.clone());
-        self.as_mut().settle();
+        let status = format!("looking for the portal instance of {}", file.display());
+        self.as_mut().under_way("looking", status);
         runtime.spawn(watch(self.qt_thread(), file));
         true
+    }
+
+    /// Any action of a person's: a wait under way stops, its join (if one is under way) left
+    /// untaken.
+    fn act(self: Pin<&mut Self>) -> u64 {
+        self.waits.fetch_add(1, Ordering::SeqCst);
+        self.intent.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// Join with `as_it_runs` as portal's choice for an instance running an earlier version.
@@ -385,19 +420,20 @@ impl qobject::PortalSession {
         if phase == "joined" || phase == "joining" {
             return;
         }
-        let mine = self.intent.fetch_add(1, Ordering::SeqCst) + 1;
+        let mine = self.as_mut().act();
         self.as_mut().set_note(QString::default());
         self.as_mut().under_way("joining", format!("joining the portal instance of {}", file.display()));
         let thread = self.qt_thread();
         runtime.spawn(async move {
-            let outcome = link::join(&file, as_it_runs).await;
+            let outcome = link::join(&file, as_it_runs, || true).await;
             let _ = thread.queue(move |mut s| {
                 // Another action came first (the watch showing the membership taken among them).
                 if s.intent.load(Ordering::SeqCst) != mine {
                     return;
                 }
                 match outcome {
-                    Ok(l) => s.joined(l.instance.clone(), l.started_here, l.earlier),
+                    Ok(Some(l)) => s.joined(l.instance.clone(), l.started_here, l.earlier),
+                    Ok(None) => s.settle(),
                     Err(e) => {
                         let note = match &e {
                             SharedError::Edited { .. } => "the instance runs an earlier version of the project's files: join it as it runs, or wait until it ends".to_string(),
@@ -420,30 +456,31 @@ impl qobject::PortalSession {
     }
 
     /// Wait for the instance running an earlier version to end, then join the one started from the
-    /// files, unless another action comes first.
+    /// files, unless another action comes first: one that comes while that join is under way has
+    /// the membership left untaken, never shown.
     fn wait_until_it_ends(mut self: Pin<&mut Self>) {
         let (Some(file), Ok(runtime)) = (self.file.clone(), link::runtime()) else { return };
         let phase = self.phase.to_string();
         if phase == "joining" || phase == "waiting" {
             return;
         }
-        let mine = self.intent.fetch_add(1, Ordering::SeqCst) + 1;
-        let intent = Arc::clone(&self.intent);
+        self.as_mut().act();
+        let mine = self.waits.load(Ordering::SeqCst);
+        let waits = Arc::clone(&self.waits);
         self.as_mut().set_note(QString::default());
         self.as_mut().under_way("waiting", format!("waiting for the portal instance of {} to end", file.display()));
         let thread = self.qt_thread();
         runtime.spawn(async move {
-            loop {
-                if intent.load(Ordering::SeqCst) != mine {
-                    return;
-                }
-                match link::join(&file, false).await {
-                    // The watch shows the membership taken.
+            let current = || waits.load(Ordering::SeqCst) == mine;
+            while current() {
+                match link::join(&file, false, current).await {
+                    // Joined: the watch shows the membership taken. Or not kept: the action that
+                    // stopped the wait has said so.
                     Ok(_) => return,
                     Err(SharedError::Edited { .. }) => tokio::time::sleep(Duration::from_secs(1)).await,
                     Err(e) => {
                         let _ = thread.queue(move |mut s| {
-                            if s.intent.load(Ordering::SeqCst) == mine {
+                            if s.waits.load(Ordering::SeqCst) == mine {
                                 s.as_mut().set_note(qs(&format!("cannot join the portal instance: {e}")));
                                 s.settle();
                             }
@@ -456,10 +493,11 @@ impl qobject::PortalSession {
     }
 
     fn leave(mut self: Pin<&mut Self>) {
-        self.intent.fetch_add(1, Ordering::SeqCst);
+        self.as_mut().act();
         if self.phase.to_string() == "waiting" {
             self.as_mut().set_note(qs("stopped waiting"));
             self.as_mut().settle();
+            return;
         }
         link::leave();
     }
@@ -475,9 +513,10 @@ impl qobject::PortalSession {
     }
 }
 
-/// The watch: joined, the instance and its session every second until the membership ends; not
-/// joined, whether an instance of the project runs, looked at every second and at once when a
-/// membership is taken or ends. Ends with the pane.
+/// The watch: joined, the instance, its session and the project's files every second until the
+/// membership ends (said as soon as it ends, a read under way or not); not joined, what runs for
+/// the project, looked at every second and at once when a membership is taken or ends. Ends with
+/// the pane.
 async fn watch(thread: cxx_qt::CxxQtThread<qobject::PortalSession>, project: PathBuf) {
     loop {
         let changed = link::changed().notified();
@@ -490,8 +529,19 @@ async fn watch(thread: cxx_qt::CxxQtThread<qobject::PortalSession>, project: Pat
                     return;
                 }
                 loop {
-                    let (snapshot, instance) = tokio::join!(l.client.snapshot(), l.client.instance());
-                    let tick = Tick { snapshot: snapshot.map_err(|e| e.to_string()), instance: instance.map_err(|e| e.to_string()) };
+                    let read = async {
+                        let (snapshot, instance) = tokio::join!(l.client.snapshot(), l.client.instance());
+                        Tick { snapshot: snapshot.map_err(|e| e.to_string()), instance: instance.map_err(|e| e.to_string()), files: link::files(&project) }
+                    };
+                    let tick = tokio::select! {
+                        why = l.gone() => {
+                            if thread.queue(move |s| s.gone(why)).is_err() {
+                                return;
+                            }
+                            break;
+                        }
+                        tick = read => tick,
+                    };
                     if thread.queue(move |s| s.tick(tick)).is_err() {
                         return;
                     }
@@ -507,8 +557,8 @@ async fn watch(thread: cxx_qt::CxxQtThread<qobject::PortalSession>, project: Pat
                 }
             }
             None => {
-                let seen = link::peek(&project).await.map(|r| (r.instance, r.earlier));
-                if thread.queue(move |s| s.seen(seen)).is_err() {
+                let look = link::peek(&project).await;
+                if thread.queue(move |s| s.seen(look)).is_err() {
                     return;
                 }
                 tokio::select! {
