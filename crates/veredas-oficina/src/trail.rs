@@ -55,6 +55,13 @@ impl Entry {
             Entry::Gap(g) => &g.source,
         }
     }
+
+    fn run(&self) -> u32 {
+        match self {
+            Entry::Line(l) => l.run,
+            Entry::Gap(g) => g.run,
+        }
+    }
 }
 
 /// Which lines the rules decide to show.
@@ -190,6 +197,9 @@ pub struct Trail {
     left: u64,
     /// Per source and run, the highest number held or known missing.
     last: BTreeMap<(String, u32), u64>,
+    /// Per source, the stamp of its line read last (placed after its others, of any run), held or
+    /// let go: a stamp gone back is judged against it (C-255's fourteenth refute round).
+    read: HashMap<String, i64>,
     filter: Filter,
     /// The filter's text as lines are searched for it: folded unless the case is asked.
     needle: String,
@@ -222,6 +232,7 @@ impl Trail {
             following: true,
             left: 0,
             last: BTreeMap::new(),
+            read: HashMap::new(),
             filter: Filter::default(),
             needle: String::new(),
             shown: Vec::new(),
@@ -383,14 +394,15 @@ impl Trail {
                 continue;
             }
             let tail = tails.get(&line.source).copied().flatten();
-            // A stamp gone back against its own log's last line (the clock stepped back between
-            // two reads): the line just read goes last.
-            let stepped_back = tail.is_some_and(|(ms, _, _)| ms > line.arrival_ms);
+            // A stamp gone back against its own log's last line read (the clock stepped back
+            // between two reads), that line held or let go: the line just read goes last.
+            let stepped_back = self.read.get(&line.source).is_some_and(|&ms| ms > line.arrival_ms);
             let after_its_log = tail.is_none_or(|(ms, run, seq)| (ms, run, seq) < (line.arrival_ms, line.run, line.seq));
             // A source's first line held needs no gap before it: what came before is older than
             // the trail, read back by paging.
             let gap = last.filter(|&last| line.seq > last + 1).map(|last| Gap { source: line.source.clone(), run: line.run, from: last + 1, to: line.seq - 1 });
             tails.insert(line.source.clone(), Some((line.arrival_ms, line.run, line.seq)));
+            self.read.insert(line.source.clone(), line.arrival_ms);
             self.last.insert(stream, line.seq);
             if stepped_back || !after_its_log {
                 self.merge(std::mem::take(&mut merged), fresh);
@@ -522,9 +534,10 @@ impl Trail {
 
     /// A line numbered at or below the newest held of its source: into its gap (which shrinks or
     /// splits around it), or, older than what is held of its source, after the source's lower
-    /// numbers and before its first higher one, among other sources by arrival; the hole between it
-    /// and that higher one, if any, held as a gap (the one there grown down to it, or a new one
-    /// before that line: C-255's twelfth refute round).
+    /// numbers and its earlier runs' entries and before its first higher one and its later runs'
+    /// (C-255's fourteenth refute round), among other sources by arrival; the hole between it and
+    /// that higher one, if any, held as a gap (the one there grown down to it, or a new one before
+    /// that line: C-255's twelfth refute round).
     fn insert_older(&mut self, line: Line) {
         let in_gap = self.entries.iter().position(|e| matches!(e, Entry::Gap(g) if g.source == line.source && g.run == line.run && g.from <= line.seq && line.seq <= g.to));
         if let Some(i) = in_gap {
@@ -546,8 +559,20 @@ impl Trail {
             Entry::Gap(g) => g.source == line.source && g.run == line.run && g.from > line.seq,
         };
         let first = self.entries.iter().position(higher).unwrap_or(self.entries.len());
+        // Between its log's entries before it (an earlier run's, its own run's lower numbers) and
+        // after it (a later run's, its run's first higher).
+        let later = self.entries.iter().position(|e| e.source() == line.source && e.run() > line.run).unwrap_or(self.entries.len());
+        let ceiling = first.min(later);
+        let before = |e: &Entry| {
+            e.source() == line.source
+                && match e {
+                    Entry::Line(l) => l.run < line.run || (l.run == line.run && l.seq < line.seq),
+                    Entry::Gap(g) => g.run < line.run || (g.run == line.run && g.to < line.seq),
+                }
+        };
+        let floor = self.entries[..ceiling].iter().rposition(before).map_or(0, |i| i + 1);
         let k = order(&line);
-        let at = self.entries[..first].iter().position(|e| matches!(e, Entry::Line(l) if order(l) > k)).unwrap_or(first);
+        let at = self.entries[floor..ceiling].iter().position(|e| matches!(e, Entry::Line(l) if order(l) > k)).map_or(ceiling, |p| floor + p);
         // The places between it and its source's first higher entry: a gap.
         let hole = |to: u64| Gap { source: line.source.clone(), run: line.run, from: line.seq + 1, to };
         let gap = match self.entries.get(first) {

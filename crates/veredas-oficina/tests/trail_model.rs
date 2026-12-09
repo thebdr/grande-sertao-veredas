@@ -130,6 +130,29 @@ fn a_clock_stepped_back_keeps_each_log_in_its_order() {
     c.arrive([line("a", 0, 100, "a0", &[]), line("a", 1, 300, "a1", &[])]);
     c.arrive([line("b", 0, 200, "b0", &[])]);
     assert_eq!(texts(&c), ["a#0 a0", "b#0 b0", "a#1 a1"]);
+    // A quiet log's last line let go for the capacity, then its clock stepped back further than
+    // the trail's span: its next line still goes last, held and shown, following or paused
+    // (C-255's fourteenth refute round).
+    let t0 = 1_000_000_i64;
+    for paused in [false, true] {
+        let mut q = Trail::default();
+        q.arrive([line("line", 0, t0, "first", &[])]);
+        q.arrive((0..CAPACITY as u64).map(|n| line("plant", n, t0 + 1 + n as i64, "fill", &[])));
+        assert_eq!((q.counts(), q.left()), ((CAPACITY, 0), 1), "the quiet log's line let go");
+        if paused {
+            q.pause();
+        }
+        q.arrive([line("line", 1, t0 + CAPACITY as i64 + 1 - 60_000, "after the step", &[])]);
+        assert_eq!(texts(&q).last().map(String::as_str), Some("line#1 after the step"), "paused {paused}");
+        assert_eq!(q.unseen(), u64::from(paused));
+        q.resume();
+        assert_eq!((q.counts(), q.left(), texts(&q).last().map(String::as_str)), ((CAPACITY, 0), 2, Some("line#1 after the step")), "paused {paused}");
+    }
+    let mut small = Trail::with_capacity(2);
+    small.arrive([line("a", 0, 10, "a0", &[]), line("b", 0, 20, "b0", &[])]);
+    small.arrive([line("b", 1, 30, "b1", &[])]);
+    small.arrive([line("a", 1, 5, "a1", &[])]);
+    assert_eq!(texts(&small), ["b#1 b1", "a#1 a1"]);
 }
 
 #[test]
@@ -225,6 +248,30 @@ fn a_run_joined_again_numbers_its_lines_anew_and_every_one_is_held() {
     s.arrive([Line { run: 1, ..line("plant", 2, 6, "b2", &[]) }]);
     s.fill([Line { run: 1, ..line("plant", 1, 5, "b1", &[]) }]);
     assert_eq!(texts(&s), ["plant#4 a4", "plant#1 b1", "plant#2 b2"]);
+    // The instance started again after the clock stepped back, a later run's line fetched or
+    // arriving below its run's first: after its log's earlier run all the same (the fourteenth
+    // round).
+    for fetched in [true, false] {
+        let mut b = Trail::default();
+        b.arrive([line("plant", 4, 10, "a4", &[])]);
+        b.arrive([Line { run: 1, ..line("plant", 2, 6, "b2", &[]) }]);
+        let older = Line { run: 1, ..line("plant", 1, 5, "b1", &[]) };
+        if fetched {
+            b.fill([older]);
+        } else {
+            b.arrive([older]);
+        }
+        assert_eq!(texts(&b), ["plant#4 a4", "plant#1 b1", "plant#2 b2"], "fetched {fetched}");
+    }
+    // A later run's line read in the same millisecond as its log's earlier run's last, arriving
+    // alone or in one batch with it: after it (the run in the order lines sort by).
+    let mut alone = Trail::default();
+    alone.arrive([line("plant", 5, 7, "a5", &[])]);
+    alone.arrive([Line { run: 1, ..line("plant", 0, 7, "b0", &[]) }]);
+    let mut together = Trail::default();
+    together.arrive([line("plant", 5, 7, "a5", &[]), Line { run: 1, ..line("plant", 0, 7, "b0", &[]) }]);
+    assert_eq!(texts(&alone), ["plant#5 a5", "plant#0 b0"]);
+    assert_eq!(texts(&together), ["plant#5 a5", "plant#0 b0"]);
 }
 
 /// A small generator of numbers, the same from one run of the tests to the next.
@@ -249,11 +296,24 @@ fn an_arrival_s_lines_land_where_each_would_arriving_alone() {
     // Batches of several logs and runs, numbers that jump (a gap), lines held already or older
     // than their log's newest, stamps gone back, fetches, a pause: the lines of each arrival land
     // as they do arriving one by one (C-255's thirteenth refute round: an arrival's lines are
-    // placed together).
+    // placed together); and with lines let go for the capacity, of lines that arrive newer than
+    // their log's (the fourteenth round: a line let go arriving again, which no stream of the
+    // window's carries, is held or let go again by when the trim comes).
+    assert_eq!(batch_and_alone_differ(1_000, true), Vec::<u64>::new());
+    assert_eq!(batch_and_alone_differ(20, false), Vec::<u64>::new());
+    assert_eq!(batch_and_alone_differ(5, false), Vec::<u64>::new());
+}
+
+/// Generated arrivals and fetches of three logs (runs started again, numbers that jump, stamps gone
+/// back, a pause; with `older`, lines held already or older than their log's newest), taken batch
+/// by batch by one trail and line by line by another of `capacity` lines: the seeds where what the
+/// two hold or count as new differs.
+fn batch_and_alone_differ(capacity: usize, older: bool) -> Vec<u64> {
     let logs = ["a", "b", "c"];
+    let mut differ = Vec::new();
     for seed in 0..2_000_u64 {
         let mut dice = Dice(seed * 7_919 + 1);
-        let (mut whole, mut alone) = (Trail::with_capacity(1_000), Trail::with_capacity(1_000));
+        let (mut whole, mut alone) = (Trail::with_capacity(capacity), Trail::with_capacity(capacity));
         let mut next: std::collections::HashMap<(usize, u32), u64> = Default::default();
         let mut runs = [0_u32; 3];
         let mut ms = 0_i64;
@@ -266,7 +326,7 @@ fn an_arrival_s_lines_land_where_each_would_arriving_alone() {
                 }
                 let stream = (s, runs[s]);
                 let high = next.get(&stream).copied().unwrap_or(0);
-                let seq = if dice.below(10) == 0 {
+                let seq = if dice.below(10) == 0 && older {
                     // Held already, or older than its log's newest.
                     if high == 0 { 0 } else { dice.below(high) }
                 } else {
@@ -298,10 +358,13 @@ fn an_arrival_s_lines_land_where_each_would_arriving_alone() {
                 whole.pause();
                 alone.pause();
             }
-            assert_eq!(whole.entries(), alone.entries(), "seed {seed}");
-            assert_eq!(whole.unseen(), alone.unseen(), "seed {seed}");
+            if whole.entries() != alone.entries() || whole.unseen() != alone.unseen() || whole.left() != alone.left() {
+                differ.push(seed);
+                break;
+            }
         }
     }
+    differ
 }
 
 #[test]
