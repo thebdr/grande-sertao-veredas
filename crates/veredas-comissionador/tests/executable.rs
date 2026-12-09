@@ -698,6 +698,57 @@ fn a_live_run_reads_a_log_s_latest_line_once_its_history_is_read() {
     std::fs::write(dir.path().join("t.test"), test_of("  step w wait readings.temp < 20.0 timeout 2s\n  step r report readings.temp\n")).unwrap();
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "project.toml"]));
     assert_eq!((code, stdout.get(1).map(String::as_str)), (3, Some("aborted at w: `w` timed out: readings.temp < 20.0 did not hold within 2s")), "{stdout:?} {stderr:?}");
+    // Refute round 12: its history not read within the bound, the live run is refused as a
+    // replay is, nothing kept.
+    let o = exe_env(dir.path(), &["run", "t.test", "--project", "project.toml", "--runs", "refused"], &[("VEREDAS_COMISSIONADOR_READ_IN", "0")]);
+    let (code, stdout, stderr) = out(&o);
+    assert_eq!((code, stdout.len(), dir.path().join("refused").exists()), (4, 0, false), "{stderr:?}");
+    assert!(stderr[0].starts_with("the history of `plant` was not in the store after 0 s (") && stderr[0].ends_with(" lines read): the run is refused"), "{stderr:?}");
+    // Refute round 12: a log with no stamps read whole from the start is waited for too, its lines
+    // indexed on their arrival: the latest is the file's last.
+    let plain = dir.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    let mut text = "temp=10.0\n".repeat(200_000);
+    text.push_str("temp=99.0\n");
+    std::fs::write(plain.join("plant.log"), text).unwrap();
+    let project = log_project("file = \"plant.log\"");
+    let unstamped = project.replacen("timestamp = { pattern = \"^(?P<ts>\\\\S+ \\\\S+)\", formats = [\"%Y-%m-%d %H:%M:%S%.3f\"] }\n", "", 1);
+    assert_ne!(project, unstamped);
+    std::fs::write(plain.join("project.toml"), unstamped).unwrap();
+    std::fs::write(plain.join("t.test"), test_of("  step w wait readings.temp < 20.0 timeout 2s\n  step r report readings.temp\n")).unwrap();
+    let (code, stdout, stderr) = out(&exe(&plain, &["run", "t.test", "--project", "project.toml"]));
+    assert_eq!((code, stdout.get(1).map(String::as_str)), (3, Some("aborted at w: `w` timed out: readings.temp < 20.0 did not hold within 2s")), "{stdout:?} {stderr:?}");
+}
+
+#[test]
+fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_run_side_by_side() {
+    // Refute round 12: a store on the drive named by its session's start, to the second, refused a
+    // run started in the second another started (portal refuses a name already taken), and three of
+    // four runs started at once. Each takes the next second's name: three in a row and four at once
+    // all pass and are kept. A store the project names outright stays refused at its second run.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 1_000, "10.0")).unwrap();
+    let base = log_project("file = \"plant.log\"").replacen("start = { last_hours = 2 }\n", "", 1);
+    std::fs::write(dir.path().join("per.toml"), base.replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1)).unwrap();
+    std::fs::write(dir.path().join("fixed.toml"), base.replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1)).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step a stop pass\n")).unwrap();
+    for _ in 0..3 {
+        let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "per.toml"]));
+        assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    }
+    let together: Vec<_> = (0..4).map(|_| Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir.path()).args(["run", "t.test", "--project", "per.toml"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
+    for child in together {
+        let (code, stdout, stderr) = out(&child.wait_with_output().unwrap());
+        assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    }
+    let kept: Vec<String> = (1..=7).map(|n| format!("runs/t/{n:04}/report.toml")).collect();
+    assert!(kept.iter().all(|k| dir.path().join(k).exists()), "{kept:?}");
+    assert_eq!(std::fs::read_dir(dir.path().join("stores")).unwrap().count(), 7);
+    let (code, _, _) = out(&exe(dir.path(), &["run", "t.test", "--project", "fixed.toml"]));
+    assert_eq!(code, 0);
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "fixed.toml"]));
+    assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
+    assert!(stderr[0].starts_with("fixed.toml: the session did not start: the store: open ") && stderr[0].ends_with(": a database already stands there; a session store is fresh, move it or snapshot elsewhere"), "{stderr:?}");
 }
 
 #[test]

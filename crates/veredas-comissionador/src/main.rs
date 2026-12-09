@@ -3,23 +3,24 @@
 //!
 //! - `check <file>`: read a test file (or a function file, `.fn`) and the function files a test
 //!   uses, check them whole, print what the designer's problems bar counts or every problem.
-//! - `run <test> --project <project.toml> [--runs <folder>]`: start the plant's portal session from
-//!   its project file in this process, run the test live, print every step as it ends and the
-//!   verdict, keep the run under `<folder>/<id>/<nnnn>/` (`runs` beside the test by default).
+//! - `run <test> --project <project.toml> [--runs <folder>] [--arm <fingerprint>]`: start the
+//!   plant's portal session from its project file in this process, wait for every log's history to
+//!   be in the store (C-096), run the test live, its gated writes sent once `--arm` confirms them,
+//!   print every step as it ends and the verdict, keep the run under `<folder>/<id>/<nnnn>/` (`runs`
+//!   beside the test by default).
 //! - `replay <test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>]`: the
 //!   same over the window of the session's store between the two moments (`YYYY-MM-DD HH:MM[:SS[.mmm]]`
-//!   on the plant's clock), once portal says the store holds every log's history (C-096).
+//!   on the plant's clock), once portal says the store holds every log's history.
 //!
 //! Each option is given once, followed by its value, never an empty one. Exit codes: 0 the file is
 //! sound or the run passed; 1 the file has problems or the run failed; 2 the command line is wrong;
 //! 3 the run was aborted; 4 the run was refused before it started (its folder cannot be made, the
-//! project or its session cannot start, a log's history is not in the store, the engine refuses
-//! it, a replay's window opening before the store holds a table it reads and a replay over a
-//! project whose store keeps only a window among its refusals),
-//! nothing run, nothing kept and the folders made for it removed; 5 the run ran, its verdict
-//! printed, but could not be kept.
+//! project or its session cannot start, a log's history is not in the store, a project whose store
+//! keeps only a window, the engine refusing it, a replay's window opening before the store holds a
+//! table it reads among its refusals), nothing run, nothing kept and the folders made for it
+//! removed; 5 the run ran, its verdict printed, but could not be kept.
 //!
-//! `VEREDAS_COMISSIONADOR_READ_IN` sets, in seconds, how long a replay waits for every log's history
+//! `VEREDAS_COMISSIONADOR_READ_IN` sets, in seconds, how long a run waits for every log's history
 //! to be in the store (600 when unset), so a test can reach the refusal.
 
 use std::path::{Path, PathBuf};
@@ -279,58 +280,78 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
             })
         })
         .collect();
-    // The session's start on the store's axis.
-    let begun_at = chrono::Local::now().naive_local();
-    let config = loaded.session_config(begun_at);
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
-    // A store that keeps only a window drops rows a while after they came, the history the start
-    // read among them, while a replay reads them and before a run keeps the rows it read as its
-    // evidence: refused before the session starts, live or replayed.
-    if let Some(w) = config.store_window {
-        tell!(
-            "the run is refused: the project's store keeps only its last {} s (`[session] store`), so it would drop rows the run reads and keeps: run over a project whose store keeps every row",
-            w.as_secs()
-        );
-        return 4;
-    }
-    // A session's store is fresh, so it holds each table's rows whole from the point its sources
-    // give them from, as portal reads them: with the project's start in the past, a file read from
-    // its first line whole, and a family's backfill from the first row it stored of the table (the
-    // value at a moment before it lies in a line the start did not read; a family that stored none
-    // of the table's rows taken for none of its sources); a log with no stamps or a live start from
-    // the session's start; a rule's table from the latest of the logs it reads; every other table
-    // of the session's own (an OPC UA source's, a channel's) from the session's start. A view is
-    // not judged: its sources are its SELECT's. A replay's window opening before it is refused.
-    let begun_ms = begun_at.and_utc().timestamp_millis();
-    let logs: std::collections::BTreeMap<String, Option<i64>> = loaded
-        .logs
-        .iter()
-        .map(|l| {
-            let at = match (config.start, l.timestamp.is_some(), &l.kind) {
-                (Some(_), true, LogKind::File { .. }) => Some(i64::MIN),
-                (Some(_), true, LogKind::Family { .. }) => None,
-                _ => Some(begun_ms),
-            };
-            (l.id.trim().to_string(), at)
-        })
-        .collect();
-    let ruled: std::collections::BTreeMap<String, Vec<(String, Option<i64>)>> = loaded
-        .rules
-        .iter()
-        .map(|rule| {
-            let read: Vec<(String, Option<i64>)> = match rule.scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(id) => logs.get(id).map(|at| vec![(id.to_string(), *at)]).unwrap_or_default(),
-                None => logs.iter().map(|(id, at)| (id.clone(), *at)).collect(),
-            };
-            (rule.name.trim().to_ascii_lowercase(), read)
-        })
-        .collect();
-    let start_ms = config.start.map(|t| t.and_utc().timestamp_millis());
-    let session = match Session::start(config) {
-        Ok(s) => std::rc::Rc::new(s),
-        Err(e) => {
-            tell!("{}: the session did not start: {e}", project.display());
+    // A store or a record on the drive is named by its session's start, to the second, and portal
+    // refuses a name already taken (docs/questions.md Q16): a run started in the second another run
+    // of the project started, or beside it, takes the next second's name, for as long as the name
+    // refused moves with the second, ten seconds at most (a store the project names outright stays
+    // refused). The name is read in portal's refusal, its own words (C-205's refute round 12).
+    let mut refused_before: Option<String> = None;
+    let mut tries = 0;
+    let (begun_at, begun_ms, ruled, start_ms, session) = loop {
+        // The session's start on the store's axis.
+        let begun_at = chrono::Local::now().naive_local();
+        let config = loaded.session_config(begun_at);
+        // A store that keeps only a window drops rows a while after they came, the history the start
+        // read among them, while a replay reads them and before a run keeps the rows it read as its
+        // evidence: refused before the session starts, live or replayed.
+        if let Some(w) = config.store_window {
+            tell!(
+                "the run is refused: the project's store keeps only its last {} s (`[session] store`), so it would drop rows the run reads and keeps: run over a project whose store keeps every row",
+                w.as_secs()
+            );
             return 4;
+        }
+        // A session's store is fresh, so it holds each table's rows whole from the point its sources
+        // give them from, as portal reads them: with the project's start in the past, a file read from
+        // its first line whole, and a family's backfill from the first row it stored of the table (the
+        // value at a moment before it lies in a line the start did not read; a family that stored none
+        // of the table's rows taken for none of its sources); a log with no stamps or a live start from
+        // the session's start; a rule's table from the latest of the logs it reads; every other table
+        // of the session's own (an OPC UA source's, a channel's) from the session's start. A view is
+        // not judged: its sources are its SELECT's. A replay's window opening before it is refused.
+        let begun_ms = begun_at.and_utc().timestamp_millis();
+        let logs: std::collections::BTreeMap<String, Option<i64>> = loaded
+            .logs
+            .iter()
+            .map(|l| {
+                let at = match (config.start, l.timestamp.is_some(), &l.kind) {
+                    (Some(_), true, LogKind::File { .. }) => Some(i64::MIN),
+                    (Some(_), true, LogKind::Family { .. }) => None,
+                    _ => Some(begun_ms),
+                };
+                (l.id.trim().to_string(), at)
+            })
+            .collect();
+        let ruled: std::collections::BTreeMap<String, Vec<(String, Option<i64>)>> = loaded
+            .rules
+            .iter()
+            .map(|rule| {
+                let read: Vec<(String, Option<i64>)> = match rule.scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(id) => logs.get(id).map(|at| vec![(id.to_string(), *at)]).unwrap_or_default(),
+                    None => logs.iter().map(|(id, at)| (id.clone(), *at)).collect(),
+                };
+                (rule.name.trim().to_ascii_lowercase(), read)
+            })
+            .collect();
+        let start_ms = config.start.map(|t| t.and_utc().timestamp_millis());
+        match Session::start(config) {
+            Ok(s) => break (begun_at, begun_ms, ruled, start_ms, std::rc::Rc::new(s)),
+            Err(e) => {
+                let text = e.to_string();
+                let taken = text.contains("a database already stands there") || text.contains("Conflicting lock");
+                tries += 1;
+                if taken && tries < 10 && refused_before.as_deref() != Some(text.as_str()) {
+                    refused_before = Some(text);
+                    // The next second's name.
+                    let now = chrono::Local::now().naive_local();
+                    let into = u64::from(now.and_utc().timestamp_subsec_millis());
+                    std::thread::sleep(Duration::from_millis(1_000 - into.min(999)));
+                    continue;
+                }
+                tell!("{}: the session did not start: {e}", project.display());
+                return 4;
+            }
         }
     };
     let live = session.live();
