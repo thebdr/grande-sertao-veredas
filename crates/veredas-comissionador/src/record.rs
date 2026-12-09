@@ -477,11 +477,36 @@ fn write_report(folder: &Path, report: &Report) -> Result<(), RecordError> {
 
 /// The same, the folder opened before: nothing fails past the rename but the wait on its names.
 fn write_report_into(folder: &Path, report: &Report, names: &Folder) -> Result<(), RecordError> {
+    use std::io::Write;
     let text = toml::to_string(report).map_err(|e| RecordError::NotAReport { path: folder.display().to_string(), reason: e.to_string() })?;
     let tmp = folder.join("report.toml.part");
-    write_synced(&tmp, text.as_bytes()).map_err(io(&tmp))?;
+    // The staging file is this change's own (C-210's refute round 2): one an earlier change left,
+    // cut short, is let go; a pipe, a folder, a device or a link in its place is refused, never
+    // opened nor followed; it is made only where nothing stands, and taken away again when the
+    // write or the move fails, so a failure leaves the report as it was and no staging file.
+    match std::fs::symlink_metadata(&tmp) {
+        Ok(m) if m.file_type().is_file() => std::fs::remove_file(&tmp).map_err(io(&tmp))?,
+        Ok(_) => return Err(RecordError::NotAReport { path: tmp.display().to_string(), reason: "not a file (a folder, a pipe, a device or a link)".to_string() }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io(&tmp)(e)),
+    }
+    let written = (|| {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    })();
+    if let Err(e) = written {
+        // Made by this write alone (`create_new`): nothing else's is taken away.
+        if !matches!(e.kind(), std::io::ErrorKind::AlreadyExists) {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        return Err(io(&tmp)(e));
+    }
     let path = folder.join(REPORT_FILE);
-    std::fs::rename(&tmp, &path).map_err(io(&path))?;
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io(&path)(e));
+    }
     names.sync().map_err(io(folder))
 }
 

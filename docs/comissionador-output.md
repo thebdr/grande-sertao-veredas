@@ -184,7 +184,9 @@ one object:
   none, and `unsigned` before (`docs/report-schema.md`, a report's roles).
 
 Exit 0. A change the report refuses prints `refused` with its kind, exit 4, the folder as it was
-(no file made in it, the change judged before anything is written):
+(no file made in it, the change judged before anything is written); one the drive refuses while
+writing (full, or a pipe, a folder or a link where the report is staged) is refused `record`, the
+report as it was and its `report.lock` left, nothing else:
 
 ```json
 {"format": "veredas-record-change", "version": 1, "refused": {"kind": "signed", "reasons": ["runs/t/0001: the report is signed, so it is frozen: a correction is a new run"]}}

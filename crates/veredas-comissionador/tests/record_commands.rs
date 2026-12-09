@@ -196,6 +196,45 @@ fn a_refused_change_leaves_its_folder_as_it_was_and_a_note_says_anything() {
         assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{got}");
         assert_eq!(std::fs::read(folder.join("report.toml")).unwrap(), report, "nothing written");
     }
+    // Round 2: the report's staging name holding a pipe, a folder or a link: refused `record` at once,
+    // never opened nor followed, the report as it was and nothing left but the lock; a drive that
+    // refuses the write (a file size limit of 0): the report as it was, no staging file left.
+    #[cfg(unix)]
+    {
+        let folder = dir.path().join(&t);
+        let part = folder.join("report.toml.part");
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, "kept").unwrap();
+        for (what, plant) in [
+            ("a pipe", Box::new(|p: &Path| assert!(Command::new("mkfifo").arg(p).status().unwrap().success())) as Box<dyn Fn(&Path)>),
+            ("a folder", Box::new(|p: &Path| std::fs::create_dir(p).unwrap())),
+            ("a link", Box::new(|p: &Path| std::os::unix::fs::symlink(&outside, p).unwrap())),
+        ] {
+            plant(&part);
+            let report = std::fs::read(folder.join("report.toml")).unwrap();
+            let (code, got) = one(&within(dir.path(), &["note", &t, "staged", "--json"]));
+            assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{what}: {got}");
+            assert_eq!(std::fs::read(folder.join("report.toml")).unwrap(), report, "{what}");
+            assert!(!folder.join("report.toml").is_symlink() && std::fs::read_to_string(&outside).unwrap() == "kept", "{what}: nothing followed");
+            if std::fs::symlink_metadata(&part).unwrap().is_dir() {
+                std::fs::remove_dir(&part).unwrap();
+            } else {
+                std::fs::remove_file(&part).unwrap();
+            }
+        }
+        let report = std::fs::read(folder.join("report.toml")).unwrap();
+        let line = format!("trap '' XFSZ; ulimit -f 0; exec '{}' note '{t}' 'a note' --json", env!("CARGO_BIN_EXE_veredas-comissionador"));
+        let o = Command::new("sh").current_dir(dir.path()).env("HOME", dir.path()).args(["-c", &line]).output().unwrap();
+        let (code, got) = one(&o);
+        assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{got}");
+        assert_eq!(std::fs::read(folder.join("report.toml")).unwrap(), report);
+        assert!(!part.exists(), "no staging file left");
+        // A staging file an earlier change left, cut short: let go, the change made.
+        std::fs::write(&part, "half a report").unwrap();
+        let (code, got) = one(&within(dir.path(), &["note", &t, "after a cut", "--json"]));
+        assert_eq!((code, got["note"].as_str()), (0, Some("after a cut")));
+        assert!(!part.exists());
+    }
     // The signatures' values: each role and name, a moment of the report's form, in the order made.
     let (code, _) = one(&within(dir.path(), &["sign", &w, "--role", "witness", "--name", "Bo Ek", "--json"]));
     assert_eq!(code, 0);
