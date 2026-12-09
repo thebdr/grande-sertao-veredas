@@ -10,15 +10,15 @@
     "layout"
   ],
   "exitCode": 0,
-  "outputSha": "aac134f58f6ef1a1b9c23a6faeb250d8f1607efa463f201dfab957dc761dd7a4",
-  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan has been running for over 60 seconds\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 73.42s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/4d558dde19fc22e0/out/layout-4d558dde19fc22e0)",
-  "ranAt": "2026-12-09T14:06:56.700Z",
-  "headCommit": "f263af4c75081cd3f99768017c24743b63d92af2",
+  "outputSha": "b193fae43a99bd3107391ebaead110fe479c03978a7cb4b061f47c2694f350df",
+  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan has been running for over 60 seconds\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 81.31s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/af93ae3151e88c49/out/layout-af93ae3151e88c49)",
+  "ranAt": "2026-12-09T15:43:39.688Z",
+  "headCommit": "c6c9a3faa9e00dba5378460dee301d3be812be25",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/layout.rs",
       "file": "crates/veredas-supervisao/tests/layout.rs",
-      "fileSha": "ce4e2f98ff53cc0f2cbdb1768211935e3cb8d6193f018665c7afae8ac2054d6d"
+      "fileSha": "b10eaa7d8b4846b86bc4f08873358d737c681d54616bb5a66a0c868aaaba8f57"
     }
   ]
 }
