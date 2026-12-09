@@ -50,6 +50,8 @@ interface Bound {
   lastPlace: Map<string, number>;
   /// When each key's last new place arrived (`performance.now()`), its next step sliding as long.
   stepAt: Map<string, number>;
+  /// When each key's last step's slide ends (its step's time and the length set).
+  slideEnd: Map<string, number>;
   /// A marker's mark and word, one per key ("" for a marker of its own), in the overlay.
   tags: Map<string, SVGTextElement>;
   /// The object as last painted, painted again when the layout is shown.
@@ -683,7 +685,7 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       el.classList.add("sv-noarea");
     }
     const none = { x: 0, y: 0, width: 0, height: 0 };
-    const b: Bound = { def, el, box, own, ownM, fillBox: none, ob: none, noArea: na, tag, label, clones: new Map(), lastPlace: new Map(), stepAt: new Map(), tags: new Map() };
+    const b: Bound = { def, el, box, own, ownM, fillBox: none, ob: none, noArea: na, tag, label, clones: new Map(), lastPlace: new Map(), stepAt: new Map(), slideEnd: new Map(), tags: new Map() };
     if (def.show === "level") {
       // The fill rises up the screen over the element's box, whatever turns, skews or scales the
       // element and its groups: a rect in the overlay's frame, carried into the element's parent
@@ -823,6 +825,7 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     dropTag(b, key);
     b.lastPlace.delete(key);
     b.stepAt.delete(key);
+    b.slideEnd.delete(key);
   }
 
   // A slide starts where the element stands: one still running is stopped there first, at once, so
@@ -860,17 +863,30 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     // wrap around it, set at once (a wrap never slides back across the drawing); a step slides over the time since the key's last new place came, at most
     // a second, so a marker sampled once a second is on its way the whole second and reaches each
     // place as the next comes (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"). The same place
-    // painted again (a fit, the layout shown) is no step.
+    // painted again (a new scale, a fit) is no step: what the page draws there may move with the
+    // scale (a box holding a text, its mark and word), and it gets there when the step's slide ends,
+    // never later, sliding from where it stands for what is left of that slide (the browser starts a
+    // new run from where a running one stands: a new scale's place is never where it began), or set
+    // at once when none is left.
+    const now = performance.now();
+    const next = `translate(${dx.toFixed(2)} ${dy.toFixed(2)})${b.own ? ` ${b.own}` : ""}`;
+    let length: string;
     if (prev !== place) {
-      const now = performance.now();
       const jump = prev === undefined || Math.abs(prev - place) > 0.5;
       el.classList.toggle("sv-jump", jump);
       if (!jump) standWhereItIs(el);
-      el.style.transitionDuration = jump ? "0s" : `${Math.round(Math.min(now - b.stepAt.get(key)!, 1000))}ms`;
+      const ms = jump ? 0 : Math.round(Math.min(now - b.stepAt.get(key)!, 1000));
+      length = jump ? "0s" : `${ms}ms`;
+      el.style.transitionDuration = length;
       b.stepAt.set(key, now);
+      b.slideEnd.set(key, now + ms);
+    } else {
+      const left = Math.max(0, Math.round((b.slideEnd.get(key) ?? now) - now));
+      length = left > 0 ? `${left}ms` : "0s";
+      if (el.getAttribute("transform") !== next) el.style.transitionDuration = length;
     }
     b.lastPlace.set(key, place);
-    el.setAttribute("transform", `translate(${dx.toFixed(2)} ${dy.toFixed(2)})${b.own ? ` ${b.own}` : ""}`);
+    el.setAttribute("transform", next);
     // Its mark and word below it, in the overlay's coordinates: its box carried there through the
     // place just set, its own transform and its groups'; placed by a transform that slides as its
     // marker slides, over the same time (set at once on a jump, and when the tag is new).
@@ -885,8 +901,10 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       const tx = (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2;
       const ty = Math.max(...pts.map((p) => p.y)) + fontSize * 0.9;
       const at = `translate(${tx.toFixed(2)} ${ty.toFixed(2)})`;
-      if (t.hasAttribute("transform") && t.getAttribute("transform") !== at) standWhereItIs(t);
-      t.style.transitionDuration = t.hasAttribute("transform") ? el.style.transitionDuration : "0s";
+      if (t.getAttribute("transform") !== at) {
+        if (t.hasAttribute("transform")) standWhereItIs(t);
+        t.style.transitionDuration = t.hasAttribute("transform") ? length : "0s";
+      }
       t.setAttribute("transform", at);
     }
   }

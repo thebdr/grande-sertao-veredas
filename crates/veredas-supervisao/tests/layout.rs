@@ -3000,7 +3000,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // then a number again, set at once where it is. Every clone watched as it is made, and each step's mark and word:
     // a key's first place set at once (C3's), and the mark and word sliding with its marker, the
     // same length and the same transition.
-    page.eval(r#"(() => { window.__steps = []; window.__present = [...document.querySelectorAll('svg.plant [data-object="tracked"][data-key]')].map((c) => c.dataset.key); const keyOf = (el) => el.id === "parcel-1" ? "parcel" : el.dataset && el.dataset.object === "tracked" && el.dataset.key !== undefined ? el.dataset.key : undefined; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? keyOf(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const running = (el) => el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); const step = { key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs: running(this), tag: null }; window.__steps.push(step); queueMicrotask(() => { const tag = document.querySelector(`.sv-overlay .sv-tag[data-for="${key === "parcel" ? "parcel-1" : "tracked"}"][data-key="${key === "parcel" ? "" : key}"]`); step.tag = tag ? { set: tag.style.transitionDuration, runs: running(tag) } : "none"; }); }; return true; })()"#);
+    page.eval(r#"(() => { window.__steps = []; window.__present = [...document.querySelectorAll('svg.plant [data-object="tracked"][data-key]')].map((c) => c.dataset.key); const keyOf = (el) => el.id === "parcel-1" ? "parcel" : el.dataset && el.dataset.object === "tracked" && el.dataset.key !== undefined ? el.dataset.key : undefined; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? keyOf(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const running = (el) => el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); const step = { key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs: running(this), tag: null, mode: window.__mode || "step" }; window.__steps.push(step); queueMicrotask(() => { const tag = document.querySelector(`.sv-overlay .sv-tag[data-for="${key === "parcel" ? "parcel-1" : "tracked"}"][data-key="${key === "parcel" ? "" : key}"]`); step.tag = tag ? { set: tag.style.transitionDuration, runs: running(tag) } : "none"; }); }; return true; })()"#);
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
@@ -3079,6 +3079,45 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         "A1's slides by its gaps (-1 a jump): {a1:?}"
     );
     assert!(parcel.len() >= 3 && parcel[parcel.len() - 3] >= 600.0 && parcel[parcel.len() - 2] == -1.0 && parcel[parcel.len() - 1] >= 600.0, "the parcel's slides a second apart, its return set at once (-1): {parcel:?}");
+    // A new scale while a step slides (the buttons' zoom, the wheel's, the window's size) paints every
+    // marker again at its place, no step: A1's clone holds its letter, so what it draws moves with
+    // the scale. Stood where it is, it slides for what is left of the step's slide, ending with it
+    // (by the page's own times, within 5 ms), the browser running that long; its mark and word end
+    // with it (moved, as long; or still on the step's own slide). At rest, it is set at once.
+    let runs = |s: &Value| s["runs"].as_array().unwrap().iter().map(|r| r.as_f64().unwrap()).collect::<Vec<f64>>();
+    let repaint = |page: &mut Browser, mode: &str, step: Option<u32>, act: &dyn Fn(&mut Browser)| -> (Value, Option<Value>) {
+        page.eval("(() => { window.__steps = []; return true; })()");
+        let stepped = step.map(|a| {
+            // A second and more after A1's last step, so this one slides a whole second.
+            pause(1100);
+            say(&format!("item=A1 at={a}"));
+            let s = page.wait_for("window.__steps.find((s) => s.mode === 'step' && s.key === 'A1' && s.tag !== null) || null", Duration::from_secs(10));
+            pause(300);
+            s
+        });
+        page.eval(&format!("(() => {{ window.__mode = '{mode}'; return true; }})()"));
+        act(page);
+        let r = page.wait_for(&format!("window.__steps.find((s) => s.mode === '{mode}' && s.key === 'A1' && s.tag !== null) || null"), Duration::from_secs(10));
+        page.eval("(() => { window.__mode = 'step'; return true; })()");
+        (r, stepped)
+    };
+    let zoom_in = |page: &mut Browser| button(page, "Zoom in");
+    let zoom_out = |page: &mut Browser| button(page, "Zoom out");
+    let wheel_in = |page: &mut Browser| wheel(page, -100.0);
+    let smaller = |page: &mut Browser| { window(page, Some((1200, 760))); };
+    for (mode, at, act) in [("zoom", 20, &zoom_in as &dyn Fn(&mut Browser)), ("wheel", 23, &wheel_in), ("resize", 26, &smaller)] {
+        let (r, s) = repaint(&mut page, mode, Some(at), act);
+        let s = s.unwrap();
+        let want = s["at"].as_f64().unwrap() + ms(&s) - r["at"].as_f64().unwrap();
+        assert!(ms(&s) == 1000.0 && want > 0.0, "{mode}: the new scale came while A1's step of a second slid: {s} then {r}");
+        assert!(r["jump"] == json!(false) && (ms(&r) - want).abs() <= 5.0 && runs(&r) == [ms(&r)], "{mode} mid-slide: A1 sliding {} ms for the {want:.0} left of its step, its transition {}: {r}", ms(&r), r["runs"]);
+        let tag = &r["tag"];
+        assert!((tag["set"] == r["set"] && tag["runs"] == r["runs"]) || (tag["set"] == s["set"] && tag["runs"] == s["runs"]), "{mode} mid-slide: A1's mark and word ending with it: {r} after {s}");
+    }
+    window(&mut page, None);
+    pause(1200);
+    let (r, _) = repaint(&mut page, "rest", None, &zoom_out);
+    assert!(ms(&r) == 0.0 && runs(&r).is_empty() && r["tag"]["runs"] == json!([]), "a new scale at rest: A1 and its mark and word set at once: {r}");
     drop(page);
     host.stop();
 }
