@@ -24,22 +24,44 @@ fn objects(addr: SocketAddr, name: &str) -> Value {
     v
 }
 
-/// The routes a router's source declares, `(method, path)` in order, a path parameter read as `0`.
-fn declared_routes(file: &str) -> Vec<(String, String)> {
-    routes_in(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap(), file)
-}
-
-/// Portal's routes as its source declares them, split where the host takes them: those of
-/// `serve::router`, which the host nests under each session's `/portal`, and those of every other
-/// router of portal's (its instance's own, the SQL route among them), which the host never nests.
+/// Portal's routes as its sources declare them, split where the host takes them: those of
+/// `serve::router`, which the host nests under each session's `/portal`, and every other route
+/// declared in any of portal's sources (its instance's own: the SQL route in `serve.rs`, its about,
+/// members' and arming routes in `instance.rs`, and whatever a file of it comes to declare), which
+/// the host never nests. Every `.route(` of portal's names its path as a literal, so none escapes
+/// this reading.
 fn portal_routes() -> (Vec<(String, String)>, Vec<(String, String)>) {
-    let file = "../veredas-portal/src/serve.rs";
-    let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap().replace("\r\n", "\n");
-    let at = text.find("pub fn router(").expect("portal's router");
-    let end = at + text[at..].find("\n}\n").expect("the router's end");
-    let mut others = routes_in(&text[..at], file);
-    others.extend(routes_in(&text[end..], file));
-    (routes_in(&text[at..end], file), others)
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src");
+    let mut files = Vec::new();
+    let mut dirs = vec![root.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                files.push(p);
+            }
+        }
+    }
+    files.sort();
+    let (mut nested, mut others) = (Vec::new(), Vec::new());
+    for p in &files {
+        let name = p.strip_prefix(&root).unwrap().display().to_string();
+        let text = std::fs::read_to_string(p).unwrap().replace("\r\n", "\n");
+        assert_eq!(text.matches(".route(").count(), text.matches(".route(\"").count(), "portal's {name} declares a route by a path that is no literal");
+        if name == "serve.rs" {
+            let at = text.find("pub fn router(").expect("portal's router");
+            let end = at + text[at..].find("\n}\n").expect("the router's end");
+            nested = routes_in(&text[at..end], &name);
+            others.extend(routes_in(&text[..at], &name));
+            others.extend(routes_in(&text[end..], &name));
+        } else {
+            others.extend(routes_in(&text, &name));
+        }
+    }
+    assert!(!nested.is_empty(), "portal's router read");
+    (nested, others)
 }
 
 /// The host's routes as its source declares them, split where it does: those at the root
@@ -81,6 +103,7 @@ fn whole_answer(addr: SocketAddr, method: &str, path: &str) -> (u16, Value) {
     (status, v)
 }
 
+/// The routes a source declares, `(method, path)` in order, a path parameter read as `0`.
 fn routes_in(text: &str, file: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -245,8 +268,6 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
         assert!(nests.iter().all(|n| text.contains(n)), "{file}");
     }
     let (portal, instance_only) = portal_routes();
-    let all = declared_routes("../veredas-portal/src/serve.rs");
-    assert_eq!(all.len(), portal.len() + instance_only.len(), "every route of portal's read as nested or not");
     // The host nests portal's `router` alone, never another of its routers.
     let host_text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host.rs")).unwrap();
     assert!(host_text.contains("veredas_portal::serve::router(") && !host_text.contains("sql_router") && !host_text.contains("serve::guarded"), "the host nests portal's router alone");
@@ -271,9 +292,13 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
             assert_eq!(answered(addr, m, &at), (404, Some(json!({ "error": format!("nothing is served at {at}") }))), "{m} {at}");
         }
     }
-    // Portal's instance's own routes (its SQL route) answer nowhere under the host: a page never
-    // reaches a query over the store, nor the files and the network the engine reads (C-100).
-    assert!(instance_only.iter().any(|(m, p)| m == "POST" && p == "/api/sql"), "{instance_only:?}");
+    // Portal's instance's own routes answer nowhere under the host: a page never reaches a query over
+    // the store, nor the files and the network the engine reads (C-100), nor the instance's arming
+    // and memberships (C-099). (Every route of portal's sources but its router's, whatever file
+    // declares it.)
+    for want in [("POST", "/api/sql"), ("GET", "/api/instance"), ("POST", "/api/members"), ("POST", "/api/arming")] {
+        assert!(instance_only.iter().any(|(m, p)| m == want.0 && p == want.1), "{want:?} read: {instance_only:?}");
+    }
     for (m, p) in &instance_only {
         for at in [p.clone(), format!("/portal{p}"), format!("/s/loop/portal{p}"), format!("/s/hall/portal{p}"), format!("/s/loop{p}")] {
             assert_eq!(answered(addr, m, &at), (404, Some(json!({ "error": format!("nothing is served at {at}") }))), "{m} {at}");
