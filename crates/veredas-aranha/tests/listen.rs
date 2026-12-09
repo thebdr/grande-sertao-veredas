@@ -285,6 +285,38 @@ impl Wire for Recording {
     }
 }
 
+/// What a worker did with its wire, in its order: each wait, as asked and as it went, and each
+/// frame handed to the wire.
+#[derive(Clone, Copy, Debug)]
+enum Did {
+    Waited { from: Instant, asked: Duration, to: Instant },
+    Sent(Instant),
+}
+
+/// A wire with a MAC that keeps what its worker did with it, and hears nothing.
+struct Timing {
+    did: std::sync::Arc<std::sync::Mutex<Vec<Did>>>,
+}
+impl Wire for Timing {
+    fn name(&self) -> &str {
+        "timing"
+    }
+    fn mac(&self) -> Option<Mac> {
+        Some(LAN0)
+    }
+    fn send(&mut self, _: &[u8]) -> Result<(), WireError> {
+        self.did.lock().unwrap().push(Did::Sent(Instant::now()));
+        Ok(())
+    }
+    fn recv(&mut self, timeout: Duration) -> Result<Option<Frame>, WireError> {
+        let from = Instant::now();
+        std::thread::sleep(timeout);
+        let to = Instant::now();
+        self.did.lock().unwrap().push(Did::Waited { from, asked: timeout, to });
+        Ok(None)
+    }
+}
+
 /// A wire that fails on every read once it has sent a frame, counting its reads.
 struct FailsAfterSend {
     sent: bool,
@@ -343,24 +375,48 @@ fn the_defaults_and_the_pace_are_what_the_listener_promises() {
         assert!(span <= gap * (n as u32 - 1) + Duration::from_millis(30), "at {rate} a second {n} frames spanned {span:?}");
     }
     // A frame handed over while the worker waits on its wire goes within its poll, the lesser of
-    // 20 ms and half a gap: single frames handed over at different moments of the worker's wait,
-    // each after its turn has come, their median delay about half the poll (a poll of a whole gap,
-    // or half a gap where 20 ms is less, gives twice that or more).
-    for (rate, samples, median) in [(1000u32, 11u64, 5u64), (50, 11, 8), (2, 7, 15)] {
-        let sends = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let l = Listener::start(vec![Box::new(Recording { sends: std::sync::Arc::clone(&sends) })], Options { rate, ..Options::default() }).unwrap();
+    // 20 ms and half a gap: single frames handed over inside one of the worker's waits, each after
+    // its turn has come, read against those waits as the wire saw them. Each goes when its wait
+    // ends, the next thing the worker does with its wire; that wait was asked for no longer than the
+    // poll; and from its wake to the wire the worker takes, at the median, less than half the poll
+    // (one that slept a poll of its own first would take all of it). A busy machine's late wake is
+    // measured here, never trusted, so it moves the moments and not the verdict; a hand-over that
+    // fell between two waits is not one of these, and another is made.
+    for (rate, samples) in [(1000u32, 11usize), (50, 11), (2, 7)] {
+        let did = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let l = Listener::start(vec![Box::new(Timing { did: std::sync::Arc::clone(&did) })], Options { rate, ..Options::default() }).unwrap();
         let gap = Duration::from_secs(1) / rate;
-        let mut delays = Vec::new();
-        for k in 0..samples {
-            std::thread::sleep(gap + Duration::from_millis(3 + k % 7 * 3));
-            let before = sends.lock().unwrap().len();
-            let handed = Instant::now();
-            l.send("rec", vec![0; 60]).unwrap();
-            assert!(l.until(WAIT, |_| sends.lock().unwrap().len() > before));
-            delays.push(sends.lock().unwrap()[before] - handed);
+        let poll = Duration::from_millis(20).min(gap / 2);
+        let sent = |did: &[Did]| did.iter().filter(|d| matches!(d, Did::Sent(_))).count();
+        let (mut woke_to_wire, mut between) = (Vec::new(), 0);
+        for k in 0..samples * 3 {
+            if woke_to_wire.len() == samples {
+                break;
+            }
+            std::thread::sleep(gap + Duration::from_millis(3 + (k % 7 * 3) as u64));
+            let count = sent(&did.lock().unwrap());
+            let before = Instant::now();
+            l.send("timing", vec![0; 60]).unwrap();
+            let after = Instant::now();
+            assert!(l.until(WAIT, |_| sent(&did.lock().unwrap()) > count), "at {rate} a second, a frame never went");
+            let log = did.lock().unwrap().clone();
+            let inside = log.iter().enumerate().find_map(|(i, d)| match *d {
+                Did::Waited { from, asked, to } if from <= before && after <= to => Some((i, asked, to)),
+                _ => None,
+            });
+            let Some((i, asked, woke)) = inside else {
+                between += 1;
+                continue;
+            };
+            assert!(asked <= poll, "at {rate} a second, a wait of {asked:?} asked, past {poll:?}");
+            let Some(Did::Sent(at)) = log.get(i + 1) else {
+                panic!("at {rate} a second, a frame handed over mid-wait did not go when the wait ended: {:?}", &log[i..]);
+            };
+            woke_to_wire.push(*at - woke);
         }
-        delays.sort();
-        assert!(delays[delays.len() / 2] <= Duration::from_millis(median), "at {rate} a second, the delays {delays:?}");
+        assert_eq!(woke_to_wire.len(), samples, "at {rate} a second, {between} of {} hand-overs fell between two waits", samples * 3);
+        woke_to_wire.sort();
+        assert!(woke_to_wire[samples / 2] < poll / 2, "at {rate} a second, from wake to wire {woke_to_wire:?}");
     }
     // Asked directly: every wait the worker asks of its wire is the lesser of the poll (20 ms) and
     // half a gap, at most, and an idle worker asks that much.
