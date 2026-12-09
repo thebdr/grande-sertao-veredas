@@ -650,11 +650,13 @@ fn a_window_past_the_store_s_present_is_refused_and_a_second_of_60_is_no_moment(
 }
 
 #[test]
-fn a_replay_over_a_store_that_keeps_a_window_is_refused() {
+fn a_run_over_a_store_that_keeps_a_window_is_refused_live_or_replayed() {
     // Refute round 10: a store that keeps only its last seconds dropped the history the start read
     // while the replay read it: an await over a line the store had dropped timed out, kept as
-    // passed, where the same project without the window failed. Refused before the session starts,
-    // nothing kept; the same window replays to its verdict over a store that keeps every row.
+    // passed, where the same project without the window failed. Refute round 11: a live run over it
+    // kept evidence cut to the window's last second. Refused before the session starts, live or
+    // replayed, nothing kept; the same window replays to its verdict over a store that keeps every
+    // row.
     let dir = tempfile::tempdir().unwrap();
     let t = veredas_portal::serve::store_now_ms() - 120_000;
     std::fs::write(dir.path().join("plant.log"), format!("{}{}", stamped(t, "20.0"), stamped(t + 1_000, "99.0"))).unwrap();
@@ -666,10 +668,36 @@ fn a_replay_over_a_store_that_keeps_a_window_is_refused() {
     std::fs::write(dir.path().join("t.test"), test_of("  step h await readings where r.temp > 50.0 timeout 1min -> r\n    on timeout -> stop pass\n  step f report r.temp\n    stop fail\n")).unwrap();
     let (from, to) = (veredas_comissionador::eval::time_text(t - 1_000), veredas_comissionador::eval::time_text(t + 30_000));
     let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "window.toml", "--from", &from, "--to", &to]));
+    let refused = ["the run is refused: the project's store keeps only its last 2 s (`[session] store`), so it would drop rows the run reads and keeps: run over a project whose store keeps every row"];
     assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
-    assert_eq!(stderr, ["the run is refused: the project's store keeps only its last 2 s (`[session] store`), so a replay would read rows it drops: replay over a project whose store keeps every row"]);
+    assert_eq!(stderr, refused);
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "window.toml"]));
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    assert_eq!(stderr, refused);
     let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "ram.toml", "--from", &from, "--to", &to]));
     assert_eq!(code, 1, "{stdout:?} {stderr:?}");
+}
+
+#[test]
+fn a_live_run_reads_a_log_s_latest_line_once_its_history_is_read() {
+    // Refute round 11: a live run waited for its OPC UA sources alone, so a check right after the
+    // start read the newest line of a history half stored, an hour old, where the plant's latest line
+    // was in the file before the session started: passed on it and kept, where its own replay
+    // aborted. A live run now waits for every log's history as a replay does: it reads the latest
+    // line and aborts at the wait's bound.
+    let dir = tempfile::tempdir().unwrap();
+    let now = veredas_portal::serve::store_now_ms();
+    let first = now - 3_600_000 - 200_000 * 20;
+    let mut text = String::with_capacity(200_001 * 36);
+    for k in 0..200_000 {
+        text.push_str(&stamped(first + k * 20, "10.0"));
+    }
+    text.push_str(&stamped(now - 3_000, "99.0"));
+    std::fs::write(dir.path().join("plant.log"), text).unwrap();
+    std::fs::write(dir.path().join("project.toml"), log_project("file = \"plant.log\"")).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step w wait readings.temp < 20.0 timeout 2s\n  step r report readings.temp\n")).unwrap();
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "project.toml"]));
+    assert_eq!((code, stdout.get(1).map(String::as_str)), (3, Some("aborted at w: `w` timed out: readings.temp < 20.0 did not hold within 2s")), "{stdout:?} {stderr:?}");
 }
 
 #[test]

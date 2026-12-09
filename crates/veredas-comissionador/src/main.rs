@@ -284,10 +284,11 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
     let config = loaded.session_config(begun_at);
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
     // A store that keeps only a window drops rows a while after they came, the history the start
-    // read among them, while a replay reads them: refused before the session starts.
-    if let (true, Some(w)) = (replaying, config.store_window) {
+    // read among them, while a replay reads them and before a run keeps the rows it read as its
+    // evidence: refused before the session starts, live or replayed.
+    if let Some(w) = config.store_window {
         tell!(
-            "the run is refused: the project's store keeps only its last {} s (`[session] store`), so a replay would read rows it drops: replay over a project whose store keeps every row",
+            "the run is refused: the project's store keeps only its last {} s (`[session] store`), so it would drop rows the run reads and keeps: run over a project whose store keeps every row",
             w.as_secs()
         );
         return 4;
@@ -335,18 +336,26 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
     let live = session.live();
     let health = |id: &str, ok: &dyn Fn(&HealthState) -> bool| live.health.read().map(|h| h.get(id).is_some_and(|h| ok(&h.state))).unwrap_or(false);
     let started = Instant::now();
-    if let RunMode::Replay { to_ms, .. } = &mode.mode {
-        // A replay reads the store once every log's start has read its history into it, as portal
+    {
+        // A run reads the store once every log's start has read its history into it, as portal
         // says in the log's health (`history_read`, C-096, Q319 (a)): every line of every file as
-        // it stood when the start opened it, stored. A log with no stamps indexes its lines on
-        // their arrival, none of them in a window that ended before the session started, so it
-        // is not waited for then. A history that cannot be whole is never said read: the replay
-        // is refused at its bound.
+        // it stood when the start opened it, stored (at once for a log started at its end). So a
+        // live run reads a log's latest line, never the newest of a history half stored (C-205's
+        // refute round 11). A log with no stamps indexes its lines on their arrival, none of them
+        // in a replay's window that ended before the session started, so such a replay does not
+        // wait for it. A history that cannot be whole is never said read: the run is refused at
+        // its bound.
         let begun_ms = begun_at.and_utc().timestamp_millis();
         let mut left: Vec<&str> = live
             .sources
             .iter()
-            .filter(|s| s.kind == "log" && (s.has_timestamp || *to_ms >= begun_ms))
+            .filter(|s| {
+                s.kind == "log"
+                    && match &mode.mode {
+                        RunMode::Replay { to_ms, .. } => s.has_timestamp || *to_ms >= begun_ms,
+                        RunMode::Live => true,
+                    }
+            })
             .map(|s| s.id.as_str())
             .collect();
         let begun = Instant::now();
@@ -369,12 +378,14 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
             }
             if begun.elapsed() >= limit {
                 let names: Vec<String> = left.iter().map(|id| format!("`{id}`")).collect();
-                tell!("the history of {} was not in the store after {} s ({lines} lines read): the replay is refused", names.join(", "), limit.as_secs());
+                let what = if replaying { "replay" } else { "run" };
+                tell!("the history of {} was not in the store after {} s ({lines} lines read): the {what} is refused", names.join(", "), limit.as_secs());
                 return 4;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-    } else {
+    }
+    if !replaying {
         // A live run: the OPC UA sources and the channels read live first, or READY passes; a log
         // reads when its lines come.
         let sources: Vec<&str> = live.sources.iter().filter(|s| s.kind != "log").map(|s| s.id.as_str()).collect();
