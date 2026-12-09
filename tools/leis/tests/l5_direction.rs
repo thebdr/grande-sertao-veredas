@@ -1053,6 +1053,57 @@ fn l5_an_unlisted_crate_inherits_from_every_table_in_each_of_its_tables() {
 }
 
 #[test]
+fn l5_the_root_s_own_package_is_followed_like_any_unlisted_crate() {
+    // The repository's root manifest may carry a `[package]` beside its `[workspace]`: cargo makes
+    // that package a member by itself, the workspace does not list it, and the bench may use it by
+    // path. The law read the root for its `[workspace]` alone, so the bench had portal through it
+    // with every law silent (C-005's eleventh refute of 2026-12-09).
+    let hub = "[package]\nname = \"hub\"\nversion = \"0.1.0\"\n";
+    let uses_hub = "[dependencies]\nhub = { path = \"../..\" }\n";
+    let want = vec![through("veredas-portal", "hub", "dependencies")];
+    let root = format!("{}{hub}[dependencies]\nveredas-portal = {{ path = \"crates/veredas-portal\" }}\n", bench_workspace(""));
+    assert_eq!(of_a_bench_reaching(&root, uses_hub, &[]), want);
+    // its edge inherited from the table beside it, in its build table
+    let inheriting = format!("{}{hub}[build-dependencies]\ngateway.workspace = true\n", bench_workspace(&gateway_table("veredas-portal")));
+    assert_eq!(of_a_bench_reaching(&inheriting, uses_hub, &[]), want);
+    // through a crate between them
+    let shim = unlisted("shim", "[dependencies]\nhub = { path = \"..\" }\n");
+    assert_eq!(of_a_bench_reaching(&root, USES_SHIM, &[("shim", &shim)]), vec![through("veredas-portal", "shim", "dependencies")]);
+    // and it is not judged itself: with no component using it, it may use anything
+    assert_eq!(of_a_bench_reaching(&root, "", &[]), NONE);
+    // a root with no package of its own gives the name nothing to reach, and is no crate: the
+    // root is among the crates the workspace does not list only when it carries a package
+    assert_eq!(of_a_bench_reaching(&bench_workspace(""), uses_hub, &[]), NONE);
+    let none: &[(&str, &str)] = &[];
+    let carried = |workspace: &str| suite(workspace, none, &[]).others.iter().map(|o| (o.dir.clone(), o.name.clone())).collect::<Vec<_>>();
+    assert_eq!(carried(&root), vec![(".".to_string(), "hub".to_string())]);
+    assert_eq!(carried(&bench_workspace("")), vec![]);
+}
+
+#[test]
+fn l5_through_an_unlisted_crate_a_row_s_family_is_allowed() {
+    // A row's star holds through an unlisted crate as it does directly: controlador and a language
+    // crate reach `orcl-std` through a stray `shim` and nothing is named; the bench, whose row has no
+    // family, is named. (The eleventh refute: the member reached compared to the row's entries
+    // letter for letter, the star unread, passed every case, none having reached a language crate
+    // that way.)
+    let shim = unlisted("shim", "[dependencies]\norcl-std = { path = \"../crates/orcl-std\" }\n");
+    let uses = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"2.0.0\"\n{USES_SHIM}");
+    let (controlador, runtime, maquinar) = (uses("veredas-controlador"), uses("orcl-runtime"), uses("veredas-maquinar"));
+    let orcl_std = pkg("orcl-std", "2.0.0");
+    let s = suite(
+        &ws(&["crates/veredas-controlador", "crates/orcl-runtime", "crates/orcl-std", "crates/veredas-maquinar"]),
+        &[
+            ("crates/veredas-controlador", &controlador), ("crates/orcl-runtime", &runtime), ("crates/orcl-std", &orcl_std),
+            ("crates/veredas-maquinar", &maquinar), ("shim", &shim),
+        ],
+        &[],
+    );
+    assert_eq!(s.members.len(), 4);
+    assert_eq!(strings(leis::direction(&s)), vec![through("orcl-std", "shim", "dependencies")]);
+}
+
+#[test]
 fn l5_only_an_exact_name_is_followed() {
     // crates whose names only look like `shim` (one longer, one in other capitals) reach portal and
     // no component names them: cargo matches a name exactly, and so does the law

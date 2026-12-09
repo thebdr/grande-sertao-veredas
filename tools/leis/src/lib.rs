@@ -141,7 +141,7 @@ pub struct Suite {
     pub members: Vec<Member>,
     /// Every crate found that the workspace does not list (excluded, or stray, under a root or
     /// anywhere else; a virtual workspace root has the empty name), parsed like a member so a law
-    /// can read its name and follow its dependencies, in found order. An entry inherited with
+    /// can read its name and follow its dependencies, in found order, then the root manifest's own package when it has one (folder `.`). An entry inherited with
     /// `workspace = true` is read from every `[workspace.dependencies]` of the repository (this
     /// workspace's, then every found manifest's with a `[workspace]` table): each table that has
     /// the key names one dependency, each name once, the key itself when none has it. Which
@@ -348,6 +348,14 @@ impl Suite {
             if !listed.contains(&dir) {
                 others.push(Member::parse(&dir, text, &every_table)?);
             }
+        }
+        // The root's own package, when its manifest carries one beside `[workspace]`: cargo makes it
+        // a member by itself, the workspace does not list it, and a component may use it by path
+        // like any other crate the workspace does not list. Read last, under the folder `.`; a root
+        // with no package of its own is no crate and adds nothing.
+        let root = Member::parse(".", workspace, &every_table)?;
+        if !root.name.is_empty() {
+            others.push(root);
         }
         Ok(Suite {
             listed,
