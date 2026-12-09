@@ -10,15 +10,15 @@
     "layout"
   ],
   "exitCode": 0,
-  "outputSha": "b193fae43a99bd3107391ebaead110fe479c03978a7cb4b061f47c2694f350df",
-  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan has been running for over 60 seconds\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 81.31s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/af93ae3151e88c49/out/layout-af93ae3151e88c49)",
-  "ranAt": "2026-12-09T15:43:39.688Z",
-  "headCommit": "c6c9a3faa9e00dba5378460dee301d3be812be25",
+  "outputSha": "9c7f873341c643dbae67d9c854a51bab39606ad900e62ca0d798fbcadf5c76e2",
+  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan has been running for over 60 seconds\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 88.66s\n\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/c29da6fbe3e74723/out/layout-c29da6fbe3e74723)",
+  "ranAt": "2026-12-09T16:47:05.943Z",
+  "headCommit": "bedfdc319497f51ef3be957f00439aadf0f91f0d",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/layout.rs",
       "file": "crates/veredas-supervisao/tests/layout.rs",
-      "fileSha": "b10eaa7d8b4846b86bc4f08873358d737c681d54616bb5a66a0c868aaaba8f57"
+      "fileSha": "9e5b79c42749486d2590cd972100edd2e19bb0def60f93c2f498ca7bc79a3a37"
     }
   ]
 }
