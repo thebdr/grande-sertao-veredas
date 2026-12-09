@@ -169,10 +169,13 @@ each a clause of Oficina's block proven by a test that drives the real window (t
    own grammar included; the form of C-253 is the form of the document's own values, every TOML
    file at once. **The form shaped by a format's schema** (C-258) comes once the schema files
    exist (below), first `veredas-project`, `veredas-binding` and `veredas-supervisao`.
-3. **Session control and health** (C-254): start the project's portal session or join the one
+3. **Log trailing** (C-255): a log source's lines as they arrive, the matched and the unmatched
+   (below, "Log trailing: what it reads"). Ahead of session control since the architect's "log
+   trailing is a priority" (2026-12-09, `docs/veredas-plan.md`): not a surface left out of a
+   delivery.
+4. **Session control and health** (C-254): start the project's portal session or join the one
    running on the host, leave it, and watch each source's state, lag and reconnects and the
    session's counters, as a person watching a page.
-4. **Log trailing** (C-255): a log source's lines as they arrive, the matched and the unmatched.
 5. **Supervisão's pages as tabs** (C-256): the project's views opened in the window's web view as
    top-level pages (supervisão's pages refuse a frame).
 6. **A test run and its report** (C-257): the test's gated writes and the session's replies listed
@@ -213,7 +216,8 @@ contract change carried with its first edge to portal).
   - per source: its reconnects counted and its lag as a figure, beside today's state, count and
     last arrival (`/api/session`); typed in portal's client, not only in the raw JSON;
   - a log source's lines served, unmatched ones included (today a line no rule matches is counted
-    and dropped): the last lines kept and the new ones as events;
+    and dropped): the last lines kept and the new ones as events, as "Log trailing: what it
+    reads" below says line by line;
   - portal's client (C-095) in a build without the session, the store and the engine, so Oficina
     links it (a client feature), with the new calls in it.
 - **Supervisão, for its tabs:** starting its host for a project and reading its address in a form
@@ -231,6 +235,46 @@ contract change carried with its first edge to portal).
   rule says the switch is "set in process, never over the wire" (`docs/project-schema.md`). Until
   that is ruled a run starts a session of its own, as the ruling of 2026-12-08 accepts ("until it
   is built a test run and supervisão's host each start a session of their own on the same plant").
+
+**Log trailing: what it reads** (C-255, 2026-12-09, for portal to build to). Portal today holds
+each line as `LineEvent { source, seq, arrival_unix_ms, parsed_ts, line }` (`source.rs`), tries it
+against every rule in project order (a line may match several), stores a matched line as a row
+without its text and drops an unmatched one uncounted; nothing serves lines. What C-255 reads:
+- **Per line**, in an event and in a page alike: `source` (the log's id), `seq` (portal's dense
+  per-source number, already kept), `arrival_ms` (when portal read it), `ts_ms` (the log's parsed
+  stamp, C-038, or null), `text` (the line as decoded, its line ending gone, already kept), and
+  `rules`: the names of the rules that matched it, in project order, empty for an unmatched line.
+  Later, not in the first delivery: each matched rule's captured values, the member file of a
+  family the line came from, and the groups whose value failed its type.
+- **The new lines** as an event on `/events` (`event: lines`, `{"type":"lines","lines":[...]}`,
+  in chunks as `data` is); a dropped stretch is known by its `seq` and filled from the kept lines.
+- **The kept lines**: the last 5 000 lines of each source in portal's memory (matched and
+  unmatched; a figure portal may move, stated in its answer), read newest first before a `seq`:
+  `GET /api/log/lines?source=<id>&before=<seq>&limit=<n>` (limit at most 2 000, as the table
+  route), answering `{lines, first_kept}`, so the view pages back to where portal's memory ends.
+- **Per source in `/api/session`'s health**: `unmatched`, the lines no rule matched, beside
+  `count`.
+- **In portal's client** (`peer`, the build without the engine, which exists): `log_lines(source,
+  before, limit)` and `PeerEvent::Lines`, typed, so Oficina reads no raw JSON.
+- **Oficina's edge to portal**: its `MAP` row (core and portal, the `peer` feature alone) and C-005's
+  list of portal's users, a contract change carried with this first edge (L5), asked through the
+  orchestrator.
+
+What a tester does with them: **follow** (the newest line kept in view as lines arrive, on by
+default); **pause** (scrolling up or Pause stops following; arriving lines are kept and counted,
+"1 234 new", and Resume goes to the newest); **filter** (by source, one, several or all, merged by
+arrival then `seq`; matched, unmatched, or one rule; text, by substring with or without case, or a
+regular expression; the counts shown and hidden said; a filter hides and never drops); **copy**
+(the selected lines' text exactly as read, one a line, or with each line's source and arrival time
+before it); a line's **details** (source, `seq`, arrival, stamp, rules). Every line is drawn as its
+characters, terminal escapes included (entry 34). The window holds up to 50 000 lines across
+sources, the oldest leaving with a line saying so; scrolling past them reads portal's kept lines;
+before those, grep over logs at rest (a point release) reads the files.
+
+Built before portal's push, against this shape recorded: the model (Rust, no Qt: the held lines,
+follow and pause, the filters, copy) with its tests, and the view; the clause lands with portal's
+route, its test starting a real instance on a project whose log file the test writes, since a
+clause's test drives the real interface.
 
 **Answers to portal and core** (2026-12-08, the orchestrator's notes
 `portal-shared-instance-design-2026-12-08.md` and `core-forms-from-types.md`):
