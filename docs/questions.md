@@ -4656,3 +4656,11 @@ reference tells an operator that a folder of each project's own keeps them apart
 until the answer. `// DECISION PENDING` beside the comparison of logs in `config.rs`.
 
 **Reversible?** Yes: (a) changes no file an operator writes; (b) is a refusal added to C-048.
+
+**Passed to portal** 2026-12-09, by the orchestrator, not put to the architect: this is a defect of
+portal's store with one repair that changes nothing an operator writes, and the repair is portal's
+to choose. Portal is asked for (a): each disk database's temporary files in a folder of its own, the
+engine's default `<file>.tmp` or a name of portal's, with a test that holds two stores in one folder
+while a query of each spills. If portal has a reason for the shared folder that (a) breaks, it says
+so here and the entry goes to the architect with it. The entry closes with portal's commit; until
+then (c) stands as supervisão took it.
