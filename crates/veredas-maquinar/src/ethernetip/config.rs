@@ -105,6 +105,7 @@ pub struct Identity {
     pub serial: u32,
     /// The product's name: at most 32 ASCII characters.
     #[serde(default = "default_product_name")]
+    #[schemars(length(max = 32))]
     pub product_name: String,
 }
 
@@ -247,6 +248,7 @@ impl PointType {
 #[serde(deny_unknown_fields)]
 pub struct PointConfig {
     /// The name the bench's handle reads and sets it by.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The assembly's instance.
     pub assembly: u16,

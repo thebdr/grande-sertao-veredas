@@ -381,9 +381,10 @@ writes the file again; a change to the types and the file go in one commit.
   length, a list's items), is pinned: a file at the bound loads, one past it is refused with its
   reason; and every range and length written beside the types is counted against the pinned, so
   one that looks like a type's own (`range(max = 255)` beside a `u16`) is caught too. `BenchField`
-  is held to `FieldSpec` key for key. A bound on one field that the reader checks and core's kinds
-  carry is stated, not listed below (C-117's first round: a tolerance from 0, at most 255 entries,
-  a pose's coordinates within 10000).
+  is held to `FieldSpec` key for key. Every statement beside the types is one the scans read: no
+  validation attribute, no attribute off its line's start or behind `cfg_attr`, no schema written
+  by hand, no `transform` or `schema_with`, no `extend` word but `"default"`, no `with` but
+  `BenchField`'s, and every file of `src/` that names schemars is a scanned one (C-117's round 2).
 - **A bench channel's fields (decided 2026-12-09).** `FieldSpec` is shared with the controller's
   file and holds three sources a bench channel always refuses (`from`, `register`, `decide`). The
   description shows `channel::BenchField`, a schema-only copy without the three
@@ -403,10 +404,21 @@ writes the file again; a change to the types and the file go in one commit.
   description says so. A draw's (`randomize.decimals`) are taken from 0 to 255 and drawn with at
   most 15 (core's `uniform`). The description shows what the reader takes, and the text says the
   rest. Refusing past 15 there too would change C-026, so it is not done here.
+- **What is stated, and what is listed.** A bound the reader checks on one field, and core's kinds
+  carry, is stated: a range, a list's count, and a text's least or most length where the reader
+  checks emptiness or a count of characters itself (a name, a bind, an interface; a product name,
+  an order id) (C-117's rounds 1 and 2). A length that only follows from a form the reader checks
+  (a station name, a port's name, an alias, a revision, a dotted quad) is the form's, and the form
+  is listed below; so is a text that is blank but not empty, and a number's finiteness.
 - **What the description cannot say.** Oficina's form points here, and the reader's refusal
   judges, with the place named (`docs/bench-schema.md`, the closing paragraph):
-  - Names: a part's name is not blank, padded, dotted or with a control character, and no other
-    part's of any kind; a point's, a device's, a model's and a tag's are unique where they live.
+  - Names: a part's name, a point's, a tag's id, a device's, a model's and a field's are not
+    whitespace alone (empty is their least length, shown), not padded where the reader says so,
+    a part's name without a dot or a control character; a part's name is no other part's of any
+    kind, and a point's, a device's, a model's and a tag's are unique where they live. A bind, a
+    host, an interface and a user's name are not whitespace alone either.
+  - Numbers: finite wherever the reader says so (a value's and a draw's range, a ramp, a model's
+    rates, ratio and tolerance, a pose's coordinates and angles, a field's range).
   - Emitters: the `file` pattern and its rendered name (Windows-safe); `ts_format` and `now` are
     chrono formats; a value's `low` is not above its `high`, both finite.
   - OPC UA: a tag's `value` parses as its `type`. A ramp and a draw exclude each other, finite;
@@ -415,18 +427,17 @@ writes the file again; a change to the types and the file go in one commit.
     value lies in its range. Reactions name tags.
   - Modbus: points fit their table's type and size and do not overlap; `words` only on a
     two-register type.
-  - EtherNet/IP: `bind` is a dotted IPv4 address; `revision` is `major.minor`, `product_name` at
-    most 32 ASCII characters; `rpi_min_us` is not above `rpi_max_us`; connections and points name
+  - EtherNet/IP: `bind` is a dotted IPv4 address; `revision` is `major.minor`, `product_name`
+    ASCII (its length shown); `rpi_min_us` is not above `rpi_max_us`; connections and points name
     assemblies; a bool point names a `bit` and no other takes one; no overlap.
   - PROFINET: station names by the standard's rule, `port-xyz` names, `alias` a port and a station;
-    an IP suite a host can hold; `lldp_interval_ms` 1 to 9 refused; the visible-ASCII lengths of
-    `vendor`, `order_id` and `serial_number`.
-  - EtherCAT: at most 1024 bytes a way, summed over the entries; `product_name` 1 to 255 ASCII
-    characters.
+    an IP suite a host can hold; `lldp_interval_ms` 1 to 9 refused; `vendor`, `order_id` and
+    `serial_number` visible ASCII (their lengths shown).
+  - EtherCAT: at most 1024 bytes a way, summed over the entries; `product_name` ASCII (its length
+    shown).
   - Reflexo: conveyors, actuators and sensors need a `scene`; points are `<part>.<point>` of a
     Modbus server or an EtherNet/IP adapter, of the right kind; one writer per point and one mover
-    per belt or mover; a pose's coordinates and angles finite; a drive's rates finite and over 0, a
-    conveyor's `metres_per_unit` finite and not 0.
+    per belt or mover; a drive's rates over 0, a conveyor's `metres_per_unit` not 0.
   - Channels: a field has exactly one source; `range` finite with `low` not above `high`; a
     `template` parses; every name the catalog's message needs is written.
   - References: to other files (`out_dir`, `fisica[].scene`, a channel's `channel`, `catalog` and

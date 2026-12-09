@@ -137,7 +137,8 @@ pub struct ReflexoConfig {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Drive {
-    /// The model's name: not empty nor padded, and no other model's of its part.
+    /// The model's name: not blank nor padded, and no other model's of its part.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// Read: a bool point, run while 1.
     pub run: String,
@@ -171,7 +172,8 @@ pub struct Drive {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Conveyor {
-    /// The model's name: not empty nor padded, and no other model's of its part.
+    /// The model's name: not blank nor padded, and no other model's of its part.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The scene's belt.
     pub belt: String,
@@ -226,7 +228,8 @@ impl Conveyor {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensorModel {
-    /// The model's name: not empty nor padded, and no other model's of its part.
+    /// The model's name: not blank nor padded, and no other model's of its part.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The scene's sensor.
     pub sensor: String,
@@ -249,7 +252,8 @@ pub struct SensorModel {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Actuator {
-    /// The model's name: not empty nor padded, and no other model's of its part.
+    /// The model's name: not blank nor padded, and no other model's of its part.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The scene's mover.
     pub mover: String,

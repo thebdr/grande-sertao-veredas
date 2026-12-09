@@ -149,11 +149,12 @@ fn default_out_dir() -> String {
 #[serde(deny_unknown_fields)]
 struct NamedOpc {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The address the server binds and advertises: a client matches the endpoint url the server
     /// advertises, so this is the reachable host, never `0.0.0.0`.
     #[serde(default)]
-    #[schemars(extend("default" = "127.0.0.1"))]
+    #[schemars(extend("default" = "127.0.0.1"), length(min = 1))]
     bind: Option<String>,
     /// The port; 0 lets the machine choose a free one.
     #[serde(default)]
@@ -205,10 +206,11 @@ impl NamedOpc {
 #[serde(deny_unknown_fields)]
 struct NamedModbus {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The address the server listens on.
     #[serde(default)]
-    #[schemars(extend("default" = "127.0.0.1"))]
+    #[schemars(extend("default" = "127.0.0.1"), length(min = 1))]
     bind: Option<String>,
     /// The port: on Linux a port below 1024 needs a privilege, so a bench there names another; 0
     /// lets the machine choose a free one.
@@ -275,11 +277,12 @@ impl NamedModbus {
 #[serde(deny_unknown_fields)]
 struct NamedEnip {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The address the adapter listens on, IPv4 as a dotted quad (EtherNet/IP's items carry IPv4
     /// addresses alone; an IPv6 address or a host name is refused).
     #[serde(default)]
-    #[schemars(extend("default" = "127.0.0.1"))]
+    #[schemars(extend("default" = "127.0.0.1"), length(min = 1))]
     bind: Option<String>,
     /// The encapsulation port, TCP for sessions and UDP for a ListIdentity; 0 lets the machine
     /// choose, the same port for both.
@@ -351,8 +354,10 @@ impl NamedEnip {
 #[serde(deny_unknown_fields)]
 struct NamedProfinet {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The network interface it answers on, by name.
+    #[schemars(length(min = 1))]
     interface: String,
     /// Its station name, by the standard's rule for one; empty for a device not yet named, which
     /// answers no Identify by name.
@@ -364,7 +369,7 @@ struct NamedProfinet {
     alias: Option<String>,
     /// The vendor's text for its type: 1 to 255 visible ASCII characters.
     #[serde(default)]
-    #[schemars(extend("default" = "veredas bench device"))]
+    #[schemars(extend("default" = "veredas bench device"), length(min = 1, max = 255))]
     vendor: Option<String>,
     /// Its vendor id.
     #[serde(default)]
@@ -395,11 +400,11 @@ struct NamedProfinet {
     seed: Option<u64>,
     /// Its I&M0 order id: 1 to 20 visible characters.
     #[serde(default)]
-    #[schemars(extend("default" = "veredas bench"))]
+    #[schemars(extend("default" = "veredas bench"), length(min = 1, max = 20))]
     order_id: Option<String>,
     /// Its I&M0 serial number: up to 16 visible characters; empty, its MAC's twelve hex digits.
     #[serde(default)]
-    #[schemars(extend("default" = ""))]
+    #[schemars(extend("default" = ""), length(max = 16))]
     serial_number: Option<String>,
 }
 
@@ -434,8 +439,10 @@ impl NamedProfinet {
 #[serde(deny_unknown_fields)]
 struct NamedEthercat {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The network interface the master's frames arrive on, by name.
+    #[schemars(length(min = 1))]
     interface: String,
     /// The SubDevices, in the order the frames pass them, as inline tables.
     // Required, at least one: a segment without a device is refused, and the form says so
@@ -449,6 +456,7 @@ struct NamedEthercat {
 #[serde(deny_unknown_fields)]
 struct NamedFisica {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The path of the scene file (`veredas-cena`).
     scene: String,
@@ -461,6 +469,7 @@ struct NamedFisica {
 #[serde(deny_unknown_fields)]
 struct NamedReflexo {
     /// The part's name.
+    #[schemars(length(min = 1))]
     name: String,
     /// The `[[fisica]]` part whose scene the models move, stepping before each step of the scene;
     /// conveyors, sensors and actuators need one. Absent, drives alone, every 4 ms.
@@ -486,11 +495,13 @@ struct NamedReflexo {
 #[serde(deny_unknown_fields)]
 pub struct ChannelFile {
     /// The part's name.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// Which side of the link the channel is.
     pub role: RoleFile,
     /// The address to bind (listen) or the host to dial (connect).
     #[serde(default = "default_host")]
+    #[schemars(length(min = 1))]
     pub host: String,
     /// The port to bind or dial.
     pub port: u16,

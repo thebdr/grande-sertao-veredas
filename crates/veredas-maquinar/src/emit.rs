@@ -32,6 +32,7 @@ use veredas_core::rng::Pcg32;
 pub struct EmitterConfig {
     /// The part's name: exact, with no surrounding whitespace, no dot and no control character,
     /// and no other part's.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The line: `{ts}` the timestamp, `{name}` a value's placeholder; anything else verbatim.
     pub template: String,
@@ -45,6 +46,7 @@ pub struct EmitterConfig {
     /// The file name: chrono specifiers, and `{n}` for the rotation index
     /// (`%d%m%Y_Trace{n}.txt`); a name that is empty, holds a path separator or is reserved by
     /// the platform is refused.
+    #[schemars(length(min = 1))]
     pub file: String,
     /// Rotate to the next index after this many lines; 0 never rotates on count.
     #[serde(default)]
@@ -63,6 +65,7 @@ pub struct EmitterConfig {
 #[serde(deny_unknown_fields)]
 pub struct ValueField {
     /// The placeholder's name: `{name}` in the template.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The range's low end: finite, not above `high`.
     pub low: f64,

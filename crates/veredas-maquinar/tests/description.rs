@@ -244,7 +244,7 @@ fn bounds() -> Vec<Bound> {
         let (retracted, extended) = if end == "retracted" { ("[{}, 0, 0]", "[0.1, 0, 0]") } else { ("[0, 0, 0]", "[0, {}, 0]") };
         format!("[[reflexo]]\nname = \"rx\"\nscene = \"sc\"\nactuator = [ {{ name = \"a\", mover = \"pusher\", extend = \"m.x\", retracted = {{ at = {retracted} }}, extended = {{ at = {extended} }}, stroke_ms = 100 }} ]\n")
     };
-    vec![
+    let mut out = vec![
         bound("emitter.values.decimals", Int(Some(0), Some(15)), emitter, &["15"], &[("16", "over 15")]),
         bound(
             "channel.messages.fields.decimals",
@@ -374,6 +374,104 @@ fn bounds() -> Vec<Bound> {
             takes: vec!["-10000".into(), "10000".into()],
             refuses: vec![("-10000.5".into(), "each coordinate within 10000"), ("10000.5".into(), "each coordinate within 10000")],
         },
+    ];
+    out.extend(texts());
+    out
+}
+
+/// The lengths the reader checks itself: a text it refuses blank (one character taken, none
+/// refused), and a count of characters (C-117's second round).
+fn texts() -> Vec<Bound> {
+    use Shown::Length;
+    let chars = |n: usize| "a".repeat(n);
+    let least = |path: &'static str, part: &str, why: &'static str| Bound { path, shows: Length(Some(1), None), part: part.to_string(), takes: vec!["a".into()], refuses: vec![(String::new(), why)] };
+    let points = "[[modbus]]\nname = \"mm\"\npoints = [ { name = \"{}\", table = \"coil\", address = 0 } ]\n";
+    let emitter = "[[emitter]]\nname = \"{}\"\ntemplate = \"{ts}\"\nts_format = \"%H\"\ninterval_ms = 1000\nfile = \"e.log\"\n";
+    let channel = |field: &str| format!("[[channel]]\nname = \"c\"\nrole = \"listen\"\n{field}port = 47999\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\n");
+    let profinet = |key: &str| format!("[[profinet]]\nname = \"p\"\ninterface = \"pn0\"\n{key} = \"{{}}\"\n");
+    vec![
+        // A part's name, of every kind.
+        least("emitter.name", emitter, "the emitter has no name"),
+        least("opc.name", "[[opc]]\nname = \"{}\"\n", "the opc has no name"),
+        least("modbus.name", "[[modbus]]\nname = \"{}\"\n", "the modbus has no name"),
+        least("ethernetip.name", "[[ethernetip]]\nname = \"{}\"\n", "the ethernetip has no name"),
+        least("profinet.name", "[[profinet]]\nname = \"{}\"\ninterface = \"pn0\"\n", "the profinet has no name"),
+        least("ethercat.name", "[[ethercat]]\nname = \"{}\"\ninterface = \"ec0\"\ndevices = [ { name = \"t\" } ]\n", "the ethercat has no name"),
+        least("fisica.name", "[[fisica]]\nname = \"{}\"\nscene = \"scene.toml\"\n", "the fisica has no name"),
+        least("reflexo.name", "[[reflexo]]\nname = \"{}\"\ndrive = [ { name = \"d\", run = \"m.x\", setpoint = \"m.sp\", accel = 1, decel = 1 } ]\n", "the reflexo has no name"),
+        least("channel.name", &channel("").replace("name = \"c\"", "name = \"{}\""), "the channel has no name"),
+        // What else the reader refuses blank.
+        least("emitter.values.name", &emitter.replace("name = \"{}\"", "name = \"e\"").replace("file = \"e.log\"\n", "file = \"e.log\"\nvalues = [ { name = \"{}\", low = 0, high = 1 } ]\n"), "the value has no name"),
+        least("emitter.file", &emitter.replace("name = \"{}\"", "name = \"e\"").replace("file = \"e.log\"", "file = \"{}\""), "the file pattern is empty"),
+        least("channel.host", &channel("host = \"{}\"\n"), "host is empty"),
+        least("opc.bind", "[[opc]]\nname = \"o\"\nbind = \"{}\"\n", "opc.bind is empty"),
+        least("modbus.bind", "[[modbus]]\nname = \"m\"\nbind = \"{}\"\n", "modbus.bind is empty"),
+        // A dotted quad besides (a form, the plan's list): the shortest the reader takes is an address.
+        Bound { takes: vec!["127.0.0.1".into()], ..least("ethernetip.bind", "[[ethernetip]]\nname = \"x\"\nbind = \"{}\"\n", "ethernetip.bind is empty") },
+        least("opc.user.name", "[[opc]]\nname = \"o\"\nuser = { name = \"{}\", password = \"p\" }\n", "opc.user.name is empty"),
+        least("opc.tags.id", "[[opc]]\nname = \"o\"\ntags = [ { id = \"{}\", type = \"int\" } ]\n", "the tag has no id"),
+        least("modbus.points.name", points, "the point has no name"),
+        least(
+            "ethernetip.points.name",
+            "[[ethernetip]]\nname = \"x\"\nassemblies = [ { instance = 1, size = 1 } ]\npoints = [ { name = \"{}\", assembly = 1, byte = 0 } ]\n",
+            "a point's name is not empty",
+        ),
+        least("profinet.interface", "[[profinet]]\nname = \"p\"\ninterface = \"{}\"\n", "profinet.interface is empty"),
+        least("ethercat.interface", "[[ethercat]]\nname = \"s\"\ninterface = \"{}\"\ndevices = [ { name = \"t\" } ]\n", "ethercat.interface is empty"),
+        least("ethercat.devices.name", "[[ethercat]]\nname = \"s\"\ninterface = \"ec0\"\ndevices = [ { name = \"{}\" } ]\n", "a device's name is not empty"),
+        least("reflexo.drive.name", "[[reflexo]]\nname = \"rx\"\ndrive = [ { name = \"{}\", run = \"m.x\", setpoint = \"m.sp\", accel = 1, decel = 1 } ]\n", "the drive has no name"),
+        least(
+            "reflexo.conveyor.name",
+            "[[reflexo]]\nname = \"rx\"\nscene = \"sc\"\nconveyor = [ { name = \"{}\", belt = \"infeed\", metres_per_unit = 0.1, run = \"m.x\", setpoint = \"m.sp\", accel = 1, decel = 1 } ]\n",
+            "the conveyor has no name",
+        ),
+        least("reflexo.sensor.name", "[[reflexo]]\nname = \"rx\"\nscene = \"sc\"\nsensor = [ { name = \"{}\", sensor = \"B1\", point = \"m.b1\" } ]\n", "the sensor has no name"),
+        least(
+            "reflexo.actuator.name",
+            "[[reflexo]]\nname = \"rx\"\nscene = \"sc\"\nactuator = [ { name = \"{}\", mover = \"pusher\", extend = \"m.x\", retracted = { at = [0, 0, 0] }, extended = { at = [0.1, 0, 0] }, stroke_ms = 100 } ]\n",
+            "the actuator has no name",
+        ),
+        least(
+            "channel.messages.fields.name",
+            &channel("messages = [ { message = \"status\", fields = [ { name = \"{}\", value = 1 }, { name = \"running\", value = 1 }, { name = \"speed\", value = 1 } ] } ]\n"),
+            "the field has no name",
+        ),
+        // A count of characters.
+        Bound {
+            path: "ethercat.devices.product_name",
+            shows: Length(Some(1), Some(255)),
+            part: "[[ethercat]]\nname = \"s\"\ninterface = \"ec0\"\ndevices = [ { name = \"t\", product_name = \"{}\" } ]\n".into(),
+            takes: vec![chars(1), chars(255)],
+            refuses: vec![(String::new(), "1 to 255 ASCII characters"), (chars(256), "1 to 255 ASCII characters")],
+        },
+        Bound {
+            path: "ethernetip.identity.product_name",
+            shows: Length(None, Some(32)),
+            part: "[[ethernetip]]\nname = \"x\"\nidentity = { product_name = \"{}\" }\n".into(),
+            takes: vec![chars(32)],
+            refuses: vec![(chars(33), "at most 32 ASCII characters")],
+        },
+        Bound {
+            path: "profinet.vendor",
+            shows: Length(Some(1), Some(255)),
+            part: profinet("vendor"),
+            takes: vec![chars(1), chars(255)],
+            refuses: vec![(String::new(), "1 to 255 visible ASCII characters"), (chars(256), "1 to 255 visible ASCII characters")],
+        },
+        Bound {
+            path: "profinet.order_id",
+            shows: Length(Some(1), Some(20)),
+            part: profinet("order_id"),
+            takes: vec![chars(1), chars(20)],
+            refuses: vec![(String::new(), "1 to 20 visible characters"), (chars(21), "1 to 20 visible characters")],
+        },
+        Bound {
+            path: "profinet.serial_number",
+            shows: Length(None, Some(16)),
+            part: profinet("serial_number"),
+            takes: vec![String::new(), chars(16)],
+            refuses: vec![(chars(17), "up to 16 visible characters")],
+        },
     ]
 }
 
@@ -457,9 +555,9 @@ fn every_bound_the_description_states_is_the_reader_s_refusal() {
     // A bound that looks like a type's own (`range(max = 255)` beside a `u16`) shows nowhere above:
     // every range and length written beside the types is counted. One statement serves two pinned
     // paths where a type is used twice (an entry's `bits`, each way; a pose's `at`, at each end),
-    // and `FieldSpec` repeats `BenchField`'s two (`decimals`, `cycle`) for the controller's file.
+    // and `FieldSpec` repeats `BenchField`'s three (`name`, `decimals`, `cycle`) for the controller's file.
     let shared = ["ethercat.devices.inputs.bits", "reflexo.actuator.extended.at[]"];
-    let repeated = 2;
+    let repeated = 3;
     let written = stated_in_attributes("range(") + stated_in_attributes("length(");
     assert_eq!(written, cases.len() - shared.len() + repeated, "ranges and lengths written beside the types against those pinned here");
     for b in &cases {
@@ -625,5 +723,167 @@ mod round_1 {
             let Kind::List { item, .. } = &at(&d, path).kind else { panic!("{path}") };
             assert_eq!(**item, Kind::Float { min: Some(-10000.0), max: Some(10000.0) }, "{path}: the reader's bound is not shown");
         }
+    }
+}
+
+/// C-117's second refute round (2026-12-09): the critic's pins. The texts the reader refuses blank
+/// show their least length (the bound test pins every such length, the counts of characters the
+/// reader checks among them), and every statement beside the types is one the two scans read: no
+/// validation attribute, no attribute off its line's start or behind `cfg_attr`, no schema written
+/// by hand, `transform` or `schema_with`, no `extend` word but `"default"`, no `with` but
+/// `BenchField`'s, and every file of `src/` that names schemars is one the scans read.
+mod round_2 {
+    use super::*;
+
+    /// R2-P1 (the code's and the plan list's). The reader refuses an empty (blank) text at load on
+    /// fields that are not a part's name: `opc.bind`, `modbus.bind`, `channel.host`,
+    /// `profinet.interface`, `ethercat.interface`, `opc.user.name`, and the names of a tag, a
+    /// Modbus point, an adapter's point, a SubDevice, a model, an emitter's value and a channel's
+    /// field. "Not empty" is a length core's text kind carries (`min_length`), the bound the
+    /// reader's "not blank" implies, as "from 0" is the bound a tolerance's "finite, 0 or more"
+    /// implies (round 1's answer). None is stated, and the plan's list names "not blank" for a
+    /// part's name alone. Fails at 697ec939: every path below shows `min_length: None`.
+    #[test]
+    fn an_empty_text_the_reader_refuses_shows_its_least_length() {
+        let d = bench::describe().unwrap();
+        let dir = folder("round2-empty");
+        let channel = |host: &str, field: &str| {
+            format!(
+                "[[channel]]\nname = \"c\"\nrole = \"listen\"\nhost = \"{host}\"\nport = 47999\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\nmessages = [ {{ message = \"status\", fields = [ {{ name = \"{field}\", value = 1 }}, {{ name = \"running\", value = 1 }}, {{ name = \"speed\", value = 1 }} ] }} ]\n"
+            )
+        };
+        let cases: Vec<(&str, String, String, &str)> = vec![
+            ("opc.bind", "[[opc]]\nname = \"o\"\nbind = \"a\"\n".into(), "[[opc]]\nname = \"o\"\nbind = \"\"\n".into(), "opc.bind is empty"),
+            (
+                "opc.user.name",
+                "[[opc]]\nname = \"o\"\nuser = { name = \"a\", password = \"p\" }\n".into(),
+                "[[opc]]\nname = \"o\"\nuser = { name = \"\", password = \"p\" }\n".into(),
+                "opc.user.name is empty",
+            ),
+            ("opc.tags.id", "[[opc]]\nname = \"o\"\ntags = [ { id = \"a\", type = \"int\" } ]\n".into(), "[[opc]]\nname = \"o\"\ntags = [ { id = \"\", type = \"int\" } ]\n".into(), "the tag has no id"),
+            ("modbus.bind", "[[modbus]]\nname = \"m\"\nbind = \"a\"\n".into(), "[[modbus]]\nname = \"m\"\nbind = \"\"\n".into(), "modbus.bind is empty"),
+            (
+                "modbus.points.name",
+                "[[modbus]]\nname = \"m\"\npoints = [ { name = \"a\", table = \"coil\", address = 0 } ]\n".into(),
+                "[[modbus]]\nname = \"m\"\npoints = [ { name = \"\", table = \"coil\", address = 0 } ]\n".into(),
+                "the point has no name",
+            ),
+            (
+                "ethernetip.points.name",
+                "[[ethernetip]]\nname = \"x\"\nassemblies = [ { instance = 1, size = 1 } ]\npoints = [ { name = \"a\", assembly = 1, byte = 0 } ]\n".into(),
+                "[[ethernetip]]\nname = \"x\"\nassemblies = [ { instance = 1, size = 1 } ]\npoints = [ { name = \"\", assembly = 1, byte = 0 } ]\n".into(),
+                "a point's name is not empty",
+            ),
+            ("profinet.interface", "[[profinet]]\nname = \"p\"\ninterface = \"a\"\n".into(), "[[profinet]]\nname = \"p\"\ninterface = \"\"\n".into(), "profinet.interface is empty"),
+            (
+                "ethercat.interface",
+                "[[ethercat]]\nname = \"s\"\ninterface = \"a\"\ndevices = [ { name = \"t\" } ]\n".into(),
+                "[[ethercat]]\nname = \"s\"\ninterface = \"\"\ndevices = [ { name = \"t\" } ]\n".into(),
+                "ethercat.interface is empty",
+            ),
+            (
+                "ethercat.devices.name",
+                "[[ethercat]]\nname = \"s\"\ninterface = \"ec0\"\ndevices = [ { name = \"a\" } ]\n".into(),
+                "[[ethercat]]\nname = \"s\"\ninterface = \"ec0\"\ndevices = [ { name = \"\" } ]\n".into(),
+                "a device's name is not empty",
+            ),
+            (
+                "emitter.values.name",
+                "[[emitter]]\nname = \"e\"\ntemplate = \"{ts}\"\nts_format = \"%H\"\ninterval_ms = 1000\nfile = \"e.log\"\nvalues = [ { name = \"a\", low = 0, high = 1 } ]\n".into(),
+                "[[emitter]]\nname = \"e\"\ntemplate = \"{ts}\"\nts_format = \"%H\"\ninterval_ms = 1000\nfile = \"e.log\"\nvalues = [ { name = \"\", low = 0, high = 1 } ]\n".into(),
+                "the value has no name",
+            ),
+            ("channel.host", channel("a", "a"), channel("", "a"), "host is empty"),
+            ("channel.messages.fields.name", channel("127.0.0.1", "a"), channel("127.0.0.1", ""), "the field has no name"),
+            (
+                "reflexo.drive.name",
+                format!("{MODBUS_AND_SCENE}[[reflexo]]\nname = \"rx\"\ndrive = [ {{ name = \"a\", run = \"m.x\", setpoint = \"m.sp\", accel = 1, decel = 1 }} ]\n"),
+                format!("{MODBUS_AND_SCENE}[[reflexo]]\nname = \"rx\"\ndrive = [ {{ name = \"\", run = \"m.x\", setpoint = \"m.sp\", accel = 1, decel = 1 }} ]\n"),
+                "the drive has no name",
+            ),
+        ];
+        let mut unshown = Vec::new();
+        for (path, takes, refuses, why) in &cases {
+            if let Err(e) = load(takes, &dir) {
+                panic!("{path}: one character refused: {e}");
+            }
+            let e = load(refuses, &dir).err().unwrap_or_else(|| panic!("{path}: an empty text taken"));
+            assert!(e.contains(why), "{path}: {e}");
+            match &at(&d, path).kind {
+                Kind::Text { min_length: Some(1), .. } => {}
+                other => unshown.push(format!("{path}: {other:?}")),
+            }
+        }
+        assert!(unshown.is_empty(), "the reader refuses an empty text, the description shows no least length:\n{}", unshown.join("\n"));
+    }
+
+    /// R2-P2 (the test's). The two scans read the lines that begin `#[schemars(` in the eleven
+    /// files, and count `range(`, `length(` and `default` there. Schemars also reads `#[validate]`
+    /// and `#[garde]` (its derive's helper attributes), takes `extend("maximum" = ...)`,
+    /// `extend("minLength" = ...)` or `extend("enum" = [...])` for a bound or a choice, `transform = f`
+    /// and `schema_with = "f"` for any word, and a type given by `with = "..."` brings its own statements from wherever it lives;
+    /// a `#[schemars(...)]` sharing a line with another attribute is skipped. A bound that looks
+    /// like a type's own, or a default, written any of those ways shows unpinned. Every way is
+    /// refused here, and every file of `src/` that names schemars is one the scans read. Passes
+    /// at 697ec939; fails on mutants R2-M1 to R2-M7 (logs/r2_r2M*.run.log).
+    #[test]
+    fn every_statement_beside_the_types_is_one_the_scans_read() {
+        let mut problems = Vec::new();
+        for (i, source) in SOURCES.iter().enumerate() {
+            for (n, line) in source.lines().enumerate() {
+                let bare: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+                let at = format!("SOURCES[{i}] line {}", n + 1);
+                if bare.contains("#[validate") || bare.contains("#[garde") {
+                    problems.push(format!("{at}: a validation attribute schemars reads: {line}"));
+                }
+                if bare.contains("#[schemars") && !bare.starts_with("#[schemars") {
+                    problems.push(format!("{at}: a schemars attribute not at the start of its line: {line}"));
+                }
+                if bare.contains("cfg_attr(") && bare.contains("schemars") {
+                    problems.push(format!("{at}: a schemars attribute behind cfg_attr: {line}"));
+                }
+                if bare.contains("implJsonSchemafor") || bare.contains("implschemars::JsonSchemafor") {
+                    problems.push(format!("{at}: a schema written by hand: {line}"));
+                }
+            }
+        }
+        for a in schemars_attributes() {
+            for word in ["transform", "schema_with"] {
+                if a.contains(word) {
+                    problems.push(format!("a schemars attribute with `{word}`: {a}"));
+                }
+            }
+            // An `extend` writes any schema word, one `"word" = value` each: a bound (`"maximum"`,
+            // `"minLength"`, `"minItems"`), a choice (`"enum"`, `"const"`), a default. Every word an
+            // `extend` writes is `"default"`, one of the pinned.
+            if a.matches("\"=").count() != a.matches("\"default\"=").count() {
+                problems.push(format!("an `extend` that writes another word than a pinned default: {a}"));
+            }
+            // A type given by `with` is one whose statements the scans read: a list of `BenchField`
+            // alone today.
+            if a.contains("with=") && a != "#[schemars(with=\"Vec<BenchField>\")]" {
+                problems.push(format!("a schema given by another type: {a}"));
+            }
+        }
+        // Every file of the crate's sources that names schemars is one of the eleven.
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            if (text.contains("schemars") || text.contains("JsonSchema")) && !SOURCES.contains(&text.as_str()) {
+                problems.push(format!("{}: names schemars, and the scans do not read it", f.display()));
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 }

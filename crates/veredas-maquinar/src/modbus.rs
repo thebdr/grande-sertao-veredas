@@ -167,6 +167,7 @@ pub enum WordOrder {
 #[serde(deny_unknown_fields)]
 pub struct PointConfig {
     /// The name the bench's handle reads and sets it by.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The table the point is in.
     pub table: Table,

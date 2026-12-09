@@ -44,6 +44,7 @@ pub struct EntryConfig {
 pub struct DeviceConfig {
     /// The name the bench's handle reads and sets it by: not empty nor padded, and no other
     /// device's of the segment.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// Its vendor id.
     #[serde(default)]
@@ -59,6 +60,7 @@ pub struct DeviceConfig {
     pub serial: u32,
     /// The name its EEPROM gives a master: 1 to 255 ASCII characters.
     #[serde(default = "default_product_name")]
+    #[schemars(length(min = 1, max = 255))]
     pub product_name: String,
     /// Its station alias.
     #[serde(default)]

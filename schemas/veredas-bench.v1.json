@@ -62,7 +62,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -188,7 +188,7 @@
                                 "kind": {
                                   "type": "text",
                                   "choices": [],
-                                  "min_length": null,
+                                  "min_length": 1,
                                   "max_length": null,
                                   "format": null
                                 }
@@ -304,7 +304,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -378,7 +378,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -413,7 +413,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -506,7 +506,7 @@
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -617,7 +617,7 @@
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -692,8 +692,8 @@
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
-                          "max_length": null,
+                          "min_length": 1,
+                          "max_length": 255,
                           "format": null
                         }
                       },
@@ -746,7 +746,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -759,7 +759,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -830,7 +830,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -957,7 +957,7 @@
                         "type": "text",
                         "choices": [],
                         "min_length": null,
-                        "max_length": null,
+                        "max_length": 32,
                         "format": null
                       }
                     },
@@ -1041,7 +1041,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -1097,7 +1097,7 @@
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -1204,7 +1204,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -1263,7 +1263,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -1331,7 +1331,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -1365,7 +1365,7 @@
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -1493,7 +1493,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -1528,7 +1528,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -1672,13 +1672,13 @@
                       },
                       {
                         "key": "id",
-                        "text": "The string identifier inside the bench's namespace; the node id is `ns=<index>;s=<id>`. Not empty, and no other tag's.",
+                        "text": "The string identifier inside the bench's namespace; the node id is `ns=<index>;s=<id>`. Not blank, and no other tag's.",
                         "required": true,
                         "default": null,
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -1868,13 +1868,13 @@
                   "fields": [
                     {
                       "key": "name",
-                      "text": "The user's name; not empty.",
+                      "text": "The user's name; not blank.",
                       "required": true,
                       "default": null,
                       "kind": {
                         "type": "text",
                         "choices": [],
-                        "min_length": null,
+                        "min_length": 1,
                         "max_length": null,
                         "format": null
                       }
@@ -1968,7 +1968,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -2043,7 +2043,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -2056,8 +2056,8 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
-                  "max_length": null,
+                  "min_length": 1,
+                  "max_length": 20,
                   "format": null
                 }
               },
@@ -2094,7 +2094,7 @@
                   "type": "text",
                   "choices": [],
                   "min_length": null,
-                  "max_length": null,
+                  "max_length": 16,
                   "format": null
                 }
               },
@@ -2119,8 +2119,8 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
-                  "max_length": null,
+                  "min_length": 1,
+                  "max_length": 255,
                   "format": null
                 }
               },
@@ -2266,13 +2266,13 @@
                       },
                       {
                         "key": "name",
-                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "text": "The model's name: not blank nor padded, and no other model's of its part.",
                         "required": true,
                         "default": null,
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -2442,13 +2442,13 @@
                       },
                       {
                         "key": "name",
-                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "text": "The model's name: not blank nor padded, and no other model's of its part.",
                         "required": true,
                         "default": null,
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -2584,13 +2584,13 @@
                       },
                       {
                         "key": "name",
-                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "text": "The model's name: not blank nor padded, and no other model's of its part.",
                         "required": true,
                         "default": null,
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }
@@ -2687,7 +2687,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -2717,13 +2717,13 @@
                     "fields": [
                       {
                         "key": "name",
-                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "text": "The model's name: not blank nor padded, and no other model's of its part.",
                         "required": true,
                         "default": null,
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }

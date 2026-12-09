@@ -97,7 +97,8 @@ impl Default for OpcConfig {
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Credentials {
-    /// The user's name; not empty.
+    /// The user's name; not blank.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// The user's password.
     pub password: String,
@@ -114,7 +115,8 @@ impl std::fmt::Debug for Credentials {
 #[serde(deny_unknown_fields)]
 pub struct TagConfig {
     /// The string identifier inside the bench's namespace; the node id is `ns=<index>;s=<id>`. Not
-    /// empty, and no other tag's.
+    /// blank, and no other tag's.
+    #[schemars(length(min = 1))]
     pub id: String,
     /// The browse and display name a client sees. Absent, the id.
     #[serde(default)]

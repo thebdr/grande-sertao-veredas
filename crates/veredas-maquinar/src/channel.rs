@@ -58,6 +58,7 @@ pub struct CyclicMessage {
 #[serde(deny_unknown_fields)]
 pub struct BenchField {
     /// The field's name, as the catalog's message names it.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// A constant: a number, a flag or text.
     #[serde(default)]

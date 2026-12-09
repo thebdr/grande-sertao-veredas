@@ -76,6 +76,7 @@ impl Literal {
 #[serde(deny_unknown_fields)]
 pub struct FieldSpec {
     /// The field's name, as the catalog's message names it.
+    #[schemars(length(min = 1))]
     pub name: String,
     /// A constant.
     #[serde(default)]
