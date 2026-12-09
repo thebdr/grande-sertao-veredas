@@ -54,6 +54,25 @@ pub fn check_needs(bin: &str, needs: &BTreeMap<String, String>, r: &Recipe) -> V
     out
 }
 
+/// Refusals for a shipped file whose `objdump -p` (`dump`) names a library the tester machine does
+/// not have: a `NEEDED` entry that is a path (a library of the machine that built it, as portal's
+/// engine is linked in development builds, docs/portal-plan.md C-104), or the database engine, which
+/// a release links static.
+pub fn check_libraries(bin: &str, dump: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in dump.lines() {
+        // `  NEEDED               <entry>`: the entry is the rest of the line, a space in it kept.
+        let Some(entry) = line.trim_start().strip_prefix("NEEDED").filter(|r| r.starts_with([' ', '\t'])).map(str::trim) else { continue };
+        let name = entry.rsplit('/').next().unwrap_or(entry);
+        if name.starts_with("libduckdb") {
+            out.push(format!("{bin} links the database engine as a shared library (`NEEDED {entry}`): a release links it static, as shipped"));
+        } else if entry.contains('/') {
+            out.push(format!("{bin} loads `{entry}` by its path on the machine that built it (`NEEDED`): the tester machine has no such file"));
+        }
+    }
+    out
+}
+
 /// The files of the repository at `commit` the bundle's docs are: the README, the suite's plan,
 /// every `docs/*-schema.md`, the plans of `components` (where one exists) and `docs/design/`.
 pub fn doc_paths(root: &Path, commit: &str, components: &[String]) -> Result<Vec<String>, VmError> {
@@ -168,6 +187,7 @@ pub fn assemble(
         std::fs::copy(&from, &to)?;
         let dump = vm::run("objdump", &["-p", &to.display().to_string()], None)?;
         refusals.extend(check_needs(b, &needs(&dump), r));
+        refusals.extend(check_libraries(b, &dump));
     }
     // What a Qt program loads at run time (crate::builder::QT_STAGE), staged beside the
     // executables (`qt/`, or `lib/qt/` of a bundle extracted again): carried in `lib/qt/`, every
@@ -183,6 +203,7 @@ pub fn assemble(
             let dump = vm::run("objdump", &["-p", &l.display().to_string()], None)?;
             let shown = l.strip_prefix(&dir).unwrap_or(&l).display().to_string();
             refusals.extend(check_needs(&shown, &needs(&dump), r));
+            refusals.extend(check_libraries(&shown, &dump));
         }
     }
     if !refusals.is_empty() {

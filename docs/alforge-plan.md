@@ -183,6 +183,16 @@ release leaves out is data at its commit, never a session's state:
    the repository alone and writes it beside its bundle, never into `releases/`: it proves the
    recipe and is never committed. After a real cut's suite, the tree is checked again: a commit or
    an edit made while it ran refuses the cut.
+   **Neither runs on another build than the commit's** (portal's C-104, the orchestrator's note of
+   2026-12-09): cargo reads its configuration from `.cargo/config.toml` (and `.cargo/config`) in the
+   folder it runs in and in every folder above it, from `CARGO_HOME`, and from what those include,
+   and git sees none of it above the tree. A file there holding a `links` override (any table under
+   `target.<x>`: portal's development engine is one, linked into each member's tree to build the
+   engine once as a shared library), a `[patch]` or `paths` refuses a real cut by its file, before
+   the suite and again after the components' tests; so does one that does not read. The builder
+   machine reads none (its own `CARGO_HOME`), and the bundle refuses an executable or a library of
+   `lib/qt/` whose `NEEDED` names the engine, or any library by a path, which the tester machine
+   cannot have (step 4).
 2. The components, their versions and their executables read from the commit as C-290 reads
    them (its tree out of git, asked of `cargo metadata`); the recipe's data
    (`tools/alforge/maquina/maquina.toml`) from git too.
@@ -221,7 +231,8 @@ release leaves out is data at its commit, never a session's state:
    rustup's official source, built once per toolchain and kept in the cache. Each executable's
    symbol versions are then read (`objdump -p`) and held to the guest's glibc, libstdc++ and C++
    ABI as the recipe states them, so a binary that would not start on the tester machine is
-   refused at the cut, by name.
+   refused at the cut, by name; so is one whose `NEEDED` names a library by its path or the
+   database engine, which a release links static.
 4. **The bundle** assembled from git's objects at the commit and the built executables,
    `SHA256SUMS` written, packed with its entries in name order, owned by root, dated at the
    commit and every mode read as 0644 or 0755 (one commit packs to the same bytes whatever the

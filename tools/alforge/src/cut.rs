@@ -248,6 +248,91 @@ pub fn differs_from(root: &Path, commit: &str) -> Result<Option<String>, git::Gi
     Ok(None)
 }
 
+/// Why cargo, run in `root`, would build other than the commit says by its configuration, one line
+/// a finding: every file cargo reads there (`.cargo/config` and `.cargo/config.toml` in `root` and
+/// in each folder above it, then in `cargo_home`), and every file one of them includes, holding a
+/// table under `target.<x>` (cargo takes each for a `links` override: what a build script would
+/// link, given instead, as portal's engine is in development builds, docs/portal-plan.md C-104), a
+/// `[patch]` or `paths` (a crate's source in place of the one the lock names). A file that does not
+/// read is named too. Empty when none does.
+pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
+    let mut out = Vec::new();
+    let start = match root.canonicalize() {
+        Ok(p) => p,
+        Err(e) => return vec![format!("{}: {e}", root.display())],
+    };
+    // Cargo's own order: the deepest folder first, the home last.
+    let mut files: std::collections::VecDeque<PathBuf> = start.ancestors().flat_map(|d| ["config", "config.toml"].map(|n| d.join(".cargo").join(n))).collect();
+    if let Some(home) = cargo_home {
+        files.extend(["config", "config.toml"].map(|n| home.join(n)));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(file) = files.pop_front() {
+        // A file that is there is read, behind a link included; a link to nothing is no file.
+        let text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                out.push(format!("{}: {e}", file.display()));
+                continue;
+            }
+        };
+        // The home may be a folder's `.cargo` too, and a file may include itself: each read once.
+        if !seen.insert(file.canonicalize().unwrap_or_else(|_| file.clone())) {
+            continue;
+        }
+        let shown = file.display();
+        let table: toml::Table = match toml::from_str(&text) {
+            Ok(t) => t,
+            Err(e) => {
+                out.push(format!("{shown} does not read as cargo's configuration: {}", e.message()));
+                continue;
+            }
+        };
+        if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+            for (t, v) in targets {
+                for (k, kv) in v.as_table().into_iter().flatten() {
+                    if kv.is_table() {
+                        out.push(format!("{shown}: `[target.{t}.{k}]` gives what the build script linking `{k}` would link (a `links` override)"));
+                    }
+                }
+            }
+        }
+        if table.contains_key("patch") {
+            out.push(format!("{shown}: `[patch]` puts other sources in place of crates the lock names"));
+        }
+        if table.contains_key("paths") {
+            out.push(format!("{shown}: `paths` puts local folders in place of crates the lock names"));
+        }
+        // An included file is read as the including one is, its path relative to that one's folder
+        // (cargo's `include`: a list of paths or of `{ path, optional }` tables), before the rest.
+        let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let includes: Vec<&toml::Value> = match table.get("include") {
+            Some(toml::Value::Array(a)) => a.iter().collect(),
+            Some(v) => vec![v],
+            None => Vec::new(),
+        };
+        for i in includes.into_iter().rev() {
+            let path = match i {
+                toml::Value::String(p) => Some(p.as_str()),
+                toml::Value::Table(t) => t.get("path").and_then(toml::Value::as_str),
+                _ => None,
+            };
+            match path {
+                Some(p) => files.push_front(dir.join(p)),
+                None => out.push(format!("{shown}: an `include` that names no file")),
+            }
+        }
+    }
+    out
+}
+
+/// The cargo home the suite's cargo reads: `CARGO_HOME` as the suite's environment keeps it
+/// ([`suite_command`]), else `.cargo` in the home folder.
+pub fn cargo_home() -> Option<PathBuf> {
+    std::env::var_os("CARGO_HOME").filter(|h| !h.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))
+}
+
 /// The cut once the builder handed its executables back (`built`): the builder's toolchain held to
 /// the one the suite ran with (`rustc`), the bundle `name` assembled from the executables (each held
 /// to the tester machine's libraries, [`bundle::assemble`]) with the component list `sbom`, packed
@@ -406,6 +491,18 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
     if let Some(why) = differs_from(root, &commit).map_err(|e| refused(e.to_string()))? {
         return Err(refused(why));
     }
+    // The suite and the components' tests run here: no configuration of cargo's, in the tree or
+    // above it, gives them another build than the commit's (portal's development engine, C-104).
+    let unconfigured = |when: &str| -> Result<(), CutError> {
+        let found = cargo_overrides(root, cargo_home().as_deref());
+        if found.is_empty() {
+            return Ok(());
+        }
+        Err(refused(format!("{when}cargo's configuration where the suite runs changes what it builds, so the suite would test what the builder does not build:\n{}", found.join("\n"))))
+    };
+    if o.run_suite {
+        unconfigured("")?;
+    }
     let releases = root.join("releases");
     if !o.run_suite && o.out.canonicalize().ok().is_some_and(|out| releases.canonicalize().ok() == Some(out)) {
         return Err(refused(format!("a trial's manifest is never committed: it goes elsewhere than {}", releases.display())));
@@ -554,6 +651,7 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
         if let Some(why) = differs_from(root, &commit).map_err(|e| refused(e.to_string()))? {
             return Err(refused(format!("while the components' tests ran alone, {why}")));
         }
+        unconfigured("while the suite and the components' tests ran, ")?;
     }
     // Each component built alone, its executables named.
     let builds: Vec<builder::Build> = held

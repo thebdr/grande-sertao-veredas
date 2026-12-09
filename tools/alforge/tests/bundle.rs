@@ -1,7 +1,8 @@
 //! C-291, the parts of the cut that need no machine: an executable's needs read from `objdump -p`
 //! and held to the tester machine's libraries; `SHA256SUMS` written and every disagreement named;
 //! the manifest the cut writes read back by the reader; the recipe file read and refused by key;
-//! the cut refusing a tree that differs from HEAD and a release already cut; the run together
+//! the cut refusing a tree that differs from HEAD and a release already cut, a cargo configuration
+//! that changes the suite's build, and an executable loading a library by path or the engine; the run together
 //! refused for every way the plant is not running, each named; a real cut's suite run seen through
 //! stand-ins for `cargo nextest` and `flock`. The run of a real bundle is `tests/cut.rs` (feature
 //! `corte`).
@@ -56,6 +57,120 @@ fn an_executables_needs_are_its_newest_versions_and_held_to_the_machines() {
     );
     // The bench's executable, which links no C++, needs none of the C++ library's versions.
     assert!(!bundle::needs("required from libc.so.6:\n 0x0 0x00 02 GLIBC_2.34\n").contains_key("GLIBCXX"));
+}
+
+#[test]
+fn a_shipped_file_loading_a_library_by_its_path_or_the_engine_shared_is_refused() {
+    // `objdump -p`'s own lines of a dynamic executable.
+    let clean = "Dynamic Section:\n  NEEDED               libc.so.6\n  NEEDED               ld-linux-x86-64.so.2\n  SONAME               /opt/x/libself.so\n  RUNPATH              $ORIGIN/../lib/qt/lib\n";
+    assert_eq!(bundle::check_libraries("veredas-portal", clean), Vec::<String>::new());
+    let dev = "  NEEDED               /home/u/.cache/veredas/duckdb-shared/1.10504.0/libduckdb_1_10504_0.so\n  NEEDED               libc.so.6\n";
+    assert_eq!(
+        bundle::check_libraries("veredas-portal", dev),
+        vec!["veredas-portal links the database engine as a shared library (`NEEDED /home/u/.cache/veredas/duckdb-shared/1.10504.0/libduckdb_1_10504_0.so`): a release links it static, as shipped".to_string()]
+    );
+    assert_eq!(
+        bundle::check_libraries("veredas-portal", "  NEEDED               libduckdb.so\n"),
+        vec!["veredas-portal links the database engine as a shared library (`NEEDED libduckdb.so`): a release links it static, as shipped".to_string()]
+    );
+    assert_eq!(
+        bundle::check_libraries("lib/qt/lib/libx.so", "  NEEDED               /opt/my lib/libfoo.so.1\n"),
+        vec!["lib/qt/lib/libx.so loads `/opt/my lib/libfoo.so.1` by its path on the machine that built it (`NEEDED`): the tester machine has no such file".to_string()]
+    );
+    assert_eq!(bundle::check_libraries("x", "  NEEDEDX              /opt/a.so\n"), Vec::<String>::new());
+    // Real executables, linked here as portal's are against the development engine (its name its
+    // path, docs/portal-plan.md C-104), refused by the bundle by that path; a plain one beside it
+    // passes.
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path().canonicalize().unwrap();
+    let lib = base.join("libduckdb_veredas.so");
+    std::fs::write(base.join("e.c"), "int engine(void) { return 1; }\n").unwrap();
+    std::fs::write(base.join("m.c"), "int engine(void);\nint main(void) { return engine(); }\n").unwrap();
+    std::fs::write(base.join("p.c"), "int main(void) { return 0; }\n").unwrap();
+    std::fs::create_dir(base.join("bin")).unwrap();
+    let cc = |args: &[&str]| assert!(Command::new("cc").args(args).current_dir(&base).status().unwrap().success(), "cc {args:?}");
+    cc(&["-shared", "-fPIC", "-o", &lib.display().to_string(), &format!("-Wl,-soname,{}", lib.display()), "e.c"]);
+    cc(&["-o", "bin/veredas-portal", "m.c", &lib.display().to_string()]);
+    cc(&["-o", "bin/veredas-maquinar", "p.c"]);
+    let work = tempfile::tempdir().unwrap();
+    let bins = ["veredas-maquinar".to_string(), "veredas-portal".to_string()];
+    let e = bundle::assemble(&recipe(), &repo_root(), &"0".repeat(40), "veredas-x", &base.join("bin"), &bins, &[], "", "", work.path()).unwrap_err();
+    let VmError::Failed { stderr, .. } = e else { panic!("{e}") };
+    assert_eq!(stderr, format!("veredas-portal links the database engine as a shared library (`NEEDED {}`): a release links it static, as shipped", lib.display()));
+}
+
+#[test]
+fn the_suite_runs_only_where_cargos_configuration_changes_nothing_it_builds() {
+    // A package linking `veredasguard` whose build script fails when it runs: a build that succeeds
+    // ran none, an override given in its place. Built by the real cargo in the suite's environment.
+    let tmp = alforge::cache::dir().unwrap().join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let d = tempfile::Builder::new().prefix("alforge-config-").tempdir_in(&tmp).unwrap();
+    let base = d.path().canonicalize().unwrap();
+    let (up, tree, home) = (base.join("up"), base.join("up/tree"), base.join("home"));
+    std::fs::create_dir_all(tree.join("src")).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(tree.join("Cargo.toml"), "[package]\nname = \"guarded\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlinks = \"veredasguard\"\nbuild = \"build.rs\"\n\n[workspace]\n").unwrap();
+    std::fs::write(tree.join("build.rs"), "fn main() { panic!(\"the build script ran\"); }\n").unwrap();
+    std::fs::write(tree.join("src/lib.rs"), "").unwrap();
+    let host = host();
+    let table = format!("[target.{host}.veredasguard]\nrustc-link-search = []\n");
+    let builds = |home: &Path| {
+        cut::suite_command(&tree, &tmp, &["cargo", "build", "--offline", "--quiet"], std::env::vars_os())
+            .env("CARGO_HOME", home)
+            .env("CARGO_TARGET_DIR", base.join("target"))
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    // What the check finds in the files made here (the machine's own above them aside).
+    let found = |home: Option<&Path>| -> Vec<String> { cut::cargo_overrides(&tree, home).into_iter().filter(|l| l.starts_with(&base.display().to_string())).collect() };
+    let link = |file: &Path| format!("{}: `[target.{host}.veredasguard]` gives what the build script linking `veredasguard` would link (a `links` override)", file.display());
+    assert!(!builds(&home), "no override: the build script runs");
+    assert_eq!(found(Some(&home)), Vec::<String>::new());
+    // In a folder above the tree.
+    std::fs::create_dir_all(up.join(".cargo")).unwrap();
+    std::fs::write(up.join(".cargo/config.toml"), &table).unwrap();
+    assert!(builds(&home), "cargo reads the override above the tree");
+    assert_eq!(found(Some(&home)), vec![link(&up.join(".cargo/config.toml"))]);
+    // As portal's development table is put there: a link to a file elsewhere.
+    std::fs::write(base.join("shared.toml"), &table).unwrap();
+    std::fs::remove_file(up.join(".cargo/config.toml")).unwrap();
+    std::os::unix::fs::symlink(base.join("shared.toml"), up.join(".cargo/config.toml")).unwrap();
+    assert!(builds(&home), "cargo reads the override through a link");
+    assert_eq!(found(Some(&home)), vec![link(&up.join(".cargo/config.toml"))]);
+    // Included by a file there, its path relative to that file's folder.
+    std::fs::remove_file(up.join(".cargo/config.toml")).unwrap();
+    std::fs::write(up.join(".cargo/config.toml"), "include = [{ path = \"engine.toml\", optional = true }]\n").unwrap();
+    std::fs::write(up.join(".cargo/engine.toml"), &table).unwrap();
+    assert!(builds(&home), "cargo reads the override through an include");
+    assert_eq!(found(Some(&home)), vec![link(&up.join(".cargo/engine.toml"))]);
+    // In the cargo home, read when the suite's environment names it.
+    std::fs::remove_dir_all(up.join(".cargo")).unwrap();
+    std::fs::write(home.join("config.toml"), &table).unwrap();
+    assert!(builds(&home), "cargo reads the override in its home");
+    assert_eq!(found(Some(&home)), vec![link(&home.join("config.toml"))]);
+    assert_eq!(found(None), Vec::<String>::new());
+    std::fs::remove_file(home.join("config.toml")).unwrap();
+    // Another source for a crate the lock names, `config` without its extension read too; an
+    // include naming no file; a file that does not read.
+    std::fs::create_dir_all(up.join(".cargo")).unwrap();
+    std::fs::write(up.join(".cargo/config"), "paths = [\"/x\"]\n\n[patch.crates-io]\nfoo = { path = \"/x\" }\n").unwrap();
+    std::fs::create_dir_all(tree.join(".cargo")).unwrap();
+    std::fs::write(tree.join(".cargo/config.toml"), "include = [1]\n").unwrap();
+    assert_eq!(
+        found(Some(&home)),
+        vec![
+            format!("{}: an `include` that names no file", tree.join(".cargo/config.toml").display()),
+            format!("{}: `[patch]` puts other sources in place of crates the lock names", up.join(".cargo/config").display()),
+            format!("{}: `paths` puts local folders in place of crates the lock names", up.join(".cargo/config").display()),
+        ]
+    );
+    std::fs::write(tree.join(".cargo/config.toml"), "[target\n").unwrap();
+    let got = found(Some(&home));
+    assert!(got[0].starts_with(&format!("{} does not read as cargo's configuration: ", tree.join(".cargo/config.toml").display())), "{got:?}");
+    assert_eq!(got.len(), 3, "{got:?}");
 }
 
 #[test]
@@ -762,6 +877,71 @@ fn a_real_cuts_suite_is_the_whole_default_profile_behind_the_lock_and_the_tree_j
     assert!(text.starts_with(&start(&moved)), "{text}");
     assert!(text.contains(&format!("alforge: downloading {base} once into {}\n", cache.path().join("alforge-stub.qcow2").display())), "{text}");
     assert!(work.exists() && !manifest.exists());
+}
+
+/// The host's triple, as rustc names it.
+fn host() -> String {
+    String::from_utf8(Command::new("rustc").arg("-vV").output().unwrap().stdout).unwrap().lines().find_map(|l| l.strip_prefix("host: ")).unwrap().to_string()
+}
+
+#[test]
+fn a_real_cut_refuses_a_cargo_configuration_that_changes_its_suites_build() {
+    let r = Repo { dir: tempfile::tempdir().unwrap() };
+    r.git(&["init", "-q", "-b", "main"]);
+    // The commit's own rule ignores `.cargo/`, so the tree's check finds no difference: only the
+    // configuration's check stands between a link there and the suite.
+    r.write(".gitignore", "/target/\n/.cargo/\n");
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-core\"]\n");
+    r.write("crates/veredas-core/Cargo.toml", "[package]\nname = \"veredas-core\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT OR Apache-2.0\"\n");
+    r.write("crates/veredas-core/src/lib.rs", "\n");
+    let recipe = std::fs::read_to_string(repo_root().join("tools/alforge/maquina/maquina.toml")).unwrap();
+    let recipe: String = recipe.lines().map(|l| if l.starts_with("url = ") { "url = \"https://127.0.0.1:9/alforge-stub.qcow2\"\n".to_string() } else { format!("{l}\n") }).collect();
+    r.write("tools/alforge/maquina/maquina.toml", &recipe);
+    let commit = r.commit("core 2.0.0");
+    let cache = tempfile::tempdir().unwrap();
+    let root = r.dir.path().canonicalize().unwrap();
+    // Portal's development table for the engine (docs/portal-plan.md C-104), linked as it is put.
+    let shared = cache.path().join("engine.toml");
+    std::fs::write(&shared, format!("[target.{}.duckdb]\nrustc-link-lib = [\"dylib=duckdb_x\"]\n", host())).unwrap();
+    std::fs::create_dir(root.join(".cargo")).unwrap();
+    std::os::unix::fs::symlink(&shared, root.join(".cargo/config.toml")).unwrap();
+    let found = format!("{}: `[target.{}.duckdb]` gives what the build script linking `duckdb` would link (a `links` override)", root.join(".cargo/config.toml").display(), host());
+    let why = "cargo's configuration where the suite runs changes what it builds, so the suite would test what the builder does not build:\n";
+    let stderr = |o: &std::process::Output| String::from_utf8_lossy(&o.stderr).into_owned();
+    let work = r.dir.path().join("target/alforge/2.0.1");
+
+    // Linked before the cut: refused before anything runs.
+    let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(stderr(&out), format!("{why}{found}\n"));
+    assert_eq!(log, Vec::<String>::new());
+    assert!(!work.exists());
+
+    // Linked while the suite ran: refused once the components' tests ran too, before the builder.
+    std::fs::remove_file(root.join(".cargo/config.toml")).unwrap();
+    let env = format!(" | TMPDIR={} NEXTEST_PROFILE=unset CARGO_TARGET_DIR=unset", cache.path().join("tmp").display());
+    let alone = "cargo nextest run -p veredas-core@2.0.0 --profile default --no-tests=pass";
+    let link = format!("ln -sf '{}' .cargo/config.toml; exit 0", shared.display());
+    let (out, log) = cut_with_suite(&r, cache.path(), 0, &link, &[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out),
+        format!(
+            "alforge: the whole suite at {commit}, behind the machine's lock\nalforge: veredas-core's own tests, built alone\nwhile the suite and the components' tests ran, {why}{found}\n"
+        )
+    );
+    assert_eq!(
+        log,
+        [
+            format!("{} --profile default --no-run{env}", cut::SUITE),
+            format!("flock /tmp/veredas-suite.lock {} --profile default", cut::SUITE),
+            format!("{} --profile default{env}", cut::SUITE),
+            format!("{alone} --no-run{env}"),
+            format!("flock /tmp/veredas-suite.lock {alone}"),
+            format!("{alone}{env}"),
+        ]
+    );
+    assert!(!work.exists());
 }
 
 /// A dynamic executable compiled here with the C compiler, standing in for one the builder made:
