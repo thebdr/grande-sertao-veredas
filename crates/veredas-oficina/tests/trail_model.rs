@@ -12,7 +12,7 @@ extern crate cxx_qt;
 extern crate cxx_qt_lib;
 
 use serde_json::Value;
-use veredas_oficina::trail::{CAPACITY, Entry, Filter, Gap, Line, Matched, Trail, drawn, utc};
+use veredas_oficina::trail::{CAPACITY, Entry, Filter, Gap, Line, Matched, Trail, drawn, folded, utc};
 
 fn line(source: &str, seq: u64, arrival_ms: i64, text: &str, rules: &[&str]) -> Line {
     Line { source: source.into(), run: 0, seq, arrival_ms, ts_ms: None, text: text.into(), rules: rules.iter().map(|r| r.to_string()).collect() }
@@ -273,4 +273,60 @@ fn times_are_written_in_utc_to_the_millisecond() {
     assert_eq!(utc(951_782_400_000), "2000-02-29T00:00:00.000Z");
     assert_eq!(utc(1_709_164_800_123), "2024-02-29T00:00:00.123Z");
     assert_eq!(utc(1_765_274_400_050), "2025-12-09T10:00:00.050Z");
+}
+
+#[test]
+fn a_filter_with_case_set_aside_shows_every_line_the_same_filter_with_case_shows() {
+    let lines = ["ΟΔΟΣΚ ΚΛΕΙΣΤΗ", "η οδος κλειστή", "ΟΔΟΣ", "Straße STRASSE", "İSTANBUL istanbul", "ǅemal ǆ", "ſtop", "Motor M1", "θ ϑ Σ ς σ"];
+    let mut t = Trail::default();
+    t.arrive(lines.iter().enumerate().map(|(i, l)| line("a", i as u64, i as i64, l, &[])));
+    let shown = |t: &mut Trail, text: &str, case_sensitive: bool| {
+        t.set_filter(Filter { text: text.into(), case_sensitive, ..Filter::default() });
+        texts(t)
+    };
+    // Every word of every line, and some pieces of words, as a filter: case set aside shows what
+    // case shows, and more.
+    let mut needles: Vec<String> = lines.iter().flat_map(|l| l.split(' ')).map(str::to_string).collect();
+    needles.extend(["ΟΔΟΣ", "οδοσ", "ΣΚ", "STR", "ǅ", "İS", "tOp"].map(str::to_string));
+    for needle in &needles {
+        let with_case = shown(&mut t, needle, true);
+        let aside = shown(&mut t, needle, false);
+        assert!(with_case.iter().all(|l| aside.contains(l)), "{needle:?}: {with_case:?} not all in {aside:?}");
+    }
+    // A sigma ending a word is the same letter as one inside it.
+    assert_eq!(shown(&mut t, "ΟΔΟΣ", false), ["a#0 ΟΔΟΣΚ ΚΛΕΙΣΤΗ", "a#1 η οδος κλειστή", "a#2 ΟΔΟΣ"]);
+    assert_eq!(shown(&mut t, "οδοσ", false), ["a#0 ΟΔΟΣΚ ΚΛΕΙΣΤΗ", "a#1 η οδος κλειστή", "a#2 ΟΔΟΣ"]);
+    assert_eq!(shown(&mut t, "stop", false), ["a#6 ſtop"]);
+    assert_eq!(shown(&mut t, "Θ", false), ["a#8 θ ϑ Σ ς σ"]);
+    assert_eq!(folded("ΟΔΟΣ Σ ς ϑ ſ ǅ"), "οδοσ σ σ θ s ǆ");
+}
+
+#[test]
+fn the_new_lines_counted_are_those_the_filter_shows_now() {
+    let mut t = Trail::default();
+    t.pause();
+    t.arrive([line("a", 0, 1, "one", &[]), line("a", 1, 2, "two", &[])]);
+    assert_eq!(t.unseen(), 2);
+    // A filter hiding them: no line shown is new.
+    t.set_filter(Filter { text: "three".into(), ..Filter::default() });
+    assert_eq!(t.unseen(), 0);
+    t.set_filter(Filter::default());
+    assert_eq!(t.unseen(), 2);
+    // Lines that arrived hidden, shown once the filter is lifted, are new.
+    t.set_filter(Filter { text: "keep".into(), ..Filter::default() });
+    t.arrive((2..7).map(|i| line("a", i, i as i64 + 1, &format!("other {i}"), &[])));
+    assert_eq!(t.unseen(), 0);
+    t.set_filter(Filter::default());
+    assert_eq!(t.unseen(), 7);
+    // Followed again, none is new; paused again, only what arrives after.
+    t.resume();
+    assert_eq!(t.unseen(), 0);
+    t.pause();
+    t.arrive([line("a", 7, 9, "eight", &[])]);
+    assert_eq!(t.unseen(), 1);
+    // A line let go (twice the capacity held while paused) is no longer counted.
+    let mut c = Trail::with_capacity(2);
+    c.pause();
+    c.arrive((0..6).map(|i| line("a", i, i as i64, &format!("l{i}"), &[])));
+    assert_eq!((c.counts().0, c.unseen()), (4, 4));
 }

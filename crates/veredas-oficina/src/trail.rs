@@ -11,7 +11,7 @@
 //! stretch of a source's numbers that never arrived is held as a [`Gap`] where it belongs, until its
 //! lines are fetched and fill it. A filter hides lines and never drops one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// One line of a log source, as portal serves it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,9 +79,33 @@ pub struct Filter {
     pub matched: Matched,
     /// Text a shown line holds; empty, any.
     pub text: String,
-    /// Whether the text is matched with its case; otherwise case is set aside (Unicode's simple
-    /// lower case).
+    /// Whether the text is matched with its case; otherwise case is set aside ([`folded`]).
     pub case_sensitive: bool,
+}
+
+/// Text with its case set aside: each character by itself as Unicode lowers it, and a letter's
+/// other forms as that letter (a final sigma as a sigma, the long s as an s, the Greek symbol forms
+/// as their letters). Character by character, so a text holding another holds it folded too: a
+/// filter with case set aside shows every line the same filter with its case shows (a whole
+/// string's lower case would write a sigma ending a word as final, and miss `ΟΔΟΣ` in `ΟΔΟΣΚ`).
+pub fn folded(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'ς' => 'σ',
+            'ſ' => 's',
+            'ϐ' => 'β',
+            'ϑ' => 'θ',
+            'ϕ' => 'φ',
+            'ϖ' => 'π',
+            'ϰ' => 'κ',
+            'ϱ' => 'ρ',
+            'ϵ' => 'ε',
+            'ẛ' => 'ṡ',
+            '\u{345}' | '\u{1fbe}' => 'ι',
+            c => c,
+        })
+        .collect()
 }
 
 impl Filter {
@@ -107,7 +131,7 @@ impl Filter {
         if self.text.is_empty() {
             return true;
         }
-        if self.case_sensitive { line.text.contains(&self.text) } else { line.text.to_lowercase().contains(&self.text.to_lowercase()) }
+        if self.case_sensitive { line.text.contains(&self.text) } else { folded(&line.text).contains(&folded(&self.text)) }
     }
 }
 
@@ -117,8 +141,9 @@ pub struct Trail {
     entries: Vec<Entry>,
     capacity: usize,
     following: bool,
-    /// Lines that arrived, and show, while paused.
-    unseen: u64,
+    /// The lines that arrived while paused, by log, run and number: those held that the filter
+    /// shows now are the new lines counted.
+    unseen: HashMap<String, HashSet<(u32, u64)>>,
     /// Lines that left the front for the capacity.
     left: u64,
     /// Per source and run, the highest number held or known missing.
@@ -140,7 +165,7 @@ impl Default for Trail {
 impl Trail {
     /// A trail holding at most `capacity` lines (at least one).
     pub fn with_capacity(capacity: usize) -> Trail {
-        Trail { entries: Vec::new(), capacity: capacity.max(1), following: true, unseen: 0, left: 0, last: BTreeMap::new(), filter: Filter::default(), shown: Vec::new() }
+        Trail { entries: Vec::new(), capacity: capacity.max(1), following: true, unseen: HashMap::new(), left: 0, last: BTreeMap::new(), filter: Filter::default(), shown: Vec::new() }
     }
 
     pub fn capacity(&self) -> usize {
@@ -178,9 +203,14 @@ impl Trail {
         self.following
     }
 
-    /// Lines that arrived, and show, since the trail was paused.
+    /// The lines that arrived since the trail was paused, held, that the filter shows now: a
+    /// filter changed meanwhile counts them again.
     pub fn unseen(&self) -> u64 {
-        self.unseen
+        if self.unseen.is_empty() {
+            return 0;
+        }
+        let n = self.shown().filter(|e| matches!(e, Entry::Line(l) if self.unseen.get(&l.source).is_some_and(|s| s.contains(&(l.run, l.seq))))).count();
+        u64::try_from(n).unwrap_or(u64::MAX)
     }
 
     /// Lines that left the front of the trail for its capacity.
@@ -196,7 +226,7 @@ impl Trail {
     /// Follow again from the newest line.
     pub fn resume(&mut self) {
         self.following = true;
-        self.unseen = 0;
+        self.unseen.clear();
         self.trim();
         self.set_shown();
     }
@@ -248,7 +278,6 @@ impl Trail {
         if self.holds(&line) {
             return;
         }
-        let shows = self.filter.shows(&Entry::Line(line.clone()));
         let stream = (line.source.clone(), line.run);
         let last = self.last.get(&stream).copied();
         match last {
@@ -275,10 +304,10 @@ impl Trail {
                 }
                 new.push(Entry::Line(line));
                 self.entries.splice(at..at, new);
-                self.last.insert(stream, seq);
-                if live && !self.following && shows {
-                    self.unseen += 1;
+                if live && !self.following {
+                    self.unseen.entry(source).or_default().insert((run, seq));
                 }
+                self.last.insert(stream, seq);
             }
         }
     }
@@ -346,7 +375,13 @@ impl Trail {
             cut += 1;
         }
         if cut > 0 {
-            self.entries.drain(..cut);
+            for e in self.entries.drain(..cut) {
+                if let Entry::Line(l) = e
+                    && let Some(s) = self.unseen.get_mut(&l.source)
+                {
+                    s.remove(&(l.run, l.seq));
+                }
+            }
         }
     }
 
@@ -377,11 +412,11 @@ impl Trail {
     }
 }
 
-/// A line's text as drawn: every character as itself, a C0 control character (an escape among
-/// them) as its picture (U+2400 and on, `␛` for ESC), DEL as `␡`, a C1 control character (U+0080 to
-/// U+009F: NEL, the 8-bit CSI) as its number between angle brackets (`⟨U+009B⟩`, Unicode drawing no
-/// picture for them), a tab kept, so a terminal's escapes show and act on nothing (the review's
-/// entry 34).
+/// A line's text as drawn: every character as itself, a C0 control character other than a tab (an
+/// escape among them) as its picture (U+2400 and on, `␛` for ESC), DEL as `␡`, a C1 control
+/// character (U+0080 to U+009F: NEL, the 8-bit CSI) as its number between angle brackets
+/// (`⟨U+009B⟩`, Unicode drawing no picture for them), and a tab kept as a tab, so a terminal's
+/// escapes show and act on nothing (the review's entry 34).
 pub fn drawn(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {

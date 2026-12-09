@@ -21,7 +21,6 @@ Rectangle {
     readonly property int capacity: trail.capacity
     // The rows as drawn, for a test to read: set by `describe`.
     property string rowsJson: ""
-    // The row a selection began at and ends at; -1 for none.
     // The selection, kept by the trail on its lines as rows come and go: its first and last rows
     // now, -1 for none.
     readonly property int anchorRow: trail.anchorRow
@@ -52,6 +51,12 @@ Rectangle {
             out.push([trail.data(ix, 257), trail.data(ix, 261), trail.data(ix, 259)]);
         }
         allRowsJson = JSON.stringify(out);
+    }
+
+    // Where each log's line stream last opened, for a test to read: set by `describeStreams`.
+    property string streamsJson: ""
+    function describeStreams() {
+        streamsJson = JSON.stringify(trail.streams);
     }
 
     function applyFilter() {
@@ -146,7 +151,7 @@ Rectangle {
                 textRole: "label"
                 valueRole: "value"
                 model: [{ label: qsTr("All lines"), value: "all" }, { label: qsTr("Matched"), value: "matched" }, { label: qsTr("Unmatched"), value: "unmatched" }]
-                    .concat(trail.rules.length > 0 ? trail.rules.split(",").map((r) => ({ label: r, value: "rule:" + r })) : [])
+                    .concat(Array.from(trail.rules, (r) => ({ label: r, value: "rule:" + r })))
                 onActivated: {
                     pane.matchedChoice = currentValue;
                     pane.applyFilter();
@@ -159,7 +164,8 @@ Rectangle {
                 objectName: "sourceBox"
                 textRole: "label"
                 valueRole: "value"
-                model: [{ label: qsTr("All logs"), value: "" }].concat(trail.sources.length > 0 ? trail.sources.split(",").map((s) => ({ label: s, value: s })) : [])
+                // Each log by its id as the instance names it, whatever characters it holds.
+                model: [{ label: qsTr("All logs"), value: "" }].concat(Array.from(trail.sources, (s) => ({ label: s, value: s })))
                 onActivated: {
                     pane.sourceChoice = currentValue;
                     pane.applyFilter();
@@ -205,9 +211,15 @@ Rectangle {
                 readonly property string drawnLog: rowLog.text
                 readonly property string drawnRules: rowRules.text
                 readonly property string drawnText: rowText.text
+                // Whether the row's text is drawn whole: not cut, over how many lines, every line
+                // within the text's width, and the row as tall as the lines.
+                readonly property bool truncated: rowText.truncated
+                readonly property int drawnLines: rowText.lineCount
+                readonly property bool fits: rowText.contentWidth <= rowText.width + 0.5 && height + 0.5 >= rowText.contentHeight
                 objectName: "trailRow" + index
                 width: list.width
-                height: 20
+                // A line wider than the pane wraps onto the lines below: every character is drawn.
+                height: Math.max(20, rowText.implicitHeight)
                 readonly property bool selected: pane.anchorRow >= 0 && index >= Math.min(pane.anchorRow, pane.currentRow < 0 ? pane.anchorRow : pane.currentRow) && index <= Math.max(pane.anchorRow, pane.currentRow < 0 ? pane.anchorRow : pane.currentRow)
                 color: selected ? "#2B2838" : "transparent"
                 RowLayout {
@@ -215,6 +227,7 @@ Rectangle {
                     spacing: 8
                     Text {
                         id: rowTime
+                        Layout.alignment: Qt.AlignTop
                         // The arrival's time of day, UTC, to the millisecond.
                         text: row.arrival.length > 11 ? row.arrival.substring(11, 23) : ""
                         textFormat: Text.PlainText
@@ -223,6 +236,7 @@ Rectangle {
                     }
                     Text {
                         id: rowLog
+                        Layout.alignment: Qt.AlignTop
                         text: row.source
                         textFormat: Text.PlainText
                         color: "#9A9AA3"
@@ -230,17 +244,20 @@ Rectangle {
                     }
                     Text {
                         id: rowText
-                        // A line is the plant's text, drawn as its characters (the review's entry 34).
+                        // A line is the plant's text, drawn as its characters (the review's entry 34),
+                        // wrapped at a space or, for a word wider than the pane, anywhere.
                         text: row.text
                         textFormat: Text.PlainText
                         color: row.kind === "gap" ? "#FF8F8F" : (row.rules.length > 0 ? "#E8E8EC" : "#B0B0B8")
                         font.family: "monospace"
                         font.italic: row.kind === "gap"
-                        elide: Text.ElideRight
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
                     }
                     Text {
                         id: rowRules
+                        Layout.alignment: Qt.AlignTop
                         text: row.rules
                         textFormat: Text.PlainText
                         color: "#8FB8FF"

@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QStringList, QVariant};
 use veredas_portal::peer::{PeerLine, PeerLineEvent};
 use veredas_portal::shared::{self, OpenOptions};
 
@@ -23,6 +23,8 @@ pub mod qobject {
         type QVariant = cxx_qt_lib::QVariant;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!(<QtCore/QAbstractListModel>);
@@ -37,8 +39,9 @@ pub mod qobject {
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(QString, status)]
-        #[qproperty(QString, sources)]
-        #[qproperty(QString, rules)]
+        #[qproperty(QStringList, sources)]
+        #[qproperty(QStringList, rules)]
+        #[qproperty(QStringList, streams)]
         #[qproperty(bool, trailing)]
         #[qproperty(bool, following)]
         #[qproperty(i32, unseen)]
@@ -95,7 +98,8 @@ pub mod qobject {
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut LogTrail>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString);
         /// Select the shown rows `first` to `last`: the selection is their lines, kept on them as
-        /// rows come and go, and dropped when one of them no longer shows.
+        /// rows come and go, and dropped when one of them no longer shows or another line comes to
+        /// show among them.
         #[qinvokable]
         fn select(self: Pin<&mut LogTrail>, first: i32, last: i32);
         /// The selected lines put on the clipboard, exactly or with each line's arrival (UTC) and
@@ -189,8 +193,14 @@ pub struct LogTrailRust {
     /// next run, its lines numbered from 0 again.
     joined: Option<Joined>,
     status: QString,
-    sources: QString,
-    rules: QString,
+    /// The instance's logs, by id, and the rules that matched a line held, by name.
+    sources: QStringList,
+    rules: QStringList,
+    /// Where each log's line stream last opened, for a test to read: the number it read on after
+    /// (`-` for the stream's start), a space, the log's id.
+    streams: QStringList,
+    /// Where each log's line stream last opened.
+    opened: std::collections::BTreeMap<String, Option<u64>>,
     trailing: bool,
     following: bool,
     unseen: i32,
@@ -199,8 +209,9 @@ pub struct LogTrailRust {
     left: i32,
     /// How many lines the trail holds at most.
     capacity: i32,
-    /// The selection's first and last lines, by key; and the rows they are on now (-1 for none).
-    selected: Option<(Key, Key)>,
+    /// The selection: the line it began at, the line it ends at and every line between, by key;
+    /// and the rows its ends are on now (-1 for none).
+    selected: Option<Selection>,
     anchor_row: i32,
     current_row: i32,
 }
@@ -216,8 +227,10 @@ impl Default for LogTrailRust {
             place: HashMap::new(),
             joined: None,
             status: QString::default(),
-            sources: QString::default(),
-            rules: QString::default(),
+            sources: QStringList::default(),
+            rules: QStringList::default(),
+            streams: QStringList::default(),
+            opened: std::collections::BTreeMap::new(),
             trailing: false,
             following: true,
             unseen: 0,
@@ -234,6 +247,19 @@ impl Default for LogTrailRust {
 
 fn qs(s: &str) -> QString {
     QString::from(s)
+}
+
+fn list<'a>(items: impl IntoIterator<Item = &'a String>) -> QStringList {
+    items.into_iter().map(|s| qs(s)).collect()
+}
+
+/// The lines a person selected: the one the selection began at, the one it ends at, and every
+/// line shown from one to the other when it was made.
+#[derive(Clone, Debug)]
+struct Selection {
+    anchor: Key,
+    current: Key,
+    lines: HashSet<Key>,
 }
 
 fn count(n: impl TryInto<i32>) -> i32 {
@@ -317,7 +343,7 @@ impl qobject::LogTrail {
         let mut rules: Vec<String> = self.trail.entries().iter().filter_map(|e| if let Entry::Line(l) = e { Some(l.rules.clone()) } else { None }).flatten().collect();
         rules.sort();
         rules.dedup();
-        self.as_mut().set_rules(qs(&rules.join(",")));
+        self.as_mut().set_rules(list(&rules));
         self.as_mut().set_following(following);
         self.as_mut().set_unseen(count(unseen));
         self.as_mut().set_held(count(held));
@@ -379,9 +405,16 @@ impl qobject::LogTrail {
         self.show();
     }
 
-    /// The selection's rows from where its lines are now; none if a line of it no longer shows.
+    /// The selection's rows from where its lines are now; none if a line of it no longer shows,
+    /// or a line it did not hold now shows between its ends.
     fn follow_selection(mut self: Pin<&mut Self>) {
-        let rows = self.selected.as_ref().and_then(|(a, b)| Some((*self.place.get(a)?, *self.place.get(b)?)));
+        let rows = self.selected.as_ref().and_then(|sel| {
+            let (a, b) = (*self.place.get(&sel.anchor)?, *self.place.get(&sel.current)?);
+            let (lo, hi) = (a.min(b), a.max(b));
+            // Every line of it shows, and nothing else between its ends.
+            let whole = sel.lines.iter().all(|k| self.place.get(k).is_some_and(|r| (lo..=hi).contains(r))) && hi - lo + 1 == sel.lines.len();
+            whole.then_some((a, b))
+        });
         if rows.is_none() {
             self.as_mut().rust_mut().selected = None;
         }
@@ -391,10 +424,21 @@ impl qobject::LogTrail {
     }
 
     fn select(mut self: Pin<&mut Self>, first: i32, last: i32) {
-        let key = |r: i32| usize::try_from(r).ok().and_then(|r| self.rows.get(r)).cloned();
-        let selected = key(first).zip(key(last));
+        let row = |r: i32| usize::try_from(r).ok().filter(|&r| r < self.rows.len());
+        let selected = row(first).zip(row(last)).map(|(a, b)| Selection {
+            anchor: self.rows[a].clone(),
+            current: self.rows[b].clone(),
+            lines: self.rows[a.min(b)..=a.max(b)].iter().cloned().collect(),
+        });
         self.as_mut().rust_mut().selected = selected;
         self.follow_selection();
+    }
+
+    /// A log's line stream opened, reading on after `after` (from its start for none).
+    fn stream_opened(mut self: Pin<&mut Self>, log: String, after: Option<u64>) {
+        self.as_mut().rust_mut().opened.insert(log, after);
+        let streams: QStringList = self.opened.iter().map(|(log, after)| qs(&format!("{} {log}", after.map_or("-".to_string(), |a| a.to_string())))).collect();
+        self.as_mut().set_streams(streams);
     }
 
     fn copy(&self, context: bool) -> QString {
@@ -467,8 +511,8 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
             Err(e) => return say(format!("cannot read the instance's sources: {e}"), false),
         };
         {
-            let ids = logs.join(",");
-            let _ = thread.queue(move |mut t| t.as_mut().set_sources(qs(&ids)));
+            let ids = list(&logs);
+            let _ = thread.queue(move |mut t| t.as_mut().set_sources(ids));
         }
         let named = if logs.is_empty() { String::new() } else { format!(" ({})", logs.join(", ")) };
         say(format!("trailing {}{named} of {} ({})", plural(logs.len()), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
@@ -479,6 +523,8 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
             tokio::spawn(async move {
                 loop {
                     if let Ok(mut stream) = client.log_stream(&log, after).await {
+                        let (id, from) = (log.clone(), after);
+                        let _ = thread.queue(move |t| t.stream_opened(id, from));
                         while let Ok(event) = stream.next_lines().await {
                             if let PeerLineEvent::Lines(lines) = event {
                                 if let Some(last) = lines.last() {

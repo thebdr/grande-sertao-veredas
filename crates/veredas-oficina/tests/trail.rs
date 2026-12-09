@@ -86,8 +86,12 @@ struct Trail {
 
 impl Trail {
     fn new(project_name: &str) -> Trail {
+        Trail::with_project(project_name, PROJECT)
+    }
+
+    fn with_project(project_name: &str, project: &str) -> Trail {
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
-        std::fs::write(dir.path().join(project_name), PROJECT).expect("the project");
+        std::fs::write(dir.path().join(project_name), project).expect("the project");
         for log in ["plant.log", "line.log"] {
             std::fs::write(dir.path().join(log), "").expect("a log");
         }
@@ -189,7 +193,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
 
     // The logs pane docked across the bottom: open, not floating, inside the workbench, below the
     // project pane, the window's width.
-    let place: Vec<serde_json::Value> = serde_json::from_str(&shell.invoke("oficina/area", "logsDockPlace", &[]).str().to_string()).expect("the dock's place");
+    let place: Vec<serde_json::Value> = serde_json::from_str(shell.invoke("oficina/area", "logsDockPlace", &[]).str()).expect("the dock's place");
     assert_eq!((place[0].as_bool(), place[1].as_bool(), place[2].as_bool()), (Some(true), Some(false), Some(true)), "{place:?}");
     let (top, project_bottom, width, window_width) = (place[3].as_f64().unwrap(), place[4].as_f64().unwrap(), place[5].as_f64().unwrap(), place[6].as_f64().unwrap());
     assert!(top >= project_bottom && width >= window_width - 20.0, "{place:?}");
@@ -351,6 +355,19 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
+    // Three lines selected, the middle one hidden: the selection goes, and is no range of rows
+    // left to copy what still shows between its ends.
+    shell.invoke("oficina/trailPane", "select", &[X::Int(2), X::Int(4)]);
+    shell.wait_for("oficina/trailPane", "currentRow", "4");
+    shell.click("oficina/copyButton");
+    shell.wait_for("oficina/trailPane", "lastCopied", "heartbeat\n\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n<b>bold</b>\n");
+    shell.set_property("oficina/filterText", "text", "b");
+    shell.wait_for("oficina/counts", "text", "9 lines, 6 hidden");
+    shell.wait_for("oficina/trailPane", "anchorRow", "-1");
+    assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
+    shell.set_property("oficina/filterText", "text", "");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
+    assert_eq!(shell.property("oficina/trailPane", "anchorRow"), "-1", "gone for good");
 
     // Following, the newest line stays in view as more arrive than the pane shows.
     let fill: Vec<String> = (0..40).map(|i| format!("fill {i}")).collect();
@@ -406,6 +423,13 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/followButton", "text", "Pause");
     shell.wait_for("oficina/unseen", "text", "");
     shell.wait_for("oficina/trailList", "atYEnd", "true");
+    // A flick toward the newest (a negative velocity, pushing past the end) leaves the view at the
+    // newest: still following.
+    shell.invoke("oficina/trailList", "flick", &[X::Double(0.0), X::Double(-4000.0)]);
+    shell.wait_for("oficina/trailList", "moving", "false");
+    std::thread::sleep(Duration::from_millis(300));
+    shell.wait_for("oficina/trailList", "moving", "false");
+    assert_eq!(shell.property("oficina/followButton", "text"), "Pause", "still following");
     // Scrolling away from the newest pauses.
     // A flick toward the oldest lines (a positive velocity; a negative one pushes past the end).
     shell.invoke("oficina/trailList", "flick", &[X::Double(0.0), X::Double(4000.0)]);
@@ -509,6 +533,12 @@ fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
     let pid = t.instance_pid().expect("the instance's rendezvous");
     append(&plant, &["one", "two", "three"]);
     shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
+    // Each log read from its stream's start.
+    let until = Instant::now() + Duration::from_secs(20);
+    while streams(&shell) != [("line".to_string(), "-".to_string()), ("plant".to_string(), "-".to_string())] {
+        assert!(Instant::now() < until, "the streams opened: {:?}", streams(&shell));
+        std::thread::sleep(Duration::from_millis(100));
+    }
     // The instance stalls (a process stopped, swapped out, held by a debugger) past its members'
     // silence: the window says it ended; it goes on.
     let _ = Command::new("kill").args(["-STOP", &pid.to_string()]).status();
@@ -518,6 +548,13 @@ fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
     let status = trail(&shell);
     assert!(status.ends_with("(joined)"), "{status}");
     assert_eq!(t.instance_pid(), Some(pid));
+    // Each log read on after its last line held (`three`, numbered 2), not from its start; the
+    // one that wrote nothing from its start.
+    let until = Instant::now() + Duration::from_secs(20);
+    while streams(&shell) != [("line".to_string(), "-".to_string()), ("plant".to_string(), "2".to_string())] {
+        assert!(Instant::now() < until, "the streams opened again: {:?}", streams(&shell));
+        std::thread::sleep(Duration::from_millis(100));
+    }
     append(&plant, &["four"]);
     shell.wait_for("oficina/counts", "text", "4 lines, 0 hidden");
     wait_rows(&shell, &[["line", "plant", "one", ""], ["line", "plant", "two", ""], ["line", "plant", "three", ""], ["line", "plant", "four", ""]]);
@@ -534,6 +571,68 @@ fn of_two_project_files_the_first_by_name_is_trailed() {
     let status = trail(&shell);
     assert!(status.ends_with(&format!("of {} (started here)", t.dir.path().join("aa-project.toml").display())), "{status}");
     let pid = t.instance_pid().expect("the instance's rendezvous");
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
+}
+
+/// Where each log's line stream last opened: the number read on after (`-` for its start), by log.
+fn streams(shell: &Shell) -> Vec<(String, String)> {
+    shell.invoke("oficina/trailPane", "describeStreams", &[]);
+    let v: Vec<String> = serde_json::from_str(&shell.property("oficina/trailPane", "streamsJson")).expect("the streams");
+    v.into_iter().map(|s| s.split_once(' ').map(|(a, l)| (l.to_string(), a.to_string())).expect("a place and a log")).collect()
+}
+
+/// A log whose id holds a comma, and one that does not.
+const COMMA_PROJECT: &str = "\
+format = \"veredas-project\"
+version = 1
+name = \"the commas\"
+
+[[log]]
+id = \"plant\"
+file = \"plant.log\"
+
+[[log]]
+id = \"press 2, infeed\"
+file = \"line.log\"
+";
+
+#[test]
+fn a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma() {
+    portal();
+    let t = Trail::with_project("project.toml", COMMA_PROJECT);
+    let (plant, press) = (t.log("plant.log"), t.log("line.log"));
+    let shell = t.start();
+    shell.wait_for("oficina/trailLogs", "enabled", "true");
+    shell.click("oficina/trailLogs");
+    shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(40), |s| s.starts_with("trailing 2 logs (plant, press 2, infeed) of "), "trailing the two logs");
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    append(&press, &["pressed"]);
+    shell.wait_for("oficina/counts", "text", "1 lines, 0 hidden");
+    let long = format!("{} END-OF-LINE", (0..30).map(|i| format!("word{i:02}x")).collect::<Vec<_>>().join(" ") + &"y".repeat(60));
+    assert!(long.chars().count() > 300, "{}", long.len());
+    append(&plant, &[&long]);
+    shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
+    // The log filter offers each log by its whole id, and picks it.
+    shell.wait_for("oficina/sourceBox", "count", "3");
+    pick(&shell, "sourceBox", 2);
+    shell.wait_for("oficina/sourceBox", "currentText", "press 2, infeed");
+    wait_rows(&shell, &[["line", "press 2, infeed", "pressed", ""]]);
+    shell.wait_for("oficina/counts", "text", "2 lines, 1 hidden");
+    pick(&shell, "sourceBox", 1);
+    shell.wait_for("oficina/sourceBox", "currentText", "plant");
+    shell.wait_for("oficina/counts", "text", "2 lines, 1 hidden");
+    // The long line, wider than the pane, drawn whole over the lines it needs.
+    let row = "oficina/trailRow0";
+    shell.wait_for(row, "drawnText", &long);
+    assert_eq!(shell.property(row, "truncated"), "false");
+    assert_eq!(shell.property(row, "fits"), "true", "every line within the row");
+    let lines: i64 = shell.property(row, "drawnLines").parse().expect("a count");
+    assert!(lines > 1, "{lines} lines");
+    let height: f64 = shell.property(row, "height").parse().expect("a height");
+    assert!(height > 20.0 * (lines - 1) as f64, "{height} for {lines} lines");
+    pick(&shell, "sourceBox", 0);
+    shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }
