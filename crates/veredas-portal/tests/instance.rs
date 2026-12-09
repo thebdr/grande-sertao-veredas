@@ -25,8 +25,13 @@ fn exe() -> &'static Path {
 /// A project over a log beside it (and the bench's OPC server, its word writable, when given),
 /// written to `project.toml`.
 fn project(dir: &Path, bench: Option<&Bench>, armed: bool) -> PathBuf {
+    project_with(dir, bench, armed, "")
+}
+
+/// The same, with lines of its own in `[session]` (a store on the drive).
+fn project_with(dir: &Path, bench: Option<&Bench>, armed: bool, session: &str) -> PathBuf {
     let mut text = format!(
-        "format = \"veredas-project\"\nversion = 1\nname = \"the shared hall\"\n\n[session]\nwrites_armed = {armed}\n\n\
+        "format = \"veredas-project\"\nversion = 1\nname = \"the shared hall\"\n\n[session]\nwrites_armed = {armed}\n{session}\n\
          [[log]]\nid = \"log\"\nfile = \"plant.log\"\ntimestamp = {{ pattern = \"^(?P<ts>\\\\d{{4}}-\\\\d{{2}}-\\\\d{{2}} \\\\d{{2}}:\\\\d{{2}}:\\\\d{{2}})\", formats = [\"%Y-%m-%d %H:%M:%S\"] }}\n\n\
          [[rule]]\nname = \"readings\"\npattern = \"temp=(?P<temp>[0-9.]+) item=(?P<item>\\\\w+) state=(?P<state>\\\\w+)\"\ntypes = {{ temp = \"float\" }}\nkey = \"item\"\n"
     );
@@ -58,9 +63,9 @@ fn options(name: &str, dir: &Path) -> OpenOptions {
     o
 }
 
+/// The process is there: running, or ended and not waited for (a zombie of its starter's).
 fn alive(pid: u32) -> bool {
-    // A process that ended and was waited for is gone from /proc; a zombie says so in its state.
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| s.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with('Z')))
+    Path::new(&format!("/proc/{pid}")).exists()
 }
 
 fn place(instances: &Path, project: &Path) -> Place {
@@ -74,7 +79,7 @@ fn count(rt: &tokio::runtime::Runtime, j: &Joined, table: &str) -> i64 {
         .unwrap_or(-1)
 }
 
-/// The instance's process ends, its rendezvous gone with it.
+/// The instance's process ends and is waited for, its rendezvous gone with it.
 fn ended(pid: u32, rendezvous: &Path, within: Duration) -> bool {
     wait(within, || !alive(pid) && !rendezvous.exists())
 }
@@ -84,11 +89,20 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     let dir = tempfile::tempdir().unwrap();
     let instances = dir.path().join("instances");
     let project = project(dir.path(), None, false);
+    // The clause's numbers, literally.
+    assert_eq!((shared::FIRST_MEMBER_WAIT, shared::LAST_LEAVE_GRACE, shared::HEARTBEAT), (Duration::from_secs(30), Duration::from_secs(5), Duration::from_secs(1)));
+    // A folder of instances someone else made open to all: made the user's alone.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(&instances).unwrap();
+    std::fs::set_permissions(&instances, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The project reached by another path: through a link to its folder, with a `.` in it.
+    std::os::unix::fs::symlink(dir.path(), dir.path().join("alias")).unwrap();
+    let elsewhere = dir.path().join("alias").join(".").join("project.toml");
     let rt = rt();
 
     let a = rt.block_on(shared::open(&project, exe(), &options("supervisão", &instances))).unwrap();
-    let b = rt.block_on(shared::open(&project, exe(), &options("comissionador", &instances))).unwrap();
-    // One instance: the first started it, the second found it.
+    let b = rt.block_on(shared::open(&elsewhere, exe(), &options("comissionador", &instances))).unwrap();
+    // One instance: the first started it, the second found it by the project's own path.
     assert!(a.started_here && !b.started_here);
     assert_eq!((a.instance.pid, a.client.peer_addr()), (b.instance.pid, b.client.peer_addr()));
     let pid = a.instance.pid;
@@ -99,7 +113,6 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     assert_eq!(pgrp, pid);
 
     // The rendezvous: the user's folder alone, its file 0600, the format and every field.
-    use std::os::unix::fs::PermissionsExt;
     let place = place(&instances, &project);
     assert_eq!(std::fs::metadata(&instances).unwrap().permissions().mode() & 0o777, 0o700);
     assert_eq!(std::fs::metadata(place.rendezvous_file()).unwrap().permissions().mode() & 0o777, 0o600);
@@ -134,11 +147,31 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     drop(a);
     assert!(wait(Duration::from_secs(5), || rt.block_on(b.client.instance()).is_ok_and(|i| i.members.len() == 1)));
     assert!(alive(pid) && b.membership.is_held());
-    // The last leaves: after its grace the instance stops, its rendezvous removed, its lock free.
-    let left = Instant::now();
+    // The last leaves, and one comes back within the grace: the instance runs on for it, past the
+    // grace.
+    let watcher = PeerClient::new(r.address.clone()).with_token(r.token.clone());
     drop(b);
-    assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(12)), "the instance stopped after its last member left");
-    assert!(left.elapsed() >= shared::LAST_LEAVE_GRACE, "{:?}", left.elapsed());
+    assert!(wait(Duration::from_secs(5), || rt.block_on(watcher.instance()).is_ok_and(|i| i.members.is_empty())));
+    let back = rt.block_on(shared::open(&project, exe(), &options("supervisão again", &instances))).unwrap();
+    assert_eq!((back.instance.pid, back.started_here), (pid, false));
+    std::thread::sleep(Duration::from_secs(7));
+    assert!(alive(pid) && back.membership.is_held(), "the instance ran on past its grace for the member who came back");
+    // The last leaves for good: after its grace the instance stops, its rendezvous removed, its
+    // session stopped before its lock is let go, the process waited for.
+    let left = Instant::now();
+    drop(back);
+    let lock = std::fs::OpenOptions::new().read(true).write(true).open(place.lock_file()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while lock.try_lock().is_err() {
+        assert!(Instant::now() < deadline, "the lock still held 15 s after the last member left");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let log = std::fs::read_to_string(place.log_file()).unwrap();
+    assert!(log.contains("stopped: LastLeft"), "the lock was free before the session stopped: {log}");
+    lock.unlock().unwrap();
+    drop(lock);
+    assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(5)), "the instance stopped after its last member left");
+    assert!(left.elapsed() >= Duration::from_secs(5), "{:?}", left.elapsed());
     let log = std::fs::read_to_string(place.log_file()).unwrap();
     assert!(log.contains("stopped: LastLeft"), "{log}");
     assert!(!log.contains(&r.token), "the token is in no log");
@@ -267,7 +300,10 @@ fn an_edited_project_is_joined_only_by_choice_and_the_digest_covers_what_it_refe
 fn a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instance() {
     let dir = tempfile::tempdir().unwrap();
     let instances = dir.path().join("instances");
-    let project = project(dir.path(), None, false);
+    // A store of each run's own: an instance that started a session leaves a file of its own.
+    let project = project_with(dir.path(), None, false, "store = { dir = \"sessions\" }\n");
+    let sessions = dir.path().join("sessions");
+    let stores = || std::fs::read_dir(&sessions).map(|d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "duckdb")).count()).unwrap_or(0);
     let canonical = std::fs::canonicalize(&project).unwrap();
     let place = place(&instances, &project);
     shared::ensure_dir(&instances).unwrap();
@@ -296,15 +332,17 @@ fn a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instanc
     let now = shared::read_rendezvous(&place.rendezvous_file()).unwrap().unwrap();
     assert_eq!(now.pid, a.instance.pid);
     assert_ne!(now.token, stale.token);
-    // The other one started found the lock held and went.
+    // The other one started found the lock held and went, having started no session.
     let log = std::fs::read_to_string(place.log_file()).unwrap();
-    assert!(log.contains("another instance serves"), "{log}");
+    assert!(log.contains("another instance serves") && !log.contains("did not start"), "{log}");
+    assert_eq!(stores(), 1, "one session's store");
     // A second instance by hand finds it held too, at once, and starts nothing.
     let started = Instant::now();
     let out = std::process::Command::new(EXE).arg("--instance").arg(&project).arg("--instances").arg(&instances).output().unwrap();
     assert_eq!(out.status.code(), Some(shared::EXIT_HELD));
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), format!("another instance serves {}", canonical.display()));
+    assert_eq!(stores(), 1, "the second instance started no session");
     let pid = a.instance.pid;
     drop((a, b));
     assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(12)));
@@ -320,7 +358,12 @@ fn what_cannot_be_joined_is_refused_by_name() {
     shared::ensure_dir(&instances).unwrap();
     let rt = rt();
 
-    // A rendezvous of another version: refused, never guessed.
+    // A rendezvous of another format, or of another version: refused, never guessed.
+    std::fs::write(place.rendezvous_file(), "format = \"veredas-other\"\nversion = 1\n").unwrap();
+    match rt.block_on(shared::open(&project, exe(), &options("x", &instances))) {
+        Err(e @ SharedError::Rendezvous { version: 1, .. }) => assert!(e.to_string().ends_with("`veredas-other` version 1 is not `veredas-portal-instance` version 1: a portal of another release wrote it"), "{e}"),
+        other => panic!("{other:?}"),
+    }
     std::fs::write(place.rendezvous_file(), "format = \"veredas-portal-instance\"\nversion = 2\n").unwrap();
     match rt.block_on(shared::open(&project, exe(), &options("x", &instances))) {
         Err(e @ SharedError::Rendezvous { version: 2, .. }) => assert!(e.to_string().contains("version 2 is not `veredas-portal-instance` version 1"), "{e}"),
@@ -416,4 +459,78 @@ fn an_instance_stops_with_no_member_on_its_signal_and_ends_its_memberships() {
     assert!(seen.is_ok() && !a.membership.is_held());
     assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(10)));
     assert!(std::fs::read_to_string(place.log_file()).unwrap().contains("stopped: Asked"));
+}
+
+#[test]
+fn the_executable_keeps_its_rendezvous_in_the_home_s_folder_and_waits_30_s_for_a_first_member() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project(dir.path(), None, false);
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let (runtime, state) = (dir.path().join("runtime"), dir.path().join("state"));
+    let started = Instant::now();
+    // No `--instances`: the home's folder, whatever the environment says of a runtime or a state
+    // folder.
+    let child = std::process::Command::new(EXE)
+        .arg("--instance")
+        .arg(&project)
+        .env("HOME", &home)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("XDG_STATE_HOME", &state)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let place = Place::new(&home.join(".local/state/veredas/portal"), &std::fs::canonicalize(&project).unwrap());
+    assert!(wait(Duration::from_secs(10), || place.rendezvous_file().exists()), "the rendezvous in the home's folder");
+    assert!(!runtime.exists() && !state.exists());
+    // No member: it stops after 30 s, not sooner, not much later.
+    let out = child.wait_with_output().unwrap();
+    let took = started.elapsed();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(took >= Duration::from_secs(30) && took < Duration::from_secs(40), "{took:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("stopped: NoMember"));
+    assert!(!place.rendezvous_file().exists());
+}
+
+#[test]
+fn the_rendezvous_is_never_read_half_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    shared::ensure_dir(&instances).unwrap();
+    let place = Place::new(&instances, Path::new("/nowhere/project.toml"));
+    let r = Rendezvous {
+        format: shared::FORMAT.into(),
+        format_version: shared::VERSION,
+        pid: 4242,
+        address: "127.0.0.1:1".into(),
+        token: "ab".repeat(32),
+        project_file: PathBuf::from("/nowhere/project.toml"),
+        digest: "cd".repeat(32),
+        portal_version: shared::PORTAL_VERSION.into(),
+        started_ms: 1,
+    };
+    shared::write_rendezvous(&place, &r).unwrap();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let (place, r, done) = (place.clone(), r.clone(), std::sync::Arc::clone(&done));
+        std::thread::spawn(move || {
+            for i in 0..1000 {
+                // Its length changes from one write to the next.
+                let r = Rendezvous { token: "ab".repeat(32 - i % 2), ..r.clone() };
+                shared::write_rendezvous(&place, &r).unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    };
+    let (mut reads, mut torn) = (0usize, 0usize);
+    while !done.load(std::sync::atomic::Ordering::SeqCst) {
+        reads += 1;
+        if !matches!(shared::read_rendezvous(&place.rendezvous_file()), Ok(Some(x)) if x.pid == 4242 && x.digest == r.digest) {
+            torn += 1;
+        }
+    }
+    writer.join().unwrap();
+    assert!(reads > 0);
+    assert_eq!(torn, 0, "{torn} of {reads} reads found no whole rendezvous");
 }
