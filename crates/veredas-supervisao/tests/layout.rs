@@ -1539,6 +1539,11 @@ fn the_page_draws_the_layout_from_the_feed() {
     assert_eq!((left, drawn["tracked"]["tag_keys"].clone()), (vec![(json!("A1"), json!(true))], json!(["A1"])));
     let around = around_when(&mut page, "a.selected === 'Tracked · A1' && a.value === '30' && a.attention.length === 3");
     assert_eq!(around["attention"], json!([quiet[0], quiet[1], quiet[2]]), "the marker normal again, off the list");
+    // B2 again, forgotten while A1 stayed (at 20, below the warning, a step under half from where its
+    // clone stood): it starts where it is, its place set at once, as a key's first.
+    append(&log, &[format!("{} POS item=B2 at=20", stamp(store_now()))]);
+    let back = page.wait_for(r#"(() => { const c = document.querySelector('svg.plant [data-object="tracked"][data-key="B2"]'); return c && c.getAttribute("transform") ? [c.classList.contains("sv-jump"), c.style.transitionDuration] : null; })()"#, Duration::from_secs(20));
+    assert_eq!(back, json!([true, "0s"]), "B2 back after it alone was forgotten: its place set at once");
     // Every key gone (A1 too, its 6 s passed), then A1 again: a key coming back after every key went
     // starts where it is, its place set at once (no slide from where its clone stood before).
     assert!(wait(Duration::from_secs(30), || object(&get(addr, "/s/loop/objects.json").1, "tracked")["items"] == json!([])), "every key gone");
@@ -2987,7 +2992,10 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // which a long task of the page's delays: a slide read 39 ms off its gap so under load). The keyed marker's A1 by the
     // log's lines a second apart (another key's line between, a paint of A1 at its place that is no
     // step), 0.3 s apart and 2.5 s apart, past half the path forward, then 0.4 s after it, then past
-    // half backward (a conveyor's wrap from its end to its start); the plant's parcel by the bench, a
+    // half backward (a conveyor's wrap from its end to its start), then a step and, 0.3 s after, a
+    // step back to where that slide began (its slide still running: the browser would shorten a
+    // reversal), then steps just past and just under half the path each way (0.52 and 0.48: the
+    // wrap's rule at its edge), the last under half a step back to where a running slide began; the plant's parcel by the bench, a
     // second apart, its value once no number (its place null: hidden, its mark and word gone) and
     // then a number again, set at once where it is. Every clone watched as it is made, and each step's mark and word:
     // a key's first place set at once (C3's), and the mark and word sliding with its marker, the
@@ -2996,7 +3004,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
-    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000), ("item=A1 at=3", 1000)] {
+    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000), ("item=A1 at=3", 1000), ("item=A1 at=5", 300), ("item=A1 at=3", 1000), ("item=A1 at=55", 1000), ("item=A1 at=7", 1000), ("item=A1 at=55", 1000), ("item=A1 at=3", 1000)] {
         say(line);
         pause(then);
     }
@@ -3046,12 +3054,28 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // arrival under load does to the gaps written): among the first four, a short one (written 0.3 s
     // apart) and one of about a second (written a second apart); the fifth, written 2.5 s after,
     // held to a second; the step past half forward set at once; the step after it slid from that
-    // one's own arrival; the step past half backward set at once. The parcel, a second apart, never
-    // short, its return after its place went set at once.
+    // one's own arrival; the step past half backward set at once; a step of a second, and the step
+    // back 0.3 s after it sliding its whole 0.3 s (the browser's run held to the length set, above);
+    // 0.52 forward set at once, 0.48 back and 0.48 forward slid, 0.52 back set at once. The parcel, a
+    // second apart, never short, its return after its place went set at once.
     let a1: Vec<f64> = slides.iter().filter(|(k, _)| k == "A1").map(|(_, m)| *m).collect();
     let parcel: Vec<f64> = slides.iter().filter(|(k, _)| k == "parcel").map(|(_, m)| *m).collect();
     assert!(
-        a1.len() == 8 && a1[..4].iter().any(|m| *m > 0.0 && *m < 600.0) && a1[..4].iter().any(|m| *m >= 600.0) && a1[4] == 1000.0 && a1[5] == -1.0 && a1[6] > 0.0 && a1[6] < 1000.0 && a1[7] == -1.0,
+        a1.len() == 14
+            && a1[..4].iter().any(|m| *m > 0.0 && *m < 600.0)
+            && a1[..4].iter().any(|m| *m >= 600.0)
+            && a1[4] == 1000.0
+            && a1[5] == -1.0
+            && a1[6] > 0.0
+            && a1[6] < 1000.0
+            && a1[7] == -1.0
+            && a1[8] >= 600.0
+            && a1[9] > 0.0
+            && a1[9] < 600.0
+            && a1[10] == -1.0
+            && a1[11] >= 600.0
+            && a1[12] >= 600.0
+            && a1[13] == -1.0,
         "A1's slides by its gaps (-1 a jump): {a1:?}"
     );
     assert!(parcel.len() >= 3 && parcel[parcel.len() - 3] >= 600.0 && parcel[parcel.len() - 2] == -1.0 && parcel[parcel.len() - 1] >= 600.0, "the parcel's slides a second apart, its return set at once (-1): {parcel:?}");

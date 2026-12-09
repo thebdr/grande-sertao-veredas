@@ -825,6 +825,18 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     b.stepAt.delete(key);
   }
 
+  // A slide starts where the element stands: one still running is stopped there first, at once, so
+  // the browser never takes the new slide for its reversal and shortens it (CSS Transitions'
+  // reversing rule: a step back to where a running slide began would run for the part of it done,
+  // then stand). Its place held for a moment by its own style, then given back to its attribute.
+  function standWhereItIs(e: SVGElement) {
+    if (!e.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "transform")) return;
+    e.style.transitionDuration = "0s";
+    e.style.transform = getComputedStyle(e).transform;
+    void getComputedStyle(e).transform;
+    e.style.removeProperty("transform");
+  }
+
   function placeAt(b: Bound, el: SVGGraphicsElement, key: string, place: number) {
     // Off screen (another view in front), the drawing's transforms are not followed: a place
     // measured now would be wrong, so none is; the layout places every marker when it is shown.
@@ -853,6 +865,7 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       const now = performance.now();
       const jump = prev === undefined || Math.abs(prev - place) > 0.5;
       el.classList.toggle("sv-jump", jump);
+      if (!jump) standWhereItIs(el);
       el.style.transitionDuration = jump ? "0s" : `${Math.round(Math.min(now - b.stepAt.get(key)!, 1000))}ms`;
       b.stepAt.set(key, now);
     }
@@ -871,8 +884,10 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       const t = markerTag(b, key);
       const tx = (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2;
       const ty = Math.max(...pts.map((p) => p.y)) + fontSize * 0.9;
+      const at = `translate(${tx.toFixed(2)} ${ty.toFixed(2)})`;
+      if (t.hasAttribute("transform") && t.getAttribute("transform") !== at) standWhereItIs(t);
       t.style.transitionDuration = t.hasAttribute("transform") ? el.style.transitionDuration : "0s";
-      t.setAttribute("transform", `translate(${tx.toFixed(2)} ${ty.toFixed(2)})`);
+      t.setAttribute("transform", at);
     }
   }
 
