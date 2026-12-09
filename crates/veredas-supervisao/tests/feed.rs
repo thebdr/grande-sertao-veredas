@@ -536,6 +536,63 @@ fn every_arrangement_of_a_series_markers_holds_the_keys_its_keyless_markers_show
     }
 }
 
+/// Which objects show a series' keys is read from `Show` whole: an object bound to no key shows
+/// them only as a marker. Every other `show`, alone on a keyed series, holds no key unnamed, its
+/// value the latest sample whatever its key; a marker, alone, holds its bound's keys.
+#[test]
+fn of_every_show_only_a_marker_holds_a_series_keys() {
+    use veredas_supervisao::binding::Show;
+    // Every `Show`, by a match the compiler holds whole: a new kind fails to build here.
+    let every = [Show::State, Show::Level, Show::Value, Show::Move];
+    for show in every {
+        match show {
+            Show::State | Show::Level | Show::Value | Show::Move => {}
+        }
+    }
+    for show in every {
+        let mut ex = example();
+        ex.project.push_str("\n[[rule]]\nname = \"positions\"\npattern = \"POS item=(?P<item>\\\\w+) at=(?P<at>[0-9.]+)\"\nscope = \"sorter\"\ntypes = { at = \"float\" }\nkey = \"item\"\n");
+        let path = if show == Show::Move { "path = \"loop\"\n" } else { "" };
+        ex.binding = ex.binding.replacen("\n[[dashboard]]", &format!("\n[[object]]\nid = \"one\"\nlabel = \"One\"\nvalue = {{ source = \"sorter\", series = \"at\" }}\nshow = \"{}\"\n{path}\n[[dashboard]]", show.name()), 1);
+        ex.svg = ex.svg.replacen("</svg>", "  <circle id=\"one\" r=\"4\" />\n</svg>", 1);
+        let binding = binding_of(&ex);
+        let one = b_obj(&binding, "one");
+        assert_eq!(one.show, show);
+        let mut f = Fold::new(&binding);
+        for i in 0..30i64 {
+            f.sample("sorter", "at", Some(&format!("K{i}")), 1 + i, i as f64, 1 + i as u64, i * 1_000);
+        }
+        let held = if show == Show::Move { 11 } else { 0 };
+        assert_eq!(f.keys_held(), held, "{}", show.name());
+        assert_eq!(f.view(one, true, 29_000).value, Some(Reading::Num(29.0)), "{}", show.name());
+    }
+}
+
+/// The weighing comes at most once a second, on the tick and as keys come alike: a key past the
+/// bound stays held through every tick of the second after a weighing (`feed::TICK` apart) and a
+/// sample at its last millisecond, and goes at the weighing a second after.
+#[test]
+fn a_series_keys_are_weighed_at_most_once_a_second() {
+    use veredas_supervisao::feed::TICK;
+    let b = binding_of(&grown(example()));
+    let mut f = Fold::new(&b);
+    let tick = TICK.as_millis() as i64;
+    assert_eq!(tick, 200);
+    f.sample("sorter", "at", Some("P"), 1, 1.0, 1, 0);
+    // Weighed at 10 s, P at the markers' longest bound: held.
+    f.weigh_keys(10_000);
+    assert_eq!(f.keys_held(), 1);
+    // Past the bound now, but no weighing comes before a second has passed.
+    for k in 1..5 {
+        f.weigh_keys(10_000 + k * tick);
+        assert_eq!(f.keys_held(), 1, "tick {k}");
+    }
+    f.sample("sorter", "at", Some("Q"), 2, 1.0, 2, 10_999);
+    assert_eq!(f.keys_held(), 2, "a sample within the second weighs nothing");
+    f.weigh_keys(11_000);
+    assert_eq!(f.keys_held(), 1, "the weighing a second after: P gone, Q held");
+}
+
 fn b_obj<'a>(b: &'a Binding, id: &str) -> &'a veredas_supervisao::binding::Object {
     b.objects.iter().find(|o| o.id == id).unwrap()
 }
