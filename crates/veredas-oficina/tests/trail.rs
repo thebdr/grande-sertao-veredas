@@ -310,6 +310,18 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.invoke("oficina/trailPane", "select", &[X::Int(2), X::Int(3)]);
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "heartbeat\n\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n");
+    // On the system's clipboard as the log has them: the escapes' row copied and pasted back.
+    shell.invoke("oficina/trailPane", "select", &[X::Int(3), X::Int(3)]);
+    shell.wait_for("oficina/trailPane", "anchorRow", "3");
+    shell.click("oficina/copyButton");
+    shell.wait_for("oficina/trailPane", "lastCopied", "\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n");
+    shell.click("oficina/filterText");
+    shell.wait_for("oficina/filterText", "activeFocus", "true");
+    shell.key("oficina/filterText", KEY_A, CONTROL);
+    shell.key("oficina/filterText", 0x56, CONTROL);
+    shell.wait_for("oficina/filterText", "text", "\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n");
+    shell.set_property("oficina/filterText", "text", "");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     // The row clicked is the one copied: what the sixth row draws.
     assert_eq!(full_rows(&shell)[5][9], "temp\u{a0}21.5");
     shell.click("oficina/trailRow5");
@@ -381,11 +393,17 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/trailPane", "anchorRow", "-1");
     assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
 
-    // Following, the newest line stays in view as more arrive than the pane shows.
+    // Following, the newest line stays in view as more arrive than the pane shows; a line
+    // selected meanwhile stays selected, on its line, and copies as itself.
+    shell.invoke("oficina/trailPane", "select", &[X::Int(1), X::Int(1)]);
+    shell.wait_for("oficina/trailPane", "anchorRow", "1");
     let fill: Vec<String> = (0..40).map(|i| format!("fill {i}")).collect();
     append(&plant, &fill.iter().map(String::as_str).collect::<Vec<_>>());
     shell.wait_for("oficina/counts", "text", "49 lines, 0 hidden");
     shell.wait_for("oficina/trailList", "atYEnd", "true");
+    assert_eq!((shell.property("oficina/trailPane", "anchorRow"), shell.property("oficina/trailPane", "currentRow")), ("1".to_string(), "1".to_string()));
+    shell.click("oficina/copyButton");
+    shell.wait_for("oficina/trailPane", "lastCopied", "2026-12-09 10:00:01 conveyor started\n");
     // Following, lines of both logs arriving together, in either order (one log's line may be
     // placed before another's already shown): the newest still in view.
     let mut held = 49;
@@ -623,28 +641,33 @@ fn a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma() {
     shell.wait_for("oficina/counts", "text", "1 lines, 0 hidden");
     let long = format!("{} END-OF-LINE", (0..30).map(|i| format!("word{i:02}x")).collect::<Vec<_>>().join(" ") + &"y".repeat(60));
     assert_eq!(long.chars().count(), 311);
-    append(&plant, &[&long]);
-    shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
+    // And one word of 400 characters (a path, a payload in base64), no space to wrap at.
+    let word = format!("{}{}END", "0123456789abcdef".repeat(24), "z".repeat(13));
+    assert_eq!(word.chars().count(), 400);
+    append(&plant, &[&long, &word]);
+    shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
     // The log filter offers each log by its whole id, and picks it.
     shell.wait_for("oficina/sourceBox", "count", "3");
     pick(&shell, "sourceBox", 2);
     shell.wait_for("oficina/sourceBox", "currentText", "press 2, infeed");
     wait_rows(&shell, &[["line", "press 2, infeed", "pressed", ""]]);
-    shell.wait_for("oficina/counts", "text", "2 lines, 1 hidden");
+    shell.wait_for("oficina/counts", "text", "3 lines, 2 hidden");
     pick(&shell, "sourceBox", 1);
     shell.wait_for("oficina/sourceBox", "currentText", "plant");
-    shell.wait_for("oficina/counts", "text", "2 lines, 1 hidden");
-    // The long line, wider than the pane, drawn whole over the lines it needs.
-    let row = "oficina/trailRow0";
-    shell.wait_for(row, "drawnText", &long);
-    assert_eq!(shell.property(row, "truncated"), "false");
-    assert_eq!(shell.property(row, "fits"), "true", "every line within the row");
-    let lines: i64 = shell.property(row, "drawnLines").parse().expect("a count");
-    assert!(lines > 1, "{lines} lines");
-    let height: f64 = shell.property(row, "height").parse().expect("a height");
-    assert!(height > 20.0 * (lines - 1) as f64, "{height} for {lines} lines");
+    shell.wait_for("oficina/counts", "text", "3 lines, 1 hidden");
+    // The long line and the long word, wider than the pane, each drawn whole over the lines it
+    // needs.
+    for (row, text) in [("oficina/trailRow0", &long), ("oficina/trailRow1", &word)] {
+        shell.wait_for(row, "drawnText", text);
+        assert_eq!(shell.property(row, "truncated"), "false", "{row}");
+        assert_eq!(shell.property(row, "fits"), "true", "{row}: every line within the row");
+        let lines: i64 = shell.property(row, "drawnLines").parse().expect("a count");
+        assert!(lines > 1, "{row}: {lines} lines");
+        let height: f64 = shell.property(row, "height").parse().expect("a height");
+        assert!(height > 20.0 * (lines - 1) as f64, "{row}: {height} for {lines} lines");
+    }
     pick(&shell, "sourceBox", 0);
-    shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
+    shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }

@@ -60,6 +60,8 @@ sha2 = { workspace = true }
 # The suite's laws read as a library: every TOML text the suite holds to the stamp (L7), the corpus
 # the document's model is tried on (tests/document_model.rs). A dev-dependency, free under L5.
 leis = { path = "../../tools/leis" }
+# Unicode's simple case folding, the oracle the log trail's fold is swept against (tests/trail_model.rs).
+regex-syntax = { workspace = true }
 
 # A socket handed to the window across its start (the platform's test, `WAYLAND_SOCKET`): the
 # standard library closes every descriptor on exec, and `fcntl` keeps one open.

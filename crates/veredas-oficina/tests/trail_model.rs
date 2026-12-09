@@ -366,3 +366,41 @@ fn the_new_lines_counted_are_those_the_filter_shows_now() {
     c.arrive((0..6).map(|i| line("a", i, i as i64, &format!("l{i}"), &[])));
     assert_eq!((c.counts().0, c.unseen()), (4, 4));
 }
+
+#[test]
+fn case_set_aside_folds_every_character_as_unicode_s_simple_case_folding() {
+    use regex_syntax::hir::{ClassUnicode, ClassUnicodeRange};
+    // Every character against the regex engine's own table of Unicode's simple case folding: the
+    // characters it joins to one fold alike, here.
+    let mut joined = 0;
+    for c in (0..=0x10_FFFF_u32).filter_map(char::from_u32) {
+        let mut class = ClassUnicode::new([ClassUnicodeRange::new(c, c)]);
+        class.case_fold_simple();
+        if class.iter().all(|r| r.start() == c && r.end() == c) {
+            continue;
+        }
+        let mine = folded(&c.to_string());
+        for r in class.iter() {
+            for d in r.start()..=r.end() {
+                assert_eq!(folded(&d.to_string()), mine, "U+{:04X} and U+{:04X}, one letter to Unicode's simple case folding", c as u32, d as u32);
+                joined += 1;
+            }
+        }
+    }
+    assert!(joined > 2800, "{joined} characters joined to others");
+    // The three Round 8's table missed, and `İ`, which simple folding leaves alone.
+    for (a, b) in [('\u{1fd3}', '\u{390}'), ('\u{1fe3}', '\u{3b0}'), ('\u{fb05}', '\u{fb06}')] {
+        assert_eq!(folded(&a.to_string()), folded(&b.to_string()), "U+{:04X}", a as u32);
+    }
+    assert_eq!(folded("İSTANBUL"), "İstanbul");
+}
+
+#[test]
+fn a_log_is_picked_by_its_whole_id() {
+    let mut t = Trail::default();
+    t.arrive([line("plc", 0, 0, "one", &[]), line("plc-2", 0, 1, "two", &[]), line("pl", 0, 2, "three", &[])]);
+    for (log, shown) in [("plc", "plc#0 one"), ("plc-2", "plc-2#0 two"), ("pl", "pl#0 three")] {
+        t.set_filter(Filter { sources: vec![log.into()], ..Filter::default() });
+        assert_eq!(texts(&t), [shown], "{log}");
+    }
+}

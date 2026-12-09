@@ -107,6 +107,9 @@ memchr = "2"
 notify = "8"
 quick-xml = "0.42"
 regex = "1"
+# Unicode's simple case folding as the regex engine's own table holds it: Oficina's tests hold the
+# log trail's case folding to it, character by character (already in the lock under regex).
+regex-syntax = "0.8"
 # A file's identity (volume and index), so a renamed file is still the one being read (portal).
 same-file = "1"
 semver = "1"

@@ -4722,6 +4722,7 @@ dependencies = [
  "cxx-qt-lib",
  "leis",
  "libc",
+ "regex-syntax",
  "serde_json",
  "sha2",
  "tempfile",
