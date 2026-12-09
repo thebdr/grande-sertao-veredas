@@ -455,6 +455,24 @@ again. Reason: fourteen rounds on C-005 in one night, of which two corrected the
 added tests to a law that was right, at about a hundred thousand tokens a round; the test file
 had become several times the size of the law.
 
+2026-12-09, where the shared engine's table lives (the orchestrator; portal's C-104 leaves the
+place to it). The table that makes a development build link the database engine as one shared
+library (`docs/portal-plan.md`, "The engine as a shared library in development builds") is one
+file on the development machine, `~/.cache/veredas/duckdb-shared/cargo-config.toml`. A tree builds
+with it when `.cargo/config.toml` at its root, or in a folder above it, is a link to that file.
+- Linked: each member's worktree, and each member's folder under `~/.cache/veredas/` above its
+  critic trees.
+- Never linked, so that they build the engine static, as shipped: the release member's worktree
+  (a cut runs the suite there), the orchestrator's whole-suite tree (the one regular run of the
+  shipped shape on this machine), `~/.cargo/`, the main checkout, and any folder above one of
+  those. No folder holds both kinds of tree, so the link is per tree.
+- Git ignores a tree's `.cargo/` on this machine (the repository's `info/exclude`): the link is
+  the machine's, and neither the laws nor a commit see it. A cargo configuration in the tree
+  stays refused by the release tool.
+- A member backs out of it in its tree by removing the link. When the lock moves
+  `libduckdb-sys`, portal's script is run again and the one file takes the table it prints; until
+  then portal's `engine` test is red by name.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
