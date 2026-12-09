@@ -257,7 +257,14 @@ impl Trail {
                 let source = line.source.clone();
                 let run = line.run;
                 let seq = line.seq;
-                let at = self.place_newer(&line);
+                // A stamp gone back against its own log's last line (the clock stepped back
+                // between two reads): the line just read goes last; a late batch's stamps rise
+                // within its log, so it still goes in its place.
+                let stepped_back = self.entries.iter().rev().find_map(|e| match e {
+                    Entry::Line(l) if l.source == line.source => Some(l.arrival_ms > line.arrival_ms),
+                    _ => None,
+                });
+                let at = if stepped_back == Some(true) { self.entries.len() } else { self.place_newer(&line) };
                 // A source's first line held needs no gap before it: what came before is older
                 // than the trail, read back by paging.
                 let mut new = Vec::new();
@@ -307,15 +314,14 @@ impl Trail {
     }
 
     /// Where a newer line goes: after every line that sorts before it by arrival, source and
-    /// number, and never before its own log's lines of its run (a clock stepped back between two
-    /// reads stamps a later line earlier), searched from the back (lines mostly arrive in order);
-    /// a gap stays with the line after it.
+    /// number, and never before its own log's lines, of any run, searched from the back (lines
+    /// mostly arrive in order); a gap stays with the line after it.
     fn place_newer(&self, line: &Line) -> usize {
         let k = (line.arrival_ms, line.source.as_str(), line.seq);
         let mut at = self.entries.len();
         while at > 0 {
             match &self.entries[at - 1] {
-                Entry::Line(l) if (l.source == line.source && l.run == line.run) || (l.arrival_ms, l.source.as_str(), l.seq) <= k => break,
+                Entry::Line(l) if l.source == line.source || (l.arrival_ms, l.source.as_str(), l.seq) <= k => break,
                 _ => at -= 1,
             }
         }

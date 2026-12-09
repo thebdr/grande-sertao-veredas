@@ -106,6 +106,15 @@ ApplicationWindow {
             return [projectDock, logsDock].concat(editors).find((d) => d.uniqueName === name);
         }
 
+        // Where the logs dock sits, for a test to read: open, floating, its pane inside this
+        // docking area, its pane's top and the project pane's bottom in the window, its pane's
+        // width and the window's.
+        function logsDockPlace() {
+            const top = trailPane.mapToItem(null, 0, 0).y;
+            const projectBottom = projectPane.mapToItem(null, 0, projectPane.height).y;
+            return JSON.stringify([logsDock.isOpen, logsDock.isFloating, inside(trailPane, area), top, projectBottom, trailPane.width, window.width]);
+        }
+
         function describeDocks() {
             const all = [[projectDock, projectPane]].concat(editors.map((d) => [d, d.editor]));
             docks = JSON.stringify(all.map(([dock, pane]) => [dock.uniqueName, dock.isOpen, dock.isFloating, inside(pane, area), pane.Window.window === window]));

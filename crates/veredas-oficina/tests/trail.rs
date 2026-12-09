@@ -51,6 +51,10 @@ types = { temp = \"float\" }
 [[rule]]
 name = \"alarms\"
 pattern = \"ALARM (?P<what>\\\\w+)\"
+
+[[rule]]
+name = \"unmatched\"
+pattern = \"unmatched (?P<code>\\\\w+)\"
 ";
 
 /// Qt's `Text.PlainText`, as a row's text format reads.
@@ -183,6 +187,12 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     let (plant, line) = (t.log("plant.log"), t.log("line.log"));
     let shell = t.start();
 
+    // The logs pane docked across the bottom: open, not floating, inside the workbench, below the
+    // project pane, the window's width.
+    let place: Vec<serde_json::Value> = serde_json::from_str(&shell.invoke("oficina/area", "logsDockPlace", &[]).str().to_string()).expect("the dock's place");
+    assert_eq!((place[0].as_bool(), place[1].as_bool(), place[2].as_bool()), (Some(true), Some(false), Some(true)), "{place:?}");
+    let (top, project_bottom, width, window_width) = (place[3].as_f64().unwrap(), place[4].as_f64().unwrap(), place[5].as_f64().unwrap(), place[6].as_f64().unwrap());
+    assert!(top >= project_bottom && width >= window_width - 20.0, "{place:?}");
     // Nothing is trailed until a person asks; asked, the instance is started from portal's
     // executable and the status names the logs, the project and that.
     assert_eq!(t.instance_pid(), None);
@@ -374,6 +384,17 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/followButton", "text", "Follow");
     shell.click("oficina/followButton");
     shell.wait_for("oficina/followButton", "text", "Pause");
+    // A rule named like a filter's mode (`unmatched`) is chosen as that rule: its own line shows.
+    append(&plant, &["unmatched B123"]);
+    held += 1;
+    shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
+    shell.wait_for("oficina/matchedBox", "count", "6");
+    pick(&shell, "matchedBox", 5);
+    shell.wait_for("oficina/matchedBox", "currentText", "unmatched");
+    wait_rows(&shell, &[["line", "plant", "unmatched B123", "unmatched"]]);
+    shell.wait_for("oficina/counts", "text", &format!("{held} lines, {} hidden", held - 1));
+    pick(&shell, "matchedBox", 0);
+    shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
     assert_eq!(shell.call("getErrors", &[]), X::Array(vec![]));
 
     // The instance ended under the window: said, and trailing again starts another, whose lines,

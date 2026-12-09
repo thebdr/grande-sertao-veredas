@@ -87,7 +87,8 @@ pub mod qobject {
         #[qinvokable]
         fn resume(self: Pin<&mut LogTrail>);
         /// Show what the filter shows: `text` (with its case or not), `matched` (`all`, `matched`,
-        /// `unmatched`, or a rule's name), `source` (a log's id, or empty for all).
+        /// `unmatched`, or `rule:` and a rule's name, so a rule may be named like a mode), `source`
+        /// (a log's id, or empty for all).
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut LogTrail>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString);
@@ -351,11 +352,12 @@ impl qobject::LogTrail {
     }
 
     fn set_filter(mut self: Pin<&mut Self>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString) {
-        let matched = match matched.to_string().as_str() {
-            "" | "all" => Matched::All,
-            "matched" => Matched::Matched,
-            "unmatched" => Matched::Unmatched,
-            rule => Matched::Rule(rule.to_string()),
+        let matched = matched.to_string();
+        let matched = match (matched.as_str(), matched.strip_prefix("rule:")) {
+            (_, Some(rule)) => Matched::Rule(rule.to_string()),
+            ("matched", None) => Matched::Matched,
+            ("unmatched", None) => Matched::Unmatched,
+            _ => Matched::All,
         };
         let source = source.to_string();
         let filter = Filter { sources: if source.is_empty() { Vec::new() } else { vec![source] }, matched, text: text.to_string(), case_sensitive };

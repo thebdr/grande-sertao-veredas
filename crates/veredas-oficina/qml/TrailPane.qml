@@ -145,7 +145,7 @@ Rectangle {
                 textRole: "label"
                 valueRole: "value"
                 model: [{ label: qsTr("All lines"), value: "all" }, { label: qsTr("Matched"), value: "matched" }, { label: qsTr("Unmatched"), value: "unmatched" }]
-                    .concat(trail.rules.length > 0 ? trail.rules.split(",").map((r) => ({ label: r, value: r })) : [])
+                    .concat(trail.rules.length > 0 ? trail.rules.split(",").map((r) => ({ label: r, value: "rule:" + r })) : [])
                 onActivated: {
                     pane.matchedChoice = currentValue;
                     pane.applyFilter();

@@ -99,6 +99,23 @@ fn a_clock_stepped_back_keeps_each_log_in_its_order() {
     assert_eq!(texts(&t), ["line#0 other log", "plant#0 first written", "plant#1 second written"]);
     t.arrive([line("plant", 2, 980, "third written", &[])]);
     assert_eq!(texts(&t).last().map(String::as_str), Some("plant#2 third written"));
+    // Another log's line stamped between the two reads: the line just read still goes last.
+    let mut a = Trail::default();
+    a.arrive([line("plant", 0, 1_000, "first", &[])]);
+    a.arrive([line("line", 0, 1_005, "other", &[])]);
+    a.arrive([line("plant", 1, 990, "second", &[])]);
+    assert_eq!(texts(&a), ["plant#0 first", "line#0 other", "plant#1 second"]);
+    // Across an instance started again (another run), the clock stepped back before its first
+    // read: its line after the log's earlier ones.
+    let mut b = Trail::default();
+    b.arrive([line("plant", 0, 1_000, "first", &[]), line("plant", 1, 1_010, "second", &[])]);
+    b.arrive([Line { run: 1, ..line("plant", 0, 990, "third", &[]) }]);
+    assert_eq!(texts(&b), ["plant#0 first", "plant#1 second", "plant#0 third"]);
+    // A late batch of one log, its stamps rising, still goes in its place among another's.
+    let mut c = Trail::default();
+    c.arrive([line("a", 0, 100, "a0", &[]), line("a", 1, 300, "a1", &[])]);
+    c.arrive([line("b", 0, 200, "b0", &[])]);
+    assert_eq!(texts(&c), ["a#0 a0", "b#0 b0", "a#1 a1"]);
 }
 
 #[test]
