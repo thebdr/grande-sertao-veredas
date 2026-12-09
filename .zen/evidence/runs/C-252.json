@@ -13,15 +13,15 @@
     "binary(platform)"
   ],
   "exitCode": 0,
-  "outputSha": "8fd7fc97aa1e661a4fbd5c680e470915049cabd0eb609ba061827cf68d51ed00",
-  "outputTail": "   Compiling veredas-oficina v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/oficina-98b1d6/crates/veredas-oficina)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.39s\n────────────\n Nextest run ID 2205f844-e3c9-4057-9a3e-1a74d45055a1 with nextest profile: default\n    Starting 4 tests across 1 binary (7 binaries skipped)\n        PASS [   0.017s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   3.112s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  24.592s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  31.917s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  31.917s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-09T00:21:39.506Z",
-  "headCommit": "56353bd341bf314b72c921161e69733215b5e7d0",
+  "outputSha": "e1ea9a18c44a73fd7ee12c52d3a471a080f5ca6cb09ad941df55d667a51fc26f",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s\n────────────\n Nextest run ID 308317fd-e759-4f91-9759-cea6d6b16a33 with nextest profile: default\n    Starting 4 tests across 1 binary (7 binaries skipped)\n        PASS [   0.013s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   3.136s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  25.214s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  37.589s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  37.589s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-09T00:36:36.586Z",
+  "headCommit": "bb2eb9e947216ee517fc53c937aaf613bc9f6dd1",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/platform.rs",
       "file": "crates/veredas-oficina/tests/platform.rs",
-      "fileSha": "3bcf60d737dd5b79e1a0aed884cd53dedc4d456782d99e4a072f97122f8cb3f1"
+      "fileSha": "8ffdc17df318c0b3afed25241634fe7018bedadbbd41208e2eb3bf2eb88a97b7"
     }
   ]
 }
