@@ -230,6 +230,50 @@ pub struct Held {
     pub inputs: Result<Inputs, String>,
     /// The packages its build compiles (none when its inputs do not read).
     pub packages: inputs::Packages,
+    /// Portal's library as its executables' build compiles it: every package named
+    /// `veredas-portal` cargo resolves for the builder's build of them, with the features on
+    /// there; none for a component that ships no executable. Or why cargo could not say
+    /// (docs/alforge-plan.md, "Portal beside the executables that join its instance").
+    pub portal: Result<Vec<Linked>, String>,
+}
+
+/// A package named `veredas-portal` a component's executables link, as cargo resolves their build.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Linked {
+    pub version: String,
+    /// Its folder from the root, for one by path; `None` for a crate of a registry or git.
+    pub dir: Option<String>,
+    /// Where it comes from, said for a refusal: its folder, or its source as cargo prints it
+    /// (`crates.io` for crates.io's, which cargo prints none for).
+    pub from: String,
+    /// The features on in that build.
+    pub features: BTreeSet<String>,
+}
+
+/// The packages named `veredas-portal` in what `cargo tree --prefix none --format "{p}|{f}"`
+/// printed for one build, the tree it read at `tree`: each once, its folder read from the root.
+pub fn portal_nodes(printed: &str, tree: &Path) -> Vec<Linked> {
+    let canonical = tree.canonicalize().unwrap_or_else(|_| tree.to_path_buf());
+    let mut found = BTreeSet::new();
+    for line in printed.lines() {
+        // A node printed again is marked ` (*)`; its features follow the last `|`, which no
+        // feature's name holds.
+        let line = line.strip_suffix(" (*)").unwrap_or(line);
+        let Some((package, features)) = line.rsplit_once('|') else { continue };
+        let Some(("veredas-portal", rest)) = package.split_once(" v") else { continue };
+        let (version, source) = rest.split_once(' ').unwrap_or((rest, ""));
+        let source = source.strip_prefix("(proc-macro)").map_or(source, str::trim_start);
+        let inner = source.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(source);
+        let dir = inner.starts_with('/').then(|| Path::new(inner)).and_then(|p| p.strip_prefix(tree).or_else(|_| p.strip_prefix(&canonical)).ok()).map(|p| p.display().to_string());
+        let from = match (&dir, inner) {
+            (Some(d), _) => d.clone(),
+            (None, "") => "crates.io".to_string(),
+            (None, s) => s.to_string(),
+        };
+        let features = features.split(',').filter(|f| !f.is_empty()).map(str::to_string).collect();
+        found.insert(Linked { version: version.to_string(), dir, from, features });
+    }
+    found.into_iter().collect()
 }
 
 /// Why a manifest could not be checked at all.
@@ -666,7 +710,37 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                     }
                 }
             }
-            held.insert(name.clone(), Held { dir, name, version, bins, features, unshipped, never, lib, inputs, packages });
+            // Portal's library as the builder's build of its executables compiles it, cargo's own
+            // resolve of that build (its features, crate::builder::feature_args, the release's
+            // target, normal edges: what an executable links), held to the lock (docs/alforge-plan.md,
+            // "Portal beside the executables that join its instance").
+            let portal = if bins.is_empty() {
+                Ok(Vec::new())
+            } else {
+                let spec = format!("{name}@{version}");
+                let passed = crate::builder::feature_args(&name, &features.iter().cloned().collect::<Vec<_>>());
+                let mut argv = vec!["cargo", "tree", "--offline", "--target", crate::components::TARGET, "-e", "normal", "--prefix", "none", "--format", "{p}|{f}", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str()];
+                argv.extend(passed.iter().map(String::as_str));
+                let lock = tree.join("Cargo.lock");
+                let locked = lock.is_file();
+                if locked {
+                    argv.push("--locked");
+                }
+                let out = run(&argv);
+                // Where the commit holds no lock, cargo writes one: taken away again, so what is
+                // read of the tree after this is still the commit's.
+                if !locked && lock.exists() {
+                    std::fs::remove_file(&lock)?;
+                }
+                let out = out?;
+                if out.status.success() {
+                    Ok(portal_nodes(&String::from_utf8_lossy(&out.stdout), &tree))
+                } else {
+                    let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
+                    Err(format!("cargo cannot tree {name}'s executables offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ")))
+                }
+            };
+            held.insert(name.clone(), Held { dir, name, version, bins, features, unshipped, never, lib, inputs, packages, portal });
         }
         Ok(None)
     })();

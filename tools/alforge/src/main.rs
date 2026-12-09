@@ -222,8 +222,11 @@ fn cut(args: &[String]) -> i32 {
     };
     if plan {
         return match alforge::cut::plan(&root, &release) {
-            Ok(text) => {
-                print!("{text}");
+            Ok(plan) => {
+                // The manifest alone on the standard output; what the check of portal beside its
+                // joiners found said with the tool's other notes.
+                eprintln!("alforge: {}", plan.portal);
+                print!("{}", plan.manifest);
                 0
             }
             Err(e) => {

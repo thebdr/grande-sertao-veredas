@@ -120,6 +120,25 @@ pub fn files(dir: &Path) -> Result<Vec<String>, std::io::Error> {
     Ok(out)
 }
 
+/// Refusals for a bundle folder `dir` whose `bin/` lacks, beside each executable of `joining`
+/// (those that can join portal's shared instance, crate::cut::joiners), that executable itself or
+/// portal's `veredas-portal`, which a joiner starts from the folder of its own executable
+/// (docs/alforge-plan.md, "Portal beside the executables that join its instance"). A link is no
+/// executable of the bundle's.
+pub fn missing_beside(dir: &Path, joining: &[String]) -> Vec<String> {
+    let portal = crate::cut::PORTAL;
+    let held = |name: &str| std::fs::symlink_metadata(dir.join("bin").join(name)).is_ok_and(|m| m.is_file());
+    let mut refusals = Vec::new();
+    for j in joining {
+        for (name, what) in [(j.as_str(), "itself"), (portal, "portal's executable beside it")] {
+            if !held(name) {
+                refusals.push(format!("`{j}` can join portal's shared instance and the bundle holds no `bin/{name}` ({what})"));
+            }
+        }
+    }
+    refusals
+}
+
 /// `SHA256SUMS` over every file of `dir` but itself, in `sha256sum`'s own form.
 pub fn write_sums(dir: &Path) -> Result<(), std::io::Error> {
     let mut text = String::new();

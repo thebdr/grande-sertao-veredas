@@ -131,6 +131,47 @@ release leaves out is data at its commit, never a session's state:
 - **Who writes the list:** the orchestrator, on the architect's rulings of what is in focus; the
   root manifest is a shared file, changed in a small commit of its own.
 
+### Portal beside the executables that join its instance (decided 2026-12-09)
+The plan's decisions log of 2026-12-09, point 5: a release holds `veredas-portal` of its own
+release beside every executable that joins a project's shared instance, and the release tool
+checks it. Portal's shared instance (C-099 to C-102) refuses a user of another release, and a user
+starts the instance, when none runs, from the executable it is given.
+- **Who joins:** an executable whose build compiles portal's client of the instance, its `shared`
+  module and `shared::open`, which portal compiles under its feature `peer`. Told by cargo's own
+  resolve of the builder's build of each component's executables (its features, the release's
+  target, normal edges: what an executable links), read with the components (C-290's reading of
+  the commit, `Held::portal`). On 2026-12-09 that is Oficina's `veredas-oficina` (portal with
+  `peer` alone, C-254, C-255), comissionador's executable (a live run joins, C-207) and
+  supervisão's (portal's default features, `peer` among them), whose join is its member's next
+  work: a component that can join is held to the rule before it does. Portal's own executable is the instance, no joiner; a
+  component linking portal without `peer` (its light build) is none either.
+- **Where a joiner looks:** `shared::open(project, portal_exe)` starts the executable it is given.
+  Oficina and comissionador give the `veredas-portal` in the folder of their own executable
+  (`current_exe`, which Linux resolves through the tester machine's links in `/usr/local/bin` to
+  the release's own `/opt/veredas/<release>/bin/`), and supervisão's note of 2026-12-09 proposes
+  the same for its host. Every executable of a bundle lies in `bin/`, so the place is `bin/veredas-portal`.
+- **What the cut checks, before anything runs** (its plan and a trial too), each refusal naming
+  the joining component and its executables, every one at once: that the release holds portal (a
+  joiner where the commit holds no portal, or leaves it out, refused); that portal ships its
+  executable `veredas-portal` (one cargo never builds, one not shipped for its folder's own
+  toolchain, or none of that name, refused); that the portal a joiner links is the release's, the
+  package by path in portal's folder, whose version cargo reads there (a fork kept in the tree, or
+  a crate of a registry or git, refused). The commit's portal must define `peer`, or which
+  executables join cannot be told and the cut is refused; so is a component whose executables cargo
+  cannot resolve. Portal is then built at the commit with every component (C-291), so what ships is
+  of the release.
+- **What the cut checks after packing:** the bundle, extracted again and held to its sums, holds
+  `bin/veredas-portal` as a file beside each joiner's executable, or it is refused by name.
+- **What its plan shows:** `alforge cut <release> --plan` says the check's finding on its standard
+  error (`alforge: portal's shared instance: ... can join it; `veredas-portal` of veredas-portal
+  <version>, built at <commit>, ships beside them in `bin/``, or that no executable can join it),
+  the manifest alone on its standard output.
+- **Limits:** a joiner is one that can call `shared::open`, not one that does; where a joiner
+  looks for portal is its own clause's (Oficina's C-254 and C-255, comissionador's C-207,
+  supervisão's host when it joins), not read by the cut; a move of `shared` under another feature than `peer` is caught by
+  alforge's test reading portal's `lib.rs` (`tools/alforge/tests/bundle.rs`), in the whole suite a
+  real cut runs, not by a plan or a trial.
+
 ### How a release is cut (the recipe, `alforge cut <release>`)
 1. **HEAD of a clean tree**, cut from a fresh `origin/main`: the cut refuses a tree that differs
    from HEAD (an untracked file included) and a release whose manifest exists. It plans the
@@ -232,10 +273,11 @@ release leaves out is data at its commit, never a session's state:
    **Whether `main` is ready for a cut** is answered there without a machine:
    `cargo run --locked -p alforge -- cut <release> --plan` makes every check a real cut makes
    before its suite (the tree, cargo's configuration, the recipe, the components and what the
-   commit leaves out, the manifest against the repository and every release already cut, the
-   component list, the licences, the commit's gate), runs nothing but git, `rustc --version` and
-   cargo's reading of the commit, writes nothing, and prints the manifest the cut would write, or
-   refuses as the cut would (a manifest's every refusal at once). What it cannot answer is the
+   commit leaves out, portal beside the executables that join its instance, the manifest against
+   the repository and every release already cut, the component list, the licences, the commit's
+   gate), runs nothing but git, `rustc --version` and cargo's reading of the commit, writes
+   nothing, and prints the manifest the cut would write, with the portal check's finding on its
+   standard error, or refuses as the cut would (a manifest's every refusal at once). What it cannot answer is the
    suite's verdict, the builds and the run together, which the cut itself gives.
 2. The components, their versions and their executables read from the commit as C-290 reads
    them (its tree out of git, asked of `cargo metadata`); the recipe's data

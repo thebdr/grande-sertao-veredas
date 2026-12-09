@@ -427,6 +427,13 @@ pub fn after_build(
     // The component list beside the bundle too, read without opening it.
     std::fs::write(work.join(format!("{name}.cdx.json")), sbom)?;
     let extracted = unpack_checked(&packed, &work.join("check"), name)?;
+    // Portal's executable beside every executable that joins its instance, in the bundle as it
+    // was extracted again (its sums held already).
+    let joining: Vec<String> = joiners(held).iter().flat_map(|(h, _)| h.bins.iter().cloned()).collect();
+    let missing = bundle::missing_beside(&extracted, &joining);
+    if !missing.is_empty() {
+        return Err(refused(missing.join("\n")));
+    }
     Ok((packed, extracted))
 }
 
@@ -456,6 +463,99 @@ pub fn as_built(root: &Path, release: &semver::Version, text: &str) -> Result<Ma
         return Err(refused(format!("release {release} would not check as built:\n{}", against.join("\n"))));
     }
     Ok(manifest)
+}
+
+/// Portal's component, and its executable, which serves a project's shared instance.
+pub const PORTAL: &str = "veredas-portal";
+/// Portal's feature that compiles the shared instance's client (its `shared` module,
+/// `shared::open`): an executable whose build has it on can start the instance or join it.
+pub const JOINS: &str = "peer";
+
+/// The components of `held` whose executables can join portal's shared instance: every one but
+/// portal whose executables' build compiles a `veredas-portal` with [`JOINS`] on, with those
+/// packages (docs/alforge-plan.md, "Portal beside the executables that join its instance").
+pub fn joiners(held: &std::collections::BTreeMap<String, manifest::Held>) -> Vec<(&manifest::Held, Vec<&manifest::Linked>)> {
+    held.values()
+        .filter(|h| h.name != PORTAL)
+        .filter_map(|h| {
+            let linked: Vec<&manifest::Linked> = h.portal.as_ref().ok()?.iter().filter(|l| l.features.contains(JOINS)).collect();
+            (!linked.is_empty()).then_some((h, linked))
+        })
+        .collect()
+}
+
+/// `items` said as a list: `a`, `a and b`, `a, b and c`.
+fn said(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A release holds portal's executable of its own release beside every executable that can join
+/// portal's shared instance (the plan's decisions log of 2026-12-09, point 5; docs/alforge-plan.md,
+/// "Portal beside the executables that join its instance"): what `held` (a release at `commit` of
+/// `root`, `left_out` aside) holds of it said in one line, or every refusal at once, each naming
+/// the joining component and its executables.
+pub fn portal_beside_joiners(root: &Path, commit: &str, held: &std::collections::BTreeMap<String, manifest::Held>, left_out: &[String]) -> Result<String, CutError> {
+    // What cargo could not resolve leaves the joiners untold.
+    let untold: Vec<String> = held.values().filter_map(|h| h.portal.as_ref().err().map(|why| format!("whether {}'s executables join portal's shared instance cannot be told: {why}", h.name))).collect();
+    if !untold.is_empty() {
+        return Err(refused(untold.join("\n")));
+    }
+    let portal = held.get(PORTAL);
+    // The release's portal defines the feature that compiles the client, or no joiner can be told.
+    if let Some(p) = portal {
+        let file = format!("{}/Cargo.toml", p.dir);
+        let text = git::show(root, commit, &file).map_err(|e| refused(e.to_string()))?.unwrap_or_default();
+        let defined = toml::from_str::<toml::Table>(&text).ok().and_then(|t| t.get("features").and_then(|f| f.as_table()).map(|f| f.contains_key(JOINS))).unwrap_or(false);
+        if !defined {
+            return Err(refused(format!(
+                "{PORTAL} {} at {commit} defines no `{JOINS}` feature, which compiles its shared instance's client (`shared::open`): which executables join the instance cannot be told",
+                p.version
+            )));
+        }
+    }
+    let joining = joiners(held);
+    if joining.is_empty() {
+        return Ok("portal's shared instance: no executable of the release can join it".to_string());
+    }
+    let mut refusals = Vec::new();
+    for (h, linked) in &joining {
+        let bins: Vec<String> = h.bins.iter().map(|b| format!("`{b}`")).collect();
+        let who = format!("{}'s {} can join portal's shared instance (its build compiles {PORTAL} with `{JOINS}`, `shared::open`), started from the `{PORTAL}` beside it", h.name, said(&bins));
+        let Some(p) = portal else {
+            let why = if left_out.iter().any(|l| l == PORTAL) { "the commit leaves it out" } else { "the commit holds no such component" };
+            refusals.push(format!("{who}: the release holds no {PORTAL} ({why})"));
+            continue;
+        };
+        if !p.bins.contains(PORTAL) {
+            let why = if p.unshipped.contains(PORTAL) {
+                "not shipped: its folder names a toolchain of its own".to_string()
+            } else if let Some(f) = p.never.get(PORTAL) {
+                format!("cargo never builds it: it requires `{f}`, which the package does not define")
+            } else {
+                "it has no such executable".to_string()
+            };
+            refusals.push(format!("{who}: {PORTAL} {} ships no `{PORTAL}` ({why})", p.version));
+            continue;
+        }
+        // The release's portal is the package by path in its folder, whose version cargo reads
+        // there: a joiner linking another (a fork kept in the tree, a crate of a registry or git)
+        // links a portal the release does not ship, which an instance of another release refuses.
+        for l in linked {
+            if l.dir.as_deref() != Some(p.dir.as_str()) {
+                refusals.push(format!("{who}: it links {PORTAL} {} ({}), not the release's {} ({}), the one it ships beside", l.version, l.from, p.version, p.dir));
+            }
+        }
+    }
+    if !refusals.is_empty() {
+        return Err(refused(refusals.join("\n")));
+    }
+    let names: Vec<String> = joining.iter().flat_map(|(h, _)| h.bins.iter().map(move |b| format!("`{b}` ({})", h.name))).collect();
+    let version = portal.map(|p| p.version.as_str()).unwrap_or_default();
+    Ok(format!("portal's shared instance: {} can join it; `{PORTAL}` of {PORTAL} {version}, built at {commit}, ships beside them in `bin/`", said(&names)))
 }
 
 /// The commit's own gate in `root` ([`GATE`]), or the refusal of a real cut from a commit that holds
@@ -527,6 +627,16 @@ struct Planned {
     target_file: PathBuf,
     /// The commit's gate, for a real cut, whose suite runs through it.
     gate: Option<String>,
+    /// What the check of portal beside its joiners found ([`portal_beside_joiners`]).
+    portal: String,
+}
+
+/// What a plan answers ([`plan`]): the manifest the cut would write, and what its check of portal
+/// beside the executables that join its instance found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub manifest: String,
+    pub portal: String,
 }
 
 /// Every check a cut makes at HEAD of `root` before anything runs: the tree, cargo's configuration
@@ -622,6 +732,9 @@ fn planned(root: &Path, o: &Options) -> Result<Planned, CutError> {
     if !unread.is_empty() {
         return Err(refused(unread.join("\n")));
     }
+    // Portal's executable of the release beside every executable that can join its shared
+    // instance (docs/alforge-plan.md, "Portal beside the executables that join its instance").
+    let portal = portal_beside_joiners(root, &commit, &held, &left_out)?;
     let tmp = crate::cache::dir()?.join("tmp");
     std::fs::create_dir_all(&tmp)?;
     // The toolchain the suite runs with, read as the suite runs: the manifest's and the builder's.
@@ -671,20 +784,22 @@ fn planned(root: &Path, o: &Options) -> Result<Planned, CutError> {
     }
     // A real cut's suite runs through the commit's own gate, which the commit must hold.
     let gate = if o.run_suite { Some(gate(root, &commit)?) } else { None };
-    Ok(Planned { commit, recipe, held, tmp, rustc, toolchain, text, sbom, target_file, gate })
+    Ok(Planned { commit, recipe, held, tmp, rustc, toolchain, text, sbom, target_file, gate, portal })
 }
 
 /// Every check a real cut of `release` makes at HEAD of `root` before its suite runs ([`cut`]),
 /// with nothing run but git, `rustc --version` and cargo's reading of the commit, and nothing
 /// written: the manifest such a cut would write if its suite, its builds and its run together
-/// passed, or the first refusal (a manifest's every refusal at once).
-pub fn plan(root: &Path, release: &semver::Version) -> Result<String, CutError> {
+/// passed, with what its check of portal beside its joiners found, or the first refusal (a
+/// manifest's every refusal at once).
+pub fn plan(root: &Path, release: &semver::Version) -> Result<Plan, CutError> {
     let o = Options { release: release.clone(), out: root.join("releases"), work: root.join("target/alforge").join(release.to_string()), run_suite: true };
-    Ok(planned(root, &o)?.text)
+    let p = planned(root, &o)?;
+    Ok(Plan { manifest: p.text, portal: p.portal })
 }
 
 pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
-    let Planned { commit, recipe, held, tmp, rustc, toolchain, text, sbom, target_file, gate } = planned(root, o)?;
+    let Planned { commit, recipe, held, tmp, rustc, toolchain, text, sbom, target_file, gate, portal: _ } = planned(root, o)?;
     if let Some(gate) = gate {
         eprintln!("alforge: the whole suite at {commit}, through its {GATE}");
         // Its temporary files on disk, outside any repository: /tmp is a tmpfs of the machine's
