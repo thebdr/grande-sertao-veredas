@@ -11,15 +11,15 @@
     "description"
   ],
   "exitCode": 0,
-  "outputSha": "3660f85409ac08ed69c22a597559bf62e03a8b78c95d0f6551b199eb9f92ab7e",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 7e521ed3-b59a-427c-8ae3-8c92da7fc617 with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.006s] (1/4) veredas-supervisao::description the_supervisao_description_is_kept_as_its_reader_gives_it\n        PASS [   0.011s] (2/4) veredas-supervisao::description the_binding_description_is_kept_as_its_reader_gives_it\n        PASS [   0.055s] (3/4) veredas-supervisao::description the_panels_kinds_the_form_states_are_the_readers\n        PASS [   0.850s] (4/4) veredas-supervisao::description every_default_bound_and_word_the_descriptions_state_is_the_readers\n────────────\n     Summary [   0.850s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-09T17:04:58.546Z",
-  "headCommit": "c8975eddb8d4a1083df2e64c976cc84efe107928",
+  "outputSha": "eeb1a10925c95449390de274d0cddbc2194278635593caf159bfc7e26f0fe56b",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID afd8fba5-a428-4882-800c-ee0805f678b5 with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.004s] (1/4) veredas-supervisao::description the_supervisao_description_is_kept_as_its_reader_gives_it\n        PASS [   0.007s] (2/4) veredas-supervisao::description the_binding_description_is_kept_as_its_reader_gives_it\n        PASS [   0.057s] (3/4) veredas-supervisao::description the_panels_kinds_the_form_states_are_the_readers\n        PASS [   0.992s] (4/4) veredas-supervisao::description every_default_bound_and_word_the_descriptions_state_is_the_readers\n────────────\n     Summary [   0.993s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-09T17:42:26.513Z",
+  "headCommit": "86747ea89f6e7c81bbe44633a00304e81bf02c7b",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/description.rs",
       "file": "crates/veredas-supervisao/tests/description.rs",
-      "fileSha": "6964b56a6500e1bc3fc75d9f1751cddde846d1119e61ab51884d9c27889048b6"
+      "fileSha": "59ccf9289634993463ae836aa2edb33a33f5fabf2bac224a8385cfc74c316e99"
     }
   ]
 }
