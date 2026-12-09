@@ -236,11 +236,13 @@ contract change carried with its first edge to portal).
   and ended, criterion, write, end) printed as one JSON object a line and the record's folder at
   its end; and `note` and `sign` on a record. Oficina reads the record (`veredas-report`) itself
   and draws its PDF.
-- **For the architect, through the orchestrator:** a run that joins the shared instance must arm
-  its write switch at its start (Q314) from a process other than the session's, where portal's
-  rule says the switch is "set in process, never over the wire" (`docs/project-schema.md`). Until
-  that is ruled a run starts a session of its own, as the ruling of 2026-12-08 accepts ("until it
-  is built a test run and supervisão's host each start a session of their own on the same plant").
+- **The switch of a shared instance** (asked 2026-12-08; settled 2026-12-09, `docs/veredas-plan.md`,
+  "who joins the shared instance, and its write switch"): a run that joins the instance arms by a
+  member's hold, placed through the instance's own route on the loopback behind its token and
+  released when the member leaves (C-099), so the run arms at its start (Q314) from its own
+  process; "set in process, never over the wire" stands for a session a process starts for itself,
+  and a page never arms. Oficina's Session pane holds no arm (C-254); the run's arming is
+  comissionador's, joined, and the screen that confirms its writes Oficina's (C-257).
 
 **Log trailing: what it reads** (C-255, 2026-12-09, for portal to build to). Portal today holds
 each line as `LineEvent { source, seq, arrival_unix_ms, parsed_ts, line }` (`source.rs`), tries it
