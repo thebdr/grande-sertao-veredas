@@ -1,0 +1,533 @@
+//! A test run and its report (C-257): the Runs pane's object. It lists the project's test files,
+//! asks comissionador's executable (beside Oficina's own, as a release ships them) for a test's
+//! gated writes, runs the test live once the person confirms them (or with none to confirm), follows
+//! its events line by line, stops it as a signal does, and notes and signs the record kept. It reads
+//! what the executable prints for a program (`docs/comissionador-output.md`) through the model's
+//! [`crate::run`]; it links nothing of comissionador's.
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QStringList, QVariant};
+use serde_json::{Value, json};
+
+use super::link;
+use crate::run::{Change, Run, Writes, read_change, read_writes};
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qmodelindex.h");
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
+        include!("cxx-qt-lib/qhash.h");
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!(<QtCore/QAbstractListModel>);
+        type QAbstractListModel;
+    }
+
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[base = QAbstractListModel]
+        #[qproperty(QString, phase)]
+        #[qproperty(QString, status)]
+        #[qproperty(QString, project)]
+        #[qproperty(QStringList, tests)]
+        #[qproperty(QString, test)]
+        #[qproperty(QString, writes_json, cxx_name = "writesJson")]
+        #[qproperty(QString, replies_json, cxx_name = "repliesJson")]
+        #[qproperty(QString, fingerprint)]
+        #[qproperty(QString, members)]
+        #[qproperty(QString, problems)]
+        #[qproperty(QString, refusals_json, cxx_name = "refusalsJson")]
+        #[qproperty(QString, instance)]
+        #[qproperty(QString, verdict)]
+        #[qproperty(QString, kept)]
+        #[qproperty(QString, not_kept, cxx_name = "notKept")]
+        #[qproperty(i32, exit_code, cxx_name = "exitCode")]
+        #[qproperty(QString, note)]
+        #[qproperty(QString, signatures_json, cxx_name = "signaturesJson")]
+        #[qproperty(QString, awaiting)]
+        #[qproperty(QString, standing)]
+        #[qproperty(QString, record_error, cxx_name = "recordError")]
+        type TestRuns = super::TestRunsRust;
+
+        #[cxx_override]
+        #[cxx_name = "rowCount"]
+        fn row_count(self: &TestRuns, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        fn data(self: &TestRuns, index: &QModelIndex, role: i32) -> QVariant;
+        #[cxx_override]
+        #[cxx_name = "roleNames"]
+        fn role_names(self: &TestRuns) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        #[cxx_name = "beginResetModel"]
+        unsafe fn begin_reset_model(self: Pin<&mut TestRuns>);
+        #[inherit]
+        #[cxx_name = "endResetModel"]
+        unsafe fn end_reset_model(self: Pin<&mut TestRuns>);
+
+        /// Watch the project in `folder`: its project file, and its test files listed.
+        #[qinvokable]
+        fn watch(self: Pin<&mut TestRuns>, folder: &QString) -> bool;
+        /// Ask the executable for the gated writes of `test` (a path under the project's folder).
+        #[qinvokable]
+        fn check(self: Pin<&mut TestRuns>, test: &QString);
+        /// Run the test checked: with its writes confirmed by their fingerprint when it asks.
+        #[qinvokable]
+        fn run(self: Pin<&mut TestRuns>);
+        /// Stop the run as a signal does: what it made so far is shown.
+        #[qinvokable]
+        fn stop(self: Pin<&mut TestRuns>);
+        /// Set the tester's note on the record kept.
+        #[qinvokable]
+        #[cxx_name = "noteRecord"]
+        fn note_record(self: Pin<&mut TestRuns>, text: &QString);
+        /// Sign the record kept, as `role`, by the name typed.
+        #[qinvokable]
+        fn sign(self: Pin<&mut TestRuns>, role: &QString, name: &QString);
+    }
+
+    impl cxx_qt::Threading for TestRuns {}
+}
+
+const KIND: i32 = 256;
+const STEP: i32 = 257;
+const ATTEMPT: i32 = 258;
+const TEXT: i32 = 259;
+const STATE: i32 = 260;
+const DETAIL: i32 = 261;
+const MOMENTS: i32 = 262;
+
+pub struct TestRunsRust {
+    folder: Option<PathBuf>,
+    /// What the last check found.
+    writes: Option<Writes>,
+    /// The run as its lines tell it.
+    run: Run,
+    /// The run's process, while it runs.
+    child: Arc<Mutex<Option<u32>>>,
+    phase: QString,
+    status: QString,
+    project: QString,
+    tests: QStringList,
+    test: QString,
+    writes_json: QString,
+    replies_json: QString,
+    fingerprint: QString,
+    members: QString,
+    problems: QString,
+    refusals_json: QString,
+    instance: QString,
+    verdict: QString,
+    kept: QString,
+    not_kept: QString,
+    exit_code: i32,
+    note: QString,
+    signatures_json: QString,
+    awaiting: QString,
+    standing: QString,
+    record_error: QString,
+}
+
+impl Default for TestRunsRust {
+    fn default() -> TestRunsRust {
+        TestRunsRust {
+            folder: None,
+            writes: None,
+            run: Run::default(),
+            child: Arc::default(),
+            phase: qs("idle"),
+            status: qs("no project open"),
+            project: QString::default(),
+            tests: QStringList::default(),
+            test: QString::default(),
+            writes_json: qs("[]"),
+            replies_json: qs("[]"),
+            fingerprint: QString::default(),
+            members: QString::default(),
+            problems: QString::default(),
+            refusals_json: qs("[]"),
+            instance: QString::default(),
+            verdict: QString::default(),
+            kept: QString::default(),
+            not_kept: QString::default(),
+            exit_code: -1,
+            note: QString::default(),
+            signatures_json: qs("[]"),
+            awaiting: QString::default(),
+            standing: QString::default(),
+            record_error: QString::default(),
+        }
+    }
+}
+
+fn qs(s: &str) -> QString {
+    QString::from(s)
+}
+
+fn list(items: &[String]) -> QString {
+    qs(&Value::from(items.to_vec()).to_string())
+}
+
+/// Comissionador's executable: beside Oficina's own, as a release ships them and a build folder
+/// holds them.
+fn comissionador_exe() -> PathBuf {
+    let name = if cfg!(windows) { "veredas-comissionador.exe" } else { "veredas-comissionador" };
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// The stamp of a test file: its leading lines alone are TOML (the stamp; the body is the test
+/// language, `docs/test-schema.md`), read by core's header reader up to the first line that is no
+/// key, comment or blank.
+fn test_stamp(text: &str) -> Option<veredas_core::schema::Stamp> {
+    let head: Vec<&str> = text
+        .lines()
+        .take_while(|l| {
+            let t = l.trim();
+            t.is_empty() || t.starts_with('#') || t.split_once('=').is_some_and(|(k, _)| !k.trim().is_empty() && k.trim().bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+        })
+        .collect();
+    veredas_core::schema::stamp(&head.join("\n"), "a test file").ok()
+}
+
+/// The test files under `folder` (stamped `veredas-test`), by their paths from it, in name order; a
+/// run's folder (`runs/`) and hidden folders are not read.
+fn tests_in(folder: &Path) -> Vec<String> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.filter_map(Result::ok) {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !name.starts_with('.') && name != "runs" {
+                    walk(&path, base, out);
+                }
+            } else if path.extension().is_some_and(|x| x == "test")
+                && std::fs::read_to_string(&path).ok().and_then(|t| test_stamp(&t)).is_some_and(|s| s.format == "veredas-test")
+                && let Ok(rel) = path.strip_prefix(base)
+            {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(folder, folder, &mut out);
+    out.sort();
+    out
+}
+
+/// The executable's run of `args` in `folder`: its exit code, its standard output, its standard
+/// error; or why it did not run.
+fn output(folder: &Path, args: &[String]) -> Result<(i32, String, String), String> {
+    let exe = comissionador_exe();
+    let o = Command::new(&exe).args(args).current_dir(folder).stdin(Stdio::null()).output().map_err(|e| format!("cannot start {}: {e}", exe.display()))?;
+    Ok((o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned()))
+}
+
+impl qobject::TestRuns {
+    fn row_count(&self, _parent: &QModelIndex) -> i32 {
+        i32::try_from(self.run.rows.len()).unwrap_or(i32::MAX)
+    }
+
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        let Some(r) = usize::try_from(index.row()).ok().and_then(|i| self.run.rows.get(i)) else { return QVariant::default() };
+        match role {
+            0 | KIND => QVariant::from(&qs(r.kind)),
+            STEP => QVariant::from(&qs(&r.step)),
+            ATTEMPT => QVariant::from(&i32::try_from(r.attempt).unwrap_or(i32::MAX)),
+            TEXT => QVariant::from(&qs(&r.text)),
+            STATE => QVariant::from(&qs(&r.state)),
+            DETAIL => QVariant::from(&qs(&r.detail)),
+            MOMENTS => QVariant::from(&qs(&r.moments)),
+            _ => QVariant::default(),
+        }
+    }
+
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
+        for (role, name) in [(KIND, "kind"), (STEP, "step"), (ATTEMPT, "attempt"), (TEXT, "text"), (STATE, "state"), (DETAIL, "detail"), (MOMENTS, "moments")] {
+            roles.insert(role, QByteArray::from(name));
+        }
+        roles
+    }
+
+    fn watch(mut self: Pin<&mut Self>, folder: &QString) -> bool {
+        let folder = PathBuf::from(folder.to_string());
+        let project = match link::project_in(&folder) {
+            Ok(p) => p,
+            Err(why) => {
+                self.as_mut().set_status(qs(&why));
+                return false;
+            }
+        };
+        let tests = tests_in(&folder);
+        self.as_mut().set_project(qs(&project.display().to_string()));
+        self.as_mut().set_tests(tests.iter().map(|t| qs(t)).collect());
+        let status = if tests.is_empty() { "no test file (a file stamped veredas-test) in the project's folder".to_string() } else { format!("{} test file(s)", tests.len()) };
+        self.as_mut().set_status(qs(&status));
+        self.as_mut().rust_mut().folder = Some(folder);
+        true
+    }
+
+    /// The rows and the run's lines cleared, for a new check or run.
+    fn clear_run(mut self: Pin<&mut Self>) {
+        // SAFETY: the rows change whole between the two calls.
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().run = Run::default();
+        unsafe { self.as_mut().end_reset_model() };
+        self.as_mut().set_problems(QString::default());
+        self.as_mut().set_instance(QString::default());
+        self.as_mut().set_verdict(QString::default());
+        self.as_mut().set_kept(QString::default());
+        self.as_mut().set_not_kept(QString::default());
+        self.as_mut().set_note(QString::default());
+        self.as_mut().set_awaiting(QString::default());
+        self.as_mut().set_standing(QString::default());
+        self.as_mut().set_record_error(QString::default());
+        self.as_mut().set_refusals_json(qs("[]"));
+        self.as_mut().set_signatures_json(qs("[]"));
+        self.as_mut().set_exit_code(-1);
+    }
+
+    /// The writes a run asks the person to confirm, or has no need to.
+    fn show_writes(mut self: Pin<&mut Self>, writes: Writes) {
+        match &writes {
+            Writes::Listed { writes: w, replies, fingerprint, .. } => {
+                self.as_mut().set_writes_json(list(w));
+                self.as_mut().set_replies_json(list(replies));
+                self.as_mut().set_fingerprint(qs(fingerprint.as_deref().unwrap_or("")));
+                let phase = if writes.asks() { "confirm" } else { "ready" };
+                self.as_mut().set_phase(qs(phase));
+                let status = if writes.asks() {
+                    format!("{} gated write(s) and {} reply(ies) to confirm before the run", w.len(), replies.len())
+                } else {
+                    "no write to confirm: ready to run".to_string()
+                };
+                self.as_mut().set_status(qs(&status));
+            }
+            Writes::Problems(ps) => {
+                self.as_mut().set_problems(qs(&ps.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n")));
+                self.as_mut().set_phase(qs("problems"));
+                self.as_mut().set_status(qs("the test file has problems"));
+            }
+            Writes::Refused(rs) => {
+                self.as_mut().set_refusals_json(qs(&Value::from(rs.iter().map(|r| json!([r.kind, r.text])).collect::<Vec<_>>()).to_string()));
+                self.as_mut().set_phase(qs("refused"));
+                self.as_mut().set_status(qs("refused"));
+            }
+        }
+        self.as_mut().rust_mut().writes = Some(writes);
+    }
+
+    fn check(mut self: Pin<&mut Self>, test: &QString) {
+        let Some(folder) = self.folder.clone() else { return };
+        if self.phase.to_string() == "running" {
+            return;
+        }
+        let project = self.project.to_string();
+        self.as_mut().clear_run();
+        self.as_mut().set_test(test.clone());
+        self.as_mut().set_phase(qs("checking"));
+        self.as_mut().set_status(qs(&format!("asking for the gated writes of {test}")));
+        let args = vec!["writes".to_string(), test.to_string(), "--project".into(), project.clone(), "--json".into()];
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let answer = output(&folder, &args).and_then(|(code, out, err)| read_writes(&out).map_err(|e| if out.trim().is_empty() { format!("exit {code}: {}", err.trim()) } else { e }));
+            // The instance's members as a look finds them now, for the limit the confirmation states.
+            let members = link::runtime().ok().map(|rt| rt.block_on(link::peek(Path::new(&project)))).and_then(|l| l.instance).map(|i| i.members.into_iter().map(|m| m.name).collect::<Vec<_>>());
+            let _ = thread.queue(move |mut s| {
+                let line = match &members {
+                    Some(m) if m.is_empty() => "the project's instance runs with no member now".to_string(),
+                    Some(m) => format!("the project's instance runs now; its members: {}", m.join(", ")),
+                    None => "no instance of the project runs now: the run starts one".to_string(),
+                };
+                s.as_mut().set_members(qs(&line));
+                match answer {
+                    Ok(w) => s.show_writes(w),
+                    Err(why) => {
+                        s.as_mut().set_phase(qs("failed"));
+                        s.as_mut().set_status(qs(&format!("cannot list the writes: {why}")));
+                    }
+                }
+            });
+        });
+    }
+
+    fn run(mut self: Pin<&mut Self>) {
+        let Some(folder) = self.folder.clone() else { return };
+        let phase = self.phase.to_string();
+        if phase != "confirm" && phase != "ready" {
+            return;
+        }
+        let mut args = vec!["run".to_string(), self.test.to_string(), "--project".into(), self.project.to_string(), "--json".into()];
+        if phase == "confirm" {
+            args.push("--arm".into());
+            args.push(self.fingerprint.to_string());
+        }
+        self.as_mut().clear_run();
+        self.as_mut().set_phase(qs("running"));
+        let status = format!("running {}", self.test);
+        self.as_mut().set_status(qs(&status));
+        let thread = self.qt_thread();
+        let child_at = Arc::clone(&self.child);
+        std::thread::spawn(move || {
+            let exe = comissionador_exe();
+            let spawned = Command::new(&exe).args(&args).current_dir(&folder).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+            let mut child = match spawned {
+                Ok(c) => c,
+                Err(e) => {
+                    let why = format!("cannot start {}: {e}", exe.display());
+                    let _ = thread.queue(move |mut s| {
+                        s.as_mut().set_phase(qs("failed"));
+                        s.as_mut().set_status(qs(&why));
+                    });
+                    return;
+                }
+            };
+            if let Ok(mut c) = child_at.lock() {
+                *c = Some(child.id());
+            }
+            if let Some(out) = child.stdout.take() {
+                for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    if thread.queue(move |s| s.take(line)).is_err() {
+                        break;
+                    }
+                }
+            }
+            let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
+            if let Ok(mut c) = child_at.lock() {
+                *c = None;
+            }
+            let _ = thread.queue(move |s| s.ended(code));
+        });
+    }
+
+    /// One line of the run's output folded in, and what it changes shown.
+    fn take(mut self: Pin<&mut Self>, line: String) {
+        // SAFETY: the rows change between the two calls (a row added, or one updated in place).
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().run.take(&line);
+        unsafe { self.as_mut().end_reset_model() };
+        let run = self.run.clone();
+        if let Some(i) = &run.instance {
+            let line = format!(
+                "instance process {}, {}{}{}",
+                i.process,
+                if i.started_here { "started by the run" } else { "joined" },
+                if i.edited { ", running an earlier version of the project's files" } else { "" },
+                if i.held_by.is_empty() { String::new() } else { format!(", its switch held by {}", i.held_by.join(", ")) }
+            );
+            self.as_mut().set_instance(qs(&line));
+        }
+        if let Some((verdict, decided, reason)) = &run.ended {
+            let line = match decided {
+                Some(step) => format!("{verdict}, decided at {step}: {reason}"),
+                None => format!("{verdict}: {reason}"),
+            };
+            self.as_mut().set_verdict(qs(&line));
+        }
+        if let Some(k) = &run.kept {
+            self.as_mut().set_kept(qs(k));
+            self.as_mut().set_standing(qs("unsigned"));
+        }
+        if let Some(n) = &run.not_kept {
+            self.as_mut().set_not_kept(qs(n));
+        }
+        if let Some(e) = &run.error {
+            self.as_mut().set_status(qs(&format!("the run's output is not read past: {e}")));
+        }
+    }
+
+    /// The run's process ended with `code`.
+    fn ended(mut self: Pin<&mut Self>, code: i32) {
+        self.as_mut().set_exit_code(code);
+        // SAFETY: the rows change between the two calls (a step under way stopped).
+        unsafe { self.as_mut().begin_reset_model() };
+        self.as_mut().rust_mut().run.finish();
+        unsafe { self.as_mut().end_reset_model() };
+        let run = self.run.clone();
+        if let Some((reasons, confirm)) = &run.refused {
+            self.as_mut().set_refusals_json(qs(&Value::from(reasons.iter().map(|r| json!([r.kind, r.text])).collect::<Vec<_>>()).to_string()));
+            // Refused for its confirmation (the test edited since, among others): the writes as the
+            // run lists them, to confirm again.
+            if let Some(w) = confirm.clone() {
+                self.as_mut().show_writes(w);
+                self.as_mut().set_status(qs("the run asks to confirm its writes again"));
+                return;
+            }
+            self.as_mut().set_phase(qs("refused"));
+            self.as_mut().set_status(qs(&format!("the run was refused (exit {code})")));
+            return;
+        }
+        if !run.problems.is_empty() {
+            self.as_mut().set_problems(qs(&run.problems.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n")));
+            self.as_mut().set_phase(qs("problems"));
+            self.as_mut().set_status(qs("the test file has problems"));
+            return;
+        }
+        self.as_mut().set_phase(qs("ended"));
+        let status = match &run.ended {
+            Some((verdict, _, _)) => format!("the run ended {verdict} (exit {code})"),
+            None => format!("the run stopped before its end (exit {code})"),
+        };
+        self.as_mut().set_status(qs(&status));
+    }
+
+    fn stop(self: Pin<&mut Self>) {
+        let pid = self.child.lock().ok().and_then(|c| *c);
+        if let Some(pid) = pid {
+            // A signal as a terminal's interrupt sends: the run prints what it made so far.
+            let _ = Command::new("kill").args(["-INT", &pid.to_string()]).status();
+        }
+    }
+
+    /// Apply what `note` or `sign` printed.
+    fn changed(mut self: Pin<&mut Self>, answer: Result<Change, String>) {
+        match answer {
+            Ok(Change::Changed { note, signatures, awaiting, standing, .. }) => {
+                self.as_mut().set_record_error(QString::default());
+                self.as_mut().set_note(qs(&note));
+                self.as_mut().set_signatures_json(qs(&Value::from(signatures.iter().map(|(r, n, at)| json!([r, n, at])).collect::<Vec<_>>()).to_string()));
+                self.as_mut().set_awaiting(qs(&awaiting.join(", ")));
+                self.as_mut().set_standing(qs(&standing));
+            }
+            Ok(Change::Refused(rs)) => self.as_mut().set_record_error(qs(&rs.iter().map(|r| format!("{}: {}", r.kind, r.text)).collect::<Vec<_>>().join("\n"))),
+            Err(why) => self.as_mut().set_record_error(qs(&why)),
+        }
+    }
+
+    /// Run a record command (`note` or `sign`) on the record kept, its answer applied.
+    fn record(self: Pin<&mut Self>, args: Vec<String>) {
+        let Some(folder) = self.folder.clone() else { return };
+        if self.kept.is_empty() {
+            return;
+        }
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let answer = output(&folder, &args).and_then(|(code, out, err)| read_change(&out).map_err(|e| if out.trim().is_empty() { format!("exit {code}: {}", err.trim()) } else { e }));
+            let _ = thread.queue(move |s| s.changed(answer));
+        });
+    }
+
+    fn note_record(self: Pin<&mut Self>, text: &QString) {
+        let args = vec!["note".to_string(), self.kept.to_string(), "--json".into(), "--".into(), text.to_string()];
+        self.record(args);
+    }
+
+    fn sign(self: Pin<&mut Self>, role: &QString, name: &QString) {
+        let args = vec!["sign".to_string(), self.kept.to_string(), "--role".into(), role.to_string(), "--name".into(), name.to_string(), "--json".into()];
+        self.record(args);
+    }
+}

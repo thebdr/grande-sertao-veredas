@@ -11,6 +11,7 @@
 //! - [`trail`]: log trailing's lines, held in arrival order across sources, followed, filtered,
 //!   copied.
 //! - [`session`]: how session control and health words what the project's portal instance says.
+//! - [`run`]: a test run and its report, as comissionador's executable prints them for a program.
 //!
 //! The window is behind the `shell` feature: Qt Quick, its logic in Rust through the cxx-qt bridge,
 //! and the one seam between them, a private module nothing else names ("One seam for the bridge").
@@ -19,6 +20,7 @@
 pub mod document;
 pub mod form;
 pub mod formats;
+pub mod run;
 pub mod session;
 pub mod trail;
 pub mod tree;

@@ -1,0 +1,345 @@
+// The Runs pane (C-257): a test of the project run live through comissionador's executable, its
+// gated writes confirmed by their fingerprint first, the run followed step by step, its record kept,
+// noted and signed. What the executable prints for a program is read by the model; nothing of
+// comissionador's is linked.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Oficina
+
+Rectangle {
+    id: pane
+    color: "#121214"
+
+    // The project folder watched (the tree's).
+    property string folder: ""
+    onFolderChanged: if (folder.length > 0) runs.watch(folder)
+    Component.onCompleted: if (folder.length > 0) runs.watch(folder)
+
+    readonly property string phase: runs.phase
+
+    // The run's rows as drawn, for a test to read: set by `describe`.
+    property string rowsJson: ""
+    function describe() {
+        const out = [];
+        for (let i = 0; i < rowList.count; i++) {
+            const item = rowList.itemAtIndex(i);
+            if (item)
+                out.push(item.drawn);
+        }
+        rowsJson = JSON.stringify(out);
+    }
+
+    // The pane scrolled to show the item named `name`, as a person scrolls to it.
+    function reveal(name) {
+        const find = (item) => {
+            if (item.objectName === name)
+                return item;
+            for (let i = 0; i < item.children.length; i++) {
+                const found = find(item.children[i]);
+                if (found)
+                    return found;
+            }
+            return null;
+        };
+        const target = find(column);
+        if (!target)
+            return false;
+        const y = target.mapToItem(column, 0, 0).y;
+        const flick = scroll.contentItem;
+        flick.contentY = Math.max(0, Math.min(y, column.height - scroll.height));
+        return true;
+    }
+
+    // The test picked, checked: its gated writes asked for.
+    function checkTest(path) {
+        runs.check(path);
+    }
+
+    TestRuns {
+        id: runs
+        objectName: "testRuns"
+    }
+
+    ScrollView {
+        id: scroll
+        anchors.fill: parent
+        anchors.margins: 4
+        contentWidth: availableWidth
+
+        ColumnLayout {
+            id: column
+            width: pane.width - 8
+            spacing: 6
+
+            RowLayout {
+                spacing: 6
+                ComboBox {
+                    id: testPick
+                    objectName: "testPick"
+                    model: runs.tests
+                    enabled: runs.phase !== "running"
+                    Layout.preferredWidth: 280
+                }
+                Button {
+                    objectName: "checkRun"
+                    text: qsTr("Check its writes")
+                    enabled: testPick.currentIndex >= 0 && runs.phase !== "running" && runs.phase !== "checking"
+                    onClicked: runs.check(testPick.currentText)
+                }
+                Text {
+                    objectName: "runStatus"
+                    text: runs.status
+                    textFormat: Text.PlainText
+                    color: "#E8E8EC"
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+            }
+
+            // Its writes, to confirm before it runs.
+            ColumnLayout {
+                objectName: "confirmation"
+                visible: runs.phase === "confirm" || runs.phase === "ready"
+                spacing: 2
+                Layout.fillWidth: true
+                Text {
+                    text: runs.phase === "confirm" ? qsTr("Its gated writes, and the session's automatic replies the switch lets through:") : qsTr("It writes nothing to confirm.")
+                    textFormat: Text.PlainText
+                    color: "#C8C8CE"
+                }
+                Repeater {
+                    model: JSON.parse(runs.writesJson)
+                    Text {
+                        required property int index
+                        required property string modelData
+                        objectName: "write" + index
+                        text: modelData
+                        textFormat: Text.PlainText
+                        color: "#FFC864"
+                        font.family: "monospace"
+                    }
+                }
+                Repeater {
+                    model: JSON.parse(runs.repliesJson)
+                    Text {
+                        required property int index
+                        required property string modelData
+                        objectName: "reply" + index
+                        text: modelData
+                        textFormat: Text.PlainText
+                        color: "#C8A050"
+                        font.family: "monospace"
+                    }
+                }
+                Text {
+                    objectName: "confirmFingerprint"
+                    text: runs.fingerprint.length > 0 ? qsTr("confirmed as %1").arg(runs.fingerprint) : ""
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    color: "#9A9AA3"
+                    font.family: "monospace"
+                }
+                // What the confirmation does not cover (Q324, with the architect).
+                Text {
+                    objectName: "confirmLimit"
+                    visible: runs.phase === "confirm"
+                    text: qsTr("While the run holds the instance's write switch, its other members' writes reach the plant too; this list does not name them.") + " " + runs.members
+                    textFormat: Text.PlainText
+                    color: "#FF8F8F"
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+                Button {
+                    objectName: "confirmRun"
+                    visible: runs.phase === "confirm"
+                    text: qsTr("Confirm and run")
+                    onClicked: runs.run()
+                }
+                Button {
+                    objectName: "startRun"
+                    visible: runs.phase === "ready"
+                    text: qsTr("Run")
+                    onClicked: runs.run()
+                }
+            }
+
+            Text {
+                objectName: "runProblems"
+                text: runs.problems
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: "#FF8F8F"
+                font.family: "monospace"
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            // A refusal's reasons, each with its kind.
+            Text {
+                objectName: "runRefusals"
+                text: JSON.parse(runs.refusalsJson).map((r) => r[0] + ": " + r[1]).join("\n")
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: "#FF8F8F"
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Text {
+                objectName: "runInstance"
+                text: runs.instance
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: "#9A9AA3"
+            }
+
+            RowLayout {
+                visible: runs.phase === "running"
+                Button {
+                    objectName: "stopRun"
+                    text: qsTr("Stop")
+                    onClicked: runs.stop()
+                }
+            }
+
+            // The run, step by step.
+            ListView {
+                id: rowList
+                objectName: "runRows"
+                model: runs
+                interactive: false
+                implicitHeight: contentHeight
+                Layout.fillWidth: true
+                delegate: RowLayout {
+                    id: runRow
+                    required property int index
+                    required property string kind
+                    required property string step
+                    required property int attempt
+                    required property string text
+                    required property string state
+                    required property string detail
+                    required property string moments
+                    objectName: "runRow" + index
+                    readonly property var drawn: [kind, step, attempt, text, state, detail, moments]
+                    width: rowList.width
+                    spacing: 8
+                    Text {
+                        text: runRow.kind === "step" ? qsTr("step %1 (attempt %2)").arg(runRow.step).arg(runRow.attempt) : "  " + runRow.kind + " " + runRow.text
+                        textFormat: Text.PlainText
+                        color: "#D4D4DA"
+                        font.family: "monospace"
+                        Layout.preferredWidth: rowList.width * 0.4
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        text: runRow.state
+                        textFormat: Text.PlainText
+                        color: runRow.state === "pass" || runRow.state === "done" ? "#7FD48A" : (runRow.state === "under way" ? "#FFC864" : "#FF8F8F")
+                        Layout.preferredWidth: 90
+                    }
+                    Text {
+                        text: runRow.detail + (runRow.moments.length > 0 ? "  " + runRow.moments : "")
+                        textFormat: Text.PlainText
+                        color: "#9A9AA3"
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            Text {
+                objectName: "runVerdict"
+                text: runs.verdict
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: runs.verdict.startsWith("passed") ? "#7FD48A" : "#FF8F8F"
+                font.bold: true
+            }
+            Text {
+                objectName: "runNotKept"
+                text: runs.notKept.length > 0 ? qsTr("not kept: %1").arg(runs.notKept) : ""
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: "#FF8F8F"
+            }
+
+            // The record kept: noted and signed.
+            ColumnLayout {
+                objectName: "record"
+                visible: runs.kept.length > 0
+                spacing: 4
+                Layout.fillWidth: true
+                Text {
+                    objectName: "runKept"
+                    text: qsTr("kept in %1").arg(runs.kept)
+                    textFormat: Text.PlainText
+                    color: "#C8C8CE"
+                }
+                RowLayout {
+                    TextField {
+                        id: noteText
+                        objectName: "recordNote"
+                        placeholderText: qsTr("The tester's note")
+                        Layout.fillWidth: true
+                    }
+                    Button {
+                        objectName: "setNote"
+                        text: qsTr("Set the note")
+                        onClicked: runs.noteRecord(noteText.text)
+                    }
+                }
+                RowLayout {
+                    ComboBox {
+                        id: signRole
+                        objectName: "signRole"
+                        model: ["tester", "witness"]
+                    }
+                    TextField {
+                        id: signName
+                        objectName: "signName"
+                        placeholderText: qsTr("Name, as signed")
+                        Layout.fillWidth: true
+                    }
+                    Button {
+                        objectName: "signRecord"
+                        text: qsTr("Sign")
+                        onClicked: runs.sign(signRole.currentText, signName.text)
+                    }
+                }
+                Text {
+                    objectName: "recordStanding"
+                    text: runs.standing + (runs.awaiting.length > 0 ? "" : "")
+                    textFormat: Text.PlainText
+                    color: "#E8E8EC"
+                }
+                Text {
+                    objectName: "recordSignatures"
+                    text: JSON.parse(runs.signaturesJson).map((s) => s[0] + ": " + s[1] + ", " + s[2]).join("\n")
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    color: "#C8C8CE"
+                }
+                Text {
+                    objectName: "recordNoteShown"
+                    text: runs.note
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    color: "#C8C8CE"
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+                Text {
+                    objectName: "recordError"
+                    text: runs.recordError
+                    visible: text.length > 0
+                    textFormat: Text.PlainText
+                    color: "#FF8F8F"
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
+        }
+    }
+}

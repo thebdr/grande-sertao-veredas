@@ -109,13 +109,13 @@ ApplicationWindow {
 
         // Where a dock's pane is drawn in the window, for a test to read: left, top, width, height.
         function paneRect(name) {
-            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : dockNamed(name).editor;
+            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : dockNamed(name).editor;
             const at = pane.mapToItem(null, 0, 0);
             return JSON.stringify([at.x, at.y, pane.width, pane.height]);
         }
 
         function dockNamed(name) {
-            return [projectDock, logsDock, sessionDock].concat(editors).find((d) => d.uniqueName === name);
+            return [projectDock, logsDock, sessionDock, runsDock].concat(editors).find((d) => d.uniqueName === name);
         }
 
         // Where the logs dock sits, for a test to read: open, floating, its pane inside this
@@ -198,9 +198,27 @@ ApplicationWindow {
             }
         }
 
+        // A test of the project run and its record kept (C-257): a tab beside the logs and the
+        // session.
+        KDDW.DockWidget {
+            id: runsDock
+            uniqueName: "runs"
+            title: qsTr("Runs")
+            RunsPane {
+                id: runsPane
+                objectName: "runsPane"
+                anchors.fill: parent
+                folder: projectPane.folder
+            }
+        }
+
         // The session dock brought forward, as a person clicks its tab.
         function showSession() {
             sessionDock.setAsCurrentTab();
+        }
+
+        function showRuns() {
+            runsDock.setAsCurrentTab();
         }
 
         function showLogs() {
@@ -213,6 +231,7 @@ ApplicationWindow {
             addDockWidget(projectDock, KDDW.KDDockWidgets.Location_OnLeft, null, Qt.size(320, 800));
             addDockWidget(logsDock, KDDW.KDDockWidgets.Location_OnBottom, null, Qt.size(1280, 261));
             logsDock.addDockWidgetAsTab(sessionDock);
+            logsDock.addDockWidgetAsTab(runsDock);
             logsDock.setAsCurrentTab();
         }
     }

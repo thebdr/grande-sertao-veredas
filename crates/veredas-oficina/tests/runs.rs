@@ -1,0 +1,252 @@
+//! A test run and its report (C-257), driven through the window as a person drives it, over the
+//! real executables: comissionador's (the runs), portal's (the instance a live run joins) and the
+//! bench's (the plant: an OPC UA server whose `run` a test writes). The Runs pane lists the
+//! project's tests, asks for a test's gated writes and has them confirmed by their fingerprint, runs
+//! it and follows it step by step, stops it, notes and signs its record; a test with problems, one
+//! edited since its writes were listed, one writing a tag the session lacks, and one writing
+//! nothing are each told as the executable tells them.
+//!
+//! The executables must be built in the same build folder as Oficina's: `cargo build -p
+//! veredas-comissionador -p veredas-portal -p veredas-maquinar --bins` (under the engine lock):
+//! the test says so if one is not.
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use common::{Shell, X};
+
+fn beside(name: &str) -> PathBuf {
+    let exe = Path::new(env!("CARGO_BIN_EXE_veredas-oficina")).with_file_name(name);
+    assert!(exe.is_file(), "{name} is not built beside Oficina's ({}): cargo build -p veredas-comissionador -p veredas-portal -p veredas-maquinar --bins", exe.display());
+    exe
+}
+
+/// The bench: the OPC UA server `plc` (`speed` set to 2.0 100 ms after `run` is written 1, a level
+/// at 0.9), run as its executable runs it; stopped when dropped (its standard input closed).
+struct Bench {
+    child: Child,
+    endpoint: String,
+}
+
+impl Bench {
+    fn start(dir: &Path) -> Bench {
+        let text = "format = \"veredas-bench\"\nversion = 1\nseed = 3\n\n[[opc]]\nname = \"plc\"\nport = 0\ntags = [\n  { id = \"speed\", type = \"float\", value = \"1.5\" },\n  { id = \"run\", type = \"int\", value = \"0\", access = \"read-write\" },\n  { id = \"level\", type = \"float\", value = \"0.9\" },\n]\nreactions = [ { on_write = \"run\", equals = \"1\", tag = \"speed\", then = [ { after_ms = 100, set = \"2.0\" } ] } ]\n";
+        std::fs::write(dir.join("bench.toml"), text).expect("the bench file");
+        let mut child = Command::new(beside("veredas-maquinar")).arg("bench.toml").current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("the bench starts");
+        let out = child.stdout.take().expect("its output");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(rest) = line.strip_prefix("opc plc: ")
+                    && let Some(url) = rest.split_whitespace().next()
+                {
+                    let _ = tx.send(url.to_string());
+                }
+            }
+        });
+        let endpoint = rx.recv_timeout(Duration::from_secs(30)).expect("the bench's OPC UA endpoint");
+        Bench { child, endpoint }
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.child.try_wait().ok().flatten().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn project(endpoint: &str) -> String {
+    format!(
+        "format = \"veredas-project\"\nversion = 1\nname = \"the press hall\"\n\n[session]\nwrites_armed = false\n\n[[opc]]\nsource_id = \"plc\"\nendpoint_url = \"{endpoint}\"\npoll_ms = 50\nrules = [ {{ name = \"plc_main\", tags = [\n  {{ node_id = \"ns=2;s=speed\", series = \"speed\", type = \"float\" }},\n  {{ node_id = \"ns=2;s=run\", series = \"run\", type = \"int\", writable = true }},\n  {{ node_id = \"ns=2;s=level\", series = \"level\", type = \"float\" }},\n] }} ]\n"
+    )
+}
+
+const HEAD: &str = "format = \"veredas-test\"\nversion = 1\n\n";
+
+fn test_of(id: &str, body: &str) -> String {
+    format!("{HEAD}test \"{id}\" {{\n  id {id}\n{body}}}\n")
+}
+
+const WRITES: &str = "  step w write plc_main.run := 1\n  step c check plc_main.level < 5\n  step r report plc_main.level\n";
+
+struct Plant {
+    dir: tempfile::TempDir,
+    home: tempfile::TempDir,
+    _bench: Bench,
+}
+
+impl Plant {
+    fn new() -> Plant {
+        beside("veredas-comissionador");
+        beside("veredas-portal");
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
+        let bench = Bench::start(dir.path());
+        std::fs::write(dir.path().join("project.toml"), project(&bench.endpoint)).expect("the project");
+        std::fs::write(dir.path().join("w.test"), test_of("W", WRITES)).expect("the writing test");
+        std::fs::write(dir.path().join("bad.test"), test_of("B", "  step x check plc_main.level <\n")).expect("a test with a problem");
+        std::fs::write(dir.path().join("none.test"), test_of("N", "  step r report plc_main.level\n")).expect("a test writing nothing");
+        std::fs::write(dir.path().join("gone.test"), test_of("G", "  step w write plc_main.nothere := 1\n")).expect("a test writing a tag the session lacks");
+        std::fs::write(dir.path().join("long.test"), test_of("L", "  step hold wait plc_main.level > 5 timeout 60s\n")).expect("a test that waits");
+        Plant { dir, home: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home"), _bench: bench }
+    }
+
+    fn start(&self) -> Shell {
+        let home = self.home.path().display().to_string();
+        let shell = Shell::start(&[self.dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home)]);
+        shell.invoke("oficina/area", "showRuns", &[]);
+        shell
+    }
+}
+
+const PANE: &str = "oficina/runsPane";
+
+/// Scroll the pane to the item named `name`, as a person does before pressing in it.
+fn reveal(shell: &Shell, name: &str) {
+    assert_eq!(shell.invoke(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
+    std::thread::sleep(Duration::from_millis(100));
+}
+
+fn item(name: &str) -> String {
+    format!("{PANE}/{name}")
+}
+
+fn phase(shell: &Shell, expected: &str, within: Duration) {
+    shell.wait_until(PANE, "phase", within, |p| p == expected, expected);
+}
+
+fn check(shell: &Shell, test: &str) {
+    shell.invoke(PANE, "checkTest", &[X::Str(test.into())]);
+}
+
+/// The run's rows as drawn: kind, step, attempt, text, state, detail, moments.
+fn rows(shell: &Shell) -> Vec<Vec<String>> {
+    shell.invoke(PANE, "describe", &[]);
+    let v: Vec<Vec<serde_json::Value>> = serde_json::from_str(&shell.property(PANE, "rowsJson")).expect("the rows");
+    v.into_iter().map(|r| r.into_iter().map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).collect()).collect()
+}
+
+#[test]
+fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signed() {
+    let t = Plant::new();
+    let shell = t.start();
+    // The project's tests, by path.
+    shell.wait_until(&item("testPick"), "count", Duration::from_secs(20), |c| c == "5", "five tests listed");
+    shell.wait_for(&item("runStatus"), "text", "5 test file(s)");
+    // The writing test: its gated write listed, its fingerprint, the limit the confirmation states.
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    assert_eq!(shell.property(&item("write0"), "text"), "write plc_main.run := 1");
+    assert!(!shell.visible(&item("reply0")), "no reply in this project");
+    let fp = shell.property(&item("confirmFingerprint"), "text");
+    let fp = fp.strip_prefix("confirmed as ").unwrap_or_else(|| panic!("{fp}")).to_string();
+    assert!(fp.len() == 32 && fp.bytes().all(|b| b.is_ascii_hexdigit()), "{fp}");
+    let limit = shell.property(&item("confirmLimit"), "text");
+    assert!(limit.starts_with("While the run holds the instance's write switch, its other members' writes reach the plant too; this list does not name them."), "{limit}");
+    assert!(limit.ends_with("no instance of the project runs now: the run starts one"), "{limit}");
+    assert!(!shell.visible(&item("startRun")), "a confirmation, not a plain run");
+    // Confirmed: the run followed step by step, its verdict and its record.
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "ended", Duration::from_secs(90));
+    let r = rows(&shell);
+    let kinds: Vec<(&str, &str, &str)> = r.iter().map(|r| (r[0].as_str(), r[1].as_str(), r[4].as_str())).collect();
+    assert_eq!(
+        kinds,
+        [("step", "w", "pass"), ("write", "w", "done"), ("step", "c", "pass"), ("criterion", "c", "pass"), ("step", "r", "pass"), ("report", "r", "value")],
+        "{r:?}"
+    );
+    assert_eq!((r[1][3].as_str(), r[1][5].as_str()), ("plc_main.run := 1", "Good"));
+    assert_eq!(r[5][3], "plc_main.level = 0.9");
+    assert!(r[0][6].contains(" – "), "a step's two moments: {:?}", r[0]);
+    let verdict = shell.property(&item("runVerdict"), "text");
+    assert!(verdict.starts_with("passed"), "{verdict}");
+    assert!(shell.property(&item("runInstance"), "text").starts_with("instance process "));
+    assert_eq!(shell.property(PANE, "phase"), "ended");
+    let kept = shell.property(&item("runKept"), "text");
+    let folder = kept.strip_prefix("kept in ").unwrap_or_else(|| panic!("{kept}")).to_string();
+    assert!(t.dir.path().join(&folder).join("report.toml").is_file() || t.dir.path().join(&folder).is_dir(), "{folder}");
+    shell.wait_for(&item("recordStanding"), "text", "unsigned");
+    // Noted, then signed by a typed name: the standing and the signature as the report has them.
+    reveal(&shell, "record");
+    shell.set_property(&item("recordNote"), "text", "Held full throughout.");
+    shell.click(&item("setNote"));
+    shell.wait_for(&item("recordNoteShown"), "text", "Held full throughout.");
+    shell.set_property(&item("signName"), "text", "Ana Lima");
+    shell.click(&item("signRecord"));
+    shell.wait_for(&item("recordStanding"), "text", "signed");
+    let signatures = shell.property(&item("recordSignatures"), "text");
+    assert!(signatures.starts_with("tester: Ana Lima, "), "{signatures}");
+    // Signed again in the same role: the report's refusal, with its kind.
+    shell.click(&item("signRecord"));
+    shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("signed: "), "the refusal's kind");
+}
+
+#[test]
+fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_told_as_the_run_tells_them() {
+    let t = Plant::new();
+    let shell = t.start();
+    shell.wait_until(&item("testPick"), "count", Duration::from_secs(20), |c| c == "5", "five tests listed");
+    // A test with a problem: told at its place.
+    check(&shell, "bad.test");
+    phase(&shell, "problems", Duration::from_secs(30));
+    assert!(shell.property(&item("runProblems"), "text").starts_with("bad.test:"), "{}", shell.property(&item("runProblems"), "text"));
+    // Its writes listed, then the test edited: the run refuses the confirmation and lists them again.
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    let before = shell.property(&item("confirmFingerprint"), "text");
+    std::fs::write(t.dir.path().join("w.test"), test_of("W", &format!("{WRITES}  step again write plc_main.run := 1\n"))).expect("edited");
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    shell.wait_until(&item("runStatus"), "text", Duration::from_secs(60), |s| s == "the run asks to confirm its writes again", "confirmed again");
+    assert_eq!(shell.property(PANE, "phase"), "confirm");
+    assert!(shell.property(&item("runRefusals"), "text").starts_with("confirmation: "));
+    assert_eq!(shell.property(&item("write1"), "text"), "write plc_main.run := 1", "the edited test's second write");
+    assert_ne!(shell.property(&item("confirmFingerprint"), "text"), before);
+    // A tag the session lacks: refused with its kind, nothing kept.
+    check(&shell, "gone.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "refused", Duration::from_secs(60));
+    let refusals = shell.property(&item("runRefusals"), "text");
+    assert!(refusals.starts_with("binding: "), "{refusals}");
+    assert!(!shell.visible(&item("record")), "nothing kept");
+    // A test writing nothing: no confirmation, a plain run.
+    check(&shell, "none.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    assert!(!shell.visible(&item("confirmRun")) && !shell.visible(&item("confirmLimit")));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "ended", Duration::from_secs(90));
+    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"));
+    // A wait stopped: the step under way while it waits, then stopped, what the run made kept.
+    check(&shell, "long.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let r = rows(&shell);
+        if r.first().is_some_and(|r| r[0] == "step" && r[4] == "under way") {
+            break;
+        }
+        assert!(Instant::now() < until, "the wait never shown under way: {r:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    reveal(&shell, "stopRun");
+    shell.click(&item("stopRun"));
+    phase(&shell, "ended", Duration::from_secs(60));
+    let r = rows(&shell);
+    assert_eq!((r[0][1].as_str(), r[0][4].as_str()), ("hold", "stopped"), "{r:?}");
+}

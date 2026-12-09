@@ -7,6 +7,7 @@ extern crate cxx_qt_lib;
 mod document;
 mod glue;
 mod link;
+mod runs;
 mod session;
 mod trail;
 mod tree;

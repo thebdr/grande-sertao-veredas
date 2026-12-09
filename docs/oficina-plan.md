@@ -186,7 +186,7 @@ each a clause of Oficina's block proven by a test that drives the real window (t
    top-level pages (supervisão's pages refuse a frame).
 6. **A test run and its report** (C-257): the test's gated writes and the session's replies listed
    and confirmed by their fingerprint (Q314, Q320, Q321), the run followed step by step, its record
-   shown and drawn as PDF (Q312), signed by a typed name.
+   kept, noted and signed by a typed name; the record drawn as PDF (Q312) is C-259.
 Grep over logs at rest, the store's explorer and the rest of the first release follow in point
 releases. The target over SSH waits with controlador: the first plant is read by portal over OPC UA
 and from log files it reaches (a local path or a share), so SSH serves no tester yet; it comes back
@@ -434,6 +434,38 @@ points 2 and 4) rules:
 - **Not yet:** a list's count (`min_items`, `max_items`, `unique`), a text's `format` word
   (shown, not checked), and a missing table or list (shown as missing, filled in the text); a description of a format's file that is a table
   holding itself (refused by core's generator, so none exists).
+
+**A test run and its report: what the window does** (C-257, 2026-12-09). Built on comissionador's
+executable as a program drives it (`docs/comissionador-output.md`, C-208 to C-210; a live run joins
+the project's instance as the member `comissionador`, C-207), started from beside Oficina's own as a
+release ships them; Oficina links nothing of comissionador's (L5) and reads only what it prints,
+refusing a `format` or `version` it does not know, skipping an event it does not know.
+- **The Runs pane**, a tab beside the logs and the session, lists the project's test files (the
+  files under the project's folder stamped `veredas-test`, by path) and runs the one picked live.
+- **Before a run, its writes to confirm** (Q314, Q320, Q321): `writes <test> --project <project>
+  --json` (`veredas-gated-writes` 1) gives the test's gated writes, the session's automatic
+  replies and their fingerprint. A test that writes nothing, or a project that arms its switch
+  itself, runs with no confirmation; otherwise the pane lists the writes and the replies, says the
+  limit the architect holds (Q324: while the run holds the instance's switch, its other members'
+  writes reach the plant too, and this list does not name them) with the instance's members as
+  the Session pane's look finds them, and "Confirm and run" starts the run with `--arm
+  <fingerprint>`. The test edited since, the run refuses (`confirmation`) and the pane lists the
+  writes again. A test with problems shows them, each with its place; a project that does not
+  load, its refusal.
+- **The run followed** (`run … --json`, `veredas-run-events` 1): the instance joined; each step's
+  attempts with their outcome, detail and moments; each write with whether it was sent, its
+  answer and whether it was done; each criterion with what it measured and its result; each
+  report; the verdict and the step that decided it; the record's folder kept, or why not. A step
+  begun and not ended shows as under way (no line comes while a wait waits: what a wait has last
+  read and the time it has left are asked of comissionador when the screen needs them). A refusal
+  shows each reason with its kind (`confirmation`, `binding`, `instance` …). Stop ends the run as
+  a signal does, what it made so far shown.
+- **The record kept**: its note set (`note … --json`) and its report signed by a typed name in a
+  role (`sign … --role … --name … --json`, `veredas-record-change` 1), the pane showing the note,
+  the signatures, who is awaited and the standing; a refusal (`signed`, `signature`, `record`)
+  with its kind. Drawing the record as a document (Q312's PDF) is C-259's.
+- **Not yet:** a replay over a stored window (`replay … --from --to`), the record as a document
+  (C-259), the record of an earlier run opened from the tree.
 
 **The shared instance in use** (C-099 on main, 2026-12-09): log trailing (C-255) joins it, starting
 it when none runs; session control and health (C-254) reads its snapshot through the same
