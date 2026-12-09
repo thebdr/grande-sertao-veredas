@@ -978,12 +978,12 @@ fn an_input_method_s_change_is_the_one_its_event_makes() {
 #[test]
 fn an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own() {
     let text: &[u8] = b"ab\r\ncd\nef\n";
-    let files: [(&str, &[u8]); 7] = [("c.txt", text), ("w.txt", text), ("j.txt", text), ("e.txt", b"a\r\n\nc\n"), ("b.txt", text), ("a.txt", text), ("s.txt", text)];
+    let files: [(&str, &[u8]); 9] = [("c.txt", text), ("w.txt", text), ("j.txt", text), ("e.txt", b"a\r\n\nc\n"), ("b.txt", text), ("a.txt", text), ("s.txt", text), ("p.txt", text), ("n.txt", text)];
     let dir = project(&files);
     let shell = start(dir.path());
     // A commit holding a CR LF: one line break, as Qt inserts it, written as typed; the line it
     // splits keeps its own CR LF (C-253's eleventh refute round).
-    let cases: [(&str, &str, i64, &str, i64, i64, &str, &[u8]); 7] = [
+    let cases: [(&str, &str, i64, &str, i64, i64, &str, &[u8]); 9] = [
         ("c.txt", "ab\ncd\nef\n", 1, "x\r\ny", 0, 0, "ax\nyb\ncd\nef\n", b"ax\nyb\r\ncd\nef\n"),
         // The word before the caret replaced, on a CR LF line among LF lines: its CR LF kept.
         ("w.txt", "ab\ncd\nef\n", 2, "XY", -2, 2, "XY\ncd\nef\n", b"XY\r\ncd\nef\n"),
@@ -999,6 +999,11 @@ fn an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own() {
         ("a.txt", "ab\ncd\nef\n", 2, "X", 1, 1, "ab\nXd\nef\n", b"ab\r\nXd\nef\n"),
         // Starting before the text: Qt's cursor stays at the caret, the range from there.
         ("s.txt", "ab\ncd\nef\n", 0, "X", -1, 1, "Xb\ncd\nef\n", b"Xb\r\ncd\nef\n"),
+        // Ending past the text: the cursor's end not moved, the commit inserted at the caret
+        // (C-253's thirteenth refute round).
+        ("p.txt", "ab\ncd\nef\n", 1, "X", 0, 20, "aXb\ncd\nef\n", b"aXb\r\ncd\nef\n"),
+        // A negative length: the range reaching back from its start.
+        ("n.txt", "ab\ncd\nef\n", 2, "X", 0, -1, "aX\ncd\nef\n", b"aX\r\ncd\nef\n"),
     ];
     for (n, (name, read, caret, commit, start, length, shown, saved)) in cases.into_iter().enumerate() {
         pick(&shell, name);
