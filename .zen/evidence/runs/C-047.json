@@ -14,15 +14,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "d68c1e103753f9d215ea69593f80a070fdf6fe71e09a802a9c9049b131510070",
-  "outputTail": "test every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\ntest the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.76s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n   Compiling veredas-supervisao v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/supervisao-e707e3/crates/veredas-supervisao)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.05s\n     Running tests/real_tree.rs (target/debug/build/leis/117a5df71b7d7818/out/real_tree-117a5df71b7d7818)\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)",
-  "ranAt": "2026-12-09T16:16:28.057Z",
-  "headCommit": "528c3ea7a70f37c7101eda05764e58e98dc67991",
+  "outputSha": "2005883bdbcb19f6f962639776a3c6266cb34525cfc5c344a49a507d84a5e0b8",
+  "outputTail": "test the_crate_compiles_in_no_file_from_outside_itself ... ok\ntest every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\ntest the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.84s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s\n     Running tests/real_tree.rs (target/debug/build/leis/117a5df71b7d7818/out/real_tree-117a5df71b7d7818)\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)",
+  "ranAt": "2026-12-09T19:47:38.314Z",
+  "headCommit": "1f6ce7cb9127b90c85c36fbe73329e0a45698b3a",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "fileSha": "26a561675d2b4af4a7134c282a8b97c73f34ae9bad3ea0f5b0ffb03cf5d82b5c"
+      "fileSha": "822d8537b8ba5a55181dcdf4b8fe5ddb82d60043e07e1f6c2b778a7279a74002"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
