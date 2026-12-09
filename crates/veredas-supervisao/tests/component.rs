@@ -47,13 +47,16 @@ fn supervisao_is_one_library_and_one_executable_named_for_it() {
 
 /// Crates a supervision app has no business holding itself: a plant's stack is portal's.
 /// supervisão's normal and build graph on every platform with portal's subtree cut away, as
-/// reviewed (2026-11-14, from C-047's thirteenth round), by name.
+/// reviewed (2026-11-14, from C-047's thirteenth round), by name; and on 2026-12-09 the six core's
+/// forms mechanism brings through its `net` (C-075): `schemars` (a type's JSON Schema, MIT), its
+/// derive and serde's derive internals for it, `dyn-clone` and `ref-cast` with its derive (MIT or
+/// Apache-2.0), none a plant's stack, a socket or a database.
 const PRUNED_REVIEWED: &str = "
 aes aho-corasick allocator-api2 android_system_properties arc-swap async-opcua-client
 async-opcua-core async-opcua-crypto async-opcua-macros async-opcua-nodes async-opcua-types
 async-trait atomic-waker autocfg axum axum-core base64 base64ct bitflags block-buffer
 block-padding bumpalo byteorder bytes cbc cc cfg-if chrono cipher const-oid convert_case
-core-foundation-sys cpufeatures crypto-common der der_derive digest displaydoc equivalent errno
+core-foundation-sys cpufeatures crypto-common der der_derive digest displaydoc dyn-clone equivalent errno
 find-msvc-tools flagset foldhash form_urlencoded futures futures-channel futures-core
 futures-executor futures-io futures-macro futures-sink futures-task futures-util generic-array
 gethostname getrandom hashbrown hmac http http-body http-body-util httparse httpdate hyper
@@ -62,9 +65,9 @@ icu_normalizer_data icu_properties icu_properties_data icu_provider idna idna_ad
 inout itoa jobserver js-sys lazy_static libc libm linux-raw-sys litemap lock_api log matchit
 memchr mime mio num-bigint-dig num-integer num-iter num-traits once_cell parking_lot
 parking_lot_core pem-rfc7468 percent-encoding percent-encoding-rfc3986 pin-project-lite pkcs1
-pkcs8 potential_utf ppv-lite86 proc-macro2 quote r-efi rand rand_chacha rand_core redox_syscall
-regex regex-automata regex-syntax roxmltree rsa rustix rustversion ryu scopeguard serde
-serde_core serde_derive serde_json serde_path_to_error serde_spanned serde_urlencoded
+pkcs8 potential_utf ppv-lite86 proc-macro2 quote r-efi rand rand_chacha rand_core redox_syscall ref-cast ref-cast-impl
+regex regex-automata regex-syntax roxmltree rsa rustix rustversion ryu schemars schemars_derive scopeguard serde
+serde_core serde_derive serde_derive_internals serde_json serde_path_to_error serde_spanned serde_urlencoded
 serde_yaml sha1 sha2 shlex signal-hook-registry signature slab smallvec socket2 spin spki
 stable_deref_trait subtle syn sync_wrapper synstructure thiserror thiserror-impl tinystr tokio
 tokio-macros tokio-stream tokio-util toml toml_datetime toml_parser toml_writer tower
@@ -212,7 +215,11 @@ fn the_plant_s_stack_reaches_supervisao_through_portal_alone() {
     // joining by any route but portal (core growing a socket crate) fails until it is read.
     let reviewed_pruned: BTreeSet<String> = PRUNED_REVIEWED.split_whitespace().map(String::from).collect();
     let joined: Vec<&String> = pruned.difference(&reviewed_pruned).collect();
-    let left: Vec<&String> = reviewed_pruned.difference(&pruned).collect();
+    // Reviewed ahead of their arrival: core's forms mechanism (C-075) is pushed after this review,
+    // so until it is on `main` its six may be absent (and nothing else of the list may). Once
+    // they stand, this list goes, the whole list held both ways again.
+    const ARRIVING: [&str; 6] = ["dyn-clone", "ref-cast", "ref-cast-impl", "schemars", "schemars_derive", "serde_derive_internals"];
+    let left: Vec<&String> = reviewed_pruned.difference(&pruned).filter(|c| !ARRIVING.contains(&c.as_str())).collect();
     assert!(joined.is_empty() && left.is_empty(), "supervisão's graph without portal moved: joined {joined:?}, left {left:?} (review each, then move PRUNED_REVIEWED)");
     let other: Vec<&&str> = BANNED_DIRECT.iter().filter(|c| pruned.contains(**c) && !brought.contains(**c)).collect();
     assert!(other.is_empty(), "a plant's stack reaching supervisão other than through portal or a reviewed dependency: {other:?}");
