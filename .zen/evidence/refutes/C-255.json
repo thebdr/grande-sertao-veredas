@@ -1,8 +1,8 @@
 {
   "clause": "C-255",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T10:33:51.140Z",
-  "headCommit": "8116dfe61be6b381eb1489b36a459ca128783ed0",
+  "ranAt": "2026-12-09T11:08:06.796Z",
+  "headCommit": "85796195534125d512e34c22174ef54db73ca12c",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/trail.rs",
@@ -12,7 +12,7 @@
     {
       "name": "crates/veredas-oficina/tests/trail_model.rs",
       "file": "crates/veredas-oficina/tests/trail_model.rs",
-      "symbolSha": "f41b42dc73b8370b31e68fb4d34b54fd92b72829d917818a7c132201c4da1d51"
+      "symbolSha": "793872f0ec41f5f39be2c7005bbc68ebb999db7db27d44e675e40c00f4f79269"
     }
   ]
 }
