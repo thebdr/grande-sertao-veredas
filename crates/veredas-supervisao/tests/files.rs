@@ -1456,7 +1456,10 @@ A path is relative to the binding file's folder.
   lines as painted, those lines its track), `value` (as
   `state`, and the value
   written over its element) or `move` (its element is a marker placed along `path` by the value's
-  place in `range`, its own transform kept). A level and a marker need a numeric
+  place in `range`, its own transform kept; it slides to each new place over the time since its
+  last, at most a second, and a step of more than half the range either way is taken for a wrap
+  around the path and set at once, as is its first place and its return after its value was no
+  number). A level and a marker need a numeric
   series.
 
   A shape drawn as a line (Q30, decided: "Its line, as drawn") shows its state on its line alone: a

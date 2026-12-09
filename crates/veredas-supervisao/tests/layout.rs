@@ -2980,27 +2980,32 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     assert_eq!(page.eval(SELECTED), json!([]), "a click on the background clears the selection");
 
     // A marker slides to each new place over the time since its key's last new place came, at most
-    // a second (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"), the first place and a wrap
-    // around the path set at once. Each step read as the page takes it: its transform changed, the
+    // a second (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"), the first place and a step of
+    // more than half the path either way (taken for a wrap around it) set at once. Each step read as the page takes it: its transform changed, the
     // slide's length the page set, the transition the browser runs; each timed as the page sets the
     // place (the attribute's setter wrapped, so the step's time is the page's own and no observer's,
     // which a long task of the page's delays: a slide read 39 ms off its gap so under load). The keyed marker's A1 by the
     // log's lines a second apart (another key's line between, a paint of A1 at its place that is no
-    // step), 0.3 s apart and 2.5 s apart, wrapped, then 0.4 s after the wrap; the plant's parcel by
-    // the bench, a second apart. Every clone watched as it is made, and each step's mark and word:
+    // step), 0.3 s apart and 2.5 s apart, past half the path forward, then 0.4 s after it, then past
+    // half backward (a conveyor's wrap from its end to its start); the plant's parcel by the bench, a
+    // second apart, its value once no number (its place null: hidden, its mark and word gone) and
+    // then a number again, set at once where it is. Every clone watched as it is made, and each step's mark and word:
     // a key's first place set at once (C3's), and the mark and word sliding with its marker, the
     // same length and the same transition.
     page.eval(r#"(() => { window.__steps = []; window.__present = [...document.querySelectorAll('svg.plant [data-object="tracked"][data-key]')].map((c) => c.dataset.key); const keyOf = (el) => el.id === "parcel-1" ? "parcel" : el.dataset && el.dataset.object === "tracked" && el.dataset.key !== undefined ? el.dataset.key : undefined; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? keyOf(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const running = (el) => el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); const step = { key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs: running(this), tag: null }; window.__steps.push(step); queueMicrotask(() => { const tag = document.querySelector(`.sv-overlay .sv-tag[data-for="${key === "parcel" ? "parcel-1" : "tracked"}"][data-key="${key === "parcel" ? "" : key}"]`); step.tag = tag ? { set: tag.style.transitionDuration, runs: running(tag) } : "none"; }); }; return true; })()"#);
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
-    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000)] {
+    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000), ("item=A1 at=3", 1000)] {
         say(line);
         pause(then);
     }
     let plc = bench.server("plc").unwrap();
-    for v in [31.0, 33.0, 35.0, 37.0] {
+    for v in [31.0, 33.0, f64::NAN, 37.0, 39.0] {
         plc.set("p1", v);
+        if v.is_nan() {
+            page.wait_for(r#"document.getElementById("parcel-1").classList.contains("sv-hidden") && !document.querySelector('.sv-overlay .sv-tag[data-for="parcel-1"]')"#, Duration::from_secs(10));
+        }
         pause(1000);
     }
     pause(1500);
@@ -3040,15 +3045,16 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // Each kind of step driven (its slide held to the page's own gap above, whatever the log's
     // arrival under load does to the gaps written): among the first four, a short one (written 0.3 s
     // apart) and one of about a second (written a second apart); the fifth, written 2.5 s after,
-    // held to a second; the wrap set at once; the step after it slid from the wrap's own arrival.
-    // The parcel, a second apart, never short.
+    // held to a second; the step past half forward set at once; the step after it slid from that
+    // one's own arrival; the step past half backward set at once. The parcel, a second apart, never
+    // short, its return after its place went set at once.
     let a1: Vec<f64> = slides.iter().filter(|(k, _)| k == "A1").map(|(_, m)| *m).collect();
     let parcel: Vec<f64> = slides.iter().filter(|(k, _)| k == "parcel").map(|(_, m)| *m).collect();
     assert!(
-        a1.len() == 7 && a1[..4].iter().any(|m| *m > 0.0 && *m < 600.0) && a1[..4].iter().any(|m| *m >= 600.0) && a1[4] == 1000.0 && a1[5] == -1.0 && a1[6] > 0.0 && a1[6] < 1000.0,
+        a1.len() == 8 && a1[..4].iter().any(|m| *m > 0.0 && *m < 600.0) && a1[..4].iter().any(|m| *m >= 600.0) && a1[4] == 1000.0 && a1[5] == -1.0 && a1[6] > 0.0 && a1[6] < 1000.0 && a1[7] == -1.0,
         "A1's slides by its gaps (-1 a jump): {a1:?}"
     );
-    assert!(parcel.len() >= 2 && parcel[parcel.len() - 2..].iter().all(|m| *m >= 600.0), "the parcel's slides a second apart: {parcel:?}");
+    assert!(parcel.len() >= 3 && parcel[parcel.len() - 3] >= 600.0 && parcel[parcel.len() - 2] == -1.0 && parcel[parcel.len() - 1] >= 600.0, "the parcel's slides a second apart, its return set at once (-1): {parcel:?}");
     drop(page);
     host.stop();
 }

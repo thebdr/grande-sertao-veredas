@@ -817,6 +817,14 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     b.tags.delete(key);
   }
 
+  // A marker gone (its key forgotten, its place null, the plain one hidden behind keys): its mark
+  // and word dropped and its place forgotten, so when it comes back it starts where it is.
+  function forget(b: Bound, key: string) {
+    dropTag(b, key);
+    b.lastPlace.delete(key);
+    b.stepAt.delete(key);
+  }
+
   function placeAt(b: Bound, el: SVGGraphicsElement, key: string, place: number) {
     // Off screen (another view in front), the drawing's transforms are not followed: a place
     // measured now would be wrong, so none is; the layout places every marker when it is shown.
@@ -836,8 +844,8 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     const c = new DOMPoint(b.box.x + b.box.width / 2, b.box.y + b.box.height / 2).matrixTransform(b.ownM);
     const dx = q.x - c.x, dy = q.y - c.y;
     const prev = b.lastPlace.get(key);
-    // A new place: the first and a wrap around the path set at once (a wrap never slides back
-    // across the drawing); a step slides over the time since the key's last new place came, at most
+    // A new place: the first and a step of more than half the path's range either way, taken for a
+    // wrap around it, set at once (a wrap never slides back across the drawing); a step slides over the time since the key's last new place came, at most
     // a second, so a marker sampled once a second is on its way the whole second and reaches each
     // place as the next comes (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"). The same place
     // painted again (a fit, the layout shown) is no step.
@@ -930,8 +938,8 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       if (o.items.length > 0) {
         b.el.classList.add("sv-hidden");
         const keys = new Set(o.items.map((i) => i.key));
-        for (const [k, c] of b.clones) if (!keys.has(k)) { c.remove(); b.clones.delete(k); b.lastPlace.delete(k); b.stepAt.delete(k); dropTag(b, k); }
-        dropTag(b, "");
+        for (const [k, c] of b.clones) if (!keys.has(k)) { c.remove(); b.clones.delete(k); forget(b, k); }
+        forget(b, "");
         for (const it of o.items) {
           let c = b.clones.get(it.key);
           if (!c) {
@@ -949,12 +957,12 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
         }
       } else {
         // Every key gone: each forgotten with its place, so a key coming back starts where it is.
-        for (const k of b.clones.keys()) { dropTag(b, k); b.lastPlace.delete(k); b.stepAt.delete(k); }
+        for (const k of b.clones.keys()) forget(b, k);
         for (const c of b.clones.values()) c.remove();
         b.clones.clear();
         b.el.classList.toggle("sv-hidden", o.place === null);
         if (o.place !== null) placeAt(b, b.el, "", o.place);
-        else dropTag(b, "");
+        else forget(b, "");
       }
       for (const t of b.tags.values()) {
         t.textContent = said;
