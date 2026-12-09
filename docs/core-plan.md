@@ -267,19 +267,48 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   and a type that holds itself (followed by its `$ref`s, the top's `#` among them), which would
   otherwise recurse without end. `write_file` and `check_file` keep the description as a file the
   owner's test regenerates and compares byte for byte, naming the first line that differs.
-- **What an owner states beside the types:** a range (`#[schemars(range(min = 1, max = 8))]`) and
-  a default the reader applies in code to an `Option` field (`#[schemars(extend("default" =
-  65536))]`); and it derives `Serialize` where a default's type lacks it. Doc comments are the
-  fields' texts, so a note for developers goes in a plain comment.
+- **What an owner states beside the types:** a range (`#[schemars(range(min = 1, max = 8))]`, a
+  list's count `#[schemars(length(min = 1))]`), a default the reader applies in code to an `Option`
+  field (`#[schemars(extend("default" = 65536))]`), and the words a `String` is checked against
+  after reading (`#[schemars(extend("enum" = ["ram"]))]`, on a field or on an untagged variant);
+  it derives `Serialize` where a default's type lacks it, and states the default a
+  `skip_serializing_if` skips (`#[schemars(extend("default" = []))]` beside `Vec::is_empty`). Doc
+  comments are the fields' texts, so a note for developers goes in a plain comment. A default that
+  depends on another value (a label that is the id when absent) is no constant: the field stays
+  optional with no default, and its text says what its absence means.
+- **What the derive cannot see, and the owner states** (the trials on portal's, supervisão's and
+  the bench's readers, 2026-12-09): a field typed `toml::Value` or `toml::Table` has no schema of
+  its own, so it compiles only with `#[schemars(with = "String")]` (or the type it holds; a value
+  of several kinds a schema-only untagged enum: `Option<Equals>`, `Equals` being `Int(i64)`,
+  `Float(f64)`, `Text(String)`). A `Deserialize` written by hand describes through the derive on
+  its type's declared shape (an untagged enum of a word and inline tables), which is open unless
+  `#[serde(deny_unknown_fields)]` is stated on the enum: the hand reader refuses unknown keys, so
+  the owner states it (on a hand-read type it changes only the schema). Tables a reader dispatches
+  by hand on a key (supervisão's panels by `kind`) describe through a schema-only untagged enum over
+  the tables' own types, given by `#[schemars(with = "Vec<Shape>")]` on the field, each type's key
+  stating its word (`#[schemars(extend("const" = "trend"))]` on its `kind: String`): one of several
+  closed tables, each with its one word. The same dispatch written as a serde enum tagged
+  internally (`#[serde(tag = "kind")]`) is refused today for the tag key's text, which schemars
+  gives no doc comment.
+- **The dependency.** The owner's crate takes `schemars = { workspace = true }` in its own
+  `[dependencies]`: the derive names `::schemars`, and the workspace's exact pin keeps its trait the
+  one `describe::of` asks. `describe` itself comes with core's `net`, which portal, supervisão and
+  the bench take (the bench through `demo-server`). No member edge moves (L4, L5); a component test
+  that pins its direct dependencies (supervisão's) gains `schemars`.
 - **Core's own two formats** are the worked case: `veredas-channel` and `veredas-catalog`,
   derived on their readers' types, kept in `schemas/` at the repository's root
-  (`<format>.v<n>.json`, the orchestrator's lean, taken while Oficina says where the files live:
-  DECISION PENDING), and checked by `tests/form.rs` (`VEREDAS_FORMS_WRITE=1` writes them again).
+  (`<format>.v<n>.json`, the place Oficina's plan takes, embedding every file of the folder at its
+  build), and checked by `tests/form.rs` (`VEREDAS_FORMS_WRITE=1` writes them again).
 - **Limits.** A description's fields are in key order: schemars keeps a table's properties in
   serde_json's map, which sorts them unless its `preserve_order` feature is on, and that feature
   would change the map order of every member using serde_json in a unified build; a form shows a
   document's keys in the document's own order. A default applied in code to an `Option` field is
-  invisible to the generator until stated. And no description carries the rules a reader checks
+  invisible to the generator until stated. A float field takes a TOML integer too (serde's `f64`
+  reads one), so a form takes `80` where the kind is a float. A description may be narrower than
+  its reader: words a reader takes in any case or trimmed show in the one form the types state. A
+  list read with serde's `default` but refused empty after reading shows as optional with an empty
+  default unless its owner drops the `default` and states `length(min = 1)`: no description
+  compares a default with its bounds. And no description carries the rules a reader checks
   after reading (a rule across fields, a unique name, a reference to another file): the reader's
   own refusal stays the judge.
 - **Traps for an owner.** A range stated on a field whose type is a named type (a newtype,
