@@ -662,9 +662,16 @@ Measured on release 2.0.0-alpha.1 (2026-11-22):
   SSD in a night, the release member 280 of them). Every VM disk is opened `cache=unsafe`: each is
   a per-run overlay or a cached image made under a `.part` name, so the guest's flushes need not
   reach the host's disk. A record's writes are measured by step (the builder's release build, the
-  bundle, the machine's install, each boot, the OVA and its opening) before the next is run; a
-  record of the machine reusing the trial cut of the same commit and recipe, and the OVA's disk
-  read in place of a second copy, are the next cuts, after the first package.
+  bundle, the machine's install, each boot, the OVA and its opening), on the package's own run. The
+  machine's test reads the OVA's disk where the proof opens it, never a second copy of its own. A
+  record of the machine reusing the trial cut of the same commit and recipe is the next cut, after
+  the first package.
+- **When a machine runs** (the architect, 2026-12-09, decisions log 9fd67f50): "in the development
+  phase, is it really necessary to update this part every change? the app has never seen a real
+  environment or user yet". A builder cut and a real machine run for a package handed to people,
+  never at each change nor for a refute round. Between packages the tool's own tests run without a
+  machine; a clause a machine proves (C-291, C-292, C-293) keeps its last record, its staleness
+  standing until the next package's record.
 
 ## Rules
 - **A release pins a tree.** One release, one commit; a manifest checkable at any later commit

@@ -43,22 +43,21 @@ fn the_machine_is_built_by_the_recipe_and_its_shipped_disk_boots_the_plant_on_vm
     let verbose = vm::run("tar", &["--full-time", "-tvf", &paths.ova.display().to_string()], None).unwrap();
     // Owned by root by number (`0/0`), every member a plain file read as 0644 whatever the umask.
     assert!(verbose.lines().all(|l| l.starts_with("-rw-r--r-- 0/0 ")), "{verbose}");
-    // The OVA opened under target/ (on disk): /tmp is a tmpfs of the machine's memory.
+    // Its descriptor and manifest opened (small); its disk read where the proof opens the OVA to
+    // boot it, never a second copy of its own (the orchestrator, 2026-12-09: the writes cut).
+    let size: u64 = verbose
+        .lines()
+        .find(|l| l.ends_with(&format!(" {name}-disk1.vmdk")))
+        .and_then(|l| l.split_whitespace().nth(2))
+        .and_then(|n| n.parse().ok())
+        .unwrap();
     let opened = work.join("opened");
     let _ = std::fs::remove_dir_all(&opened);
     std::fs::create_dir_all(&opened).unwrap();
-    vm::run("tar", &["-xf", &paths.ova.display().to_string(), "-C", &opened.as_path().display().to_string()], None).unwrap();
-    let vmdk = opened.as_path().join(format!("{name}-disk1.vmdk"));
+    vm::run("tar", &["-xf", &paths.ova.display().to_string(), "-C", &opened.as_path().display().to_string(), &format!("{name}.ovf"), &format!("{name}.mf")], None).unwrap();
     let ovf = std::fs::read_to_string(opened.as_path().join(format!("{name}.ovf"))).unwrap();
-    let size = std::fs::metadata(&vmdk).unwrap().len();
-    let info: serde_json::Value = serde_json::from_str(&vm::run("qemu-img", &["info", "--output=json", &vmdk.display().to_string()], None).unwrap()).unwrap();
-    assert_eq!(info["format"], "vmdk");
-    assert_eq!(info["format-specific"]["data"]["create-type"], "streamOptimized");
-    let capacity = info["virtual-size"].as_u64().unwrap();
-    assert_eq!(capacity, u64::from(recipe.machine.disk_gb) << 30);
     for needle in [
         format!(r#"<File ovf:id="file1" ovf:href="{name}-disk1.vmdk" ovf:size="{size}"/>"#),
-        format!(r#"ovf:capacity="{capacity}" ovf:capacityAllocationUnits="byte""#),
         "vmdk.html#streamOptimized".to_string(),
         format!("<vssd:VirtualSystemType>vmx-{:02}</vssd:VirtualSystemType>", recipe.machine.hardware_version),
         "<rasd:ResourceSubType>VirtualSCSI</rasd:ResourceSubType>".to_string(),
@@ -70,14 +69,6 @@ fn the_machine_is_built_by_the_recipe_and_its_shipped_disk_boots_the_plant_on_vm
     }
     // Well-formed and read as VMware reads it: the proof's own `ova_faults`, asserted below (proof.ova).
     let mf = std::fs::read_to_string(opened.as_path().join(format!("{name}.mf"))).unwrap();
-    assert_eq!(
-        mf,
-        format!(
-            "SHA256({name}.ovf)= {}\nSHA256({name}-disk1.vmdk)= {}\n",
-            cache::sha256(&opened.as_path().join(format!("{name}.ovf"))).unwrap(),
-            cache::sha256(&vmdk).unwrap()
-        )
-    );
 
     // The shipped disk booted on VMware's devices, a card address the provisioning never saw: the
     // release's sums checked at boot, the plant read from the host, the desktop drawn.
@@ -104,7 +95,27 @@ fn the_machine_is_built_by_the_recipe_and_its_shipped_disk_boots_the_plant_on_vm
     assert!(proof.colours > 200, "the screen shows {} colours", proof.colours);
     assert_eq!(proof.after, proof.before, "the proof boot changed the shipped disk");
     assert_eq!(proof.vmdk, work.join("prova/opened").join(format!("{name}-disk1.vmdk")));
-    assert_eq!(cache::sha256(&proof.vmdk).unwrap(), cache::sha256(&vmdk).unwrap(), "the disk proven is the OVA's");
+    // The OVA's disk, read where the proof opened it (unchanged by its boot, above): a stream-optimized
+    // VMDK of the recipe's capacity, its size the archive's and the descriptor's, its digest the
+    // manifest's.
+    let vmdk = &proof.vmdk;
+    assert_eq!(std::fs::metadata(vmdk).unwrap().len(), size, "the disk proven is the OVA's, whole");
+    let info: serde_json::Value = serde_json::from_str(&vm::run("qemu-img", &["info", "--output=json", &vmdk.display().to_string()], None).unwrap()).unwrap();
+    assert_eq!(info["format"], "vmdk");
+    assert_eq!(info["format-specific"]["data"]["create-type"], "streamOptimized");
+    let capacity = info["virtual-size"].as_u64().unwrap();
+    assert_eq!(capacity, u64::from(recipe.machine.disk_gb) << 30);
+    let needle = format!(r#"ovf:capacity="{capacity}" ovf:capacityAllocationUnits="byte""#);
+    assert!(ovf.contains(&needle), "the descriptor holds no {needle}:\n{ovf}");
+    assert_eq!(
+        mf,
+        format!(
+            "SHA256({name}.ovf)= {}\nSHA256({name}-disk1.vmdk)= {}\n",
+            cache::sha256(&opened.as_path().join(format!("{name}.ovf"))).unwrap(),
+            cache::sha256(vmdk).unwrap()
+        ),
+        "the disk proven is the OVA's"
+    );
 
     // C-293: the update command inside the machine. A newer release's bundle (this cut's, its
     // release named one newer and stated cut for real, as the command installs no trial, its sums

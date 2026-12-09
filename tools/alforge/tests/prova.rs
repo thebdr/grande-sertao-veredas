@@ -678,6 +678,12 @@ echo ALFORGE-PROVISION-OK"##
     // names entered first, its lines said in the order the proof reads them ([`maquina::CHECK_LINES`]).
     let check = body("cat > /usr/local/libexec/veredas-verifica <<'SCRIPT'");
     assert_eq!(check.lines().next(), Some("#!/bin/sh"));
+    // The whole check read by the shell that runs it at boot, its syntax sound (`sh -n`): what can be
+    // judged of it without a machine.
+    let script = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(script.path(), check).unwrap();
+    let read = std::process::Command::new("sh").arg("-n").arg(script.path()).output().unwrap();
+    assert!(read.status.success(), "the boot's check does not read as sh: {}", String::from_utf8_lossy(&read.stderr));
     let commands: Vec<&str> = check.lines().filter(|l| !l.starts_with('#')).collect();
     let packages = r.machine.packages.join(" ");
     let want = format!(
