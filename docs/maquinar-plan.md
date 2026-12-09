@@ -376,9 +376,14 @@ writes the file again; a change to the types and the file go in one commit.
   another value is no constant: the field stays optional, and its text says what absence means.
   The bounds the reader checks are stated as ranges and list lengths.
 - **How it is held.** Every default stated beside the types equals what a bench file without
-  the key resolves to, and the count of stated defaults equals the count pinned. Every bound the
-  description shows beyond a type's own is pinned: a file at the bound loads, one past it is
-  refused with its reason. `BenchField` is held to `FieldSpec` key for key.
+  the key resolves to, and every `default` in a `#[schemars(...)]` attribute is one of them. Every
+  bound the description shows beyond a type's own, anywhere in its kinds (a float's, a text's
+  length, a list's items), is pinned: a file at the bound loads, one past it is refused with its
+  reason; and every range and length written beside the types is counted against the pinned, so
+  one that looks like a type's own (`range(max = 255)` beside a `u16`) is caught too. `BenchField`
+  is held to `FieldSpec` key for key. A bound on one field that the reader checks and core's kinds
+  carry is stated, not listed below (C-117's first round: a tolerance from 0, at most 255 entries,
+  a pose's coordinates within 10000).
 - **A bench channel's fields (decided 2026-12-09).** `FieldSpec` is shared with the controller's
   file and holds three sources a bench channel always refuses (`from`, `register`, `decide`). The
   description shows `channel::BenchField`, a schema-only copy without the three
@@ -416,10 +421,12 @@ writes the file again; a change to the types and the file go in one commit.
   - PROFINET: station names by the standard's rule, `port-xyz` names, `alias` a port and a station;
     an IP suite a host can hold; `lldp_interval_ms` 1 to 9 refused; the visible-ASCII lengths of
     `vendor`, `order_id` and `serial_number`.
-  - EtherCAT: at most 255 entries and 1024 bytes a way; `product_name` 1 to 255 ASCII characters.
+  - EtherCAT: at most 1024 bytes a way, summed over the entries; `product_name` 1 to 255 ASCII
+    characters.
   - Reflexo: conveyors, actuators and sensors need a `scene`; points are `<part>.<point>` of a
     Modbus server or an EtherNet/IP adapter, of the right kind; one writer per point and one mover
-    per belt or mover; poses within 10000; a drive's rates finite and over 0.
+    per belt or mover; a pose's coordinates and angles finite; a drive's rates finite and over 0, a
+    conveyor's `metres_per_unit` finite and not 0.
   - Channels: a field has exactly one source; `range` finite with `low` not above `high`; a
     `template` parses; every name the catalog's message needs is written.
   - References: to other files (`out_dir`, `fisica[].scene`, a channel's `channel`, `catalog` and

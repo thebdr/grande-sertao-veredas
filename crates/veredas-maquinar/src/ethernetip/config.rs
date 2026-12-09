@@ -144,7 +144,8 @@ impl Identity {
     }
 }
 
-/// An assembly: an instance of the Assembly object, its data a run of bytes, zeros at the start.
+/// An assembly: an instance of the Assembly object, its data a run of bytes, each 0 at the start
+/// unless a point's `value` sets it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssemblyConfig {

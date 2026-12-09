@@ -69,15 +69,16 @@ impl Default for Scene {
 #[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
-    /// The centre, in metres: x, y and z.
+    /// The centre, in metres: x, y and z, each finite.
+    #[schemars(inner(range(min = -10000.0, max = 10000.0)))]
     pub at: [f64; 3],
-    /// About z, in degrees.
+    /// About z, in degrees; finite.
     #[serde(default)]
     pub yaw: f64,
-    /// About the y the yaw left, in degrees.
+    /// About the y the yaw left, in degrees; finite.
     #[serde(default)]
     pub pitch: f64,
-    /// About the x the pitch left, in degrees.
+    /// About the x the pitch left, in degrees; finite.
     #[serde(default)]
     pub roll: f64,
 }

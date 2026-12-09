@@ -63,13 +63,13 @@ pub struct DeviceConfig {
     /// Its station alias.
     #[serde(default)]
     pub alias: u16,
-    /// Its output entries (written by the master), as inline tables: at most 255 entries and 1024
-    /// bytes.
+    /// Its output entries (written by the master), as inline tables: at most 1024 bytes in all.
     #[serde(default)]
+    #[schemars(length(max = 255))]
     pub outputs: Vec<EntryConfig>,
-    /// Its input entries (read by the master), as inline tables: at most 255 entries and 1024
-    /// bytes.
+    /// Its input entries (read by the master), as inline tables: at most 1024 bytes in all.
     #[serde(default)]
+    #[schemars(length(max = 255))]
     pub inputs: Vec<EntryConfig>,
 }
 

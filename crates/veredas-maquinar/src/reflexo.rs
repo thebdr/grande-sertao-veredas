@@ -153,6 +153,7 @@ pub struct Drive {
     pub decel: f64,
     /// How near the setpoint the speed counts as at it: finite, 0 or more.
     #[serde(default)]
+    #[schemars(range(min = 0.0))]
     pub tolerance: f64,
     /// Written: a number point, the speed. Absent, not written.
     #[serde(default)]
@@ -190,6 +191,7 @@ pub struct Conveyor {
     pub decel: f64,
     /// How near the setpoint the speed counts as at it: finite, 0 or more.
     #[serde(default)]
+    #[schemars(range(min = 0.0))]
     pub tolerance: f64,
     /// Written: a number point, the speed. Absent, not written.
     #[serde(default)]

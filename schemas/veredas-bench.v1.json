@@ -560,7 +560,7 @@
                       },
                       {
                         "key": "inputs",
-                        "text": "Its input entries (read by the master), as inline tables: at most 255 entries and 1024 bytes.",
+                        "text": "Its input entries (read by the master), as inline tables: at most 1024 bytes in all.",
                         "required": false,
                         "default": [],
                         "kind": {
@@ -605,7 +605,7 @@
                             "closed": true
                           },
                           "min_items": null,
-                          "max_items": null,
+                          "max_items": 255,
                           "unique": false
                         }
                       },
@@ -624,7 +624,7 @@
                       },
                       {
                         "key": "outputs",
-                        "text": "Its output entries (written by the master), as inline tables: at most 255 entries and 1024 bytes.",
+                        "text": "Its output entries (written by the master), as inline tables: at most 1024 bytes in all.",
                         "required": false,
                         "default": [],
                         "kind": {
@@ -669,7 +669,7 @@
                             "closed": true
                           },
                           "min_items": null,
-                          "max_items": null,
+                          "max_items": 255,
                           "unique": false
                         }
                       },
@@ -2186,15 +2186,15 @@
                           "fields": [
                             {
                               "key": "at",
-                              "text": "The centre, in metres: x, y and z.",
+                              "text": "The centre, in metres: x, y and z, each finite.",
                               "required": true,
                               "default": null,
                               "kind": {
                                 "type": "list",
                                 "item": {
                                   "type": "float",
-                                  "min": null,
-                                  "max": null
+                                  "min": -10000.0,
+                                  "max": 10000.0
                                 },
                                 "min_items": 3,
                                 "max_items": 3,
@@ -2203,7 +2203,7 @@
                             },
                             {
                               "key": "pitch",
-                              "text": "About the y the yaw left, in degrees.",
+                              "text": "About the y the yaw left, in degrees; finite.",
                               "required": false,
                               "default": 0.0,
                               "kind": {
@@ -2214,7 +2214,7 @@
                             },
                             {
                               "key": "roll",
-                              "text": "About the x the pitch left, in degrees.",
+                              "text": "About the x the pitch left, in degrees; finite.",
                               "required": false,
                               "default": 0.0,
                               "kind": {
@@ -2225,7 +2225,7 @@
                             },
                             {
                               "key": "yaw",
-                              "text": "About z, in degrees.",
+                              "text": "About z, in degrees; finite.",
                               "required": false,
                               "default": 0.0,
                               "kind": {
@@ -2287,15 +2287,15 @@
                           "fields": [
                             {
                               "key": "at",
-                              "text": "The centre, in metres: x, y and z.",
+                              "text": "The centre, in metres: x, y and z, each finite.",
                               "required": true,
                               "default": null,
                               "kind": {
                                 "type": "list",
                                 "item": {
                                   "type": "float",
-                                  "min": null,
-                                  "max": null
+                                  "min": -10000.0,
+                                  "max": 10000.0
                                 },
                                 "min_items": 3,
                                 "max_items": 3,
@@ -2304,7 +2304,7 @@
                             },
                             {
                               "key": "pitch",
-                              "text": "About the y the yaw left, in degrees.",
+                              "text": "About the y the yaw left, in degrees; finite.",
                               "required": false,
                               "default": 0.0,
                               "kind": {
@@ -2315,7 +2315,7 @@
                             },
                             {
                               "key": "roll",
-                              "text": "About the x the pitch left, in degrees.",
+                              "text": "About the x the pitch left, in degrees; finite.",
                               "required": false,
                               "default": 0.0,
                               "kind": {
@@ -2326,7 +2326,7 @@
                             },
                             {
                               "key": "yaw",
-                              "text": "About z, in degrees.",
+                              "text": "About z, in degrees; finite.",
                               "required": false,
                               "default": 0.0,
                               "kind": {
@@ -2525,7 +2525,7 @@
                         "default": 0.0,
                         "kind": {
                           "type": "float",
-                          "min": null,
+                          "min": 0.0,
                           "max": null
                         }
                       }
@@ -2667,7 +2667,7 @@
                         "default": 0.0,
                         "kind": {
                           "type": "float",
-                          "min": null,
+                          "min": 0.0,
                           "max": null
                         }
                       }

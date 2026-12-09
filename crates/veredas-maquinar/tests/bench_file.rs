@@ -1563,7 +1563,7 @@ messages on a TCP session and Class 1 cyclic I/O over UDP.
 - `product_name` (`"veredas bench adapter"`): at most 32 ASCII characters.
 
 **An assembly** (an entry of `assemblies`): an instance of the Assembly object, its data a run of
-bytes, zeros at the start.
+bytes, each 0 at the start unless a point's `value` sets it.
 - `instance` (required): 1 to 65535, no two alike.
 - `size` (required): its bytes, at most 65000.
 
