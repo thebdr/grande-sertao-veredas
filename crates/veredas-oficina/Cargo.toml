@@ -22,7 +22,7 @@ license = "GPL-3.0-or-later"
 default = ["shell"]
 # The window: Qt 6.12, whose qmake `QMAKE` names in cargo's environment, KDDockWidgets in
 # `OFICINA_DEPS` (`~/.local/opt/oficina-deps` by default).
-shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio", "dep:serde_json"]
+shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]
 # The tests' driver: Spix's server inside the window, started only when `OFICINA_SPIX_PORT` names
 # a port; Spix and AnyRPC in `OFICINA_DEPS`. Never in a build that ships.
 driver = ["shell"]
@@ -41,9 +41,9 @@ toml_edit = { workspace = true }
 veredas-portal = { path = "../veredas-portal", default-features = false, features = ["peer"], optional = true }
 # The runtime portal's client runs on, kept for the window's life.
 tokio = { workspace = true, optional = true }
-# The session's health and counters as portal serves them (C-254), read from its snapshot until
-# portal's client types them; the window alone.
-serde_json = { workspace = true, optional = true }
+# The formats' descriptions (C-258), JSON files read into core's form model; and, in the window,
+# the session's health and counters as portal serves them (C-254), until portal's client types them.
+serde_json = { workspace = true }
 # The bridge between QML and Rust (the `shell` feature).
 cxx = { workspace = true, optional = true }
 cxx-qt = { workspace = true, optional = true }
@@ -52,6 +52,8 @@ cxx-qt-lib = { workspace = true, optional = true }
 [build-dependencies]
 # Builds the QML module, the bridge and the C++ side of the seam (the `shell` feature).
 cxx-qt-build = { workspace = true, optional = true }
+# Reads each description's stamp, to embed only one named for what it states (C-258).
+serde_json = { workspace = true }
 
 [dev-dependencies]
 # Scratch project folders, removed when a test ends.
@@ -98,4 +100,8 @@ required-features = ["driver"]
 
 [[test]]
 name = "session"
+required-features = ["driver"]
+
+[[test]]
+name = "form"
 required-features = ["driver"]

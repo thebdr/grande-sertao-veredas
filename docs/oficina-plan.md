@@ -397,6 +397,42 @@ the one running on the host, leaves it, and watches it as a page:
   when the files exist (C-258); the reader's own refusal, in the owner's words, stays the judge of
   what the schema cannot say (rules after reading, references to other files).
 
+**The form shaped by a description: what it does** (C-258, 2026-12-09). Built on core's model
+(`veredas_core::form`, C-075) and the descriptions in `schemas/` as their owners write them
+(core's channel and catalog, maquinar's bench, supervisão's binding and host file; portal's
+project file when its session runs again). What it does, as "Answers to portal and core" (core's
+points 2 and 4) rules:
+- **Embedded at build.** The build script lists `schemas/` at the repository's root, refuses a
+  file whose name is not `<format>.v<n>.json` or whose own `format` and `version` are not its
+  name's, and embeds every file; the window parses them once. A release reads nothing of the
+  repository at run time.
+- **Which description.** A TOML file's stamp names it. The form says which one it uses
+  (`veredas-bench 1, as its reader describes it`), or which it lacks: `veredas-binding 2: this
+  Oficina knows version 1; the form of the file's values` for another version (never the schema of a nearby version, L7), `no
+  description of veredas-test` for a format with none; such a file keeps the form of its values
+  alone, as C-253 built it.
+- **The rows.** The file's own scalars first, in the file's order, each with what the description
+  says of it: its text, whether required, its kind (a float field takes an integer, as serde
+  reads one), its words as a choice, its default, its bounds. Then, after a table's last row,
+  each key the description allows in that table and the file lacks, empty with its default shown
+  (or `required`); a table of the file read through a list's item, a map's value or one of
+  several tables is that table's description. Filling a missing scalar writes `key = value` at
+  the end of its table, when the table is the file's top or written under its own header
+  (`[x]`, `[[x]]`); in a table written inline or through dotted keys the form says to write it
+  in the text.
+- **Marks, never refusals.** A key a closed table does not name (its reader refuses it), a key an
+  open one does not name (its reader sets it aside), a value of another kind, out of its bounds,
+  not one of its words, or of a length outside its bounds, is marked on its row with why; the
+  form still writes what the person types (C-253's edit), the reader's own refusal staying the
+  judge. What no description says (a rule across fields, a unique name, a reference to another
+  file) is the reader's alone; each owner's plan lists it (maquinar's "The bench file's
+  description").
+- **The rows announced in place only while each keeps its key.** A key filled moves its table's
+  rows; drawn anew then, so a field never writes what was typed for one key into another.
+- **Not yet:** a list's count (`min_items`, `max_items`, `unique`), a text's `format` word
+  (shown, not checked), and a missing table or list (shown as missing, filled in the text); a description of a format's file that is a table
+  holding itself (refused by core's generator, so none exists).
+
 **The shared instance in use** (C-099 on main, 2026-12-09): log trailing (C-255) joins it, starting
 it when none runs; session control and health (C-254) reads its snapshot through the same
 membership. When supervisão's host still runs sessions of its own, Oficina's instance is a second

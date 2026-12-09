@@ -9,8 +9,46 @@
 //! Windows).
 
 fn main() {
+    descriptions::embed();
     #[cfg(feature = "shell")]
     shell::build();
+}
+
+/// The formats' descriptions (C-258): every file of `schemas/` at the repository's root, each named
+/// `<format>.v<n>.json` and stating that format and version itself (a file that does not is
+/// refused here), embedded in the library, so a release reads nothing of the repository at run time
+/// and a description changed by its owner is embedded at the next build.
+mod descriptions {
+    use std::path::{Path, PathBuf};
+
+    pub fn embed() {
+        // A build script runs in its package's folder: the repository's root is two above.
+        println!("cargo::rerun-if-changed=../../schemas");
+        let dir = Path::new("../../schemas").canonicalize().expect("the repository's schemas/ folder");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .expect("schemas/ read")
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        files.sort();
+        let mut out = String::from("/// Every description the build found in `schemas/`: its file's name and its text.\npub const EMBEDDED: &[(&str, &str)] = &[\n");
+        for path in &files {
+            println!("cargo::rerun-if-changed={}", path.display());
+            let name = path.file_name().and_then(|n| n.to_str()).expect("a UTF-8 file name");
+            let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("schemas/{name}: {e}"));
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("schemas/{name} is no JSON: {e}"));
+            let stated = match (v.get("format").and_then(|f| f.as_str()), v.get("version").and_then(|n| n.as_u64())) {
+                (Some(format), Some(version)) => format!("{format}.v{version}.json"),
+                _ => panic!("schemas/{name} states no format and version"),
+            };
+            assert_eq!(name, stated, "schemas/{name} is named for another format or version than it states");
+            out.push_str(&format!("    ({name:?}, include_str!({:?})),\n", path.display().to_string()));
+        }
+        out.push_str("];\n");
+        let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo's OUT_DIR"));
+        std::fs::write(out_dir.join("descriptions.rs"), out).expect("the descriptions written");
+    }
 }
 
 #[cfg(feature = "shell")]

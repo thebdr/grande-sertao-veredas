@@ -8,9 +8,10 @@ use std::path::PathBuf;
 use std::pin::Pin;
 
 use cxx_qt::CxxQtType;
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QStringList, QVariant};
 
-use crate::document::{Document, Field, SaveError, Scalar, Step, ViewEdit};
+use crate::document::{Document, SaveError, Scalar, Segment, Step, ViewEdit};
+use crate::form::{self, Row, Which};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -25,6 +26,8 @@ pub mod qobject {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qlist.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
         include!(<QtCore/QObject>);
@@ -51,6 +54,7 @@ pub mod qobject {
         #[qproperty(QString, name)]
         #[qproperty(QString, text)]
         #[qproperty(QString, stamp)]
+        #[qproperty(QString, schema)]
         #[qproperty(bool, toml)]
         #[qproperty(i32, revision)]
         #[qproperty(bool, modified)]
@@ -87,7 +91,8 @@ pub mod qobject {
         /// Read the file at `path`; false, with `error` set, if it does not open.
         #[qinvokable]
         fn open(self: Pin<&mut EditorDocument>, path: &QString) -> bool;
-        /// The form's edit: the field at `row` takes the value its text says.
+        /// The form's edit: the field at `row` takes the value its text says; a key its table
+        /// lacks is added with it, at the table's end (C-258).
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: Pin<&mut EditorDocument>, row: i32, text: &QString) -> bool;
@@ -142,16 +147,27 @@ const RAW: i32 = 259;
 const LINE: i32 = 260;
 const COMMENT: i32 = 261;
 const STAMP: i32 = 262;
+const HELP: i32 = 263;
+const REQUIRED: i32 = 264;
+const TAKES: i32 = 265;
+const CHOICES: i32 = 266;
+const FALLBACK: i32 = 267;
+const MARKS: i32 = 268;
+const MISSING: i32 = 269;
+const FILLABLE: i32 = 270;
+const UNFILLED: i32 = 271;
 
 #[derive(Default)]
 pub struct EditorDocumentRust {
     doc: Option<Document>,
     file: PathBuf,
-    fields: Vec<Field>,
+    /// The form's rows: the file's values, and, with a description, the keys its tables lack.
+    rows: Vec<Row>,
     path: QString,
     name: QString,
     text: QString,
     stamp: QString,
+    schema: QString,
     toml: bool,
     revision: i32,
     modified: bool,
@@ -169,26 +185,60 @@ fn qs(s: &str) -> QString {
 
 impl qobject::EditorDocument {
     fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        i32::try_from(self.fields.len()).unwrap_or(i32::MAX)
+        i32::try_from(self.rows.len()).unwrap_or(i32::MAX)
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let Some(f) = usize::try_from(index.row()).ok().and_then(|r| self.fields.get(r)) else { return QVariant::default() };
+        let Some(r) = usize::try_from(index.row()).ok().and_then(|i| self.rows.get(i)) else { return QVariant::default() };
+        let f = r.field.as_ref();
+        let fill_kind = match &r.fill {
+            Some(Ok((_, kind))) => kind.name(),
+            _ => "",
+        };
         match role {
-            0 | PATH => QVariant::from(&qs(&f.path.to_string())),
-            KIND => QVariant::from(&qs(f.value.kind().name())),
-            VALUE => QVariant::from(&qs(&f.value.to_text())),
-            RAW => QVariant::from(&qs(&f.raw)),
-            LINE => QVariant::from(&i32::try_from(f.line).unwrap_or(i32::MAX)),
-            COMMENT => QVariant::from(&qs(f.comment.as_deref().unwrap_or(""))),
-            STAMP => QVariant::from(&f.stamp),
+            0 | PATH => QVariant::from(&qs(&r.path.to_string())),
+            KIND => QVariant::from(&qs(f.map_or(fill_kind, |f| f.value.kind().name()))),
+            VALUE => QVariant::from(&qs(&f.map(|f| f.value.to_text()).unwrap_or_default())),
+            RAW => QVariant::from(&qs(f.map_or("", |f| f.raw.as_str()))),
+            LINE => QVariant::from(&f.map_or(0, |f| i32::try_from(f.line).unwrap_or(i32::MAX))),
+            COMMENT => QVariant::from(&qs(f.and_then(|f| f.comment.as_deref()).unwrap_or(""))),
+            STAMP => QVariant::from(&f.is_some_and(|f| f.stamp)),
+            HELP => QVariant::from(&qs(&r.text)),
+            REQUIRED => QVariant::from(&r.required),
+            TAKES => QVariant::from(&qs(&r.takes)),
+            CHOICES => QVariant::from(&r.choices.iter().map(|c| qs(c)).collect::<QStringList>()),
+            FALLBACK => QVariant::from(&qs(r.default.as_deref().unwrap_or(""))),
+            MARKS => QVariant::from(&qs(&r.marks.join("; "))),
+            MISSING => QVariant::from(&r.missing()),
+            FILLABLE => QVariant::from(&matches!(r.fill, Some(Ok(_)))),
+            UNFILLED => QVariant::from(&qs(match &r.fill {
+                Some(Err(why)) => why.as_str(),
+                _ => "",
+            })),
             _ => QVariant::default(),
         }
     }
 
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
-        for (role, name) in [(PATH, "path"), (KIND, "kind"), (VALUE, "value"), (RAW, "raw"), (LINE, "line"), (COMMENT, "comment"), (STAMP, "stamp")] {
+        for (role, name) in [
+            (PATH, "path"),
+            (KIND, "kind"),
+            (VALUE, "value"),
+            (RAW, "raw"),
+            (LINE, "line"),
+            (COMMENT, "comment"),
+            (STAMP, "stamp"),
+            (HELP, "help"),
+            (REQUIRED, "mandatory"),
+            (TAKES, "takes"),
+            (CHOICES, "choices"),
+            (FALLBACK, "fallback"),
+            (MARKS, "marks"),
+            (MISSING, "missing"),
+            (FILLABLE, "fillable"),
+            (UNFILLED, "unfilled"),
+        ] {
             roles.insert(role, QByteArray::from(name));
         }
         roles
@@ -200,18 +250,24 @@ impl qobject::EditorDocument {
     }
 
     /// The properties and the rows, from the document as it now stands. The rows are reset for a
-    /// new file or when their number changed, and announced as changed otherwise, so a form keeps
+    /// new file or when their keys changed, and announced as changed otherwise, so a form keeps
     /// its place.
     fn show(mut self: Pin<&mut Self>, reset: bool) {
         let Some(doc) = self.doc.as_ref() else { return };
-        let fields = doc.fields();
+        let rows = form::rows(doc);
+        let schema = Which::of(doc).line();
         let text = qs(doc.text());
         let stamp = if doc.is_toml() { doc.stamp().map(|s| format!("{} {}", s.format, s.version)).unwrap_or_default() } else { String::new() };
         let (toml, modified, revision) = (doc.is_toml(), doc.modified(), i32::try_from(doc.revision()).unwrap_or(i32::MAX));
-        if !reset && fields.len() == self.fields.len() {
-            self.as_mut().rust_mut().fields = fields;
-            if !self.fields.is_empty() {
-                let last = i32::try_from(self.fields.len() - 1).unwrap_or(i32::MAX);
+        // Announced as changed in place only while every row keeps its key: a key filled moves the
+        // rows of its table (the filled one among the file's values, the rest after it), and a
+        // field kept on a row that now holds another key would write what was typed for the first
+        // into it (C-258).
+        let same_keys = rows.len() == self.rows.len() && rows.iter().zip(&self.rows).all(|(a, b)| a.path == b.path);
+        if !reset && same_keys {
+            self.as_mut().rust_mut().rows = rows;
+            if !self.rows.is_empty() {
+                let last = i32::try_from(self.rows.len() - 1).unwrap_or(i32::MAX);
                 let top = self.index(0, 0, &QModelIndex::default());
                 let bottom = self.index(last, 0, &QModelIndex::default());
                 self.as_mut().data_changed(&top, &bottom, &QList::default());
@@ -219,11 +275,12 @@ impl qobject::EditorDocument {
         } else {
             // SAFETY: the rows change whole between the two calls.
             unsafe { self.as_mut().begin_reset_model() };
-            self.as_mut().rust_mut().fields = fields;
+            self.as_mut().rust_mut().rows = rows;
             unsafe { self.as_mut().end_reset_model() };
         }
         self.as_mut().set_toml(toml);
         self.as_mut().set_stamp(qs(&stamp));
+        self.as_mut().set_schema(qs(&schema));
         self.as_mut().set_text(text);
         self.as_mut().set_revision(revision);
         self.as_mut().set_modified(modified);
@@ -263,14 +320,26 @@ impl qobject::EditorDocument {
     }
 
     fn set_field(mut self: Pin<&mut Self>, row: i32, text: &QString) -> bool {
-        let Some(f) = usize::try_from(row).ok().and_then(|r| self.fields.get(r)).cloned() else { return self.fail("no such field") };
-        let value = match Scalar::parse(f.value.kind(), &text.to_string()) {
-            Ok(v) => v,
-            Err(why) => return self.fail(&format!("`{}`: {why}", f.path)),
+        let Some(r) = usize::try_from(row).ok().and_then(|i| self.rows.get(i)).cloned() else { return self.fail("no such field") };
+        // A value the file holds keeps its kind; a key its table lacks takes the description's.
+        let (kind, added) = match (&r.field, &r.fill) {
+            (Some(f), _) => (f.value.kind(), None),
+            (None, Some(Ok((table, kind)))) => (*kind, Some(table.clone())),
+            (None, Some(Err(why))) => return self.fail(&format!("`{}`: {why}", r.path)),
+            (None, None) => return self.fail("no such field"),
         };
-        let set = match self.as_mut().rust_mut().doc.as_mut() {
-            Some(doc) => doc.set(&f.path, value),
-            None => return self.fail("no file is open"),
+        let value = match Scalar::parse(kind, &text.to_string()) {
+            Ok(v) => v,
+            Err(why) => return self.fail(&format!("`{}`: {why}", r.path)),
+        };
+        let key = match r.path.0.last() {
+            Some(Segment::Key(k)) => k.clone(),
+            _ => String::new(),
+        };
+        let set = match (self.as_mut().rust_mut().doc.as_mut(), added) {
+            (Some(doc), None) => doc.set(&r.path, value),
+            (Some(doc), Some(table)) => doc.insert(&table, &key, value),
+            (None, _) => return self.fail("no file is open"),
         };
         match set {
             Ok(()) => {

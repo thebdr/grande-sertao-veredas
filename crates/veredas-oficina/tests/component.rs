@@ -151,7 +151,7 @@ fn oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature()
     let feature = |name: &str| strings(&features[name]);
     assert_eq!(features.len(), 3, "{features:?}");
     assert_eq!(feature("default"), s(&["shell"]), "the window built by default (Q370)");
-    assert_eq!(feature("shell"), s(&["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio", "dep:serde_json"]));
+    assert_eq!(feature("shell"), s(&["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]));
     assert_eq!(feature("driver"), s(&["shell"]));
 }
 
@@ -392,14 +392,15 @@ fn holds(bytes: &[u8], name: &[u8]) -> bool {
 }
 
 /// What the build script reads of its environment, by name: Qt's qmake, the C++ libraries' place,
-/// the home folder for its default, and the target's system; `driver` bound once, to the
+/// the home folder for its default, the target's system, and cargo's output folder (where the
+/// formats' descriptions are listed for the library, C-258); `driver` bound once, to the
 /// compiler's word on the feature, and named elsewhere only by the blocks it opens. A reading,
 /// against accidents: a name computed at run time is outside it.
 #[test]
 fn the_build_script_reads_its_environment_by_name_and_the_driver_from_the_compiler() {
     let text = std::fs::read_to_string(crate_dir().join("build.rs")).expect("build.rs");
     let code: String = text.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
-    let allowed = ["QMAKE", "OFICINA_DEPS", "HOME", "USERPROFILE", "CARGO_CFG_TARGET_OS"];
+    let allowed = ["QMAKE", "OFICINA_DEPS", "HOME", "USERPROFILE", "CARGO_CFG_TARGET_OS", "OUT_DIR"];
     for call in ["var(", "var_os("] {
         for (at, _) in code.match_indices(call) {
             let rest = &code[at + call.len()..];

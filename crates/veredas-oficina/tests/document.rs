@@ -17,7 +17,7 @@ use common::{CONTROL, KEY_A, KEY_BACKSPACE, KEY_RETURN, KEY_Z, SHIFT, Shell, X};
 
 const SAMPLE: &str = "\
 # A channel to the sorter.
-format = \"veredas-channel\"
+format = \"veredas-example\"
 version = 1
 
 [link]
@@ -37,7 +37,7 @@ limits = { min = 4, max = 512 }
 ";
 
 /// The form's fields as the sample's values, in the order of its text.
-const VALUES: [&str; 14] = ["veredas-channel", "1", "client", "127.0.0.1", "5028", "2000", "true", "1.5", "announce", "id", "length", "4", "512", "kept"];
+const VALUES: [&str; 14] = ["veredas-example", "1", "client", "127.0.0.1", "5028", "2000", "true", "1.5", "announce", "id", "length", "4", "512", "kept"];
 const KEYS: [&str; 14] = [
     "format",
     "version",
@@ -110,7 +110,7 @@ fn pick(shell: &Shell, name: &str) {
 fn open_sample(shell: &Shell) {
     pick(shell, "channel.toml");
     shell.wait_for(&ed(0, "textView"), "text", SAMPLE);
-    shell.wait_for(&ed(0, "stamp"), "text", "veredas-channel 1");
+    shell.wait_for(&ed(0, "stamp"), "text", "veredas-example 1");
 }
 
 fn fields(shell: &Shell, n: usize) -> Vec<String> {
@@ -404,7 +404,7 @@ fn pane_rect(shell: &Shell, name: &str) -> [f64; 4] {
 fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     // Lines ended both ways, dotted keys of one table apart, a basic string with a backslash, a
     // multi-line literal string, an array's elements with comments of their own, no-break spaces.
-    let text = "format = \"veredas-channel\"\r\nversion = 1\n\nlink.host = \"C:\\\\dir\"\r\nname = 'x'\nlink.port = 7 # seven\r\nnote = '''\nfirst\nsecond'''\nlist = [\n  1, # one\n  2, # two\n]\nwide = \"a\u{a0}b\" # c\u{a0}d\n";
+    let text = "format = \"veredas-example\"\r\nversion = 1\n\nlink.host = \"C:\\\\dir\"\r\nname = 'x'\nlink.port = 7 # seven\r\nnote = '''\nfirst\nsecond'''\nlist = [\n  1, # one\n  2, # two\n]\nwide = \"a\u{a0}b\" # c\u{a0}d\n";
     let dir = project(&[("kept.toml", text.as_bytes())]);
     let file = dir.path().join("kept.toml");
     let shell = start(dir.path());
@@ -449,7 +449,7 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
 
 #[test]
 fn a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails() {
-    let text = "format = \"veredas-channel\"\nversion = 1\nport = = 7\n";
+    let text = "format = \"veredas-example\"\nversion = 1\nport = = 7\n";
     let dir = project(&[("broken.toml", text.as_bytes())]);
     let file = dir.path().join("broken.toml");
     let shell = start(dir.path());
@@ -484,7 +484,7 @@ fn rect_at(shell: &Shell, n: usize, offset: usize) -> String {
 #[test]
 fn the_error_marker_is_drawn_at_the_character_where_the_text_fails() {
     // On its third line, after characters of one and of two UTF-16 units: `x` fails.
-    let text = "format = \"veredas-channel\"\nversion = 1\nname = \"ã😀\" x\n";
+    let text = "format = \"veredas-example\"\nversion = 1\nname = \"ã😀\" x\n";
     let dir = project(&[("marked.toml", text.as_bytes())]);
     let shell = start(dir.path());
     pick(&shell, "marked.toml");
@@ -500,7 +500,7 @@ fn the_error_marker_is_drawn_at_the_character_where_the_text_fails() {
 
 #[test]
 fn a_typed_edit_is_written_where_it_was_made() {
-    let nbsp = "format = \"veredas-channel\"\nversion = 1\nport\u{a0}= 7\n";
+    let nbsp = "format = \"veredas-example\"\nversion = 1\nport\u{a0}= 7\n";
     let dir = project(&[("nbsp.toml", nbsp.as_bytes()), ("twice.txt", b"one\r\r\ntwo\n"), ("blank.toml", b"x = 1\r\n\r\n\ny = 2\n")]);
     let shell = start(dir.path());
     // A no-break space where TOML wants a space, typed over with a space: the view's text reads
@@ -587,12 +587,12 @@ fn a_click_into_the_text_changes_nothing() {
 
 #[test]
 fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
-    let text = "format = \"veredas-channel\"\r\r\nversion = 1\r\nport = 7\r\n";
+    let text = "format = \"veredas-example\"\r\r\nversion = 1\r\nport = 7\r\n";
     let dir = project(&[("twice.toml", text.as_bytes())]);
     let shell = start(dir.path());
     pick(&shell, "twice.toml");
     // The CR and the CR LF: two line breaks.
-    let shown = "format = \"veredas-channel\"\n\nversion = 1\nport = 7\n";
+    let shown = "format = \"veredas-example\"\n\nversion = 1\nport = 7\n";
     shell.wait_for(&ed(0, "textView"), "text", shown);
     shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 1, column 27: "), "line 1, column 27");
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
@@ -608,10 +608,10 @@ fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
     shell.key(&ed(0, "textView"), KEY_RETURN, 0);
     shell.wait_for(&ed(0, "editorError"), "text", "");
     shell.wait_for(&ed(0, "form"), "count", "3");
-    shell.wait_for(&ed(0, "stamp"), "text", "veredas-channel 1");
+    shell.wait_for(&ed(0, "stamp"), "text", "veredas-example 1");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(fs::read(dir.path().join("twice.toml")).expect("read"), b"format = \"veredas-channel\"\r\n\r\nversion = 1\r\nport = 7\r\n");
+    assert_eq!(fs::read(dir.path().join("twice.toml")).expect("read"), b"format = \"veredas-example\"\r\n\r\nversion = 1\r\nport = 7\r\n");
 }
 
 #[test]
@@ -657,7 +657,7 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
 
 #[test]
 fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
-    let mac = "format = \"veredas-channel\"\rversion = 1\rport = 7\r";
+    let mac = "format = \"veredas-example\"\rversion = 1\rport = 7\r";
     let dir = project(&[("between.txt", b"a\rx\nb\n"), ("two.txt", b"a\n\r\nb\n"), ("mac.toml", mac.as_bytes())]);
     let shell = start(dir.path());
     // A line emptied between a CR and a LF, then Ctrl+Z.
@@ -686,7 +686,7 @@ fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
     shell.wait_for(&ed(1, "save"), "enabled", "false");
     // An old Mac's TOML file, refused, mended by Return over each line's end, saved with LFs.
     pick(&shell, "mac.toml");
-    let shown = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    let shown = "format = \"veredas-example\"\nversion = 1\nport = 7\n";
     shell.wait_for(&ed(2, "textView"), "text", shown);
     shell.wait_until(&ed(2, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 1, column 27: "), "line 1, column 27");
     select_in_text(&shell, 2, shown, "version");
@@ -703,7 +703,7 @@ fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
 
 #[test]
 fn a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_them() {
-    let mac = "format = \"veredas-channel\"\rversion = 1\rport = 7\r";
+    let mac = "format = \"veredas-example\"\rversion = 1\rport = 7\r";
     let dir = project(&[("over.txt", b"a\r\nb\nc\n"), ("mac.toml", mac.as_bytes())]);
     let shell = start(dir.path());
     // A word of two keys typed over a selection holding a CR LF, then one Ctrl+Z: as read.
@@ -719,12 +719,12 @@ fn a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_t
     // Backspace at the start of the old Mac TOML file's second line, then Return: the first line's
     // end mended, the error on the second.
     pick(&shell, "mac.toml");
-    let shown = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    let shown = "format = \"veredas-example\"\nversion = 1\nport = 7\n";
     shell.wait_for(&ed(1, "textView"), "text", shown);
     select_in_text(&shell, 1, shown, "version");
     shell.invoke(&ed(1, "textView"), "select", &[X::Int(27), X::Int(27)]);
     shell.key(&ed(1, "textView"), KEY_BACKSPACE, 0);
-    shell.wait_for(&ed(1, "textView"), "text", "format = \"veredas-channel\"version = 1\nport = 7\n");
+    shell.wait_for(&ed(1, "textView"), "text", "format = \"veredas-example\"version = 1\nport = 7\n");
     shell.key(&ed(1, "textView"), KEY_RETURN, 0);
     shell.wait_for(&ed(1, "textView"), "text", shown);
     shell.wait_until(&ed(1, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 2, column 12: "), "line 2, column 12");
@@ -732,7 +732,7 @@ fn a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_t
 
 #[test]
 fn an_undo_gives_back_what_qt_holds_and_a_text_set_anew_leaves_no_step_to_undo() {
-    let form = "format = \"veredas-channel\"\nversion = 1\ns = \"a\u{a0}b\"\nt = 1\n";
+    let form = "format = \"veredas-example\"\nversion = 1\ns = \"a\u{a0}b\"\nt = 1\n";
     let dir = project(&[("nb.txt", "x\u{a0}y\r\nz\nw\n".as_bytes()), ("ls.txt", "p\u{2028}q\n".as_bytes()), ("re.txt", b"a\rb\n"), ("form.toml", form.as_bytes())]);
     let shell = start(dir.path());
     // A no-break space, a letter and a CR LF line break typed over, then Ctrl+Z: as read.
@@ -802,11 +802,11 @@ fn close_editor(shell: &Shell, name: &str) {
 
 #[test]
 fn a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_keeps_its_line_s_end() {
-    let form = "format = \"veredas-channel\"\nversion = 1\ns = \"a\u{a0}b\"\r\nt = 1\nu = 2\n";
+    let form = "format = \"veredas-example\"\nversion = 1\ns = \"a\u{a0}b\"\r\nt = 1\nu = 2\n";
     let dir = project(&[("f.toml", form.as_bytes()), ("p.txt", b"p\r\nq\nr\n"), ("lf.txt", b"ab\r\ncd\nef\n"), ("steps.txt", b"a\r\nb\nc\n")]);
     let file = dir.path().join("f.toml");
     let shell = start(dir.path());
-    let shown = "format = \"veredas-channel\"\nversion = 1\ns = \"a b\"\nt = 1\nu = 2\n";
+    let shown = "format = \"veredas-example\"\nversion = 1\ns = \"a b\"\nt = 1\nu = 2\n";
     let typed_over = shown.replacen("a b\"\nt", "X", 1);
     // A form edit the view reads as the same text (a no-break space set to a space), saved; then a
     // letter typed over that line's end, and Ctrl+Z: nothing to save.

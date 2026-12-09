@@ -449,6 +449,47 @@ pub enum EditError {
     NotToml,
     #[error("the text does not parse: it is mended in the text before the form changes a value")]
     Unparsed,
+    #[error("`{0}` is in the file already")]
+    Present(KeyPath),
+    #[error("no table at `{0}`")]
+    NoTable(KeyPath),
+    #[error("`{0}` is written {1}: a key is added to it in the text")]
+    NotWritable(KeyPath, &'static str),
+}
+
+/// How the file writes a table: its top, under a header of its own (`[x]`, `[[x]]`), inline
+/// (`x = { ... }`), through dotted keys (`x.y = 1`), or only as the parent of tables written under
+/// their own headers (`[x.y]` with no `[x]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    Top,
+    Header,
+    Inline,
+    Dotted,
+    Implicit,
+}
+
+impl Written {
+    fn words(self) -> &'static str {
+        match self {
+            Written::Top => "at the top",
+            Written::Header => "under its own header",
+            Written::Inline => "inline",
+            Written::Dotted => "through dotted keys",
+            Written::Implicit => "only through the headers of its tables",
+        }
+    }
+}
+
+/// One table of the file: where it is, the keys the file writes in it (whatever they hold), how it
+/// is written, and where its rows end in the text (after its last value, or its header when it has
+/// none): where a key the form adds goes, and where the form lists the keys it lacks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableAt {
+    pub path: KeyPath,
+    pub keys: Vec<String>,
+    pub written: Written,
+    pub end: usize,
 }
 
 /// What a file holds: TOML, read as a document both views edit; a TOML text that does not parse,
@@ -703,6 +744,11 @@ impl Document {
     /// Every scalar of the file, in the order the text writes them: the form's fields; while the
     /// text does not parse, the last parsed text's. None for a file that is not TOML.
     pub fn fields(&self) -> Vec<Field> {
+        self.fields_placed().into_iter().map(|(_, f)| f).collect()
+    }
+
+    /// The same, each with the byte its value starts at in the text.
+    pub fn fields_placed(&self) -> Vec<(usize, Field)> {
         let parsed = match &self.body {
             Body::Toml(parsed) | Body::Unparsed { last: Some(parsed), .. } => parsed,
             _ => return Vec::new(),
@@ -711,12 +757,66 @@ impl Document {
         let mut out = Vec::new();
         walk_table(raw, parsed.as_table(), &mut Vec::new(), &mut out);
         out.sort_by_key(|(start, _)| *start);
-        out.into_iter().map(|(_, f)| f).collect()
+        out
     }
 
     /// The field at `path`, if it is a scalar.
     pub fn field(&self, path: &KeyPath) -> Option<Field> {
         self.fields().into_iter().find(|f| &f.path == path)
+    }
+
+    /// Every table of the file, its top first, then in the order the text writes them; while the
+    /// text does not parse, the last parsed text's. None for a file that is not TOML.
+    pub fn tables(&self) -> Vec<TableAt> {
+        let parsed = match &self.body {
+            Body::Toml(parsed) | Body::Unparsed { last: Some(parsed), .. } => parsed,
+            _ => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        walk_tables(parsed.as_table(), Written::Top, &mut Vec::new(), &mut out);
+        out
+    }
+
+    /// The form's addition of a key its table lacks: `key = value` written on a line of its own
+    /// after the table's last value (or its header), the line ending the file's own, the key bare
+    /// where TOML allows it and quoted otherwise. Only into the file's top or a table under its own
+    /// header; a table written inline or through dotted keys is added to in the text. The text is
+    /// parsed again and the value read back before the edit is taken.
+    pub fn insert(&mut self, table: &KeyPath, key: &str, value: Scalar) -> Result<(), EditError> {
+        let parsed = match &self.body {
+            Body::Toml(parsed) => parsed,
+            Body::Unparsed { .. } => return Err(EditError::Unparsed),
+            Body::Plain(_) => return Err(EditError::NotToml),
+        };
+        let mut path = table.clone();
+        path.0.push(Segment::Key(key.to_string()));
+        if path.is_stamp() {
+            return Err(EditError::Stamp(path));
+        }
+        let at = self.tables().into_iter().find(|t| &t.path == table).ok_or_else(|| EditError::NoTable(table.clone()))?;
+        if at.keys.iter().any(|k| k == key) {
+            return Err(EditError::Present(path));
+        }
+        if !matches!(at.written, Written::Top | Written::Header) {
+            return Err(EditError::NotWritable(table.clone(), at.written.words()));
+        }
+        let raw = parsed.raw();
+        let bad = |why: String| EditError::BadValue { path: path.clone(), why };
+        // After the line the table's rows end on (its last value's, its comment with it).
+        let line_end = if at.end == 0 && at.written == Written::Top { 0 } else { raw.get(at.end..).and_then(|r| r.find('\n')).map_or(raw.len(), |i| at.end + i + 1) };
+        let lead = if line_end == raw.len() && !raw.is_empty() && !raw.ends_with('\n') { "\n" } else { "" };
+        let new = format!("{lead}{} = {}\n", KeyPath(vec![Segment::Key(key.to_string())]), scalar_text(&value).map_err(bad)?);
+        let text = format!("{}{new}{}", &raw[..line_end], &raw[line_end..]);
+        let reparsed = parse(text, &self.ends).map_err(|e| bad(format!("the edited text does not parse: {e}")))?;
+        let back = value_at(reparsed.as_item(), &path).ok().and_then(Scalar::of);
+        if !back.as_ref().is_some_and(|b| same(b, &value)) {
+            return Err(bad(format!("the added text `{}` reads back as {back:?}", new.trim())));
+        }
+        self.ends = endings_replaced(&self.ends, self.written_ending(), raw, line_end, line_end, &new);
+        self.steps.clear();
+        self.body = Body::Toml(reparsed);
+        self.revision += 1;
+        Ok(())
     }
 
     /// The text view's edit: the whole text, held as written, a CR LF and a lone CR read as a line
@@ -1191,6 +1291,96 @@ fn walk_value(raw: &str, v: &Value, path: &mut Vec<Segment>, out: &mut Vec<Found
             out.push((span.start, field));
         }
     }
+}
+
+/// A new value as TOML writes it: a basic string, a decimal integer, a float with its point, a
+/// boolean, a date-time as given.
+fn scalar_text(value: &Scalar) -> Result<String, String> {
+    let v = match value {
+        Scalar::String(s) => toml_edit::Value::from(s.as_str()),
+        Scalar::Integer(i) => toml_edit::Value::from(*i),
+        Scalar::Float(f) => toml_edit::Value::from(*f),
+        Scalar::Boolean(b) => toml_edit::Value::from(*b),
+        Scalar::Datetime(t) => toml_edit::Value::from(t.parse::<toml_edit::Datetime>().map_err(|e| format!("`{t}` is no date-time: {e}"))?),
+    };
+    Ok(v.to_string().trim().to_string())
+}
+
+/// The tables under `t` (itself first), each with the keys written in it, how it is written, and
+/// where its rows end.
+fn walk_tables(t: &Table, written: Written, path: &mut Vec<Segment>, out: &mut Vec<TableAt>) {
+    let header = match written {
+        Written::Header => t.span().map_or(0, |s| s.end),
+        _ => 0,
+    };
+    let at = out.len();
+    out.push(TableAt { path: KeyPath(path.clone()), keys: t.iter().map(|(k, _)| k.to_string()).collect(), written, end: header.max(values_end(t)) });
+    for (k, item) in t.iter() {
+        path.push(Segment::Key(k.to_string()));
+        match item {
+            Item::Table(sub) => {
+                let w = if sub.is_dotted() {
+                    Written::Dotted
+                } else if sub.is_implicit() {
+                    Written::Implicit
+                } else {
+                    Written::Header
+                };
+                walk_tables(sub, w, path, out);
+            }
+            Item::ArrayOfTables(a) => {
+                for (i, sub) in a.iter().enumerate() {
+                    path.push(Segment::Index(i));
+                    walk_tables(sub, Written::Header, path, out);
+                    path.pop();
+                }
+            }
+            Item::Value(v) => walk_inline(v, path, out),
+            Item::None => {}
+        }
+        path.pop();
+    }
+    // An implicit table's rows end where its first table begins.
+    if written == Written::Implicit
+        && let Some(first) = out[at + 1..].iter().filter(|s| s.end > 0).map(|s| s.end).min()
+    {
+        out[at].end = first;
+    }
+}
+
+/// The inline tables in a value: itself, an array's elements, and theirs.
+fn walk_inline(v: &Value, path: &mut Vec<Segment>, out: &mut Vec<TableAt>) {
+    match v {
+        Value::InlineTable(t) => {
+            let end = t.iter().filter_map(|(_, e)| e.span()).map(|s| s.end).max().or(v.span().map(|s| s.start)).unwrap_or(0);
+            out.push(TableAt { path: KeyPath(path.clone()), keys: t.iter().map(|(k, _)| k.to_string()).collect(), written: Written::Inline, end });
+            for (k, e) in t.iter() {
+                path.push(Segment::Key(k.to_string()));
+                walk_inline(e, path, out);
+                path.pop();
+            }
+        }
+        Value::Array(a) => {
+            for (i, e) in a.iter().enumerate() {
+                path.push(Segment::Index(i));
+                walk_inline(e, path, out);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Where a table's own values end in the text, its dotted tables' with them (they sit in its body).
+fn values_end(t: &Table) -> usize {
+    t.iter()
+        .map(|(_, item)| match item {
+            Item::Value(v) => v.span().map_or(0, |s| s.end),
+            Item::Table(sub) if sub.is_dotted() => values_end(sub),
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 /// What a walk down a path found at its end, when it is no value.

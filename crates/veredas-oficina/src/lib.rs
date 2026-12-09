@@ -7,6 +7,7 @@
 //!   each TOML file named by its stamp through core's one header reader.
 //! - [`formats`]: which component reads each `veredas-*` format.
 //! - [`document`]: one file as the editor's document, a TOML file's form and text two views of it.
+//! - [`form`]: the form shaped by a format's description (core's model, from `schemas/`, embedded).
 //! - [`trail`]: log trailing's lines, held in arrival order across sources, followed, filtered,
 //!   copied.
 //! - [`session`]: how session control and health words what the project's portal instance says.
@@ -16,6 +17,7 @@
 //! [`run`] starts it.
 
 pub mod document;
+pub mod form;
 pub mod formats;
 pub mod session;
 pub mod trail;

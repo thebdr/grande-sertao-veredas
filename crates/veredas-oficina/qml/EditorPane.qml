@@ -1,6 +1,8 @@
 // The editor (C-253): one file of the project as text, and a TOML file as a form beside it, two
 // views of one document. The text view is a native text editor, the plan's fallback where Chromium
-// cannot draw; the form is the document's own values (a format's schema shapes it later, C-258).
+// cannot draw; the form is the document's own values, shaped by its format's description where the
+// build embedded one (C-258): each value's text, words, default and marks, and the keys its tables
+// lack.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -51,6 +53,11 @@ Rectangle {
     function rectAt(offset) {
         const r = textView.positionToRectangle(offset);
         return JSON.stringify([r.x, r.y]);
+    }
+
+    // The form's row `row` brought into view, as a person scrolls to it.
+    function showField(row) {
+        form.positionViewAtIndex(row, ListView.Contain);
     }
 
     // What an input method does at the caret as a person begins an accented letter: `text` shown as
@@ -129,10 +136,22 @@ Rectangle {
         }
     }
 
+    // Which description shapes the form, or which the file's stamp names and this Oficina lacks.
+    Text {
+        id: schemaLine
+        objectName: "formSchema"
+        anchors { left: parent.left; right: parent.right; top: bar.bottom; margins: 4 }
+        text: doc.toml ? doc.schema : ""
+        visible: text.length > 0
+        textFormat: Text.PlainText
+        color: "#9A9AA3"
+        elide: Text.ElideRight
+    }
+
     Text {
         id: errorLine
         objectName: "editorError"
-        anchors { left: parent.left; right: parent.right; top: bar.bottom; margins: 4 }
+        anchors { left: parent.left; right: parent.right; top: schemaLine.visible ? schemaLine.bottom : bar.bottom; margins: 4 }
         text: doc.error
         textFormat: Text.PlainText
         color: "#FF8F8F"
@@ -154,7 +173,7 @@ Rectangle {
             // While the text does not parse, the form shows the document's last state, untouched.
             enabled: !doc.stale
             opacity: doc.stale ? 0.5 : 1
-            delegate: RowLayout {
+            delegate: ColumnLayout {
                 id: fieldRow
                 required property int index
                 required property string path
@@ -162,37 +181,84 @@ Rectangle {
                 required property string value
                 required property string comment
                 required property bool stamp
+                // What the format's description says of it (C-258), empty where none says.
+                required property string help
+                required property bool mandatory
+                required property string takes
+                required property var choices
+                required property string fallback
+                required property string marks
+                // A key its table lacks: filled here when the form adds it, else why not.
+                required property bool missing
+                required property bool fillable
+                required property string unfilled
                 objectName: "fieldRow" + index
                 width: form.width
-                spacing: 6
-                Text {
-                    objectName: "key"
-                    text: fieldRow.path
-                    textFormat: Text.PlainText
-                    color: "#7F8088"
-                    font.family: "monospace"
-                    Layout.preferredWidth: form.width * 0.4
-                    elide: Text.ElideMiddle
-                }
-                TextField {
-                    objectName: "field" + fieldRow.index
-                    text: fieldRow.value
-                    // The stamp names the file's reader: shown, never the form's to change.
-                    readOnly: fieldRow.stamp
-                    font.family: "monospace"
+                spacing: 0
+                RowLayout {
+                    spacing: 6
                     Layout.fillWidth: true
-                    onEditingFinished: {
-                        if (text !== fieldRow.value)
-                            doc.setField(fieldRow.index, text);
+                    Text {
+                        objectName: "key"
+                        text: fieldRow.path + (fieldRow.mandatory ? " *" : "")
+                        textFormat: Text.PlainText
+                        color: fieldRow.missing ? "#5F6068" : "#7F8088"
+                        font.family: "monospace"
+                        font.italic: fieldRow.missing
+                        Layout.preferredWidth: form.width * 0.4
+                        elide: Text.ElideMiddle
+                        ToolTip.visible: keyHover.hovered && fieldRow.help.length > 0
+                        ToolTip.text: fieldRow.help + (fieldRow.takes.length > 0 ? "\n" + fieldRow.takes : "")
+                        HoverHandler { id: keyHover }
+                    }
+                    TextField {
+                        objectName: "field" + fieldRow.index
+                        visible: fieldRow.choices.length === 0 || fieldRow.stamp
+                        text: fieldRow.value
+                        // The default shown in a key the file lacks.
+                        placeholderText: fieldRow.missing ? (fieldRow.fallback.length > 0 ? fieldRow.fallback : (fieldRow.mandatory ? qsTr("required") : "")) : ""
+                        // The stamp names the file's reader: shown, never the form's to change.
+                        readOnly: fieldRow.stamp || (fieldRow.missing && !fieldRow.fillable)
+                        font.family: "monospace"
+                        Layout.fillWidth: true
+                        onEditingFinished: {
+                            if (text !== fieldRow.value)
+                                doc.setField(fieldRow.index, text);
+                        }
+                    }
+                    // A text of a few words: one of them chosen.
+                    ComboBox {
+                        id: choice
+                        objectName: "choice" + fieldRow.index
+                        visible: fieldRow.choices.length > 0 && !fieldRow.stamp
+                        enabled: !fieldRow.missing || fieldRow.fillable
+                        model: fieldRow.choices
+                        currentIndex: fieldRow.missing ? -1 : fieldRow.choices.indexOf(fieldRow.value)
+                        displayText: currentIndex >= 0 ? currentText : (fieldRow.missing ? fieldRow.fallback : fieldRow.value)
+                        Layout.fillWidth: true
+                        onActivated: (i) => {
+                            if (fieldRow.missing || fieldRow.choices[i] !== fieldRow.value)
+                                doc.setField(fieldRow.index, fieldRow.choices[i]);
+                        }
+                    }
+                    Text {
+                        objectName: "comment"
+                        text: fieldRow.comment
+                        textFormat: Text.PlainText
+                        color: "#8A8A92"
+                        Layout.preferredWidth: form.width * 0.2
+                        elide: Text.ElideRight
                     }
                 }
+                // What its reader would refuse or set aside, or why the form does not add it.
                 Text {
-                    objectName: "comment"
-                    text: fieldRow.comment
+                    objectName: "marks"
+                    text: fieldRow.marks + (fieldRow.unfilled.length > 0 ? (fieldRow.marks.length > 0 ? "; " : "") + fieldRow.unfilled : "")
+                    visible: text.length > 0
                     textFormat: Text.PlainText
-                    color: "#8A8A92"
-                    Layout.preferredWidth: form.width * 0.2
-                    elide: Text.ElideRight
+                    color: fieldRow.marks.length > 0 ? "#FF8F8F" : "#7F8088"
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
                 }
             }
         }
