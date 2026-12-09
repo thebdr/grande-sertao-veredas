@@ -30,7 +30,7 @@ fn package(meta: &Value) -> &Value {
 fn supervisao_is_one_library_and_one_executable_named_for_it() {
     let meta = metadata();
     let p = package(&meta);
-    assert_eq!(p["version"], "2.0.0-alpha.1");
+    assert_eq!(p["version"], "2.0.0-alpha.2");
     let mut targets: Vec<(String, Vec<String>)> = p["targets"]
         .as_array()
         .unwrap()
