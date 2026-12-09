@@ -12,15 +12,15 @@
     "gate_names"
   ],
   "exitCode": 0,
-  "outputSha": "3cb24c67537009ddb9f7a4ec277644fcd2dbfde1a83dd88805b1970be1638c83",
-  "outputTail": "test a_source_file_that_is_not_read_is_named_and_its_tests_are_not_taken_as_missing_in_silence ... ok\ntest a_name_that_is_in_the_tree_is_found_wherever_its_test_is_written ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.72s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.29s\n     Running tests/gate.rs (target/debug/build/leis/f2e0edf56fe521fa/out/gate-f2e0edf56fe521fa)\n     Running tests/gate_names.rs (target/debug/build/leis/cdef513688e053fe/out/gate_names-cdef513688e053fe)",
-  "ranAt": "2026-12-09T15:10:18.594Z",
-  "headCommit": "8aeb0467f841b1ca19d49b792a861283024c4554",
+  "outputSha": "d68f38c3d2425d777d27226eef8f6f776628487d4566df9a477372c9c87a16b4",
+  "outputTail": "test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s\n\n\nrunning 5 tests\ntest a_name_that_is_in_the_tree_is_found_wherever_its_test_is_written ... ok\ntest a_source_file_that_is_not_read_is_named_and_its_tests_are_not_taken_as_missing_in_silence ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.34s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s\n     Running tests/gate.rs (target/debug/build/leis/f2e0edf56fe521fa/out/gate-f2e0edf56fe521fa)\n     Running tests/gate_names.rs (target/debug/build/leis/cdef513688e053fe/out/gate_names-cdef513688e053fe)",
+  "ranAt": "2026-12-09T18:03:19.025Z",
+  "headCommit": "d8d8cac864cb717f024d791fc62d4e82f996f236",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
       "file": "tools/leis/tests/gate.rs",
-      "fileSha": "a03db2e54553b194634a213ee9c32b9bb6c060e85b6a752c04717435720c3d1c"
+      "fileSha": "0aebf84594a89976b2d87ef9fea9217585ac59f1e364e888bae6db263b14922a"
     },
     {
       "name": "tools/leis/tests/gate_names.rs",
