@@ -196,3 +196,13 @@ debug = false
 # named one by one. The engine keeps its own setting above.
 [profile.dev]
 debug = "line-tables-only"
+
+# No debug information for the crates that are not the suite's (docs/questions.md Q47, revisited on
+# 2026-12-09): the suite's own keep their line tables; a backtrace frame inside a third-party crate
+# still names its function, no longer its file and line. Measured on one build: every test
+# executable of the workspace together, 14.5 GB before and 8.3 after. For the case that needs one
+# crate's lines back, on that command alone (what depends on the crate rebuilds for that run):
+#   cargo test -p <package> --config 'profile.dev.package.<crate>.debug="line-tables-only"'
+# The engine keeps its own setting above.
+[profile.dev.package."*"]
+debug = false
