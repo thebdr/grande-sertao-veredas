@@ -917,12 +917,13 @@ fn no_plant_connection_and_no_member_in_its_normal_graph_on_any_platform() {
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
 /// The other scratch workbooks upstream's own tests write while the fork's suite runs, and remove
-/// after (besides the `temp_file_*` ones beside each crate).
-const UPSTREAM_SCRATCH: [&str; 4] = [
+/// after (besides the `temp_file_*` ones beside each crate). The crossword's round trip wrote
+/// `tests/templates/crossword_round_trip.xlsx` in a folder xlsx's build script watches until fork
+/// change 47 gave it a folder of its own.
+const UPSTREAM_SCRATCH: [&str; 3] = [
     "forks/ironcalc/xlsx/existing_file.xlsx",
     "forks/ironcalc/xlsx/temp_cf_round_trip.xlsx",
     "forks/ironcalc/xlsx/tests/conditional_formatting/cf_tests_round_trip.xlsx",
-    "forks/ironcalc/xlsx/tests/templates/crossword_round_trip.xlsx",
 ];
 
 /// The packages of a lock file that come from crates.io, `name` to its versions (one from a git

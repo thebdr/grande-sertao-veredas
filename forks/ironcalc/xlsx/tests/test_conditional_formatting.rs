@@ -173,11 +173,17 @@ fn test_x14_expression_conditional_formatting() {
 
     // The rules survive a save / load round-trip (exported as regular
     // `type="expression"` rules in the main conditionalFormatting block).
-    let temp_file_name = "tests/templates/crossword_round_trip.xlsx";
+    // The copy goes to a folder of its own: `tests/templates` is the build
+    // script's, which runs again when a file comes or goes there and would
+    // read the copy as a template.
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir(&dir).unwrap();
+    let temp_file = dir.join("crossword_round_trip.xlsx");
+    let temp_file_name = temp_file.to_str().unwrap();
     save_to_xlsx(&model, temp_file_name).unwrap();
     assert_crossword_rules(model);
 
     let imported = load_from_xlsx(temp_file_name, "en", "UTC", "en").unwrap();
     assert_crossword_rules(imported);
-    fs::remove_file(temp_file_name).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
 }
