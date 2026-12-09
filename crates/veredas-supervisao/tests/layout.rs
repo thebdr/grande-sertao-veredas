@@ -1177,8 +1177,10 @@ const MARKERS_NOW: &str = r#"(async () => {
       const t = overlay.querySelector(`.sv-tag[data-for="${def.id}"][data-key="${CSS.escape(key)}"]`);
       if (t && t.textContent) {
         const fs = Number(t.getAttribute("font-size")) / 0.8;
-        off(who, "tag across", Number(t.getAttribute("x")), (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2);
-        off(who, "tag's height", Number(t.getAttribute("y")), Math.max(...pts.map((p) => p.y)) + fs * 0.9);
+        // Its place a transform (it slides with its marker), read as it stands once the slide is done.
+        const tm = t.transform.baseVal.consolidate()?.matrix;
+        off(who, "tag across", Number(t.getAttribute("x") ?? 0) + (tm ? tm.e : 0), (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2);
+        off(who, "tag's height", Number(t.getAttribute("y") ?? 0) + (tm ? tm.f : 0), Math.max(...pts.map((p) => p.y)) + fs * 0.9);
       }
     }
   }
@@ -1537,6 +1539,13 @@ fn the_page_draws_the_layout_from_the_feed() {
     assert_eq!((left, drawn["tracked"]["tag_keys"].clone()), (vec![(json!("A1"), json!(true))], json!(["A1"])));
     let around = around_when(&mut page, "a.selected === 'Tracked · A1' && a.value === '30' && a.attention.length === 3");
     assert_eq!(around["attention"], json!([quiet[0], quiet[1], quiet[2]]), "the marker normal again, off the list");
+    // Every key gone (A1 too, its 6 s passed), then A1 again: a key coming back after every key went
+    // starts where it is, its place set at once (no slide from where its clone stood before).
+    assert!(wait(Duration::from_secs(30), || object(&get(addr, "/s/loop/objects.json").1, "tracked")["items"] == json!([])), "every key gone");
+    page.wait_for(r#"document.querySelectorAll('svg.plant [data-object="tracked"][data-key]').length === 0 || null"#, Duration::from_secs(10));
+    append(&log, &[format!("{} POS item=A1 at=30", stamp(store_now()))]);
+    let back = page.wait_for(r#"(() => { const c = document.querySelector('svg.plant [data-object="tracked"][data-key="A1"]'); return c && c.getAttribute("transform") ? [c.classList.contains("sv-jump"), c.style.transitionDuration] : null; })()"#, Duration::from_secs(20));
+    assert_eq!(back, json!([true, "0s"]), "A1 back after every key went: its place set at once");
 
     // Moved by the plant, the marker moves along its path, its tag with it.
     plc.set("p1", 60.0);
@@ -2758,9 +2767,9 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // Placed by the element's box as it stands at every scale, whatever changed it (the fit, the
     // buttons, the wheel, Fit, the window): a group holding a text, a marker a group with a text or
     // a text, each box moving with the scale. And the view's zoom said over its buttons at each:
-    // `Fit` while it stands on its fit's frame (a window changed among it), else its scale against
-    // the fit in percent.
-    for (step, act, said) in [("the fit", "", "Fit"), ("a zoom in", "Zoom in", "125%"), ("a wheel in", "wheel in", "140%"), ("a wheel out", "wheel out", "125%"), ("a zoom out", "Zoom out", "100%"), ("Fit", "Fit", "Fit"), ("a smaller window", "resize", "Fit"), ("the window back", "restore", "Fit")] {
+    // `Fit` while it stands on its fit's frame (a window changed among it, and back on it after a
+    // zoom in and out, to a billionth of its size), else its scale against the fit in percent.
+    for (step, act, said) in [("the fit", "", "Fit"), ("a zoom in", "Zoom in", "125%"), ("a wheel in", "wheel in", "140%"), ("a wheel out", "wheel out", "125%"), ("a zoom out", "Zoom out", "Fit"), ("Fit", "Fit", "Fit"), ("a smaller window", "resize", "Fit"), ("the window back", "restore", "Fit")] {
         match act {
             "" => {}
             "wheel in" => wheel(&mut page, -100.0),
@@ -2978,8 +2987,10 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // which a long task of the page's delays: a slide read 39 ms off its gap so under load). The keyed marker's A1 by the
     // log's lines a second apart (another key's line between, a paint of A1 at its place that is no
     // step), 0.3 s apart and 2.5 s apart, wrapped, then 0.4 s after the wrap; the plant's parcel by
-    // the bench, a second apart.
-    page.eval(r#"(() => { window.__steps = []; const watched = new Map([[document.querySelector('svg.plant [data-object="tracked"][data-key="A1"]'), "A1"], [document.getElementById("parcel-1"), "parcel"]]); const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? watched.get(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const runs = this.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); window.__steps.push({ key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs }); }; return true; })()"#);
+    // the bench, a second apart. Every clone watched as it is made, and each step's mark and word:
+    // a key's first place set at once (C3's), and the mark and word sliding with its marker, the
+    // same length and the same transition.
+    page.eval(r#"(() => { window.__steps = []; window.__present = [...document.querySelectorAll('svg.plant [data-object="tracked"][data-key]')].map((c) => c.dataset.key); const keyOf = (el) => el.id === "parcel-1" ? "parcel" : el.dataset && el.dataset.object === "tracked" && el.dataset.key !== undefined ? el.dataset.key : undefined; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? keyOf(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const running = (el) => el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); const step = { key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs: running(this), tag: null }; window.__steps.push(step); queueMicrotask(() => { const tag = document.querySelector(`.sv-overlay .sv-tag[data-for="${key === "parcel" ? "parcel-1" : "tracked"}"][data-key="${key === "parcel" ? "" : key}"]`); step.tag = tag ? { set: tag.style.transitionDuration, runs: running(tag) } : "none"; }); }; return true; })()"#);
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
@@ -2996,6 +3007,17 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     let steps = page.eval("window.__steps");
     let of = |key: &str| steps.as_array().unwrap().iter().filter(|s| s["key"] == json!(key)).cloned().collect::<Vec<Value>>();
     let ms = |s: &Value| s["set"].as_str().unwrap().strip_suffix("ms").or_else(|| s["set"].as_str().unwrap().strip_suffix('s').map(|_| "0")).unwrap().parse::<f64>().unwrap();
+    // Each step's mark and word slides with its marker: the length set alike, the same transition.
+    for s in steps.as_array().unwrap() {
+        assert!(s["tag"].is_object() && s["tag"]["set"] == s["set"] && s["tag"]["runs"] == s["runs"], "a mark and word not sliding with its marker: {s}");
+    }
+    // A key's first place, one not drawn when the watch began, set at once.
+    let present: Vec<String> = page.eval("window.__present").as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
+    let firsts: Vec<Value> = steps.as_array().unwrap().iter().filter(|s| s["key"] != json!("parcel") && !present.contains(&s["key"].as_str().unwrap().to_string())).fold(Vec::<Value>::new(), |mut f, s| { if !f.iter().any(|x| x["key"] == s["key"]) { f.push(s.clone()); } f });
+    assert!(firsts.iter().any(|s| s["key"] == json!("C3")), "C3's first place watched: {firsts:?}");
+    for s in &firsts {
+        assert_eq!((s["jump"].clone(), ms(s), s["runs"].clone()), (json!(true), 0.0, json!([])), "a key's first place set at once: {s}");
+    }
     // Every step but a key's first watched: its slide the time since the step before (as the page
     // took both), at most a second, and the browser running a transition that long; a jump none.
     let mut slides: Vec<(String, f64)> = Vec::new();

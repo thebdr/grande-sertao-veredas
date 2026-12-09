@@ -753,7 +753,18 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
   let fitted = true;
   const refit = () => {
     if (!fitted || !svg.isConnected) return;
-    const said = Array.from(overlay.children).filter((t): t is SVGGraphicsElement => t instanceof SVGGraphicsElement && !!t.textContent && getComputedStyle(t).display !== "none").map((t) => t.getBBox()).filter((b) => b.width || b.height);
+    // Each box carried through the element's own transform (a marker's mark and word are placed by
+    // one, at the place it slides to), which `getBBox` leaves out.
+    const placed = (t: SVGGraphicsElement) => {
+      const b = t.getBBox();
+      const m = t.transform.baseVal.consolidate()?.matrix;
+      if (!m) return b;
+      const k = new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f]);
+      const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(k));
+      const [xs, ys] = [pts.map((p) => p.x), pts.map((p) => p.y)];
+      return new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    };
+    const said = Array.from(overlay.children).filter((t): t is SVGGraphicsElement => t instanceof SVGGraphicsElement && !!t.textContent && getComputedStyle(t).display !== "none").map(placed).filter((b) => b.width || b.height);
     const all = union([{ x: frame.x, y: frame.y, width: frame.w, height: frame.h }, ...said]);
     // A text's box moves a little with the scale it is measured at: the frame, when it grows, grows
     // a hundredth of itself past what it must take in, so the fit settles, never chasing its words.
@@ -840,7 +851,8 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     b.lastPlace.set(key, place);
     el.setAttribute("transform", `translate(${dx.toFixed(2)} ${dy.toFixed(2)})${b.own ? ` ${b.own}` : ""}`);
     // Its mark and word below it, in the overlay's coordinates: its box carried there through the
-    // place just set (not through a slide still running), its own transform and its groups'.
+    // place just set, its own transform and its groups'; placed by a transform that slides as its
+    // marker slides, over the same time (set at once on a jump, and when the tag is new).
     const oc = overlay.getCTM();
     if (oc) {
       // As DOM matrices: an SVG matrix multiplies none but its own kind.
@@ -849,8 +861,10 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
       const { x, y, width, height } = b.box;
       const pts = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]].map(([px, py]) => new DOMPoint(px, py).matrixTransform(to));
       const t = markerTag(b, key);
-      t.setAttribute("x", ((Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2).toFixed(2));
-      t.setAttribute("y", (Math.max(...pts.map((p) => p.y)) + fontSize * 0.9).toFixed(2));
+      const tx = (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2;
+      const ty = Math.max(...pts.map((p) => p.y)) + fontSize * 0.9;
+      t.style.transitionDuration = t.hasAttribute("transform") ? el.style.transitionDuration : "0s";
+      t.setAttribute("transform", `translate(${tx.toFixed(2)} ${ty.toFixed(2)})`);
     }
   }
 
@@ -1010,14 +1024,18 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
   const controls = document.createElement("div");
   controls.className = "zoom";
   // How far the view is zoomed, over its buttons: `Fit` while it stands on its fit's frame (fitted,
-  // or come back to it), else its scale against the last fit (a pan alone 100 %), in percent below
-  // ten times, as a factor from there, and under 1 % said so.
+  // or come back to it), else its scale against the last fit (a pan alone 100 %), in percent rounded
+  // to the percent below ten times, as a factor from there, and under 1 % once it rounds to 0.
   const at = document.createElement("output");
   at.className = "at";
   at.title = "The view's zoom against its fit";
   sayZoom = () => {
     const r = frame.w / vb.w, pct = Math.round(r * 100);
-    const onFrame = vb.x === frame.x && vb.y === frame.y && vb.w === frame.w && vb.h === frame.h;
+    // On the frame to a billionth of its size: a zoom in and back out multiply to 1 but leave the
+    // view a few last digits off it.
+    const tol = Math.max(frame.w, frame.h) * 1e-9;
+    const near = (a: number, b: number) => Math.abs(a - b) <= tol;
+    const onFrame = near(vb.x, frame.x) && near(vb.y, frame.y) && near(vb.w, frame.w) && near(vb.h, frame.h);
     at.textContent = onFrame ? "Fit" : pct >= 1000 ? `×${Math.round(r)}` : pct < 1 ? "<1%" : `${pct}%`;
   };
   controls.append(at);
