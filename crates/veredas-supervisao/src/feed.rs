@@ -43,7 +43,23 @@ struct SeriesSeen {
     any: Option<Seen>,
     by_key: BTreeMap<String, Seen>,
     keyed: bool,
+    /// When its keys were last weighed against what reads them (`KeyHold`).
+    weighed_ms: i64,
 }
+
+/// Which keys of a series the feed holds: those an object or a rule names, whatever their age,
+/// and the others while a marker of the series would still show them (the longest of its markers'
+/// bounds; none when no marker shows the series' keys). A key nobody reads is dropped, so keys that
+/// come and go leave nothing behind however long the feed runs.
+#[derive(Clone, Debug, Default)]
+struct KeyHold {
+    named: BTreeSet<String>,
+    shown_ms: Option<i64>,
+}
+
+/// How often a series' keys are weighed: the cost of a key that comes and goes is bounded by the
+/// keys of one marker's bound and of this interval.
+const WEIGH_EVERY_MS: i64 = 1000;
 
 /// Whether a sample at `index_ms` with the ingest's count `n` comes after one held: a newer stamp,
 /// or the same stamp with a higher count (a later line under it, never the same sample again).
@@ -136,6 +152,7 @@ pub struct Fold {
     series: HashMap<(String, String), SeriesSeen>,
     watched: BTreeSet<(String, String)>,
     types: HashMap<(String, String), SeriesType>,
+    holds: HashMap<(String, String), KeyHold>,
 }
 
 impl Fold {
@@ -150,14 +167,28 @@ impl Fold {
                     f.watch(s, ty);
                 }
             }
+            if o.show == Show::Move && o.value.key.is_none() {
+                let shown = o.stale_after_ms.unwrap_or(KEY_FORGET_MS) as i64;
+                let hold = f.holds.entry((o.value.source.clone(), o.value.series.clone())).or_default();
+                hold.shown_ms = Some(hold.shown_ms.map_or(shown, |s| s.max(shown)));
+            }
         }
         f
     }
 
     fn watch(&mut self, s: &SeriesBind, ty: SeriesType) {
         let k = (s.source.clone(), s.series.clone());
+        if let Some(key) = &s.key {
+            self.holds.entry(k.clone()).or_default().named.insert(key.clone());
+        }
         self.types.insert(k.clone(), ty);
         self.watched.insert(k);
+    }
+
+    /// How many keys the fold holds, over every series: those named, and those a marker would
+    /// still show as of their series' last weighing.
+    pub fn keys_held(&self) -> usize {
+        self.series.values().map(|s| s.by_key.len()).sum()
     }
 
     /// One numeric sample from a frame, `n` the ingest's count of the series with it. A series
@@ -173,6 +204,7 @@ impl Fold {
             return;
         }
         let seen = Seen { reading: Reading::Num(value), index_ms, arrived_ms: now_ms, n };
+        let hold = self.holds.get(&k);
         let s = self.series.entry(k).or_default();
         if s.any.as_ref().is_none_or(|a| after(a, index_ms, n)) {
             s.any = Some(seen.clone());
@@ -181,6 +213,12 @@ impl Fold {
             s.keyed = true;
             if s.by_key.get(key).is_none_or(|prev| after(prev, index_ms, n)) {
                 s.by_key.insert(key.to_string(), seen);
+            }
+            // Keys that come and go leave nothing behind: a key no object or rule names is dropped
+            // once no marker would show it (the same bound `view` forgets it by).
+            if now_ms - s.weighed_ms >= WEIGH_EVERY_MS {
+                s.weighed_ms = now_ms;
+                s.by_key.retain(|k, seen| hold.is_some_and(|h| h.named.contains(k) || h.shown_ms.is_some_and(|w| now_ms - seen.arrived_ms <= w)));
             }
         }
     }

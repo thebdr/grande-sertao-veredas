@@ -410,6 +410,59 @@ fn the_fold_reads_every_object_exactly() {
     assert_eq!([StateClass::Normal, StateClass::Near, StateClass::Warn, StateClass::Alarm, StateClass::Disabled, StateClass::Stale].map(|c| c.mark()), ["\u{25CF}", "\u{25A0}", "\u{25A0}", "!", "\u{25A8}", "\u{25CC}"]);
 }
 
+/// Keys that come and go leave nothing behind (C-056's long run found the fold holding every key it
+/// had seen): a key no object or rule names is dropped once no marker of its series would show it
+/// (the longest of their bounds), the series weighed at most once a second; a key an object or a
+/// rule names is held, and read, whatever its age; a series no marker shows holds no key unnamed.
+#[test]
+fn keys_that_come_and_go_leave_nothing_behind() {
+    let mut ex = grown(example());
+    let rule = "key = \"B2\", state = \"warn\", word = \"B2 far\"";
+    assert!(ex.binding.contains(rule));
+    ex.binding = ex.binding.replace(rule, "key = \"R9\", state = \"warn\", word = \"R9 far\"");
+    let b = binding_of(&ex);
+    let o = |id: &str| b.objects.iter().find(|x| x.id == id).unwrap();
+    let ids = |v: &veredas_supervisao::feed::ObjectView| v.items.iter().map(|i| i.key.clone()).collect::<Vec<_>>();
+    let mut f = Fold::new(&b);
+    // Keys objects name (A1, B2) and one a rule alone names (R9), each sampled once, first.
+    f.sample("sorter", "at", Some("A1"), 1, 20.0, 1, 0);
+    f.sample("sorter", "at", Some("B2"), 1, 50.0, 2, 0);
+    f.sample("sorter", "at", Some("R9"), 1, 70.0, 3, 0);
+    // Ten thousand keys, a new one a second, each said once.
+    let at = |i: i64| 1_000 + i * 1_000;
+    for i in 0..10_000 {
+        f.sample("sorter", "at", Some(&format!("K{i}")), 2 + i, (i % 100) as f64, 4 + i as u64, at(i));
+    }
+    let now = at(9_999);
+    // The longest bound of the series' markers is the default 10 s (`tracked`'s own is 1.5 s): the
+    // keys of the last 10 s, the oldest at the bound itself, and the three named.
+    let shown: Vec<String> = (9_989..10_000).map(|i| format!("K{i}")).collect();
+    assert_eq!(f.keys_held(), shown.len() + 3);
+    assert_eq!(ids(&f.view(o("tracked-default"), true, now)), shown);
+    assert_eq!(ids(&f.view(o("tracked"), true, now)), ["K9998", "K9999"]);
+    // The named keys are read whatever their age: an object's place and value, a rule's value.
+    f.sample("plc", "fill1", None, 1, 10.0, 1, now);
+    assert_eq!(f.view(o("tracked-a1"), true, now).place, Some(0.2));
+    let v = f.view(o("at-b2"), true, now);
+    assert_eq!((v.text.as_deref(), v.state, v.word.as_str()), (Some("50"), StateClass::Warn, "far"));
+    let v = f.view(o("near-b2"), true, now);
+    assert_eq!((v.state, v.word.as_str()), (StateClass::Warn, "R9 far"));
+    // Between two weighings new keys are held: the cost of keys that come and go is one bound's
+    // keys and one second's; the next weighing past the bound leaves the newest and the named.
+    for j in 0..50 {
+        f.sample("sorter", "at", Some(&format!("L{j}")), 20_000 + j, 1.0, 20_000 + j as u64, now + 1 + j);
+    }
+    assert_eq!(f.keys_held(), shown.len() + 3 + 50);
+    f.sample("sorter", "at", Some("M"), 30_000, 1.0, 30_000, now + 11_000);
+    assert_eq!(f.keys_held(), 1 + 3);
+    assert_eq!(ids(&f.view(o("tracked-default"), true, now + 11_000)), ["M"]);
+    // A series no marker shows holds no key it is not named by; its value is its latest sample.
+    f.sample("plc", "fill1", Some("X1"), 2, 30.0, 2, now + 11_000);
+    f.sample("plc", "fill1", Some("X2"), 3, 40.0, 3, now + 13_000);
+    assert_eq!(f.keys_held(), 1 + 3);
+    assert_eq!(f.view(o("outlet-9"), true, now + 13_000).value, Some(Reading::Num(40.0)));
+}
+
 fn snapshot(addr: std::net::SocketAddr) -> Value {
     let (status, v) = get(addr, "/s/loop/objects.json");
     assert_eq!(status, 200);
