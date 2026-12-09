@@ -215,11 +215,7 @@ fn the_plant_s_stack_reaches_supervisao_through_portal_alone() {
     // joining by any route but portal (core growing a socket crate) fails until it is read.
     let reviewed_pruned: BTreeSet<String> = PRUNED_REVIEWED.split_whitespace().map(String::from).collect();
     let joined: Vec<&String> = pruned.difference(&reviewed_pruned).collect();
-    // Reviewed ahead of their arrival: core's forms mechanism (C-075) is pushed after this review,
-    // so until it is on `main` its six may be absent (and nothing else of the list may). Once
-    // they stand, this list goes, the whole list held both ways again.
-    const ARRIVING: [&str; 6] = ["dyn-clone", "ref-cast", "ref-cast-impl", "schemars", "schemars_derive", "serde_derive_internals"];
-    let left: Vec<&String> = reviewed_pruned.difference(&pruned).filter(|c| !ARRIVING.contains(&c.as_str())).collect();
+    let left: Vec<&String> = reviewed_pruned.difference(&pruned).collect();
     assert!(joined.is_empty() && left.is_empty(), "supervisão's graph without portal moved: joined {joined:?}, left {left:?} (review each, then move PRUNED_REVIEWED)");
     let other: Vec<&&str> = BANNED_DIRECT.iter().filter(|c| pruned.contains(**c) && !brought.contains(**c)).collect();
     assert!(other.is_empty(), "a plant's stack reaching supervisão other than through portal or a reviewed dependency: {other:?}");
