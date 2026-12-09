@@ -1138,6 +1138,81 @@ fn l5_a_member_reached_through_an_unlisted_crate_is_told_from_the_component_by_i
 }
 
 #[test]
+fn l5_the_walk_goes_on_past_a_crate_it_has_already_walked() {
+    // `shim` uses `p`, `q` and `r`; `r` uses `q` again; `p` uses portal. The walk meets `q` twice
+    // while `p` still waits: meeting a crate again skips that crate, it does not end the walk
+    // (C-005's thirteenth refute of 2026-12-09: with the skip written as a stop, portal went
+    // unnamed and every case passed, none having met a crate twice with another still to walk).
+    let dep = |name: &str| format!("{name} = {{ path = \"../{name}\" }}\n");
+    let shim = unlisted("shim", &format!("[dependencies]\n{}{}{}", dep("p"), dep("q"), dep("r")));
+    let p_crate = unlisted("p", SHIM_USES_PORTAL);
+    let q_crate = unlisted("q", "");
+    let r_crate = unlisted("r", &format!("[dependencies]\n{}", dep("q")));
+    let want = vec![through("veredas-portal", "shim", "dependencies")];
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim), ("p", &p_crate), ("q", &q_crate), ("r", &r_crate)]), want);
+    // the same with the member behind the crate met twice last by name, so neither order of the walk hides it
+    let shim = unlisted("shim", &format!("[dependencies]\n{}{}{}", dep("a"), dep("q"), dep("z")));
+    let a_crate = unlisted("a", &format!("[dependencies]\n{}", dep("q")));
+    let z_crate = unlisted("z", SHIM_USES_PORTAL);
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim), ("a", &a_crate), ("q", &q_crate), ("z", &z_crate)]), want);
+}
+
+#[test]
+fn l5_a_listed_folder_is_a_member_s_letter_for_letter_and_whole() {
+    // Which crates the workspace lists is told by the folder, whole and in its own letters. A crate
+    // in a folder that differs from a listed one in its capitals, extends it, or lies beneath it is
+    // not listed: it is followed like any other unlisted crate, and it does not stand in for the
+    // member. (The thirteenth refute: the folder compared without its case, by prefix, or as
+    // `exclude` is read, each hid a crate the bench used to reach portal, on layouts cargo accepts.)
+    let bridge = unlisted("bridge", SHIM_USES_PORTAL);
+    let want = |via: &str| vec![through("veredas-portal", via, "dependencies")];
+    // `Tools/meter` beside the listed tool at `tools/meter`
+    let uses_bridge = "[dependencies]\nbridge = { path = \"../../Tools/meter\" }\n";
+    assert_eq!(of_a_bench_through(uses_bridge, &[("Tools/meter", &bridge)]), want("bridge"));
+    // an excluded crate whose folder extends a listed one, and one beneath a listed one
+    let excluding = |folder: &str| bench_workspace("").replace("[workspace.package]", &format!("exclude = [\"{folder}\"]\n[workspace.package]"));
+    let old = unlisted("old", SHIM_USES_PORTAL);
+    let uses_old = "[dependencies]\nold = { path = \"../../tools/meter-old\" }\n";
+    assert_eq!(of_a_bench_reaching(&excluding("tools/meter-old"), uses_old, &[("tools/meter-old", &old)]), want("old"));
+    let vendor = unlisted("vendor", SHIM_USES_PORTAL);
+    let uses_vendor = "[dependencies]\nvendor = { path = \"../../tools/meter/vendor\" }\n";
+    assert_eq!(of_a_bench_reaching(&excluding("tools/meter/vendor"), uses_vendor, &[("tools/meter/vendor", &vendor)]), want("vendor"));
+    // and the member at `tools/meter` is read from its own manifest, not from the one in
+    // `Tools/meter` that the reader hands over first: the bench using the tool `meter` is named
+    let core = pkg("veredas-core", "2.0.0");
+    let portal = with_deps("veredas-portal", &["veredas-core"]);
+    let aranha = with_deps("veredas-aranha", &["veredas-core"]);
+    let maquinar = "[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n[dependencies]\nmeter = { path = \"../../tools/meter\" }\n";
+    let meter = pkg("meter", "0.1.0");
+    let s = suite(
+        &bench_workspace(""),
+        &[
+            ("Tools/meter", &bridge), ("crates/veredas-aranha", &aranha), ("crates/veredas-core", &core),
+            ("crates/veredas-maquinar", maquinar), ("crates/veredas-portal", &portal), ("tools/meter", &meter),
+        ],
+        &[],
+    );
+    assert_eq!(s.members.len(), 5);
+    assert_eq!(
+        strings(leis::direction(&s)),
+        vec!["L5 crates/veredas-maquinar: depends on meter in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+    );
+}
+
+#[test]
+fn l5_an_unlisted_crate_named_like_a_member_is_not_that_member() {
+    // unlisted crates whose names only extend a member's (`meterx`) or match it but for their
+    // capitals (`Meter`) reach nothing: used by the bench directly or through `shim`, nothing is
+    // named (the thirteenth refute: taken for the member, they were refused, which the description
+    // does not say)
+    let dep = |name: &str| format!("{name} = {{ path = \"../../x/{name}\" }}\n");
+    let uses = format!("[dependencies]\n{}{}shim = {{ path = \"../../shim\" }}\n", dep("meterx"), dep("Meter"));
+    let shim = unlisted("shim", &format!("[dependencies]\n{}{}", dep("meterx"), dep("Meter")));
+    let (meterx, meter_capital) = (unlisted("meterx", ""), unlisted("Meter", ""));
+    assert_eq!(of_a_bench_through(&uses, &[("shim", &shim), ("x/meterx", &meterx), ("x/Meter", &meter_capital)]), NONE);
+}
+
+#[test]
 fn l5_only_an_exact_name_is_followed() {
     // crates whose names only look like `shim` (one longer, one in other capitals) reach portal and
     // no component names them: cargo matches a name exactly, and so does the law
