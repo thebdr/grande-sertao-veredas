@@ -1,6 +1,6 @@
-// Oficina's window: the workbench, its panes docked by KDDockWidgets. The project pane first, and
-// an editor for each file opened from it (C-253); the inspector and the rest arrive with their
-// clauses (docs/oficina-plan.md).
+// Oficina's window: the workbench, its panes docked by KDDockWidgets. The project pane first, an
+// editor for each file opened from it (C-253), the logs (C-255) and the session (C-254) across the
+// bottom; the inspector and the rest arrive with their clauses (docs/oficina-plan.md).
 import QtQuick
 import QtQuick.Controls
 import com.kdab.dockwidgets 2.0 as KDDW
@@ -109,13 +109,13 @@ ApplicationWindow {
 
         // Where a dock's pane is drawn in the window, for a test to read: left, top, width, height.
         function paneRect(name) {
-            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : dockNamed(name).editor;
+            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : dockNamed(name).editor;
             const at = pane.mapToItem(null, 0, 0);
             return JSON.stringify([at.x, at.y, pane.width, pane.height]);
         }
 
         function dockNamed(name) {
-            return [projectDock, logsDock].concat(editors).find((d) => d.uniqueName === name);
+            return [projectDock, logsDock, sessionDock].concat(editors).find((d) => d.uniqueName === name);
         }
 
         // Where the logs dock sits, for a test to read: open, floating, its pane inside this
@@ -184,9 +184,36 @@ ApplicationWindow {
             }
         }
 
+        // The project's portal instance started or joined, left and watched (C-254): a tab beside
+        // the logs, which stay in front.
+        KDDW.DockWidget {
+            id: sessionDock
+            uniqueName: "session"
+            title: qsTr("Session")
+            SessionPane {
+                id: sessionPane
+                objectName: "sessionPane"
+                anchors.fill: parent
+                folder: projectPane.folder
+            }
+        }
+
+        // The session dock brought forward, as a person clicks its tab.
+        function showSession() {
+            sessionDock.setAsCurrentTab();
+        }
+
+        function showLogs() {
+            logsDock.setAsCurrentTab();
+        }
+
+        // The bottom area 261 high: the logs pane keeps the 208 it had alone (240), the tab bar the
+        // session's tab brings taking 21.
         Component.onCompleted: {
             addDockWidget(projectDock, KDDW.KDDockWidgets.Location_OnLeft, null, Qt.size(320, 800));
-            addDockWidget(logsDock, KDDW.KDDockWidgets.Location_OnBottom, null, Qt.size(1280, 240));
+            addDockWidget(logsDock, KDDW.KDDockWidgets.Location_OnBottom, null, Qt.size(1280, 261));
+            logsDock.addDockWidgetAsTab(sessionDock);
+            logsDock.setAsCurrentTab();
         }
     }
 }

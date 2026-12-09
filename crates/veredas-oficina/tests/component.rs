@@ -151,7 +151,7 @@ fn oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature()
     let feature = |name: &str| strings(&features[name]);
     assert_eq!(features.len(), 3, "{features:?}");
     assert_eq!(feature("default"), s(&["shell"]), "the window built by default (Q370)");
-    assert_eq!(feature("shell"), s(&["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]));
+    assert_eq!(feature("shell"), s(&["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio", "dep:serde_json"]));
     assert_eq!(feature("driver"), s(&["shell"]));
 }
 

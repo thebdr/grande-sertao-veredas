@@ -1,6 +1,7 @@
-//! Log trailing (C-255): the model's [`Trail`] as a list model the logs pane draws, fed by a thread
-//! that joins the project's portal instance (C-099), starting it when none runs, and reads each of
-//! its logs' line streams (C-102) through portal's client.
+//! Log trailing (C-255): the model's [`Trail`] as a list model the logs pane draws, fed by a task
+//! that joins the project's portal instance (C-099) through the window's one membership (C-254),
+//! starting it when none runs, and reads each of its logs' line streams (C-102) through portal's
+//! client.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -10,8 +11,8 @@ use std::time::Duration;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QStringList, QVariant};
 use veredas_portal::peer::{PeerLine, PeerLineEvent};
-use veredas_portal::shared::{self, OpenOptions};
 
+use super::link;
 use crate::trail::{Entry, Filter, Line, Matched, Trail, drawn, utc};
 
 #[cxx_qt::bridge]
@@ -462,8 +463,15 @@ impl qobject::LogTrail {
             let lasts = self.trail.lasts(j.run);
             (j, lasts)
         });
-        let project = match project_in(Path::new(&folder.to_string())) {
+        let project = match link::project_in(Path::new(&folder.to_string())) {
             Ok(p) => p,
+            Err(why) => {
+                self.as_mut().set_status(qs(&why));
+                return false;
+            }
+        };
+        let runtime = match link::runtime() {
+            Ok(r) => r,
             Err(why) => {
                 self.as_mut().set_status(qs(&why));
                 return false;
@@ -473,7 +481,7 @@ impl qobject::LogTrail {
         self.as_mut().set_status(qs(&format!("joining the portal instance of {}", project.display())));
         let thread = self.qt_thread();
         let pending = self.pending.clone();
-        std::thread::spawn(move || feed(thread, project, before, pending));
+        runtime.spawn(feed(thread, project, before, pending));
         true
     }
 
@@ -548,37 +556,15 @@ impl qobject::LogTrail {
     }
 }
 
-/// The project file in `folder`: the TOML files at its root stamped `veredas-project` by core's
-/// one header reader, the first by name; or why there is none.
-fn project_in(folder: &Path) -> Result<PathBuf, String> {
-    let entries = std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let mut found: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("toml")) && p.is_file())
-        .filter(|p| {
-            std::fs::read_to_string(p).ok().and_then(|t| veredas_core::schema::stamp(&t, "a TOML file").ok()).is_some_and(|s| s.format == "veredas-project")
-        })
-        .collect();
-    found.sort();
-    found.into_iter().next().ok_or_else(|| format!("no project file (a TOML file stamped veredas-project) in {}", folder.display()))
-}
-
-/// Portal's executable: beside Oficina's own, as a release ships them and a build folder holds them.
-fn portal_exe() -> PathBuf {
-    let name = if cfg!(windows) { "veredas-portal.exe" } else { "veredas-portal" };
-    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name))
-}
-
 fn line_of(source: &str, run: u32, l: PeerLine) -> Line {
     Line { source: source.to_string(), run, seq: l.seq, arrival_ms: l.arrival_ms, ts_ms: l.stamp_ms, text: l.text, rules: l.rules }
 }
 
-/// The feed: join the instance, then read each log: its kept lines after its last place (all of
-/// them when it starts), then its line stream after them, read again so when the stream ends, until
-/// the instance goes. The kept lines are left as kept, the stream's as live (C-255's sixteenth
-/// refute round).
-fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before: Option<(Joined, std::collections::BTreeMap<String, u64>)>, pending: Pending) {
+/// The feed: join the instance through the window's one membership (C-254), then read each log:
+/// its kept lines after its last place (all of them when it starts), then its line stream after
+/// them, read again so when the stream ends, until the membership ends, left or the instance gone.
+/// The kept lines are left as kept, the stream's as live (C-255's sixteenth refute round).
+async fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before: Option<(Joined, std::collections::BTreeMap<String, u64>)>, pending: Pending) {
     let say = {
         let thread = thread.clone();
         move |status: String, trailing: bool| {
@@ -588,84 +574,88 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
             });
         }
     };
-    let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
-        Ok(rt) => rt,
-        Err(e) => return say(format!("cannot start the portal client: {e}"), false),
+    let joined = match link::join(&project, false).await {
+        Ok(j) => j,
+        Err(e) => return say(format!("cannot join the portal instance: {e}"), false),
     };
-    rt.block_on(async move {
-        let joined = match shared::open(&project, &portal_exe(), &OpenOptions::new("oficina")).await {
-            Ok(j) => j,
-            Err(e) => return say(format!("cannot join the portal instance: {e}"), false),
-        };
-        // The instance joined before (stalled, and its end said too soon) is the same run, each
-        // log read on after its last line held; any other is the next run.
-        let (pid, started_ms) = (joined.instance.pid, joined.instance.started_ms);
-        let (run, lasts) = match before {
-            Some((j, lasts)) if j.pid == pid && j.started_ms == started_ms => (j.run, lasts),
-            Some((j, _)) => (j.run + 1, Default::default()),
-            None => (0, Default::default()),
-        };
-        let _ = thread.queue(move |mut t| t.as_mut().rust_mut().joined = Some(Joined { pid, started_ms, run }));
-        let logs: Vec<String> = match joined.client.snapshot().await {
-            Ok(s) => s.sources.into_iter().filter(|s| s.kind == "log").map(|s| s.id).collect(),
-            Err(e) => return say(format!("cannot read the instance's sources: {e}"), false),
-        };
-        {
-            let ids = list(&logs);
-            let _ = thread.queue(move |mut t| t.as_mut().set_sources(ids));
-        }
-        let named = if logs.is_empty() { String::new() } else { format!(" ({})", logs.join(", ")) };
-        say(format!("trailing {}{named} of {} ({})", plural(logs.len()), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
-        for log in logs {
-            let client = joined.client.clone();
-            let thread = thread.clone();
-            let pending = pending.clone();
-            let mut after: Option<u64> = lasts.get(&log).copied();
-            tokio::spawn(async move {
-                // Left for the window, kept or live, which is told once until it takes them.
-                let leave = |lines: Vec<PeerLine>, kept: bool| {
-                    let tell = match pending.lock() {
-                        Ok(mut p) => {
-                            let to = if kept { &mut p.0 } else { &mut p.1 };
-                            to.extend(lines.into_iter().map(|l| line_of(&log, run, l)));
-                            !std::mem::replace(&mut p.2, true)
-                        }
-                        Err(_) => false,
-                    };
-                    if tell {
-                        let _ = thread.queue(|t| t.take_pending());
+    // The instance joined before (stalled, and its end said too soon) is the same run, each log
+    // read on after its last line held; any other is the next run.
+    let (pid, started_ms) = (joined.instance.pid, joined.instance.started_ms);
+    let (run, lasts) = match before {
+        Some((j, lasts)) if j.pid == pid && j.started_ms == started_ms => (j.run, lasts),
+        Some((j, _)) => (j.run + 1, Default::default()),
+        None => (0, Default::default()),
+    };
+    let _ = thread.queue(move |mut t| t.as_mut().rust_mut().joined = Some(Joined { pid, started_ms, run }));
+    let logs: Vec<String> = match joined.client.snapshot().await {
+        Ok(s) => s.sources.into_iter().filter(|s| s.kind == "log").map(|s| s.id).collect(),
+        Err(e) => return say(format!("cannot read the instance's sources: {e}"), false),
+    };
+    {
+        let ids = list(&logs);
+        let _ = thread.queue(move |mut t| t.as_mut().set_sources(ids));
+    }
+    let named = if logs.is_empty() { String::new() } else { format!(" ({})", logs.join(", ")) };
+    say(format!("trailing {}{named} of {} ({})", plural(logs.len()), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
+    // The logs' readings, ended all at once with the membership (dropping the set aborts them).
+    let mut readings = tokio::task::JoinSet::new();
+    for log in logs {
+        let client = joined.client.clone();
+        let thread = thread.clone();
+        let pending = pending.clone();
+        let mut after: Option<u64> = lasts.get(&log).copied();
+        readings.spawn(async move {
+            // Left for the window, kept or live, which is told once until it takes them.
+            let leave = |lines: Vec<PeerLine>, kept: bool| {
+                let tell = match pending.lock() {
+                    Ok(mut p) => {
+                        let to = if kept { &mut p.0 } else { &mut p.1 };
+                        to.extend(lines.into_iter().map(|l| line_of(&log, run, l)));
+                        !std::mem::replace(&mut p.2, true)
                     }
+                    Err(_) => false,
                 };
-                loop {
-                    let from = after;
-                    if let Ok(kept) = client.log_lines(&log, after, None).await {
-                        if let Some(last) = kept.lines.last() {
-                            after = Some(last.seq);
-                        }
-                        let read = kept.lines.len();
-                        if !kept.lines.is_empty() {
-                            leave(kept.lines, true);
-                        }
-                        if let Ok(mut stream) = client.log_stream(&log, after).await {
-                            let id = log.clone();
-                            let _ = thread.queue(move |t| t.stream_opened(id, from, read));
-                            while let Ok(event) = stream.next_lines().await {
-                                if let PeerLineEvent::Lines(lines) = event {
-                                    if let Some(last) = lines.last() {
-                                        after = Some(last.seq);
-                                    }
-                                    leave(lines, false);
+                if tell {
+                    let _ = thread.queue(|t| t.take_pending());
+                }
+            };
+            loop {
+                let from = after;
+                if let Ok(kept) = client.log_lines(&log, after, None).await {
+                    if let Some(last) = kept.lines.last() {
+                        after = Some(last.seq);
+                    }
+                    let read = kept.lines.len();
+                    if !kept.lines.is_empty() {
+                        leave(kept.lines, true);
+                    }
+                    if let Ok(mut stream) = client.log_stream(&log, after).await {
+                        let id = log.clone();
+                        let _ = thread.queue(move |t| t.stream_opened(id, from, read));
+                        while let Ok(event) = stream.next_lines().await {
+                            if let PeerLineEvent::Lines(lines) = event {
+                                if let Some(last) = lines.last() {
+                                    after = Some(last.seq);
                                 }
+                                leave(lines, false);
                             }
                         }
                     }
-                    tokio::time::sleep(Duration::from_secs(1)).await;
                 }
-            });
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
+    }
+    let why = joined.gone().await;
+    drop(readings);
+    say(
+        match why {
+            link::Gone::Ended => "the portal instance ended",
+            link::Gone::Left => "left the portal instance",
         }
-        joined.membership.ended().await;
-        say("the portal instance ended".to_string(), false);
-    });
+        .to_string(),
+        false,
+    );
 }
 
 fn plural(n: usize) -> String {

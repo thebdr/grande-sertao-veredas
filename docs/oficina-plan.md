@@ -299,6 +299,47 @@ and a run join. Not yet: the text filter by regular expression (in the window, w
 client brings `regex`; the model stays without it), paging back past what portal keeps, and a
 line's captured values.
 
+**Session control and health: what it reads** (C-254, 2026-12-09). The Session pane, a tab beside
+the logs at the window's bottom, is where a person starts the project's portal instance or joins
+the one running on the host, leaves it, and watches it as a page:
+- **One membership.** The window is one member of the project's instance, `oficina`, whichever
+  pane joined: the session pane's Start or Join and the logs pane's Trail both take the one
+  membership the window holds (the first starts or joins the instance, the second reads through
+  it), and Leave ends it, the logs' reading with it. It ends too when the instance goes (its
+  membership stream ends or falls silent past portal's five seconds), and the pane says which.
+  Its calls run on one runtime the window keeps for its life, so the membership lives as long as
+  it is held, not as long as the pane that took it.
+- **Not joined**, the pane looks at the project's rendezvous every second, and at once when the
+  membership is taken or ends, and asks the instance it names who it is, with its token and
+  without joining: no instance of the project runs (Start), one runs (Join), or one runs an
+  earlier version of the project's files. Its process, release, start, members and switch are
+  shown either way.
+- **An instance running an earlier version of the project's files** (portal's refusal
+  `SharedError::Edited`, its two digests differing): "Join it as it runs" (portal's
+  `join_edited`) or "Wait until it ends" (the window joins nothing meanwhile, and joins the one it
+  starts from the files once that instance has stopped; Stop waiting leaves the choice as it was).
+  Joined to it, the pane says it runs an earlier version and that a saved change takes effect when
+  it restarts; the window its only member, "Restart with the saved files" (leave, wait until it
+  ends, start from the files); with other members, no restart, and the pane says so.
+- **Watched**, every second while joined: the instance (`/api/instance`: its process, release,
+  start, members with their joining and their arming hold, the write switch) and the session
+  (`/api/session`: its name, whether it runs, its start; each source with its name and id, kind,
+  state and the state's detail, count, last arrival as an age on portal's own clock, last stamp on
+  the plant's clock, whether its history is read; the session's counters and the store's vitals:
+  lines read, polls, messages, rows stored, values refused, store errors, live frames, pump
+  passes, rows let go by the window, fault copies and the last one, the last error, samples
+  stored, the store's size, type conflicts, the recording). Left or ended, nothing of the session
+  stays shown. The health and the counters are read from the snapshot as portal serves it
+  (`PeerSnapshot::as_served`) until portal's client types them.
+- **Not yet, asked of portal** (2026-12-09, through the orchestrator): each source's reconnects
+  counted and its lag as a figure in `/api/session`'s health, the health and the counters typed in
+  `PeerSnapshot`; the files that differ in `Edited`'s refusal and in a call the window makes
+  without joining (with each file's digest), so the tree and the editors mark them. Until then
+  the pane shows no lag or reconnects (a figure made from today's fields, the last arrival against
+  the last stamp, could be two lines' and would be no figure of portal's: a source retrying shows
+  as `retrying` with portal's reason), and says an instance runs an earlier version without naming
+  the files.
+
 **Answers to portal and core** (2026-12-08, the orchestrator's notes
 `portal-shared-instance-design-2026-12-08.md` and `core-forms-from-types.md`):
 - **Portal's open point 2, a project edited while its instance runs.** Yes: joining what runs is

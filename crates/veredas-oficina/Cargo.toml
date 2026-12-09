@@ -22,7 +22,7 @@ license = "GPL-3.0-or-later"
 default = ["shell"]
 # The window: Qt 6.12, whose qmake `QMAKE` names in cargo's environment, KDDockWidgets in
 # `OFICINA_DEPS` (`~/.local/opt/oficina-deps` by default).
-shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]
+shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio", "dep:serde_json"]
 # The tests' driver: Spix's server inside the window, started only when `OFICINA_SPIX_PORT` names
 # a port; Spix and AnyRPC in `OFICINA_DEPS`. Never in a build that ships.
 driver = ["shell"]
@@ -39,8 +39,11 @@ toml_edit = { workspace = true }
 # The window's way to a plant: portal's client alone (its `peer` feature: no store, no engine),
 # joining a project's shared instance and reading its logs' lines (C-255).
 veredas-portal = { path = "../veredas-portal", default-features = false, features = ["peer"], optional = true }
-# The runtime portal's client runs on, in the window's feed thread.
+# The runtime portal's client runs on, kept for the window's life.
 tokio = { workspace = true, optional = true }
+# The session's health and counters as portal serves them (C-254), read from its snapshot until
+# portal's client types them; the window alone.
+serde_json = { workspace = true, optional = true }
 # The bridge between QML and Rust (the `shell` feature).
 cxx = { workspace = true, optional = true }
 cxx-qt = { workspace = true, optional = true }
@@ -91,4 +94,8 @@ required-features = ["driver"]
 
 [[test]]
 name = "trail"
+required-features = ["driver"]
+
+[[test]]
+name = "session"
 required-features = ["driver"]
