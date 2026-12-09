@@ -15,20 +15,20 @@
     "bundle"
   ],
   "exitCode": 0,
-  "outputSha": "fd94c7956288d975a0afcb8896885b949acc5b7af9a7bbd438dc75088e767492",
-  "outputTail": "        PASS [   0.426s] (43/55) alforge::components a_crate_of_a_named_registry_beside_its_crates_io_twin\n        PASS [   1.998s] (44/55) alforge::components a_commit_lists_its_components_its_packages_by_path_and_its_crates_with_their_dependencies\n        PASS [   2.758s] (45/55) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [   0.918s] (46/55) alforge::components a_forks_optional_dependency_by_path_and_a_crates_git_twin_reached_outside_the_lock\n        PASS [   0.987s] (47/55) alforge::components qt_is_listed_only_while_a_listed_component_links_it\n        PASS [   2.727s] (48/55) alforge::components a_dependencys_feature_a_component_of_examples_alone_and_the_callers_toolchain\n        PASS [   1.555s] (49/55) alforge::components a_paths_override_a_component_s_namesake_in_a_starred_folder_and_a_commit_named_by_its_message\n        PASS [   0.694s] (50/55) alforge::components the_callers_cargo_configuration_steers_no_list\n        PASS [   3.282s] (51/55) alforge::components a_dependencys_feature_no_lock_pins_and_a_weak_feature_across_two_components\n        PASS [   0.663s] (52/55) alforge::components what_cargo_prints_and_never_builds_a_proc_macro_twin_a_signed_commit_and_a_lock_of_format_one\n        PASS [   0.414s] (53/55) alforge::components what_no_build_of_the_target_compiles_is_not_listed_and_an_unpinned_crate_refused\n        PASS [   1.182s] (54/55) alforge::components what_lies_below_what_no_build_compiles_and_two_sources_of_one_repository\n        PASS [  27.444s] (55/55) alforge::components this_repositorys_head_lists_every_component_and_every_crate_its_versions_name\n────────────\n     Summary [  35.271s] 55 tests run: 55 passed, 0 skipped",
-  "ranAt": "2026-12-09T00:39:30.817Z",
-  "headCommit": "b10a25ea547431fe880b38cac1217a70f709c048",
+  "outputSha": "7bfb7567649e20dc2b631c573d098f88d70da9280d729afc56f1a205dc305cf1",
+  "outputTail": "        PASS [   0.409s] (46/58) alforge::components a_crate_of_a_named_registry_beside_its_crates_io_twin\n        PASS [   1.903s] (47/58) alforge::components a_commit_lists_its_components_its_packages_by_path_and_its_crates_with_their_dependencies\n        PASS [   2.480s] (48/58) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [   1.046s] (49/58) alforge::components a_forks_optional_dependency_by_path_and_a_crates_git_twin_reached_outside_the_lock\n        PASS [   1.239s] (50/58) alforge::components a_paths_override_a_component_s_namesake_in_a_starred_folder_and_a_commit_named_by_its_message\n        PASS [   0.961s] (51/58) alforge::components qt_is_listed_only_while_a_listed_component_links_it\n        PASS [   3.004s] (52/58) alforge::components a_dependencys_feature_a_component_of_examples_alone_and_the_callers_toolchain\n        PASS [   0.730s] (53/58) alforge::components the_callers_cargo_configuration_steers_no_list\n        PASS [   0.729s] (54/58) alforge::components what_cargo_prints_and_never_builds_a_proc_macro_twin_a_signed_commit_and_a_lock_of_format_one\n        PASS [   3.845s] (55/58) alforge::components a_dependencys_feature_no_lock_pins_and_a_weak_feature_across_two_components\n        PASS [   0.385s] (56/58) alforge::components what_no_build_of_the_target_compiles_is_not_listed_and_an_unpinned_crate_refused\n        PASS [   1.228s] (57/58) alforge::components what_lies_below_what_no_build_compiles_and_two_sources_of_one_repository\n        PASS [  25.740s] (58/58) alforge::components this_repositorys_head_lists_every_component_and_every_crate_its_versions_name\n────────────\n     Summary [  33.737s] 58 tests run: 58 passed, 0 skipped",
+  "ranAt": "2026-12-09T06:18:49.388Z",
+  "headCommit": "3e66adca61c18f05f66a2a75cef91fa4c1954bb7",
   "tests": [
     {
       "name": "tools/alforge/tests/components.rs",
       "file": "tools/alforge/tests/components.rs",
-      "fileSha": "8403e297ed47d53b5a2e34436f182c76b8b8532ee0b36bd1a1aabedd514bb9f3"
+      "fileSha": "39d61845b06a0d43012a68dd39f0b31ae6d2900dfcd1f31010e1393d2594868b"
     },
     {
       "name": "tools/alforge/tests/bundle.rs",
       "file": "tools/alforge/tests/bundle.rs",
-      "fileSha": "bc408248753bfd0af9ef3f874f3982beda6e7672c7fdc35ff5da031e286141d4"
+      "fileSha": "8268de77683bd62688fd2903f5166d99f147845aa8f91119e6d584bb60b73500"
     }
   ]
 }
