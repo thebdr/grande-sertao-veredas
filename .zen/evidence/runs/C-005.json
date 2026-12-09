@@ -12,15 +12,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "541875e8f72e6d3e8374a5dfe6b07bb02773c6bb882c028f390630a3a44da8a4",
-  "outputTail": "test l5_an_edge_counts_however_its_table_and_its_entry_are_written ... ok\ntest l5_an_inherited_edge_counts_in_every_table_plain_or_renamed ... ok\ntest l5_every_row_of_the_clause_is_pinned ... ok\n\ntest result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s\n\n\nrunning 1 test\ntest the_real_tree_obeys_every_law ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s\n     Running tests/l5_direction.rs (target/debug/build/leis/148aa572f19deac4/out/l5_direction-148aa572f19deac4)\n     Running tests/real_tree.rs (target/debug/build/leis/b62f6211544f3443/out/real_tree-b62f6211544f3443)",
-  "ranAt": "2026-12-09T01:57:54.901Z",
-  "headCommit": "af7c0ef4abd5eed91869b51df319169109da15db",
+  "outputSha": "0d32942083b6e41cee9f7c73515857a16255afea42a79152e4349e614596f98b",
+  "outputTail": "test l5_the_clause_s_words_are_the_ones_the_copy_was_made_from ... ok\ntest l5_an_inherited_edge_counts_in_every_table_plain_or_renamed ... ok\ntest l5_every_row_of_the_clause_is_pinned ... ok\n\ntest result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s\n\n\nrunning 1 test\ntest the_real_tree_obeys_every_law ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s\n     Running tests/l5_direction.rs (target/debug/build/leis/148aa572f19deac4/out/l5_direction-148aa572f19deac4)\n     Running tests/real_tree.rs (target/debug/build/leis/b62f6211544f3443/out/real_tree-b62f6211544f3443)",
+  "ranAt": "2026-12-09T02:07:29.421Z",
+  "headCommit": "56c0b111a490b549825998a0f04da3ae3ab70b08",
   "tests": [
     {
       "name": "tools/leis/tests/l5_direction.rs",
       "file": "tools/leis/tests/l5_direction.rs",
-      "fileSha": "e26c24c065c83211f65d0ee4393b52b3a2a3a0235037696e1ee61aa5762e6bc7"
+      "fileSha": "912224fc6b97dee3476c1cc8e491482e5de0b94a3d7b9d8c317d031f02166c40"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
