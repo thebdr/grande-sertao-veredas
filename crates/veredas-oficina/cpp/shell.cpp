@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QPoint>
 #include <QQmlApplicationEngine>
 #include <QQuickTextDocument>
 #include <QTextCursor>
@@ -94,12 +95,15 @@ bool oficina_watch_edits(QObject *edit)
     // taken as unchanged, so a line break typed over a line break is the one typed (the fourth
     // round).
     auto held = std::make_shared<QString>(heldText(doc, 0, doc->characterCount()));
-    auto steps = std::make_shared<std::pair<int, int>>(doc->availableUndoSteps(), doc->availableRedoSteps());
-    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held, steps](int at, int removed, int added) {
+    // The undo stack's counts as last seen, kept on the edit, so that emptying the stack
+    // (`oficina_forget_steps`) resets them with it.
+    edit->setProperty("oficinaSteps", QPoint(doc->availableUndoSteps(), doc->availableRedoSteps()));
+    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held](int at, int removed, int added) {
+        const QPoint seen = edit->property("oficinaSteps").toPoint();
         const std::pair<int, int> now(doc->availableUndoSteps(), doc->availableRedoSteps());
-        const std::pair<int, int> was = *steps;
+        const std::pair<int, int> was(seen.x(), seen.y());
         const bool recorded = now != was;
-        *steps = now;
+        edit->setProperty("oficinaSteps", QPoint(now.first, now.second));
         // What the change was to the undo stack, by its count of undo steps alone (when Qt reports
         // an undo's change, the undo steps have gone down and the redo steps not yet up): more, a
         // step begun (1, a redo among them), the top's number now; fewer, the top step undone
@@ -125,6 +129,7 @@ bool oficina_watch_edits(QObject *edit)
         if (oldLen - (oldTo - from) + (newTo - from) != newLen) {
             // The copy no longer matches the report: kept anew, the place not said.
             *held = heldText(doc, 0, doc->characterCount());
+            edit->setProperty("editInserted", QString());
             edit->setProperty("editAt", -1);
             return;
         }
@@ -142,10 +147,26 @@ bool oficina_watch_edits(QObject *edit)
         if (s > 0 && before[before.size() - s].isLowSurrogate())
             --s;
         held->replace(from, oldTo - from, after);
+        // The characters the change wrote, as Qt holds them (a no-break space and a line separator
+        // kept, a block's end as U+2029): the view's text reads them otherwise (the seventh round).
+        edit->setProperty("editInserted", after.mid(p, after.size() - p - s));
         edit->setProperty("editAt", from + p);
         edit->setProperty("editRemoved", int(before.size()) - p - s);
         edit->setProperty("editAdded", int(after.size()) - p - s);
     });
+    return true;
+}
+
+bool oficina_forget_steps(QObject *edit)
+{
+    if (!edit)
+        return false;
+    auto *quick = qobject_cast<QQuickTextDocument *>(edit->property("textDocument").value<QObject *>());
+    QTextDocument *doc = quick ? quick->textDocument() : nullptr;
+    if (!doc)
+        return false;
+    doc->clearUndoRedoStacks();
+    edit->setProperty("oficinaSteps", QPoint(doc->availableUndoSteps(), doc->availableRedoSteps()));
     return true;
 }
 

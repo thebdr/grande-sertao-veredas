@@ -15,7 +15,7 @@ extern crate cxx_qt_lib;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use veredas_oficina::document::{Document, EditError, Field, Kind, KeyPath, LARGEST, LineEndings, OpenError, ParseError, PathError, SaveError, Scalar, Segment, Step, ViewEdit, is_toml_name};
+use veredas_oficina::document::{Document, EditError, Field, Kind, KeyPath, LARGEST, LineEndings, MAX_STEPS, OpenError, ParseError, PathError, SaveError, Scalar, Segment, Step, ViewEdit, is_toml_name};
 use veredas_oficina::formats::FORMATS;
 
 const SAMPLE: &str = "\
@@ -924,4 +924,58 @@ fn line_breaks_written_in_a_toml_file_of_lone_crs_end_as_the_rest_of_its_lines_d
     e.set_view_text("a\n\n\nb\nc\n", Some(ViewEdit { at: 3, removed: 0, added: 1, step: Step::New(2) })).expect("Return again");
     assert_eq!(e.to_bytes(), b"a\r\r\rb\nc\n");
     assert_eq!(Document::plain_from_bytes(&e.to_bytes()).expect("read again").text(), "a\n\n\nb\nc\n");
+}
+
+#[test]
+fn characters_qt_holds_are_written_as_it_holds_them_and_an_undo_gives_them_back() {
+    let edit = |at: usize, removed: usize, added: usize, step: Step| ViewEdit { at, removed, added, step };
+    let plain = |b: &str| Document::plain_from_bytes(b.as_bytes()).expect("opens");
+    // A no-break space, a letter and a CR LF line break typed over, the step undone: Qt puts its
+    // own characters back (the view reads the no-break space as a space), and the line's ending.
+    let mut d = plain("x\u{a0}y\r\nz\nw\n");
+    d.set_view_text_held("xQz\nw\n", edit(1, 3, 1, Step::New(1)), "Q").expect("Q over them");
+    d.set_view_text_held("x y\nz\nw\n", edit(1, 1, 3, Step::Undo(1)), "\u{a0}y\u{2029}").expect("undone");
+    assert_eq!((d.to_bytes(), d.modified()), ("x\u{a0}y\r\nz\nw\n".as_bytes().to_vec(), false));
+    // A line separator typed over and undone.
+    let mut l = plain("p\u{2028}q\n");
+    l.set_view_text_held("pXq\n", edit(1, 1, 1, Step::New(1)), "X").expect("X over it");
+    l.set_view_text_held("p\nq\n", edit(1, 1, 1, Step::Undo(1)), "\u{2028}").expect("undone");
+    assert_eq!((l.text(), l.modified()), ("p\u{2028}q\n", false));
+    // A no-break space typed: kept as itself.
+    let mut n = doc("name = \"12V\"\n");
+    n.set_view_text_held("name = \"12 V\"\n", edit(10, 0, 1, Step::New(1)), "\u{a0}").expect("typed");
+    assert_eq!(n.text(), "name = \"12\u{a0}V\"\n");
+    // Characters that do not fit what the view shows (their count, their reading) are not trusted:
+    // the view's are written.
+    for held in ["YZ", "Y"] {
+        let mut m = plain("ab\n");
+        m.set_view_text_held("aXb\n", edit(1, 0, 1, Step::New(1)), held).expect("typed");
+        assert_eq!(m.text(), "aXb\n", "{held}");
+    }
+}
+
+#[test]
+fn the_endings_of_the_view_s_last_256_steps_are_kept() {
+    assert_eq!(MAX_STEPS, 256);
+    let new = |n: usize, at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added, step: Step::New(n) });
+    let undo = |n: usize, at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added, step: Step::Undo(n) });
+    // A join, then `later` steps typing at the end, all undone, then the join undone: its CR LF
+    // back while it is among the last 256 steps begun.
+    for (later, kept) in [(MAX_STEPS - 1, true), (MAX_STEPS, false)] {
+        let mut d = Document::plain_from_bytes(b"a\r\nb\nc\n").expect("opens");
+        d.set_view_text("ab\nc\n", new(1, 1, 1, 0)).expect("joined");
+        let mut text = "ab\nc\n".to_string();
+        for k in 0..later {
+            let at = text.encode_utf16().count();
+            text.push('x');
+            d.set_view_text(&text, new(k + 2, at, 0, 1)).expect("typed");
+        }
+        for k in (0..later).rev() {
+            text.pop();
+            let at = text.encode_utf16().count();
+            d.set_view_text(&text, undo(k + 2, at, 1, 0)).expect("undone");
+        }
+        d.set_view_text("a\nb\nc\n", undo(1, 1, 0, 1)).expect("the join undone");
+        assert_eq!(d.modified(), !kept, "{later} steps after it");
+    }
 }

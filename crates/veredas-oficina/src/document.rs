@@ -750,12 +750,34 @@ impl Document {
     /// place said, the change is taken to run from the first character the view reads otherwise
     /// to the last.
     pub fn set_view_text(&mut self, view: &str, edit: Option<ViewEdit>) -> Result<(), ParseError> {
+        self.view_edit(view, edit, None)
+    }
+
+    /// [`Document::set_view_text`], with the characters the change wrote as Qt holds them
+    /// (`held`: a no-break space and a line or paragraph separator kept, a block's end as U+2029),
+    /// which the view's text reads otherwise: they are written, a block's end as a line break. A
+    /// `held` that does not fit the edit (its length, or the view's reading of it) is not trusted.
+    pub fn set_view_text_held(&mut self, view: &str, edit: ViewEdit, held: &str) -> Result<(), ParseError> {
+        self.view_edit(view, Some(edit), Some(held))
+    }
+
+    /// Forget the view's undo steps: its text is set anew from the document.
+    pub fn forget_steps(&mut self) {
+        self.steps.clear();
+    }
+
+    fn view_edit(&mut self, view: &str, edit: Option<ViewEdit>, held: Option<&str>) -> Result<(), ParseError> {
         let own = self.text();
         let units = viewed(own);
         let placed = edit.and_then(|e| placed(own, &units, view, e));
         let typed = placed.is_some();
         let (start, end, middle) = placed.unwrap_or_else(|| guessed(own, &units, view));
-        let middle = middle.to_string();
+        // Qt's own characters for what the change wrote, when they are what the view reads.
+        let held = held.filter(|_| typed).map(|h| h.chars().map(|c| if c == '\u{2029}' { '\n' } else { c }).collect::<String>());
+        let middle = match held {
+            Some(h) if h.chars().map(as_viewed).eq(middle.chars()) => h,
+            _ => middle.to_string(),
+        };
         self.replace(start, end, &middle, typed, edit.map_or(Step::Same, |e| e.step))
     }
 
@@ -887,8 +909,9 @@ pub enum Step {
     Redo(usize),
 }
 
-/// How many of the view's undo steps the document keeps the endings of, the oldest let go first.
-const MAX_STEPS: usize = 256;
+/// How many of the view's undo steps the document keeps the endings of, the oldest let go first
+/// (the clause states it).
+pub const MAX_STEPS: usize = 256;
 
 fn hash_of(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -903,6 +926,16 @@ struct Viewed {
     start: usize,
     end: usize,
     shown: char,
+}
+
+/// One character as Qt's text view reads it back: a no-break space as a space, a line or
+/// paragraph separator, a lone CR and the two frame marks as a line feed.
+fn as_viewed(c: char) -> char {
+    match c {
+        '\u{a0}' => ' ',
+        '\r' | '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}' => '\n',
+        c => c,
+    }
 }
 
 /// The document's text as Qt's text document reads it (`QTextCursor::insertText`, then

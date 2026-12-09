@@ -742,3 +742,54 @@ fn a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_t
     shell.wait_for(&ed(1, "textView"), "text", shown);
     shell.wait_until(&ed(1, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 2, column 12: "), "line 2, column 12");
 }
+
+#[test]
+fn an_undo_gives_back_what_qt_holds_and_a_text_set_anew_leaves_no_step_to_undo() {
+    let form = "format = \"veredas-channel\"\nversion = 1\ns = \"a\u{a0}b\"\nt = 1\n";
+    let dir = project(&[("nb.txt", "x\u{a0}y\r\nz\nw\n".as_bytes()), ("ls.txt", "p\u{2028}q\n".as_bytes()), ("re.txt", b"a\rb\n"), ("form.toml", form.as_bytes())]);
+    let shell = start(dir.path());
+    // A no-break space, a letter and a CR LF line break typed over, then Ctrl+Z: as read.
+    pick(&shell, "nb.txt");
+    wait_viewed(&shell, 0, "x\u{a0}y\nz\nw\n");
+    select_in_text(&shell, 0, "x y\nz\nw\n", "z");
+    shell.invoke(&ed(0, "textView"), "select", &[X::Int(1), X::Int(4)]);
+    shell.type_text(&ed(0, "textView"), "Q");
+    shell.wait_for(&ed(0, "textView"), "text", "xQz\nw\n");
+    shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
+    wait_viewed(&shell, 0, "x\u{a0}y\nz\nw\n");
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(dock_title(&shell, "editor0"), X::Str("nb.txt".into()));
+    // A line separator typed over, then Ctrl+Z: as read.
+    pick(&shell, "ls.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "p\nq\n");
+    select_in_text(&shell, 1, "p\nq\n", "q");
+    shell.invoke(&ed(1, "textView"), "select", &[X::Int(1), X::Int(2)]);
+    shell.type_text(&ed(1, "textView"), "X");
+    shell.wait_for(&ed(1, "textView"), "text", "pXq\n");
+    shell.key(&ed(1, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(1, "textView"), "text", "p\nq\n");
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    // Return over a lone CR's line break, then Reopen from disk: no step left to undo.
+    pick(&shell, "re.txt");
+    shell.wait_for(&ed(2, "textView"), "text", "a\nb\n");
+    select_in_text(&shell, 2, "a\nb\n", "b");
+    shell.invoke(&ed(2, "textView"), "select", &[X::Int(1), X::Int(2)]);
+    shell.key(&ed(2, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(2, "save"), "enabled", "true");
+    shell.click(&ed(2, "reopen"));
+    shell.wait_for(&ed(2, "save"), "enabled", "false");
+    shell.wait_for(&ed(2, "textView"), "canUndo", "false");
+    // A form edit the view reads as the same text: no step left to undo either.
+    pick(&shell, "form.toml");
+    wait_viewed(&shell, 3, form);
+    let shown = form.replace('\u{a0}', " ");
+    select_in_text(&shell, 3, &shown, "t = 1");
+    shell.invoke(&ed(3, "textView"), "select", &[X::Int(shown.find("t = 1").expect("t") as i64 + 5), X::Int(shown.find("t = 1").expect("t") as i64 + 5)]);
+    shell.type_text(&ed(3, "textView"), " ");
+    shell.wait_for(&ed(3, "textView"), "canUndo", "true");
+    retype(&shell, &ed(3, "field2"), "a b");
+    shell.wait_for(&ed(3, "field2"), "text", "a b");
+    shell.wait_for(&ed(3, "textView"), "canUndo", "false");
+    shell.click(&ed(3, "reopen"));
+    shell.wait_for(&ed(3, "save"), "enabled", "false");
+}

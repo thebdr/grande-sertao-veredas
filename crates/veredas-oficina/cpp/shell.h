@@ -23,3 +23,9 @@ void oficina_set_clipboard(const QString &text);
 // typed over with a space from no change, nor which of two like line feeds went (C-253's second
 // refute round). False if `edit` is null or holds no text document.
 bool oficina_watch_edits(QObject *edit);
+
+// Empty the undo stack of the QML text edit `edit` (and the watcher's count of it): the view's text
+// is the document's anew, and no step from before is the view's to undo (C-253's seventh refute
+// round: a text set equal to the view's leaves Qt's stack as it was). False if it holds no text
+// document.
+bool oficina_forget_steps(QObject *edit);

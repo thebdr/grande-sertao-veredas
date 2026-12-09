@@ -34,6 +34,7 @@ Rectangle {
         textView.syncing = true;
         textView.text = doc.text;
         textView.syncing = false;
+        doc.forgetSteps(textView);
     }
 
     // Where the text view draws the character at a UTF-16 offset of its text, for a test to read:
@@ -59,6 +60,9 @@ Rectangle {
                 textView.syncing = true;
                 textView.text = doc.text;
                 textView.syncing = false;
+                // The view's text is the document's anew (a form edit, a file read): no step of
+                // before is the view's to undo, even where Qt kept its stack for the same text.
+                doc.forgetSteps(textView);
             }
         }
     }
@@ -206,11 +210,13 @@ Rectangle {
                 // What the change was to the view's undo stack: a new step, an undo, a redo.
                 property int editKind: 0
                 property int editStep: 0
+                // The characters the change wrote, as Qt holds them.
+                property string editInserted: ""
                 Component.onCompleted: doc.watch(textView)
                 onTextChanged: {
                     if (!syncing) {
                         pane.fromText = true;
-                        doc.editText(text, editAt, editRemoved, editAdded, editKind, editStep);
+                        doc.editText(text, [editAt, editRemoved, editAdded, editKind, editStep], editInserted);
                         pane.fromText = false;
                     }
                     editAt = -1;

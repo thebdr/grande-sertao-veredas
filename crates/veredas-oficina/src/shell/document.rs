@@ -33,6 +33,8 @@ pub mod qobject {
         include!("veredas-oficina/cpp/shell.h");
         /// Have the QML text edit at `edit` say where Qt makes each change of its text.
         unsafe fn oficina_watch_edits(edit: *mut QtObject) -> bool;
+        /// Empty the undo stack of the QML text edit at `edit`.
+        unsafe fn oficina_forget_steps(edit: *mut QtObject) -> bool;
     }
 
     unsafe extern "RustQt" {
@@ -83,17 +85,23 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: Pin<&mut EditorDocument>, row: i32, text: &QString) -> bool;
-        /// The text view's edit: the whole text as the view holds it, and where the view made the
-        /// change (from `at`, `removed` UTF-16 units gone and `added` come; `at` -1 when it does
-        /// not say). The change is written there; the document's own characters outside it stay
+        /// The text view's edit: the whole text as the view holds it, and `edit`, where the view
+        /// made the change and what it was: `[at, removed, added, kind, step]`, from `at`,
+        /// `removed` UTF-16 units gone and `added` come (`at` -1 when it does not say). The change is written there; the document's own characters outside it stay
         /// where the view reads them otherwise (a no-break space as a space). A TOML text that
         /// does not parse is held, `stale` set and the error placed, the form left at the last text
         /// that parsed; false then.
         /// `kind` and `step` say what the change was to the view's undo stack: a step begun (1,
-        /// a redo among them) or undone (-1), numbered `step`, or part of the step on top (0).
+        /// a redo among them) or undone (-1), numbered `step`, or part of the step on top (0);
+        /// `inserted`, the characters it wrote as Qt holds them (a block's end as U+2029).
         #[qinvokable]
         #[cxx_name = "editText"]
-        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString, at: i32, removed: i32, added: i32, kind: i32, step: i32) -> bool;
+        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString, edit: &QList_i32, inserted: &QString) -> bool;
+        /// The view's text set anew from the document: its undo stack emptied, as the document
+        /// forgets the steps it kept.
+        #[qinvokable]
+        #[cxx_name = "forgetSteps"]
+        unsafe fn forget_steps(self: Pin<&mut EditorDocument>, edit: *mut QtObject) -> bool;
         /// Have the text view `edit` (a QML `TextEdit` declaring `editAt`, `editRemoved` and
         /// `editAdded`) say where each change of its text is made, as its text document reports
         /// it, before its `textChanged`. False if it holds no text document.
@@ -257,7 +265,9 @@ impl qobject::EditorDocument {
         }
     }
 
-    fn set_text_view(mut self: Pin<&mut Self>, text: &QString, at: i32, removed: i32, added: i32, kind: i32, step: i32) -> bool {
+    fn set_text_view(mut self: Pin<&mut Self>, text: &QString, edit: &QList<i32>, inserted: &QString) -> bool {
+        let n: Vec<i32> = edit.iter().copied().collect();
+        let [at, removed, added, kind, step] = [0, 1, 2, 3, 4].map(|i| n.get(i).copied().unwrap_or(-1));
         let step = match (kind, usize::try_from(step)) {
             (1, Ok(n)) => Step::New(n),
             (-1, Ok(n)) => Step::Undo(n),
@@ -268,9 +278,10 @@ impl qobject::EditorDocument {
             (Ok(at), Ok(removed), Ok(added)) => Some(ViewEdit { at, removed, added, step }),
             _ => None,
         };
-        let set = match self.as_mut().rust_mut().doc.as_mut() {
-            Some(doc) => doc.set_view_text(&text.to_string(), edit),
-            None => return self.fail("no file is open"),
+        let set = match (self.as_mut().rust_mut().doc.as_mut(), edit) {
+            (Some(doc), Some(edit)) => doc.set_view_text_held(&text.to_string(), edit, &inserted.to_string()),
+            (Some(doc), None) => doc.set_view_text(&text.to_string(), None),
+            (None, _) => return self.fail("no file is open"),
         };
         self.as_mut().show(false);
         set.is_ok()
@@ -303,6 +314,17 @@ impl qobject::EditorDocument {
         // SAFETY: QML hands over the text view itself, alive for the call; the C++ side checks
         // null and that it holds a text document.
         unsafe { qobject::oficina_watch_edits(edit) }
+    }
+
+    /// # Safety
+    /// `edit` is a live QObject, or null: QML passes the text view it names.
+    unsafe fn forget_steps(mut self: Pin<&mut Self>, edit: *mut qobject::QtObject) -> bool {
+        if let Some(doc) = self.as_mut().rust_mut().doc.as_mut() {
+            doc.forget_steps();
+        }
+        // SAFETY: QML hands over the text view itself, alive for the call; the C++ side checks
+        // null and that it holds a text document.
+        unsafe { qobject::oficina_forget_steps(edit) }
     }
 
     fn save(self: Pin<&mut Self>) -> bool {
