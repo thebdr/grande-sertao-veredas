@@ -41,6 +41,12 @@ Rectangle {
         drawnJson = JSON.stringify({ members: members, sources: sources, counters: counters });
     }
 
+    // What the Restart button does when pressed, for a test to press it in the moment before a
+    // read withdraws the button (a save mid-edit just made).
+    function pressRestart() {
+        session.restart();
+    }
+
     // A list model kept in place from a JSON array, so the view keeps its scroll as rows refresh.
     function sync(model, json) {
         const rows = JSON.parse(json);

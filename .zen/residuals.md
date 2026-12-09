@@ -257,7 +257,9 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
 - **A press in the instant after the wait's join is taken** (round 3's G8): the wait's own check on
   the pane's thread leaves that membership if a press came first; no test lands a press in that
   instant (it would need a hook in the window for the test), so a mutant without the check stays
-  green.
+  green; so do the two lines that answer the same instant from the other side (round 4): the
+  wait's check showing the membership itself, and a press while waiting leaving a membership of
+  the project the wait took and the pane has not shown.
 
 ## C-255, log trailing: verified 2026-12-09 after eighteen rounds
 

@@ -633,6 +633,17 @@ fn a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_s
     std::fs::write(t.project(), &edited).expect("saved whole");
     shell.wait_for("oficina/sessionNote", "text", "");
     shell.wait_for("oficina/restart", "visible", "true");
+    // Saved mid-edit and the restart pressed at once, before a read withdraws it: the restart
+    // checks the files itself, says they do not load, and keeps the instance joined.
+    std::fs::write(t.project(), edited.replace("name = \"the session\"", "name = ")).expect("saved mid-edit");
+    shell.invoke("oficina/sessionPane", "pressRestart", &[]);
+    shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(20), |s| s.starts_with("the project's files do not load: "), "the restart refused");
+    status(&shell, Duration::from_secs(1), &format!("joined the portal instance of {shown} (started here)"));
+    assert_eq!(t.members(), ["oficina"], "still joined");
+    std::fs::write(t.project(), &edited).expect("saved whole");
+    shell.wait_for("oficina/sessionNote", "text", "");
+    shell.wait_for("oficina/restart", "visible", "true");
+    assert!(running(pid), "the instance kept");
     shell.click("oficina/restart");
     shell.wait_for("oficina/sessionNote", "text", "restarting with the saved files");
     wait_gone(pid, Duration::from_secs(40));
