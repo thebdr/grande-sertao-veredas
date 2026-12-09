@@ -269,7 +269,8 @@ pub fn cargo_reason(stderr: &[u8], tree: &Path, sentinel: &Path) -> String {
 /// Why the whole workspace's resolution of the commit's tree at `tree` would read a package by path
 /// in a workspace outside the tree, as the component list's cargo resolves it (every member's
 /// dependencies by path of every kind, the dev ones among them, then those packages' own normal and
-/// build ones, transitively, and the root's `[patch]` and `[replace]` by path), each package that is
+/// build ones, each package alone and never its own workspace's other members, transitively, and
+/// the root's `[patch]` and `[replace]` by path), each package that is
 /// no member judged by [`workspace_outside`] before cargo looks: the first reason found, or `None`.
 /// Cargo is asked of the members and of each package judged inside the tree with `cargo metadata
 /// --no-deps` ([`reading_command`] at `sysroot`): a package it cannot read on its own is a reason
@@ -285,11 +286,15 @@ pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str, sentinel: &Path)
         let read: Option<serde_json::Value> = out.status.success().then(|| serde_json::from_slice(&out.stdout).ok()).flatten();
         Ok(read.ok_or_else(|| cargo_reason(&out.stderr, tree, sentinel)))
     };
-    let deps_of = |meta: &serde_json::Value, dev: bool| -> Vec<String> {
+    // The dependencies by path of the packages of `meta`, or of the one whose folder is `only`: a
+    // package outside the members is loaded alone, never its own workspace's other members, which
+    // nothing reaches (as the manifest's reading reads a fork).
+    let deps_of = |meta: &serde_json::Value, dev: bool, only: Option<&str>| -> Vec<String> {
         meta["packages"]
             .as_array()
             .into_iter()
             .flatten()
+            .filter(|p| only.is_none_or(|d| p["manifest_path"].as_str().and_then(|m| Path::new(m).parent().and_then(from_tree)).as_deref() == Some(d)))
             .flat_map(|p| p["dependencies"].as_array().into_iter().flatten())
             .filter(|d| dev || d["kind"].as_str() != Some("dev"))
             .filter_map(|d| d["path"].as_str().and_then(|p| from_tree(Path::new(p))))
@@ -302,7 +307,7 @@ pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str, sentinel: &Path)
         .flatten()
         .filter_map(|p| p["manifest_path"].as_str().and_then(|m| Path::new(m).parent().and_then(from_tree)))
         .collect();
-    let mut queue: Vec<String> = deps_of(&root, true);
+    let mut queue: Vec<String> = deps_of(&root, true, None);
     // The root's patches and replacements by path, which the resolution loads too.
     if let Some(table) = std::fs::read_to_string(tree.join("Cargo.toml")).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok()) {
         let by_path = |v: &toml::Value| v.as_table().into_iter().flat_map(|t| t.values()).filter_map(|e| e.get("path").and_then(toml::Value::as_str).map(str::to_string)).collect::<Vec<_>>();
@@ -322,7 +327,7 @@ pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str, sentinel: &Path)
             return Ok(Some(why));
         }
         match metadata(&tree.join(&dir).join("Cargo.toml"))? {
-            Ok(meta) => queue.extend(deps_of(&meta, false)),
+            Ok(meta) => queue.extend(deps_of(&meta, false, Some(dir.as_str()))),
             Err(why) => return Ok(Some(format!("cargo cannot read the package at {dir} on its own, and what lies below it cannot be judged: {why}"))),
         }
     }

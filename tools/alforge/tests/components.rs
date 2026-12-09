@@ -1176,3 +1176,30 @@ fn the_walk_reaches_below_what_cargo_cannot_read_and_the_roots_patches_and_repla
         assert!(text.starts_with(&format!("commit {c}{want}")), "{what}: {text}");
     }
 }
+
+/// A fork's workspace whose other member, which nothing reaches, uses a package the list's walk
+/// would refuse: cargo loads the package the commit uses alone, never its workspace's other members,
+/// and so does the walk. The list is made.
+#[test]
+fn the_walk_reads_a_forks_package_alone_never_its_workspaces_other_members() {
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\"]\nexclude = [\"forks\", \"libs\"]\n");
+    r.write("crates/veredas-a/Cargo.toml", "[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\na = { path = \"../../forks/big/a\" }\n");
+    r.write("crates/veredas-a/src/lib.rs", "\n");
+    r.write("forks/big/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n");
+    r.write("forks/big/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT\"\n\n[dependencies]\nitoa = \"1\"\n");
+    r.write("forks/big/a/src/lib.rs", "\n");
+    // The sibling nothing reaches, using a package by path in no workspace of the tree.
+    r.write("forks/big/b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT\"\n\n[dependencies]\nz = { path = \"../../../libs/z\" }\n");
+    r.write("forks/big/b/src/lib.rs", "\n");
+    r.write("libs/z/Cargo.toml", "[package]\nname = \"z\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT\"\n");
+    r.write("libs/z/src/lib.rs", "\n");
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())).args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = r.commit("a fork's unused sibling");
+    let out = Command::new(env!("CARGO_BIN_EXE_alforge")).args(["components", &c]).current_dir(r.path()).env("ALFORGE_CACHE", tempfile::tempdir().unwrap().path().join("cache")).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let refs: Vec<&str> = doc["components"].as_array().unwrap().iter().map(|c| c["bom-ref"].as_str().unwrap()).collect();
+    assert!(refs.contains(&"pkg:cargo/itoa@1.0.19") && !refs.iter().any(|r| r.starts_with("z@") || r.contains("/z@")), "{refs:?}");
+}
