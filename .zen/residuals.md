@@ -242,3 +242,24 @@ held, finding nothing (its account is the last section of `.zen/evidence/C-253.m
 left unanswered. The limits its statement names stay the clause's, not residuals: an input method's
 event that both removes a selection and replaces a range apart from it taken as one change (a line
 end between them written anew), and an inline array's elements shown with no comment.
+
+## C-048, the supervisão file and the binding file: verified 2026-12-09 by the stopping rule
+
+Rounds 29 and 30 found gaps in the tests only, the code right; round 29's were answered by tests
+(d92b1c1b). Left from round 30 (its account is the last round's section of `.zen/evidence/C-048.md`;
+the critic's mutants and their exact edits are named there):
+
+- **A `~` past a path's first byte, plain.** The reader refuses a `~` as a path's first byte alone,
+  the engine's own reading; the test drives refused `~` paths (`~`, `~x`) and never a `~` past the
+  first byte loading. A `~` refused anywhere (M1) stayed green, and would refuse plain paths (a
+  Windows short name such as `RUNNER~1`, a `proj~/` folder). The suggested hold: a supervisão file
+  at `b/x~y/` and `x~/`, loading or refused beside the file it names, as `b/x:y` is.
+- **What ends a first part on Linux.** A first part is cut at `/`, and at `\` on Windows alone; on
+  Linux no first part with a `\` before its colon is driven, so cutting at `\` there too (M2)
+  stayed green, loading `a\b:c/`. The suggested hold: `a\b:c` among the first parts refused by name
+  on Linux.
+- **Two sentences the clause could say:** the reader's three marks are wider than the engine's own
+  rule (it refuses `:x`, `a\b:c` and `my-ext:x`, which the engine reads as files), which Q190's
+  ruling leaves outside the claim; and "nothing of them reaches the page" for Inkscape's dropped
+  elements is kept by the page's own reading of the drawing (C-051's `clean`), the drawing's route
+  serving the file whole under its policy (C-049), not by the reader.

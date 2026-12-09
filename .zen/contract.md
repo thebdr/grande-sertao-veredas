@@ -377,7 +377,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** `veredas-supervisao` v1 names the address served and the sessions (a name, a portal project file, a binding file); `veredas-binding` v1 names a session's objects by ID, each bound to a series its project carries, with its unit, its state rules, how the layout shows it, the writes it offers, the SVG layout, the headline and the dashboards. Both are read by core's header reader (C-045) and checked whole, against what the project yields (C-046), before any session starts, every refusal naming its place, the references and keys of `docs/binding-schema.md`; no two sessions open one database file, nor one the engine keeps beside a database, however their paths are written, and a path the engine may read otherwise is refused by name (Q190). Every case and every limit, as they stand, are the evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-supervisao/tests/files.rs
 - **Evidence:** .zen/evidence/C-048.md
-- **Status:** pending verification
+- **Status:** verified
 ## C-049: The host: the sessions of a supervisão file started through portal and served side by side, each under its name with its portal surface nested
 - **Date:** 2026-11-09
 - **Source:** user (docs/questions.md Q19, Q20; docs/supervisao-plan.md "Scope": the host; P-008 "several sessions served side by side from one machine")
