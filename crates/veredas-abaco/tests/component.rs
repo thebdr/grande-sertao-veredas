@@ -549,8 +549,11 @@ fn check_environment(whose: &str, env: &[(String, String)], toolchain: &Path) {
     if let Some(why) = environment_keys_refusal(env) {
         panic!("{whose}: {why}");
     }
-    for var in ["RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"] {
-        assert!(get(var).is_none(), "{whose}: {var} is set: something compiles crates in rustc's place");
+    if let Some(why) = wrapper_refusal(env) {
+        panic!("{whose}: {why}");
+    }
+    if let Some(why) = sccache_refusal_under(env) {
+        panic!("{whose}: {why}");
     }
     // stable cargo, stable settings: no unstable setting is set, the first one named
     let unstable = env.iter().find(|(k, v)| {
@@ -628,23 +631,164 @@ fn loader_refusal(env: &[(String, String)], toolchain: &Path, library: bool) -> 
     None
 }
 
+/// The cargo homes an environment names, as cargo finds its own: `CARGO_HOME`, else `.cargo` in the
+/// user's home folder (`HOME`; on Windows `USERPROFILE`).
+fn cargo_homes(env: &[(String, String)]) -> Vec<PathBuf> {
+    let get = |k: &str| env.iter().find(|(n, v)| n == k && !v.is_empty()).map(|(_, v)| PathBuf::from(v));
+    let user = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    get("CARGO_HOME").or_else(|| get(user).map(|h| h.join(".cargo"))).into_iter().collect()
+}
+
+/// Whether a wrapper cargo would run in rustc's place is the machine's compile cache, the one wrapper
+/// allowed (the architect, 2026-12-09): sccache, named by its whole path as the file `sccache` in
+/// the `bin` folder of a cargo home in `homes`, a file whose real path bears that name too (a link
+/// to a program of another name is not it). A cache stores what rustc produced for the same inputs,
+/// keyed by their contents, and changes no source; a name looked up on `PATH`, a path through `..`,
+/// any other program, or a folder of that name is not it. The program at that path is not examined,
+/// as the toolchain's rustc is not.
+fn compile_cache(wrapper: &str, homes: &[PathBuf]) -> bool {
+    let named = Path::new(wrapper);
+    let file = format!("sccache{}", std::env::consts::EXE_SUFFIX);
+    named.is_absolute()
+        && homes.iter().any(|h| named == h.join("bin").join(&file).as_path())
+        && named.is_file()
+        && named.canonicalize().is_ok_and(|real| real.file_name().is_some_and(|f| f == file.as_str()))
+}
+
+/// Why an environment would have cargo run something in rustc's place, if it would: a wrapper
+/// (`RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WRAPPER`) but the machine's compile cache in that
+/// environment's own cargo home ([`compile_cache`]), or a workspace wrapper of any kind.
+fn wrapper_refusal(env: &[(String, String)]) -> Option<String> {
+    let homes = cargo_homes(env);
+    for (var, value) in env.iter().filter(|(_, v)| !v.is_empty()) {
+        match var.as_str() {
+            "RUSTC_WRAPPER" | "CARGO_BUILD_RUSTC_WRAPPER" if compile_cache(value, &homes) => {}
+            "RUSTC_WRAPPER" | "CARGO_BUILD_RUSTC_WRAPPER" | "RUSTC_WORKSPACE_WRAPPER" | "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER" => {
+                return Some(format!("{var} is {value}: something compiles crates in rustc's place"));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The keys of sccache's an environment may hold, as reviewed (2026-12-09), each keeping the cache
+/// and the compiles on this machine: its cache folder and size, its configuration file, the one a
+/// cargo configuration's `[env]` names, its logs and idle time, and the two its client hands the
+/// server it starts. Every other, a remote store's (`SCCACHE_BUCKET`, `SCCACHE_REDIS`,
+/// `SCCACHE_GCS_BUCKET` and the like) or a chain of stores, fails until it is reviewed.
+const SCCACHE_ENV: &[&str] = &[
+    "SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS", "SCCACHE_CACHE_SIZE", "SCCACHE_CONF", "SCCACHE_DIR", "SCCACHE_ERROR_LOG",
+    "SCCACHE_IDLE_TIMEOUT", "SCCACHE_LOG", "SCCACHE_STARTUP_NOTIFY", "SCCACHE_START_SERVER",
+];
+
+/// The configuration file sccache reads under an environment: `SCCACHE_CONF`, else `sccache/config`
+/// in the user's configuration folder (`XDG_CONFIG_HOME`, else `.config` in `HOME`; on Windows
+/// `Mozilla\sccache\config\config` in `APPDATA`).
+fn sccache_config_file(env: &[(String, String)]) -> Option<PathBuf> {
+    let get = |k: &str| env.iter().find(|(n, v)| n == k && !v.is_empty()).map(|(_, v)| PathBuf::from(v));
+    if let Some(conf) = get("SCCACHE_CONF") {
+        return Some(conf);
+    }
+    if cfg!(windows) {
+        return get("APPDATA").map(|a| a.join("Mozilla").join("sccache").join("config").join("config"));
+    }
+    get("XDG_CONFIG_HOME").filter(|c| c.is_absolute()).or_else(|| get("HOME").map(|h| h.join(".config"))).map(|c| c.join("sccache").join("config"))
+}
+
+/// Why sccache's settings would take its cache or its compiles off this machine, if they would (the
+/// cache allowed is the machine's own, 2026-12-09): an `SCCACHE_` key of the environment, set even
+/// empty, not among [`SCCACHE_ENV`], or in its configuration file's text (`config`) anything but
+/// `basedirs` and a cache in a folder (`cache.disk`): `dist`, a distributed compiler, or a store off
+/// the machine (`cache.s3`, `cache.redis`, `cache.gcs` and the like).
+fn sccache_refusal(env: &[(String, String)], config: Option<&str>) -> Option<String> {
+    let foreign = env.iter().map(|(k, _)| k.to_ascii_uppercase()).find(|k| k.starts_with("SCCACHE_") && !SCCACHE_ENV.contains(&k.as_str()));
+    if let Some(key) = foreign {
+        return Some(format!("{key} is no key of sccache's reviewed: it may take the cache or the compiles off this machine"));
+    }
+    let text = config?;
+    let Ok(t) = toml::from_str::<toml::Table>(text) else {
+        return Some("sccache's configuration is no TOML: what it would make of it is unknown".into());
+    };
+    if let Some(key) = t.keys().find(|k| !matches!(k.as_str(), "basedirs" | "cache")) {
+        return Some(format!("sccache's configuration holds `{key}`: compiles or a cache off this machine"));
+    }
+    match t.get("cache") {
+        None => None,
+        Some(toml::Value::Table(caches)) => {
+            caches.keys().find(|k| k.as_str() != "disk").map(|k| format!("sccache's configuration holds `cache.{k}`: a cache off this machine"))
+        }
+        Some(_) => Some("sccache's configuration holds a `cache` that is no table".into()),
+    }
+}
+
+/// [`sccache_refusal`] for an environment and the configuration file it has sccache read, a file
+/// there that cannot be read refused.
+fn sccache_refusal_under(env: &[(String, String)]) -> Option<String> {
+    let file = sccache_config_file(env).filter(|f| f.exists());
+    let text = match &file {
+        Some(f) => match std::fs::read_to_string(f) {
+            Ok(text) => Some(text),
+            Err(e) => return Some(format!("{}: sccache's configuration cannot be read: {e}", f.display())),
+        },
+        None => None,
+    };
+    sccache_refusal(env, text.as_deref()).map(|why| match &file {
+        Some(f) if why.starts_with("sccache's configuration") => format!("{}: {why}", f.display()),
+        _ => why,
+    })
+}
+
+/// The environments of the sccache servers running on this machine that this user can read (on
+/// Linux, from `/proc`: a process named `sccache` started as a server, `SCCACHE_START_SERVER=1`).
+/// A server keeps the environment it started in, whichever run started it, and serves every compile.
+fn sccache_servers() -> Vec<Vec<(String, String)>> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for dir in std::fs::read_dir("/proc").into_iter().flatten().flatten().map(|e| e.path()) {
+        if std::fs::read_to_string(dir.join("comm")).unwrap_or_default().trim() != "sccache" {
+            continue;
+        }
+        let env: Vec<(String, String)> = std::fs::read(dir.join("environ"))
+            .unwrap_or_default()
+            .split(|b| *b == 0)
+            .filter_map(|kv| String::from_utf8_lossy(kv).split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+            .collect();
+        if env.iter().any(|(k, v)| k == "SCCACHE_START_SERVER" && v == "1") {
+            out.push(env);
+        }
+    }
+    out
+}
+
 /// The keys of a cargo configuration's `[env]`, which cargo hands every rustc it starts, as reviewed
 /// on this machine (the round at 444cead9): the browser supervisão's tests drive and the Qt build
-/// tool; a key joining, `LD_PRELOAD` or `LD_LIBRARY_PATH` above all, fails until it is reviewed.
-const CONFIG_ENV: &[&str] = &["QMAKE", "VEREDAS_BROWSER"];
+/// tool, and (2026-12-09) the compile cache's `SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS`, which keeps a
+/// compile that bakes its own folder in apart per worktree; a key joining, `LD_PRELOAD` or
+/// `LD_LIBRARY_PATH` above all, fails until it is reviewed.
+const CONFIG_ENV: &[&str] = &["QMAKE", "SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS", "VEREDAS_BROWSER"];
 
 /// What a cargo configuration may not hold, the first named: a top-level key that may patch or
-/// replace crates, a rustc or a wrapper in rustc's place, compiler flags setting a `cfg`, an alias
-/// giving cargo a configuration of its own, an `[env]` key not reviewed.
-fn config_refusal(t: &toml::Table) -> Option<String> {
+/// replace crates, a rustc or a wrapper in rustc's place (but the machine's compile cache in one of
+/// `homes`, the cargo homes in play), compiler flags setting a `cfg`, an alias giving cargo a
+/// configuration of its own, an `[env]` key not reviewed.
+fn config_refusal(t: &toml::Table, homes: &[PathBuf]) -> Option<String> {
     let foreign: Vec<&String> = t.keys().filter(|k| !CONFIG_KEYS.contains(&k.as_str())).collect();
     if !foreign.is_empty() {
         return Some(format!("{foreign:?} (a key that may patch or replace crates)"));
     }
-    // nothing compiles a crate in rustc's place
+    // nothing compiles a crate in rustc's place: no rustc of its own, no workspace wrapper, no
+    // wrapper but the machine's compile cache
     let build = t.get("build").and_then(|b| b.as_table());
-    if let Some(key) = ["rustc", "rustc-wrapper", "rustc-workspace-wrapper"].into_iter().find(|k| build.is_some_and(|b| b.contains_key(*k))) {
+    if let Some(key) = ["rustc", "rustc-workspace-wrapper"].into_iter().find(|k| build.is_some_and(|b| b.contains_key(*k))) {
         return Some(format!("build.{key} set"));
+    }
+    if let Some(wrapper) = build.and_then(|b| b.get("rustc-wrapper"))
+        && !wrapper.as_str().is_some_and(|w| compile_cache(w, homes))
+    {
+        return Some(format!("build.rustc-wrapper set to {wrapper}, not the machine's compile cache"));
     }
     // and no compiler flag sets a cfg (a feature cargo would not see), however it is carried
     let flags = |v: Option<&toml::Value>| match v {
@@ -834,6 +978,15 @@ fn no_crate_is_patched_or_replaced_by_any_route() {
     }
     let own_env: Vec<(String, String)> = std::env::vars().collect();
     check_environment("this test", &own_env, Path::new(env!("CARGO")).parent().unwrap());
+    // and the compile cache's servers running on this machine, which keep the environment they
+    // started in, whichever run started them, and serve every compile
+    for server in sccache_servers() {
+        if let Some(why) = sccache_refusal_under(&server) {
+            panic!("an sccache server: {why}");
+        }
+    }
+    // the cargo homes in play, in whose `bin` folder the machine's compile cache stands
+    let homes: Vec<PathBuf> = cargo_homes(&own_env).into_iter().chain(invoking.iter().flat_map(|c| cargo_homes(&c.env))).collect();
     // and the cargo homes each of them reads
     for cargo in &invoking {
         let get = |k: &str| cargo.env.iter().find(|(n, _)| n == k).map(|(_, v)| PathBuf::from(v));
@@ -872,7 +1025,7 @@ fn no_crate_is_patched_or_replaced_by_any_route() {
     }
     for config in configs.iter().filter(|c| c.is_file()) {
         let t: toml::Table = toml::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
-        if let Some(why) = config_refusal(&t) {
+        if let Some(why) = config_refusal(&t, &homes) {
             panic!("{}: {why}", config.display());
         }
     }
@@ -902,7 +1055,7 @@ fn no_crate_is_patched_or_replaced_by_any_route() {
 fn a_configuration_s_env_and_the_loader_s_variables_are_held_to_what_was_reviewed() {
     // the round at 444cead9: cargo hands a configuration's `[env]` to every rustc it starts, and
     // `LD_PRELOAD` there had rustc compile a copy of an engine source holding a socket
-    let config = |text: &str| config_refusal(&toml::from_str(text).unwrap());
+    let config = |text: &str| config_refusal(&toml::from_str(text).unwrap(), &[]);
     assert_eq!(config("[build]\njobs = 16\n[env]\nVEREDAS_BROWSER = \"/x\"\nQMAKE = \"/y\"\n"), None);
     for key in ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "RUSTC_WRAPPER", "CARGO_BUILD_RUSTC"] {
         assert!(config(&format!("[env]\n{key} = \"/x\"\n")).is_some_and(|w| w.contains(key)), "{key}");
@@ -952,6 +1105,125 @@ fn a_configuration_s_env_and_the_loader_s_variables_are_held_to_what_was_reviewe
     assert!(config("[alias]\nt = \"test -Zadvanced-env\"\n").is_some_and(|w| w.contains("unstable settings")));
     assert!(config("[alias]\nt = [\"test\", \"-Zadvanced-env\"]\n").is_some_and(|w| w.contains("unstable settings")));
     assert_eq!(config("[alias]\nt = \"test -p veredas-abaco\"\n"), None);
+}
+
+#[test]
+fn the_machine_s_compile_cache_alone_stands_in_rustc_s_place_and_keeps_to_the_machine() {
+    // the architect, 2026-12-09: sccache in front of every compile on the development machine, by
+    // its whole path in the user's cargo home; any other wrapper, a rustc of its own and a workspace
+    // wrapper stay refused, and its settings keep the cache and the compiles on the machine
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::consts::EXE_SUFFIX;
+    let named = |folder: &Path, name: &str| folder.join(format!("{name}{exe}"));
+    let home = dir.path().join("cargo-home");
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let sccache = named(&bin, "sccache");
+    std::fs::write(&sccache, b"").unwrap();
+    std::fs::write(named(&bin, "ccache"), b"").unwrap();
+    let folder = dir.path().join("sccache");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(named(&folder, "rustc"), b"").unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(named(&elsewhere, "sccache"), b"").unwrap();
+    let folder_home = dir.path().join("folder-home");
+    std::fs::create_dir_all(named(&folder_home.join("bin"), "sccache")).unwrap();
+    let homes = [home.clone()];
+
+    // in a configuration (a literal TOML string: a Windows path's backslashes kept)
+    let config = |text: String, homes: &[PathBuf]| config_refusal(&toml::from_str(&text).unwrap(), homes);
+    let wrapper = |p: &Path| format!("[build]\nrustc-wrapper = '{}'\n", p.display());
+    assert_eq!(config(wrapper(&sccache), &homes), None);
+    assert!(config(wrapper(&sccache), &[]).is_some_and(|w| w.contains("build.rustc-wrapper")), "no cargo home in play");
+    for refused in [
+        named(&bin, "ccache"),
+        named(&folder, "rustc"),
+        named(&elsewhere, "sccache"),
+        PathBuf::from(format!("sccache{exe}")),
+        named(&bin.join("..").join("bin"), "sccache"),
+    ] {
+        assert!(config(wrapper(&refused), &homes).is_some_and(|w| w.contains("not the machine's compile cache")), "{}", refused.display());
+    }
+    assert!(config(wrapper(&named(&folder_home.join("bin"), "sccache")), std::slice::from_ref(&folder_home)).is_some(), "a folder at the name");
+    #[cfg(unix)]
+    {
+        let linked = dir.path().join("linked-home");
+        std::fs::create_dir_all(linked.join("bin")).unwrap();
+        std::os::unix::fs::symlink(named(&bin, "ccache"), linked.join("bin").join("sccache")).unwrap();
+        assert!(config(wrapper(&linked.join("bin").join("sccache")), std::slice::from_ref(&linked)).is_some(), "a link to a program of another name");
+        let relinked = dir.path().join("relinked-home");
+        std::fs::create_dir_all(relinked.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&sccache, relinked.join("bin").join("sccache")).unwrap();
+        assert_eq!(config(wrapper(&relinked.join("bin").join("sccache")), std::slice::from_ref(&relinked)), None, "a link to sccache");
+    }
+    assert!(config(format!("[build]\nrustc-wrapper = ['{}']\n", sccache.display()), &homes).is_some(), "not a path");
+    for key in ["rustc", "rustc-workspace-wrapper"] {
+        assert!(config(format!("[build]\n{key} = '{}'\n", sccache.display()), &homes).is_some_and(|w| w.contains(key)), "{key}");
+    }
+    // the `[env]` key the cache asks for, and no other of sccache's
+    assert_eq!(config("[env]\nSCCACHE_BASEDIRS_VERBATIM_ENV_DEPS = \"CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH\"\n".into(), &[]), None);
+    assert!(config("[env]\nSCCACHE_BUCKET = \"b\"\n".into(), &[]).is_some_and(|w| w.contains("SCCACHE_BUCKET")));
+
+    // in an environment: the cache in that environment's own cargo home, by `CARGO_HOME` or by the
+    // user's home folder
+    let env = |pairs: &[(&str, &Path)]| pairs.iter().map(|(k, v)| (k.to_string(), v.display().to_string())).collect::<Vec<_>>();
+    for var in ["RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER"] {
+        assert_eq!(wrapper_refusal(&env(&[("CARGO_HOME", &home), (var, &sccache)])), None, "{var}");
+        assert!(wrapper_refusal(&env(&[(var, &sccache)])).is_some(), "{var} with no cargo home");
+        for refused in [named(&bin, "ccache"), named(&folder, "rustc"), named(&elsewhere, "sccache")] {
+            assert!(wrapper_refusal(&env(&[("CARGO_HOME", &home), (var, &refused)])).is_some_and(|w| w.contains(var)), "{var}: {}", refused.display());
+        }
+    }
+    let user = dir.path().join("user");
+    let user_cache = named(&user.join(".cargo").join("bin"), "sccache");
+    std::fs::create_dir_all(user_cache.parent().unwrap()).unwrap();
+    std::fs::write(&user_cache, b"").unwrap();
+    let user_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    assert_eq!(wrapper_refusal(&env(&[(user_var, &user), ("RUSTC_WRAPPER", &user_cache)])), None);
+    assert!(wrapper_refusal(&env(&[(user_var, &user), ("CARGO_HOME", &home), ("RUSTC_WRAPPER", &user_cache)])).is_some(), "CARGO_HOME names the home");
+    for var in ["RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"] {
+        assert!(wrapper_refusal(&env(&[("CARGO_HOME", &home), (var, &sccache)])).is_some_and(|w| w.contains(var)), "{var}");
+    }
+    assert_eq!(wrapper_refusal(&[("RUSTC_WRAPPER".to_string(), String::new())]), None, "set empty, as unset");
+
+    // and sccache's own settings keep the cache and the compiles on this machine
+    let text = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
+    let local = text(&[
+        ("SCCACHE_DIR", "/c"),
+        ("SCCACHE_CONF", "/c/config"),
+        ("SCCACHE_START_SERVER", "1"),
+        ("SCCACHE_STARTUP_NOTIFY", "/tmp/s/sock"),
+        ("SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS", "CARGO_MANIFEST_DIR"),
+    ]);
+    assert_eq!(sccache_refusal(&local, Some("basedirs = [\"/w\"]\n[cache.disk]\ndir = \"/c\"\nsize = 1\n")), None);
+    assert_eq!(sccache_refusal(&local, None), None);
+    for key in ["SCCACHE_BUCKET", "SCCACHE_REDIS_ENDPOINT", "SCCACHE_GCS_BUCKET", "SCCACHE_WEBDAV_ENDPOINT", "SCCACHE_MULTILEVEL_CHAIN", "sccache_bucket"] {
+        assert!(sccache_refusal(&text(&[(key, "x")]), None).is_some_and(|w| w.contains(&key.to_ascii_uppercase())), "{key}");
+    }
+    assert!(sccache_refusal(&text(&[("SCCACHE_BUCKET", "")]), None).is_some(), "set even empty");
+    for config in [
+        "[dist]\nscheduler_url = \"http://x\"\n",
+        "[cache.s3]\nbucket = \"b\"\n",
+        "[cache.disk]\ndir = \"/c\"\n[cache.redis]\nendpoint = \"redis://x\"\n",
+        "cache = 1\n",
+        "basedirs = [",
+    ] {
+        assert!(sccache_refusal(&[], Some(config)).is_some(), "{config}");
+    }
+    // the file it reads: `SCCACHE_CONF`, else the user's configuration folder, read on the test's
+    // own route
+    assert_eq!(sccache_config_file(&text(&[("SCCACHE_CONF", "/a/c"), ("HOME", "/h")])), Some(PathBuf::from("/a/c")));
+    if !cfg!(windows) {
+        assert_eq!(sccache_config_file(&text(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/h")])), Some(PathBuf::from("/x/sccache/config")));
+        assert_eq!(sccache_config_file(&text(&[("HOME", "/h")])), Some(PathBuf::from("/h/.config/sccache/config")));
+    }
+    let conf = dir.path().join("sccache-config");
+    std::fs::write(&conf, "[dist]\nscheduler_url = \"http://x\"\n").unwrap();
+    assert!(sccache_refusal_under(&env(&[("SCCACHE_CONF", &conf)])).is_some_and(|w| w.contains("`dist`") && w.contains(&*conf.display().to_string())));
+    std::fs::write(&conf, "[cache.disk]\ndir = \"/c\"\n").unwrap();
+    assert_eq!(sccache_refusal_under(&env(&[("SCCACHE_CONF", &conf)])), None);
+    assert_eq!(sccache_refusal_under(&env(&[("SCCACHE_CONF", &dir.path().join("none"))])), None, "no file, sccache's defaults: a folder");
 }
 
 /// The files a dep-info record lists, each on a line of its own ending in `:`, a space in its path

@@ -9,7 +9,7 @@ it is built, and the traps met on the way. Written 2026-11-22, before any code (
 ## Paused 2026-12-08
 The architect paused Ábaco (`docs/veredas-plan.md`, decisions log, 2026-12-08). Verified: C-220, C-221, C-222; pending verification: C-223, C-224.
 Refute rounds: C-220's and C-222's confirmation rounds were refuted and answered (75d19232, c06b2734), a new confirmation owed to each; C-223's round 27 answered (d61e0a57, fork change 45), round 28 due; C-224's round 20 answered (326528f8), round 21 due.
-Nothing is on the branch that is not on `main`; runs recorded green: C-220 after fork change 45, C-222 at c06b2734.
+While paused (2026-12-09), at the orchestrator's asking: C-220's graph list took Oficina's and core's features (480ea5c4), and C-220 takes the machine's compile cache, sccache, and nothing else in rustc's place; its owed confirmation covers both. Runs recorded green: C-220 after the cache, C-222 at c06b2734; nothing is on the branch that is not on `main`.
 On resuming: seed a `target` (it was deleted for the disk), rerun `cargo nextest run -p veredas-abaco -p abaco-oracle -p leis --profile no-browser`, then one critic at a time: C-223 round 28, C-224 round 21, then the C-220 and C-222 confirmations.
 
 ## The role nobody covers
@@ -378,6 +378,9 @@ own to close in a fork change of its own:
 
 ## On this machine
 - No Excel, no Office: Excel's acceptance of a written file is owed elsewhere (Rules).
+- sccache in front of every compile (the architect, 2026-12-09): C-220 takes it named by its whole path in the
+  cargo home, its cache and compiles kept on the machine (no remote store, no `dist`); what its cache holds is
+  the accepted limit. `RUSTC_WRAPPER= cargo ...` runs one build without it.
 - Python 3.14.8 is installed with its shared library, but without `libpython3.14-dev`'s link name
   `libpython3.14.so`, `pip`, `venv`, `ensurepip` or `pytest`. Embedding works against it once the
   linker is shown the library (a link of one's own to `libpython3.14.so.1.0`, tried 2026-11-22).
