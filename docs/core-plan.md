@@ -345,8 +345,41 @@ its own.
 C-026's test file stays unchanged; its run is recorded again and refuted on the switch. Core's
 own clause tests the server against core's OPC UA client.
 
+## What core's runs write, and where its critics build (2026-12-09)
+
+Every member depends on core, so core's change costs the most to prove (the architect asked on
+2026-12-09 for the machine's writes to be cut; the suite's rules are CLAUDE.md's). Measured before
+d484727e, which took third-party debug information out of development builds (the workspace's test
+executables 14.5 GB before it, 8.3 after):
+- **A pre-push run after a core change** links about 13.7 GB of test executables: every package
+  of core's reach relinks (`~/.cache/veredas/core/prepush.sh`, core's reach by `cargo tree -i`).
+  Core's own 21 executables, 40 to 100 MB each, are 1.2 GB of it. So core sends its changes in one
+  push where it can, and a push of evidence or prose alone rebuilds nothing.
+- **C-073's `features` test** writes about 2.2 GB a run after a change to core (core in each of its
+  28 forms, development and release, and a probe per form, in `<target>/tmp/features-check`), about
+  5.5 GB when a dependency or a feature moves and every form's third-party crates rebuild. It takes
+  380 to 630 s when only core moved, and took 1274 s on 2026-11-26 when the forms rebuilt; its
+  override in `.config/nextest.toml` (e0d35414) ends it after forty minutes, not twenty.
+- **A C-074 kill-check** writes about 0.15 GB a mutant: core's library and the one test file the
+  clause links, built alone (`--test opc_server`).
+- **One package set per build folder.** The build and every run of it name the same packages:
+  another set unifies features otherwise and builds a second copy of the crates they share. The
+  pre-push script builds once with `--no-run` and selects the timed tests with `-E` over that set.
+
+Core's critics work in one kept tree: the git worktree `~/.cache/veredas/core/critic-tree`
+(detached; a round checks out the commit under review), building into its own `target/`, listed
+for sccache. A round names its clause's test files; no seed is copied for it. The tree also serves
+a push of core's evidence or prose that must not carry a commit held in core's worktree (8829b060
+and e0d35414 went out from it while C-075 waited).
+
 ## Traps
 Recorded as the port meets them.
+
+- **`cargo nextest show-config` builds every test executable of the workspace.** Asked only to
+  check `.config/nextest.toml`, it compiled the engine's crate outside the engine lock and wrote
+  5.1 GB into the critic tree before it was stopped (2026-12-09). A run of the laws alone
+  (`cargo nextest run --profile no-browser -p leis`) reads the whole file, filters included, and
+  refuses a bad one.
 
 - **async-opcua 0.19 checks read access for every attribute.** A write-only variable's DataType
   read is refused with its Value, so core's browser lists it untyped (C-074's browse test). And a
