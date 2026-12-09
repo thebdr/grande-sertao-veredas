@@ -94,7 +94,7 @@ cable from `eth1` to the first device's port.
 ```toml
 format = "veredas-scan"
 version = 1
-tool = "veredas-aranha 2.0.0-alpha.1"
+tool = "veredas-aranha 2.0.0-alpha.2"
 taken_ns = 1764000010000000000
 
 [capture]
