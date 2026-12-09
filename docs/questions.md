@@ -4522,3 +4522,30 @@ formats a tester edits are read by other members' types (portal's project file, 
 binding and host file, the bench's file), and the laws let Oficina link core alone. How is the
 ruling read?", "Each reader's own types (Recommended)", (a).
 
+---
+
+## Q50 - May a component reach a member through a crate outside the workspace?
+
+**Raised** 2026-12-09, by the orchestrator, from C-005's third refute round (`.zen/evidence/C-005.md`).
+
+Law L5 judges every edge from a component to another member, and C-005 says that "a crate that is
+not a member is not the map's business". So a crate outside the workspace (an excluded folder, as
+`forks/ironcalc` is) that depends on portal, taken by the bench as a path dependency, gives the
+bench portal with every law green; cargo accepts it (the critic tried it). The plan's "the bench and
+the scanner own their sockets and never pull portal" is open that way. No such crate exists: the
+one excluded crate is Ábaco's fork, which depends on no member.
+
+Options:
+- (a) As it is, the limit stated: a crate outside the workspace is not the laws' business, and a
+  review catches one that pulls a member.
+- (b) L5 follows a component's path dependencies into crates outside the workspace that sit in the
+  repository, and counts a member reached through them as the component's own edge.
+- (c) L1 refuses a crate outside the workspace that depends on any member, whoever uses it.
+
+The orchestrator recommends (c): it is one check on the excluded list the law already reads, and
+it closes the way for every component at once; (b) is the same strength with more code.
+
+**Taken meanwhile**: (a), nothing changed; C-005's text already states the limit.
+
+**Reversible?** Yes: a check added to a law, with its clause.
+

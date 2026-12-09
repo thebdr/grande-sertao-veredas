@@ -268,6 +268,73 @@ fn l5_every_row_of_the_clause_is_pinned() {
     assert_eq!(strangers, 130);
 }
 
+/// What the law says of a bench whose manifest declares portal as `edge` writes it: an edge its
+/// row refuses, in one form of declaration.
+fn of_a_bench_with(edge: &str) -> Vec<String> {
+    let maquinar = format!("[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n{edge}");
+    let portal = pkg("veredas-portal", "2.0.0");
+    let s = suite(
+        &ws(&["crates/veredas-maquinar", "crates/veredas-portal"]),
+        &[("crates/veredas-maquinar", &maquinar), ("crates/veredas-portal", &portal)],
+        &[],
+    );
+    strings(leis::direction(&s))
+}
+
+#[test]
+fn l5_an_edge_counts_however_its_table_and_its_entry_are_written() {
+    // "However declared": the forms no earlier case of this file wrote, each letting a refused edge
+    // through when the reading of it was taken out of the law (C-005's third refute of 2026-12-09:
+    // an optional entry, a target's build table; the member's own rename and a target's tables were
+    // held by L4's file alone, which the clause's command does not run).
+    let normal = vec![
+        "L5 crates/veredas-maquinar: depends on veredas-portal in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"
+            .to_string(),
+    ];
+    let build = vec![
+        "L5 crates/veredas-maquinar: depends on veredas-portal in [build-dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"
+            .to_string(),
+    ];
+    // an optional entry is an edge, with the feature that turns it on or with none
+    assert_eq!(
+        of_a_bench_with("[dependencies]\nveredas-portal = { path = \"../veredas-portal\", optional = true }\n[features]\nvia = [\"dep:veredas-portal\"]\n"),
+        normal
+    );
+    assert_eq!(of_a_bench_with("[build-dependencies]\nveredas-portal = { path = \"../veredas-portal\", optional = true }\n"), build);
+    // the member's own rename: the key is another name, the package the member's
+    assert_eq!(of_a_bench_with("[dependencies]\ngateway = { package = \"veredas-portal\", path = \"../veredas-portal\" }\n"), normal);
+    // one target's tables count like the plain ones, a `cfg` or a triple, normal and build
+    assert_eq!(of_a_bench_with("[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), normal);
+    assert_eq!(of_a_bench_with("[target.'cfg(unix)'.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
+    assert_eq!(of_a_bench_with("[target.x86_64-unknown-linux-gnu.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
+    // cargo's older spelling of the build table
+    assert_eq!(of_a_bench_with("[build_dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
+    // and a dev-dependency stays free in each of its forms
+    assert_eq!(of_a_bench_with("[dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), NONE);
+    assert_eq!(of_a_bench_with("[dev_dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), NONE);
+    assert_eq!(of_a_bench_with("[target.'cfg(unix)'.dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), NONE);
+}
+
+#[test]
+fn l5_a_component_depending_on_a_tool_is_named() {
+    // A tool may depend on anything, so a component that used one would reach through it what its own
+    // row refuses: a tool is a member, the map has no row with it, and the edge is named.
+    let shim = "[package]\nname = \"shim\"\nversion = \"0.1.0\"\n\
+                [dependencies]\nveredas-portal = { path = \"../../crates/veredas-portal\" }\n";
+    let maquinar = "[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n\
+                    [dependencies]\nshim = { path = \"../../tools/shim\" }\n";
+    let portal = pkg("veredas-portal", "2.0.0");
+    let s = suite(
+        &ws(&["crates/veredas-maquinar", "crates/veredas-portal", "tools/shim"]),
+        &[("crates/veredas-maquinar", maquinar), ("crates/veredas-portal", &portal), ("tools/shim", shim)],
+        &[],
+    );
+    assert_eq!(
+        strings(leis::direction(&s)),
+        vec!["L5 crates/veredas-maquinar: depends on shim in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+    );
+}
+
 #[test]
 fn l5_the_map_has_the_clause_s_rows_and_no_other() {
     // The walks above try names made from the clause's own. A row of MAP under a key none of them
