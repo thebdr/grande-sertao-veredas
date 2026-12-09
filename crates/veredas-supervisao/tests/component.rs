@@ -1218,18 +1218,74 @@ fn every_file_the_crate_compiles_is_one_read_here() {
             assert!((rel.starts_with("src/") && rel.ends_with(".rs")) || page.contains(&rel), "{kind} compiles in {rel}, neither Rust under src/ nor the page");
         }
     }
-    // No cargo configuration in the repository: cargo reads one in every folder from where it runs
-    // up, and it runs here from the crate's folder (the test's own calls) and from the repository's
-    // root (the recorded command), so every folder from the crate's up to the root, both included.
+    // No cargo configuration in the repository that could replace a source: cargo reads one in every
+    // folder from where it runs up, and it runs here from the crate's folder (the test's own calls)
+    // and from the repository's root (the recorded command), so every folder from the crate's up to
+    // the root, both included. Each one found is read whole: a dependency's native library linked
+    // otherwise (`target.<triple>.<links>` with its libraries, search paths and build environment
+    // alone: the machine's shared engine table, portal's C-104) is admitted, as it replaces no source
+    // and compiles nothing of supervisão's; any other key is refused by name.
     let repo = root.parent().unwrap().parent().unwrap();
     let mut walked = Vec::new();
     for dir in root.ancestors().take_while(|d| d.starts_with(repo)) {
         walked.push(dir.to_path_buf());
         for f in [".cargo/config.toml", ".cargo/config"] {
-            assert!(!dir.join(f).exists(), "{}: a cargo configuration could replace a source", dir.join(f).display());
+            let p = dir.join(f);
+            if p.exists() {
+                let text = std::fs::read_to_string(&p).unwrap();
+                assert_eq!(config_refusals(&text), Vec::<String>::new(), "{}: a cargo configuration could replace a source", p.display());
+            }
         }
     }
+    // The reading itself: the shared engine's table admitted; a source replaced, a patch, paths, an
+    // environment, flags, a wrapper, a linker, a runner and a link override's other keys refused.
+    assert_eq!(config_refusals("[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-link-lib = [\"dylib=duckdb\"]\nrustc-link-search = [\"native=/x\"]\nrustc-env = { OUT_DIR = \"/x/out\" }\n"), Vec::<String>::new());
+    for (text, refused) in [
+        ("[source.crates-io]\nreplace-with = \"v\"\n", "source"),
+        ("[patch.crates-io]\nserde = { path = \"x\" }\n", "patch"),
+        ("paths = [\"x\"]\n", "paths"),
+        ("[env]\nX = \"1\"\n", "env"),
+        ("[build]\nrustflags = [\"-C\", \"x\"]\n", "build"),
+        ("[target.x86_64-unknown-linux-gnu]\nlinker = \"x\"\n", "target.x86_64-unknown-linux-gnu.linker"),
+        ("[target.x86_64-unknown-linux-gnu]\nrunner = \"x\"\n", "target.x86_64-unknown-linux-gnu.runner"),
+        ("[target.x86_64-unknown-linux-gnu]\nrustflags = [\"x\"]\n", "target.x86_64-unknown-linux-gnu.rustflags"),
+        ("[target.'cfg(unix)']\nrustflags = [\"x\"]\n", "target.cfg(unix).rustflags"),
+        ("[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-flags = \"-l x\"\n", "target.x86_64-unknown-linux-gnu.duckdb.rustc-flags"),
+        ("[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-cfg = [\"x\"]\n", "target.x86_64-unknown-linux-gnu.duckdb.rustc-cfg"),
+        ("target = 1\n", "target"),
+    ] {
+        assert_eq!(config_refusals(text), [refused.to_string()], "{text}");
+    }
     assert_eq!(walked, [root.clone(), root.parent().unwrap().to_path_buf(), repo.to_path_buf()], "every folder from the crate's to the repository's root");
+}
+
+/// What a cargo configuration holds beyond a dependency's native library linked otherwise
+/// (`target.<triple>.<links>` holding `rustc-link-lib`, `rustc-link-search` and `rustc-env` alone),
+/// each by its dotted key: a key at the top but `target`, a value under a target (a linker, a
+/// runner, flags) and a link override's other keys.
+fn config_refusals(text: &str) -> Vec<String> {
+    const LINK_OVERRIDE: [&str; 3] = ["rustc-link-lib", "rustc-link-search", "rustc-env"];
+    let v: toml::Table = toml::from_str(text).unwrap_or_else(|e| panic!("a cargo configuration TOML cannot read: {e}"));
+    let mut out = Vec::new();
+    for (k, val) in &v {
+        let Some(targets) = val.as_table().filter(|_| k == "target") else {
+            out.push(k.clone());
+            continue;
+        };
+        for (triple, tv) in targets {
+            let Some(entries) = tv.as_table() else {
+                out.push(format!("target.{triple}"));
+                continue;
+            };
+            for (name, lv) in entries {
+                match lv.as_table() {
+                    Some(l) => out.extend(l.keys().filter(|x| !LINK_OVERRIDE.contains(&x.as_str())).map(|x| format!("target.{triple}.{name}.{x}"))),
+                    None => out.push(format!("target.{triple}.{name}")),
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The letters the reader claims, read whole from the lists that own them: every letter of Latin-1
