@@ -1,7 +1,8 @@
 //! One file behind the editor's views (C-253): the model's [`Document`] as a list model whose rows
-//! are the form's fields, and whose properties carry the text view's text, where a refused text
-//! fails, whether the file is TOML (and so has a form), whether it differs from the disk, and
-//! whether the last save found the disk changed.
+//! are the form's fields, and whose properties carry the text view's text, where a TOML text that
+//! does not parse fails (`stale`: the form shows the last text that parsed), whether the file is
+//! TOML (and so has a form), whether it differs from the disk, and whether the last save found the
+//! disk changed.
 
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -76,8 +77,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: Pin<&mut EditorDocument>, row: i32, text: &QString) -> bool;
-        /// The text view's edit: the whole text. A TOML text that does not parse leaves the
-        /// document and the form as they were, `stale` set and the error placed.
+        /// The text view's edit: the whole text as the view holds it, the document's own
+        /// characters kept where the view reads them otherwise (a no-break space as a space). A
+        /// TOML text that does not parse is held, `stale` set and the error placed, the form left
+        /// at the last text that parsed; false then.
         #[qinvokable]
         #[cxx_name = "editText"]
         fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString) -> bool;
@@ -185,11 +188,18 @@ impl qobject::EditorDocument {
         self.as_mut().set_text(text);
         self.as_mut().set_revision(revision);
         self.as_mut().set_modified(modified);
-        self.as_mut().set_error(QString::default());
-        self.as_mut().set_error_line(0);
-        self.as_mut().set_error_column(0);
-        self.as_mut().set_error_offset(0);
-        self.as_mut().set_stale(false);
+        // Where the text held fails to parse, if it does: the offset in UTF-16 units, as the text
+        // view counts it (a character the view reads otherwise counts the same there).
+        let (stale, error, line, column, offset) = match self.doc.as_ref().and_then(|d| d.unparsed().map(|e| (d, e))) {
+            Some((d, e)) => (true, qs(&e.to_string()), e.line, e.column, d.text().get(..e.offset).map_or(0, |b| b.encode_utf16().count())),
+            None => (false, QString::default(), 0, 0, 0),
+        };
+        let int = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+        self.as_mut().set_stale(stale);
+        self.as_mut().set_error(error);
+        self.as_mut().set_error_line(int(line));
+        self.as_mut().set_error_column(int(column));
+        self.as_mut().set_error_offset(int(offset));
     }
 
     fn open(mut self: Pin<&mut Self>, path: &QString) -> bool {
@@ -234,31 +244,14 @@ impl qobject::EditorDocument {
 
     fn set_text_view(mut self: Pin<&mut Self>, text: &QString) -> bool {
         let set = match self.as_mut().rust_mut().doc.as_mut() {
-            Some(doc) => doc.set_text(&text.to_string()),
+            Some(doc) => doc.set_view_text(&text.to_string()),
             None => return self.fail("no file is open"),
         };
-        match set {
-            Ok(()) => {
-                self.as_mut().show(false);
-                true
-            }
-            Err(e) => {
-                // Where the view's cursor counts it: UTF-16 units into the text it holds.
-                let typed = text.to_string().replace("\r\n", "\n");
-                let offset = typed.get(..e.offset).map_or(0, |b| b.encode_utf16().count());
-                self.as_mut().set_error_offset(i32::try_from(offset).unwrap_or(i32::MAX));
-                self.as_mut().set_error_line(i32::try_from(e.line).unwrap_or(i32::MAX));
-                self.as_mut().set_error_column(i32::try_from(e.column).unwrap_or(i32::MAX));
-                self.as_mut().set_stale(true);
-                self.fail(&e.to_string())
-            }
-        }
+        self.as_mut().show(false);
+        set.is_ok()
     }
 
     fn write(mut self: Pin<&mut Self>, over: bool) -> bool {
-        if self.stale {
-            return self.fail("the text does not parse: mend it before saving");
-        }
         let file = self.file.clone();
         let written = match self.as_mut().rust_mut().doc.as_mut() {
             Some(doc) if over => doc.save_over(&file),

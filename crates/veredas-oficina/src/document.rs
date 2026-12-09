@@ -3,16 +3,18 @@
 //!
 //! A TOML file (its name ends in `.toml`) is the one source of two views. The text view replaces
 //! the whole text ([`Document::set_text`]); the form sets one scalar at a key path
-//! ([`Document::set`]). Either way the document holds a text that parses, and a text that does not
-//! is refused with where it fails, the document left as it was. A form edit changes the characters
-//! of that one value and nothing else: every comment, blank line, space, quoting style and line
-//! ending around it comes back as it was, because the edit goes through `toml_edit`, which keeps
-//! them, with the old value's decoration carried onto the new one. Any other text file (a test in
-//! comissionador's language, a note) is the text view's alone.
+//! ([`Document::set`]). The document holds the text as written: a text that does not parse is held
+//! too (typed, or read so from the disk), with where it fails, and the form shows the last text
+//! that parsed and changes nothing until the text parses again. A form edit writes the new value's
+//! text in the old value's place in the text and changes nothing else: every other key, comment,
+//! blank line, space and line stays where it was, and the value keeps its quoting and radix where
+//! the new value allows it. The text is parsed again and the value read back before the edit is
+//! taken. Any other text file (a test in comissionador's language, a note) is the text view's
+//! alone.
 //!
-//! What `toml_edit` does not keep is handled here (measured in the spike, `.zen/evidence/P-015.md`):
-//! it writes every line ending as LF and drops a byte-order mark. The document works on LF text
-//! with no mark and puts both back when it writes the file's bytes ([`Document::to_bytes`]).
+//! The document works on LF text with no byte-order mark, and puts back the mark and each line's
+//! own ending when it writes the file's bytes ([`Document::to_bytes`]): a file whose lines end both
+//! ways comes back byte for byte, and an edit changes the endings of no line it does not write.
 //!
 //! The form here is the form of the document's own values (each scalar a field of its own type).
 //! A format's schema gives it its shape later (C-258, the plan's "Answers to portal and core"),
@@ -24,7 +26,7 @@ use std::path::Path;
 use std::str::FromStr;
 
 use thiserror::Error;
-use toml_edit::{DocumentMut, Item, Table, Value};
+use toml_edit::{Item, Table, Value};
 use veredas_core::schema::{self, HeaderError, Stamp};
 
 /// The parsed text, with the spans that say where each value sits.
@@ -37,8 +39,7 @@ pub enum LineEndings {
     Lf,
     /// Every line ends in CR LF.
     Crlf,
-    /// Both, counted. Written back with the one more lines used, LF on a tie: a mixed file
-    /// cannot come back byte for byte once a line of it is edited.
+    /// Both, counted. Each line keeps its own ending.
     Mixed { lf: usize, crlf: usize },
 }
 
@@ -53,7 +54,7 @@ impl LineEndings {
         }
     }
 
-    /// The ending every line is written with.
+    /// The ending most lines were read with, LF on a tie.
     pub fn written(self) -> &'static str {
         match self {
             LineEndings::Lf => "\n",
@@ -390,6 +391,9 @@ pub enum SaveError {
     /// or removed it. Saving over it is the person's choice ([`Document::save_over`]).
     #[error("the file on disk changed since it was read: overwrite it with this text, or reopen it and lose these changes")]
     Changed,
+    /// A TOML text that does not parse is mended before it is written.
+    #[error("the text does not parse: mend it before saving")]
+    Unparsed,
     #[error("it cannot be written: {0}")]
     Write(String),
 }
@@ -409,21 +413,28 @@ pub enum EditError {
     BadValue { path: KeyPath, why: String },
     #[error("the file is not TOML: it is edited as text")]
     NotToml,
+    #[error("the text does not parse: it is mended in the text before the form changes a value")]
+    Unparsed,
 }
 
-/// What a file holds: TOML, read as a document both views edit, or any other text, which the
-/// text view alone edits.
+/// What a file holds: TOML, read as a document both views edit; a TOML text that does not parse,
+/// held as written with where it fails and the last text that parsed (the form's); or any other
+/// text, which the text view alone edits.
 #[derive(Debug, Clone)]
 enum Body {
     Toml(Parsed),
+    Unparsed { text: String, error: ParseError, last: Option<Parsed> },
     Plain(String),
 }
 
-/// One file, held as text; a TOML file's text always parses.
+/// One file, held as text as written.
 #[derive(Debug, Clone)]
 pub struct Document {
     body: Body,
     endings: LineEndings,
+    /// Each line's ending, CR LF or not, one per line feed of the text: as read, and kept with its
+    /// line through every edit.
+    crlf: Vec<bool>,
     bom: bool,
     revision: u64,
     /// The file's bytes as last read or saved: what a save expects to find on the disk.
@@ -437,33 +448,47 @@ pub fn is_toml_name(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("toml"))
 }
 
-/// A file's bytes as text: UTF-8 with or without a mark, the mark set aside, its lines read as LF.
-fn decode(bytes: &[u8]) -> Result<(bool, LineEndings, String), OpenError> {
+/// A file's bytes as text: UTF-8 with or without a mark, the mark set aside, its lines read as LF,
+/// and each line's ending as read.
+fn decode(bytes: &[u8]) -> Result<(bool, LineEndings, Vec<bool>, String), OpenError> {
     let text = std::str::from_utf8(bytes).map_err(|e| OpenError::NotUtf8 { offset: e.valid_up_to() })?;
     let (bom, text) = match text.strip_prefix(BOM) {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    Ok((bom, LineEndings::of(text), text.replace("\r\n", "\n")))
+    let crlf = text.match_indices('\n').map(|(i, _)| i > 0 && text.as_bytes()[i - 1] == b'\r').collect();
+    Ok((bom, LineEndings::of(text), crlf, text.replace("\r\n", "\n")))
 }
 
 impl Document {
-    /// A TOML file's bytes, as read from the disk: UTF-8 with or without a mark, its lines ended
-    /// in LF, CR LF or both.
+    /// A TOML file's bytes that parse, as read from the disk: UTF-8 with or without a mark, its
+    /// lines ended in LF, CR LF or both.
     pub fn from_bytes(bytes: &[u8]) -> Result<Document, OpenError> {
-        let (bom, endings, text) = decode(bytes)?;
+        let (bom, endings, crlf, text) = decode(bytes)?;
         let parsed = parse(text)?;
-        Ok(Document { body: Body::Toml(parsed), endings, bom, revision: 0, disk: bytes.to_vec() })
+        Ok(Document { body: Body::Toml(parsed), endings, crlf, bom, revision: 0, disk: bytes.to_vec() })
+    }
+
+    /// A TOML file's bytes whether they parse or not: a text that does not parse is held as
+    /// written, with where it fails ([`Document::unparsed`]), for its text to be mended.
+    pub fn toml_from_bytes(bytes: &[u8]) -> Result<Document, OpenError> {
+        let (bom, endings, crlf, text) = decode(bytes)?;
+        let body = match parse(text.clone()) {
+            Ok(parsed) => Body::Toml(parsed),
+            Err(error) => Body::Unparsed { text, error, last: None },
+        };
+        Ok(Document { body, endings, crlf, bom, revision: 0, disk: bytes.to_vec() })
     }
 
     /// Any other text file's bytes: the text view's alone.
     pub fn plain_from_bytes(bytes: &[u8]) -> Result<Document, OpenError> {
-        let (bom, endings, text) = decode(bytes)?;
-        Ok(Document { body: Body::Plain(text), endings, bom, revision: 0, disk: bytes.to_vec() })
+        let (bom, endings, crlf, text) = decode(bytes)?;
+        Ok(Document { body: Body::Plain(text), endings, crlf, bom, revision: 0, disk: bytes.to_vec() })
     }
 
-    /// The file at `path`, as TOML if its name ends in `.toml`, as text otherwise. A link is not
-    /// followed, and a file over [`LARGEST`] is not read.
+    /// The file at `path`, as TOML if its name ends in `.toml` (a text that does not parse held as
+    /// written), as text otherwise. A link is not followed, and a file over [`LARGEST`] is not
+    /// read.
     pub fn read(path: &Path) -> Result<Document, OpenError> {
         let meta = std::fs::symlink_metadata(path).map_err(|e| OpenError::Read(e.to_string()))?;
         if meta.file_type().is_symlink() {
@@ -481,12 +506,20 @@ impl Document {
         if size > LARGEST {
             return Err(OpenError::TooLarge { size });
         }
-        if is_toml_name(path) { Document::from_bytes(&bytes) } else { Document::plain_from_bytes(&bytes) }
+        if is_toml_name(path) { Document::toml_from_bytes(&bytes) } else { Document::plain_from_bytes(&bytes) }
     }
 
     /// Whether the file is TOML, with a form beside its text.
     pub fn is_toml(&self) -> bool {
-        matches!(self.body, Body::Toml(_))
+        matches!(self.body, Body::Toml(_) | Body::Unparsed { .. })
+    }
+
+    /// Where the TOML text held fails to parse, when it does.
+    pub fn unparsed(&self) -> Option<&ParseError> {
+        match &self.body {
+            Body::Unparsed { error, .. } => Some(error),
+            _ => None,
+        }
     }
 
     /// Whether the document's bytes differ from the disk's as last read or saved.
@@ -497,6 +530,9 @@ impl Document {
     /// Save to `path`, the file read: refused, the file left alone, if the disk no longer holds
     /// what was read or last saved.
     pub fn save(&mut self, path: &Path) -> Result<(), SaveError> {
+        if self.unparsed().is_some() {
+            return Err(SaveError::Unparsed);
+        }
         let on_disk = match std::fs::symlink_metadata(path) {
             Ok(m) if m.is_file() => std::fs::read(path).ok(),
             _ => None,
@@ -509,30 +545,43 @@ impl Document {
 
     /// Save to `path` whatever the disk holds now: the person's choice after [`SaveError::Changed`].
     pub fn save_over(&mut self, path: &Path) -> Result<(), SaveError> {
+        if self.unparsed().is_some() {
+            return Err(SaveError::Unparsed);
+        }
         let bytes = self.to_bytes();
         write_whole(path, &bytes).map_err(|e| SaveError::Write(e.to_string()))?;
         self.disk = bytes;
         Ok(())
     }
 
-    /// The file's bytes: the text with its mark and line endings put back as they were read.
+    /// The file's bytes: the text with its mark put back, and each line with its own ending, as
+    /// read for a line read and as the line it was written in for a line added.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = String::with_capacity(self.text().len() + 8);
+        let text = self.text();
+        let mut out = String::with_capacity(text.len() + self.crlf.len() + 4);
         if self.bom {
             out.push_str(BOM);
         }
-        match self.endings.written() {
-            "\n" => out.push_str(self.text()),
-            ending => out.push_str(&self.text().replace('\n', ending)),
+        let added = self.endings.written();
+        let mut from = 0;
+        for (k, (i, _)) in text.match_indices('\n').enumerate() {
+            out.push_str(&text[from..i]);
+            out.push_str(match self.crlf.get(k) {
+                Some(true) => "\r\n",
+                Some(false) => "\n",
+                None => added,
+            });
+            from = i + 1;
         }
+        out.push_str(&text[from..]);
         out.into_bytes()
     }
 
-    /// The text the views show: LF endings, no mark.
+    /// The text the views show, as written, whether it parses or not: LF endings, no mark.
     pub fn text(&self) -> &str {
         match &self.body {
             Body::Toml(parsed) => parsed.raw(),
-            Body::Plain(text) => text,
+            Body::Unparsed { text, .. } | Body::Plain(text) => text,
         }
     }
 
@@ -555,10 +604,13 @@ impl Document {
         schema::stamp(self.text(), "a TOML file")
     }
 
-    /// Every scalar of the file, in the order the text writes them: the form's fields. None for a
-    /// file that is not TOML.
+    /// Every scalar of the file, in the order the text writes them: the form's fields; while the
+    /// text does not parse, the last parsed text's. None for a file that is not TOML.
     pub fn fields(&self) -> Vec<Field> {
-        let Body::Toml(parsed) = &self.body else { return Vec::new() };
+        let parsed = match &self.body {
+            Body::Toml(parsed) | Body::Unparsed { last: Some(parsed), .. } => parsed,
+            _ => return Vec::new(),
+        };
         let raw = parsed.raw();
         let mut out = Vec::new();
         walk_table(raw, parsed.as_table(), &mut Vec::new(), &mut out);
@@ -571,52 +623,127 @@ impl Document {
         self.fields().into_iter().find(|f| &f.path == path)
     }
 
-    /// The text view's edit: the whole text replaced. CR LF read as LF. A text that does not
-    /// parse is refused with where it fails, and the document keeps its last text.
+    /// The text view's edit: the whole text, held as written, CR LF read as LF. A TOML text that
+    /// does not parse is held all the same and where it fails returned; the form keeps the last
+    /// text that parsed until the text parses again.
     pub fn set_text(&mut self, text: &str) -> Result<(), ParseError> {
         let text = text.replace("\r\n", "\n");
         if text == self.text() {
+            return self.unparsed().map_or(Ok(()), |e| Err(e.clone()));
+        }
+        self.crlf = endings_after(&self.crlf, self.endings, self.text(), &text);
+        self.revision += 1;
+        let last = match std::mem::replace(&mut self.body, Body::Plain(String::new())) {
+            Body::Plain(_) => {
+                self.body = Body::Plain(text);
+                return Ok(());
+            }
+            Body::Toml(parsed) => Some(parsed),
+            Body::Unparsed { last, .. } => last,
+        };
+        match parse(text.clone()) {
+            Ok(parsed) => {
+                self.body = Body::Toml(parsed);
+                Ok(())
+            }
+            Err(error) => {
+                self.body = Body::Unparsed { text, error: error.clone(), last };
+                Err(error)
+            }
+        }
+    }
+
+    /// The form's edit: the scalar at `path` becomes `value`, of the same type. The new value's
+    /// text is written in the old value's place in the text, and nothing else changes: every
+    /// other key, comment, blank line and space stays where it was. It keeps the old value's
+    /// quoting (a literal, basic or multi-line string stays so where the new text allows it) and
+    /// radix (a hexadecimal, octal or binary integer stays so where it is not negative). The text
+    /// is parsed again and the value read back before the edit is taken. The stamp is refused, and
+    /// so is any edit while the text does not parse.
+    pub fn set(&mut self, path: &KeyPath, value: Scalar) -> Result<(), EditError> {
+        let parsed = match &self.body {
+            Body::Toml(parsed) => parsed,
+            Body::Unparsed { .. } => return Err(EditError::Unparsed),
+            Body::Plain(_) => return Err(EditError::NotToml),
+        };
+        if path.is_stamp() {
+            return Err(EditError::Stamp(path.clone()));
+        }
+        let old = match value_at(parsed.as_item(), path) {
+            Ok(v) => v,
+            Err(Lookup::Nothing) => return Err(EditError::NoValue(path.clone())),
+            Err(Lookup::NotAValue) => return Err(EditError::NotScalar(path.clone())),
+        };
+        let found = Scalar::of(old).ok_or_else(|| EditError::NotScalar(path.clone()))?;
+        if found.kind() != value.kind() {
+            return Err(EditError::Kind { path: path.clone(), found: found.kind(), sent: value.kind() });
+        }
+        let bad = |why: String| EditError::BadValue { path: path.clone(), why };
+        let raw = parsed.raw();
+        let span = old.span().filter(|s| raw.get(s.clone()).is_some()).ok_or_else(|| bad("the value has no place in the text".into()))?;
+        let new = written(&raw[span.clone()], &value).map_err(bad)?;
+        // The value it holds already, however written (`1e2` for 100.0): the text stays.
+        if same(&found, &value) {
             return Ok(());
         }
-        self.body = match self.body {
-            Body::Toml(_) => Body::Toml(parse(text)?),
-            Body::Plain(_) => Body::Plain(text),
-        };
+        let text = format!("{}{new}{}", &raw[..span.start], &raw[span.end..]);
+        // The new text parses and holds the value asked for; anything else is this module's bug,
+        // said so, and the document is left as it was.
+        let reparsed = parse(text).map_err(|e| bad(format!("the edited text does not parse: {e}")))?;
+        let back = value_at(reparsed.as_item(), path).ok().and_then(Scalar::of);
+        if !back.as_ref().is_some_and(|b| same(b, &value)) {
+            return Err(bad(format!("the edited text `{new}` reads back as {back:?}")));
+        }
+        self.crlf = endings_after(&self.crlf, self.endings, raw, reparsed.raw());
+        self.body = Body::Toml(reparsed);
         self.revision += 1;
         Ok(())
     }
 
-    /// The form's edit: the scalar at `path` becomes `value`, of the same type, written in the
-    /// old value's quoting (a literal string stays literal where the new text allows it) and
-    /// radix (a hexadecimal, octal or binary integer stays so where it is not negative), with the
-    /// old value's surroundings, its trailing comment among them. The stamp is refused.
-    pub fn set(&mut self, path: &KeyPath, value: Scalar) -> Result<(), EditError> {
-        let Body::Toml(parsed) = &self.body else { return Err(EditError::NotToml) };
-        if path.is_stamp() {
-            return Err(EditError::Stamp(path.clone()));
-        }
-        let mut doc: DocumentMut = parsed.clone().into_mut();
-        let slot = match value_mut(&mut doc, path) {
-            Reached::Value(v) => v,
-            Reached::Nothing => return Err(EditError::NoValue(path.clone())),
-            Reached::NotAValue => return Err(EditError::NotScalar(path.clone())),
-        };
-        let found = Scalar::of(slot).ok_or_else(|| EditError::NotScalar(path.clone()))?.kind();
-        if found != value.kind() {
-            return Err(EditError::Kind { path: path.clone(), found, sent: value.kind() });
-        }
-        let mut new = written(slot, &value).map_err(|why| EditError::BadValue { path: path.clone(), why })?;
-        *new.decor_mut() = slot.decor().clone();
-        *slot = new;
-        let text = doc.to_string();
-        if text == self.text() {
-            return Ok(());
-        }
-        // The text toml_edit writes always parses; a refusal here is this module's bug, said so.
-        self.body = Body::Toml(parse(text).map_err(|e| EditError::BadValue { path: path.clone(), why: format!("the edited text does not parse: {e}") })?);
-        self.revision += 1;
-        Ok(())
+    /// The text view's edit as a native text view reports its text, which reads a no-break space
+    /// back as a space, and a line or paragraph separator and a lone CR as a line feed: where the
+    /// view's text is the document's so read, the document's own characters stay; the rest is the
+    /// view's, taken as [`Document::set_text`] takes it.
+    pub fn set_view_text(&mut self, view: &str) -> Result<(), ParseError> {
+        let text = spliced(self.text(), view);
+        self.set_text(&text)
     }
+}
+
+/// How a native text view (Qt's text document) reads a character back.
+fn as_viewed(c: char) -> char {
+    match c {
+        '\u{a0}' => ' ',
+        '\r' | '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}' => '\n',
+        c => c,
+    }
+}
+
+/// `own` with the view's change in it: the characters before and after the change, which the view
+/// holds as `own` read back, are `own`'s; the change is the view's.
+fn spliced(own: &str, view: &str) -> String {
+    let o: Vec<char> = own.chars().collect();
+    let v: Vec<char> = view.chars().collect();
+    let p = o.iter().zip(&v).take_while(|(a, b)| as_viewed(**a) == **b).count();
+    let s = o[p..].iter().rev().zip(v[p..].iter().rev()).take_while(|(a, b)| as_viewed(**a) == **b).count();
+    o[..p].iter().chain(&v[p..v.len() - s]).chain(&o[o.len() - s..]).collect()
+}
+
+/// Each line's ending, CR LF or not, once the text `old` becomes `new`: a line the change does not
+/// touch keeps its own, and the lines it writes take the ending of the line it begins in.
+fn endings_after(crlf: &[bool], read: LineEndings, old: &str, new: &str) -> Vec<bool> {
+    let (o, n) = (old.as_bytes(), new.as_bytes());
+    let p = o.iter().zip(n).take_while(|(a, b)| a == b).count();
+    let room = o.len().min(n.len()) - p;
+    let s = o[p..].iter().rev().zip(n[p..].iter().rev()).take(room).take_while(|(a, b)| a == b).count();
+    let lf = |b: &[u8]| b.iter().filter(|&&c| c == b'\n').count();
+    let first = lf(&o[..p]).min(crlf.len());
+    let gone = (first + lf(&o[p..o.len() - s])).min(crlf.len());
+    let ending = crlf.get(first).copied().unwrap_or(read.written() == "\r\n");
+    let mut out = crlf[..first].to_vec();
+    out.extend(std::iter::repeat_n(ending, lf(&n[p..n.len() - s])));
+    out.extend_from_slice(&crlf[gone..]);
+    out
 }
 
 /// Write `bytes` to `path` whole or not at all: into a file beside it, flushed to the disk, given
@@ -713,7 +840,14 @@ fn walk_value(raw: &str, v: &Value, path: &mut Vec<Segment>, out: &mut Vec<Found
             let Some(value) = Scalar::of(scalar) else { return };
             let span = scalar.span().unwrap_or(0..0);
             let suffix = decor_text(raw, scalar.decor().suffix());
-            let comment = suffix.split_once('#').map(|(_, c)| c.trim().to_string());
+            // The comment written after it on its line: in its own decoration, or, for an element
+            // of an array written over lines, after the comma that follows it.
+            let comment = suffix.split_once('#').map(|(_, c)| c.trim().to_string()).or_else(|| {
+                let line = raw.get(span.end..).unwrap_or("").split('\n').next().unwrap_or("");
+                let line = line.trim_start_matches([' ', '\t']);
+                let line = line.strip_prefix(',').unwrap_or(line).trim_start_matches([' ', '\t']);
+                line.strip_prefix('#').map(|c| c.trim().to_string())
+            });
             let path = KeyPath(path.clone());
             let stamp = path.is_stamp();
             let field = Field { raw: raw.get(span.clone()).unwrap_or("").to_string(), line: position(raw, span.start).0, path, value, comment, stamp };
@@ -722,85 +856,124 @@ fn walk_value(raw: &str, v: &Value, path: &mut Vec<Segment>, out: &mut Vec<Found
     }
 }
 
-/// Where a walk to a value stands.
-enum Place<'a> {
-    Item(&'a mut Item),
-    Table(&'a mut Table),
-    Value(&'a mut Value),
-}
-
-fn step<'a>(place: Place<'a>, s: &Segment) -> Option<Place<'a>> {
-    match (place, s) {
-        (Place::Item(Item::Value(v)), s) => step(Place::Value(v), s),
-        (Place::Item(Item::Table(t)) | Place::Table(t), Segment::Key(k)) => t.get_mut(k).map(Place::Item),
-        (Place::Item(Item::ArrayOfTables(a)), Segment::Index(i)) => a.get_mut(*i).map(Place::Table),
-        (Place::Value(Value::InlineTable(t)), Segment::Key(k)) => t.get_mut(k).map(Place::Value),
-        (Place::Value(Value::Array(a)), Segment::Index(i)) => a.get_mut(*i).map(Place::Value),
-        _ => None,
-    }
-}
-
-/// What a walk down a path found at its end.
-enum Reached<'a> {
-    Value(&'a mut Value),
+/// What a walk down a path found at its end, when it is no value.
+enum Lookup {
     /// A table or an array of tables.
     NotAValue,
     Nothing,
 }
 
-fn value_mut<'a>(doc: &'a mut DocumentMut, path: &KeyPath) -> Reached<'a> {
-    let mut place = Place::Item(doc.as_item_mut());
+/// Where a walk to a value stands.
+enum Place<'a> {
+    Item(&'a Item),
+    Table(&'a Table),
+    Value(&'a Value),
+}
+
+fn step<'a>(place: Place<'a>, s: &Segment) -> Option<Place<'a>> {
+    match (place, s) {
+        (Place::Item(Item::Value(v)), s) => step(Place::Value(v), s),
+        (Place::Item(Item::Table(t)) | Place::Table(t), Segment::Key(k)) => t.get(k).map(Place::Item),
+        (Place::Item(Item::ArrayOfTables(a)), Segment::Index(i)) => a.get(*i).map(Place::Table),
+        (Place::Value(Value::InlineTable(t)), Segment::Key(k)) => t.get(k).map(Place::Value),
+        (Place::Value(Value::Array(a)), Segment::Index(i)) => a.get(*i).map(Place::Value),
+        _ => None,
+    }
+}
+
+fn value_at<'a>(root: &'a Item, path: &KeyPath) -> Result<&'a Value, Lookup> {
+    let mut place = Place::Item(root);
     for s in &path.0 {
         match step(place, s) {
             Some(next) => place = next,
-            None => return Reached::Nothing,
+            None => return Err(Lookup::Nothing),
         }
     }
     match place {
-        Place::Item(Item::Value(v)) | Place::Value(v) => Reached::Value(v),
-        Place::Item(Item::None) => Reached::Nothing,
-        _ => Reached::NotAValue,
+        Place::Item(Item::Value(v)) | Place::Value(v) => Ok(v),
+        Place::Item(Item::None) => Err(Lookup::Nothing),
+        _ => Err(Lookup::NotAValue),
     }
 }
 
-/// The old value's text as written, once the parser's spans are gone.
-fn repr_of(v: &Value) -> &str {
-    let raw = match v {
-        Value::String(f) => f.as_repr().map(|r| r.as_raw()),
-        Value::Integer(f) => f.as_repr().map(|r| r.as_raw()),
-        _ => None,
-    };
-    raw.and_then(|r| r.as_str()).unwrap_or("")
+/// Whether a value read back is the one written: NaN is NaN, and a date-time the same instant
+/// written the same way.
+fn same(a: &Scalar, b: &Scalar) -> bool {
+    match (a, b) {
+        (Scalar::Float(x), Scalar::Float(y)) => (x == y && x.is_sign_negative() == y.is_sign_negative()) || (x.is_nan() && y.is_nan()),
+        (Scalar::Datetime(x), Scalar::Datetime(y)) => {
+            x.parse::<toml_edit::Datetime>().ok().zip(y.parse::<toml_edit::Datetime>().ok()).is_some_and(|(x, y)| x == y)
+        }
+        _ => a == b,
+    }
 }
 
-/// The new value, written as TOML in the old one's style where it allows.
-fn written(old: &Value, value: &Scalar) -> Result<Value, String> {
-    let text = match value {
+/// A string as the inside of a TOML basic string: `\` and `"` escaped, a control character as its
+/// escape; where `multi` (a multi-line string's inside), a line feed and a tab kept as they are.
+fn basic_escaped(s: &str, multi: bool) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' if multi => out.push('\n'),
+            '\t' => out.push('\t'),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The new value's text, written in the style of the old one's (`old`, its text as written)
+/// where the new value allows it: a literal string stays literal unless it holds `'` or a control
+/// character other than a tab; a multi-line string stays multi-line (literal unless it holds
+/// `'''` or such a character other than a line feed); a basic string stays basic, escaped; a
+/// hexadecimal, octal or binary integer keeps its radix unless negative; a float is written so it
+/// reads back as a float.
+fn written(old: &str, value: &Scalar) -> Result<String, String> {
+    const LIT3: &str = "'''";
+    const BAS3: &str = "\"\"\"";
+    Ok(match value {
         Scalar::String(s) => {
-            let literal = repr_of(old).starts_with('\'') && !repr_of(old).starts_with("'''");
-            if literal && !s.chars().any(|c| c == '\'' || (c.is_control() && c != '\t')) {
+            let only = |allowed: &[char]| !s.chars().any(|c| c.is_control() && !allowed.contains(&c));
+            // A line feed right after a multi-line string's opening delimiter is not the string's:
+            // kept where the old one had it, and written where the new string itself starts with
+            // one, so that one is kept.
+            let lead = |delim: &str| if old[delim.len()..].starts_with('\n') || s.starts_with('\n') { "\n" } else { "" };
+            if old.starts_with(LIT3) && only(&['\t', '\n']) && !s.contains(LIT3) && !s.ends_with('\'') {
+                format!("{LIT3}{}{s}{LIT3}", lead(LIT3))
+            } else if old.starts_with(LIT3) || old.starts_with(BAS3) {
+                let delim = if old.starts_with(LIT3) { LIT3 } else { BAS3 };
+                format!("{BAS3}{}{}{BAS3}", lead(delim), basic_escaped(s, true))
+            } else if old.starts_with('\'') && only(&['\t']) && !s.contains('\'') {
                 format!("'{s}'")
             } else {
-                return Ok(Value::from(s.as_str()));
+                format!("\"{}\"", basic_escaped(s, false))
             }
         }
         Scalar::Integer(n) => {
-            let old = repr_of(old);
             let upper = old.chars().skip(2).any(|c| c.is_ascii_uppercase());
             match (old.get(..2), *n >= 0) {
                 (Some("0x"), true) if upper => format!("0x{n:X}"),
                 (Some("0x"), true) => format!("0x{n:x}"),
                 (Some("0o"), true) => format!("0o{n:o}"),
                 (Some("0b"), true) => format!("0b{n:b}"),
-                _ => return Ok(Value::from(*n)),
+                _ => n.to_string(),
             }
         }
-        Scalar::Float(x) => return Ok(Value::from(*x)),
-        Scalar::Boolean(b) => return Ok(Value::from(*b)),
+        Scalar::Float(x) if x.is_nan() => "nan".to_string(),
+        Scalar::Float(x) if x.is_infinite() => if *x > 0.0 { "inf" } else { "-inf" }.to_string(),
+        Scalar::Float(x) => {
+            let t = format!("{x:?}");
+            if t.contains(['.', 'e', 'E']) { t } else { format!("{t}.0") }
+        }
+        Scalar::Boolean(b) => b.to_string(),
         Scalar::Datetime(t) => {
             let d: toml_edit::Datetime = t.parse().map_err(|_| format!("`{t}` is not a TOML date-time"))?;
-            return Ok(Value::from(d));
+            d.to_string()
         }
-    };
-    text.parse::<Value>().map_err(|e| e.to_string())
+    })
 }

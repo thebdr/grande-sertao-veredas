@@ -102,6 +102,18 @@ ApplicationWindow {
             dockNamed(name).actualTitleBar.onCloseClicked();
         }
 
+        // A dock's title as its title bar draws it (the current tab's, for docks tabbed together).
+        function dockTitle(name) {
+            return dockNamed(name).actualTitleBar.title;
+        }
+
+        // Where a dock's pane is drawn in the window, for a test to read: left, top, width, height.
+        function paneRect(name) {
+            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : dockNamed(name).editor;
+            const at = pane.mapToItem(null, 0, 0);
+            return JSON.stringify([at.x, at.y, pane.width, pane.height]);
+        }
+
         function dockNamed(name) {
             return [projectDock, logsDock].concat(editors).find((d) => d.uniqueName === name);
         }
@@ -121,7 +133,8 @@ ApplicationWindow {
         }
 
         // A file picked in the tree: its editor, made the first time (a tab beside the other
-        // editors, or to the right of the project), opened again and brought forward after.
+        // editors, or to the right of the project, above the logs, which keep the window's
+        // width), opened again and brought forward after.
         function openEditor(path) {
             let dock = editors.find((d) => d.file === path);
             if (dock) {
@@ -141,7 +154,7 @@ ApplicationWindow {
             if (beside)
                 beside.addDockWidgetAsTab(dock);
             else
-                addDockWidget(dock, KDDW.KDDockWidgets.Location_OnRight, null, Qt.size(900, 800));
+                addDockWidget(dock, KDDW.KDDockWidgets.Location_OnRight, projectDock.isOpen ? projectDock : null, Qt.size(900, 800));
             editors = editors.concat([dock]);
             dock.setAsCurrentTab();
         }

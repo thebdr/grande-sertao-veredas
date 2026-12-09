@@ -10,10 +10,9 @@ Rectangle {
     id: pane
     color: "#1B1B1E"
 
-    // What the dock shows and asks: the file's name, marked while it holds what the disk does not,
-    // a typed text that does not parse among it (the document keeps the last text that parsed, so
-    // only the view holds what was typed).
-    readonly property bool modified: doc.modified || doc.stale
+    // What the dock shows and asks: the file's name, marked while the document holds what the disk
+    // does not (a typed text that does not parse among it: the document holds it as typed).
+    readonly property bool modified: doc.modified
     readonly property string title: doc.name + (modified ? " •" : "")
     readonly property string path: doc.path
 
@@ -24,8 +23,17 @@ Rectangle {
 
     // Read the file again when its editor opens again, if nothing is unsaved.
     function refreshIfClean() {
-        if (!doc.modified && !doc.stale)
-            doc.reload();
+        if (!doc.modified)
+            reopen();
+    }
+
+    // The file read again from the disk, this document's changes dropped, and the text view shown
+    // the document's text whatever it held.
+    function reopen() {
+        doc.reload();
+        textView.syncing = true;
+        textView.text = doc.text;
+        textView.syncing = false;
     }
 
     // True while the text view hands its text to the document, so the document's answer is not
@@ -83,7 +91,7 @@ Rectangle {
             objectName: "reopen"
             text: qsTr("Reopen from disk")
             visible: doc.modified || doc.stale || doc.changedOnDisk
-            onClicked: doc.reload()
+            onClicked: pane.reopen()
         }
     }
 

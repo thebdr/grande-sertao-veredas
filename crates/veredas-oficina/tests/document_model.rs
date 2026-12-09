@@ -1,8 +1,9 @@
 //! The editor's document with no window (C-253's model, brought from the own-shell spike's point
 //! 2): a form edit changes the characters of one value and nothing else, on every TOML text the
-//! suite holds; the text view's edit is taken whole or refused with where it fails; the file's
-//! bytes come back as they were read; a save refuses a file changed on disk. These run in every
-//! build of the suite, Qt or none; the window's own (tests/document.rs) drive the editor.
+//! suite holds; the text view's edit is held as typed, a text that does not parse with where it
+//! fails; the file's bytes come back as they were read, each line with its own ending; a save
+//! refuses a file changed on disk. These run in every build of the suite, Qt or none; the
+//! window's own (tests/document.rs) drive the editor.
 
 // With the window built in (`shell`), its generated C++ is linked into this test too, and calls
 // into cxx-qt's crates and the bridge: the test links them.
@@ -162,13 +163,14 @@ fn line_endings_and_a_byte_order_mark_come_back_as_they_were_read() {
     assert_eq!(d.to_bytes(), crlf.as_bytes());
     d.set(&path("link.port"), Scalar::Integer(5029)).expect("an edit");
     assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), crlf.replacen("0x13A4", "0x13A5", 1));
-    // Lines ended both ways come back with the ending more lines used, LF on a tie.
+    // Lines ended both ways come back each with its own: the file read is not modified.
     let mixed = doc("a = 1\r\nb = 2\nc = 3\r\n");
     assert_eq!(mixed.endings(), LineEndings::Mixed { lf: 1, crlf: 2 });
-    assert_eq!(mixed.to_bytes(), b"a = 1\r\nb = 2\r\nc = 3\r\n");
+    assert_eq!(mixed.to_bytes(), b"a = 1\r\nb = 2\nc = 3\r\n");
+    assert!(!mixed.modified());
     let tie = doc("a = 1\r\nb = 2\n");
     assert_eq!(tie.endings(), LineEndings::Mixed { lf: 1, crlf: 1 });
-    assert_eq!(tie.to_bytes(), b"a = 1\nb = 2\n");
+    assert_eq!(tie.to_bytes(), b"a = 1\r\nb = 2\n");
     // One line and no ending, and an empty file, are LF and come back as they were.
     assert_eq!(doc("a = 1").to_bytes(), b"a = 1");
     assert_eq!((doc("").to_bytes(), doc("").endings()), (Vec::new(), LineEndings::Lf));
@@ -182,28 +184,174 @@ fn bytes_that_are_not_utf8_are_refused_at_their_offset() {
 }
 
 #[test]
-fn a_text_that_does_not_parse_is_refused_where_it_fails_and_the_document_stays() {
+fn a_text_that_does_not_parse_is_held_as_typed_with_where_it_fails_and_the_form_keeps_the_last_that_parsed() {
     let mut d = doc(SAMPLE);
+    let form = d.fields();
     // The column counts UTF-16 code units, as both views do: `ã` is one, `😀` two.
     let accented = "format = \"veredas-ã\"\nversion = = 1\n";
-    assert_eq!(
-        d.set_text(accented).unwrap_err(),
-        ParseError { message: "extra `=`, expected nothing".into(), line: 2, column: 11, offset: 32 }
-    );
+    let first = ParseError { message: "extra `=`, expected nothing".into(), line: 2, column: 11, offset: 32 };
+    assert_eq!(d.set_text(accented).unwrap_err(), first);
+    assert_eq!((d.text(), d.revision(), d.unparsed()), (accented, 1, Some(&first)));
+    assert_eq!(d.fields(), form, "the form: the last text that parsed");
+    assert!(d.is_toml() && d.modified());
     let emoji = "a = \"😀\" x\n";
     let e = d.set_text(emoji).unwrap_err();
     assert_eq!(e, ParseError { message: "unexpected key or value, expected newline, `#`".into(), line: 1, column: 10, offset: 11 });
     assert_eq!(e.to_string(), "line 1, column 10: unexpected key or value, expected newline, `#`");
-    assert_eq!((d.text(), d.revision()), (SAMPLE, 0));
-    // Opening such bytes is refused the same way.
-    assert_eq!(Document::from_bytes(emoji.as_bytes()).unwrap_err(), OpenError::Parse(e));
+    assert_eq!((d.text(), d.revision()), (emoji, 2));
+    assert_eq!(d.fields(), form);
+    // The same text again changes nothing, and says again where it fails.
+    assert_eq!(d.set_text(emoji), Err(e.clone()));
+    assert_eq!(d.revision(), 2);
+    // The form changes nothing while the text does not parse, and such a text is not saved.
+    assert_eq!(d.set(&path("link.timeout_ms"), Scalar::Integer(1)), Err(EditError::Unparsed));
+    assert_eq!(EditError::Unparsed.to_string(), "the text does not parse: it is mended in the text before the form changes a value");
+    let dir = scratch();
+    let file = dir.path().join("a.toml");
+    std::fs::write(&file, SAMPLE).expect("written");
+    assert_eq!(d.save(&file), Err(SaveError::Unparsed));
+    assert_eq!(d.save_over(&file), Err(SaveError::Unparsed));
+    assert_eq!(SaveError::Unparsed.to_string(), "the text does not parse: mend it before saving");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), SAMPLE, "nothing written");
+    // Opening such bytes strictly is refused the same way; as a file, they open as their text.
+    assert_eq!(Document::from_bytes(emoji.as_bytes()).unwrap_err(), OpenError::Parse(e.clone()));
+    let read = Document::toml_from_bytes(emoji.as_bytes()).expect("held as written");
+    assert_eq!((read.text(), read.unparsed(), read.fields(), read.modified(), read.is_toml()), (emoji, Some(&e), Vec::new(), false, true));
     // A text that parses is taken whole, CR LF read as LF; the same text again is no change.
     let edited = SAMPLE.replace("2000", "3000");
     d.set_text(&edited.replace('\n', "\r\n")).expect("a text that parses");
-    assert_eq!((d.text(), d.revision()), (edited.as_str(), 1));
+    assert_eq!((d.text(), d.revision(), d.unparsed()), (edited.as_str(), 3, None));
     d.set_text(&edited).expect("the same text");
-    assert_eq!(d.revision(), 1);
+    assert_eq!(d.revision(), 3);
     assert_eq!(d.field(&path("link.timeout_ms")).map(|f| f.value), Some(Scalar::Integer(3000)));
+}
+
+#[test]
+fn a_toml_file_that_does_not_parse_opens_as_its_text_to_be_mended() {
+    let dir = scratch();
+    let file = dir.path().join("broken.toml");
+    let text = "format = \"veredas-channel\"\r\nversion = 1\r\nport = = 7\r\n";
+    std::fs::write(&file, text).expect("written");
+    let mut d = Document::read(&file).expect("opens as its text");
+    assert_eq!(d.text(), "format = \"veredas-channel\"\nversion = 1\nport = = 7\n");
+    assert_eq!(d.unparsed().map(|e| (e.line, e.column)), Some((3, 8)));
+    assert_eq!((d.fields(), d.modified()), (Vec::new(), false));
+    d.set_text("format = \"veredas-channel\"\nversion = 1\nport = 7\n").expect("mended");
+    assert_eq!(d.field(&path("port")).map(|f| f.value), Some(Scalar::Integer(7)));
+    d.save(&file).expect("saved");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "format = \"veredas-channel\"\r\nversion = 1\r\nport = 7\r\n");
+}
+
+#[test]
+fn a_form_edit_writes_its_value_in_its_place_and_every_other_byte_stays() {
+    // Dotted keys of one table apart in the text, a value between them: an edit moves none.
+    let dotted = "link.host = \"a\"\nname = 'x'\nlink.port = 7 # seven\n[t]\nu.v = 1\nw = 2\nu.x = 3\n";
+    for (p, value, after) in [
+        ("link.host", Scalar::String("b".into()), dotted.replacen("\"a\"", "\"b\"", 1)),
+        ("link.port", Scalar::Integer(8), dotted.replacen("= 7", "= 8", 1)),
+        ("t.u.x", Scalar::Integer(4), dotted.replacen("u.x = 3", "u.x = 4", 1)),
+    ] {
+        let mut d = doc(dotted);
+        d.set(&path(p), value).unwrap_or_else(|e| panic!("{p}: {e}"));
+        assert_eq!(d.text(), after, "{p}");
+    }
+    // Each string keeps its quoting where the new value allows it, escaped as that quoting needs.
+    let cases: Vec<(&str, &str, &str)> = vec![
+        (r#"s = "C:\\dir""#, r"D:\dir", r#"s = "D:\\dir""#),
+        (r#"s = "a""#, "say \"hi\"\tthen\nmore\u{1}", r#"s = "say \"hi\"	then\nmore\u0001""#),
+        ("s = 'a'", r"C:\dir", r"s = 'C:\dir'"),
+        ("s = 'a'", "tab\there", "s = 'tab\there'"),
+        ("s = 'a'", "it's", r#"s = "it's""#),
+        ("s = 'a'", "line\nnext", r#"s = "line\nnext""#),
+        ("s = '''\nfirst\nsecond'''", "only\nthis", "s = '''\nonly\nthis'''"),
+        ("s = '''first'''", "\nled", "s = '''\n\nled'''"),
+        ("s = '''\nfirst'''", "has ''' in", "s = \"\"\"\nhas ''' in\"\"\""),
+        ("s = '''\nfirst'''", "ends'", "s = \"\"\"\nends'\"\"\""),
+        ("s = \"\"\"\nfirst \\\n  second\"\"\"", "a \"b\"\nc\\d", "s = \"\"\"\na \\\"b\\\"\nc\\\\d\"\"\""),
+        ("s = \"\"\"x\"\"\"", "y", "s = \"\"\"y\"\"\""),
+    ];
+    for (before, value, after) in cases {
+        let text = format!("{before} # kept\nnext = 1\n");
+        let mut d = doc(&text);
+        d.set(&path("s"), Scalar::String(value.into())).unwrap_or_else(|e| panic!("{before}: {e}"));
+        assert_eq!(d.text(), format!("{after} # kept\nnext = 1\n"), "{before} set to {value:?}");
+        assert_eq!(d.field(&path("s")).map(|f| f.value), Some(Scalar::String(value.into())), "{before} reads back");
+    }
+    // Numbers: a radix kept, a float written to read back as a float, NaN and the infinities.
+    for (before, value, after) in [
+        ("n = 0o17", Scalar::Integer(8), "n = 0o10"),
+        ("n = 0b101", Scalar::Integer(2), "n = 0b10"),
+        ("n = 0xff", Scalar::Integer(4095), "n = 0xfff"),
+        ("n = +3", Scalar::Integer(4), "n = 4"),
+        ("x = 1.5", Scalar::Float(3.0), "x = 3.0"),
+        ("x = 1.5", Scalar::Float(1e300), "x = 1e300"),
+        ("x = 1.5", Scalar::Float(-0.0), "x = -0.0"),
+        ("x = 1.5", Scalar::Float(f64::NEG_INFINITY), "x = -inf"),
+        ("x = 1.5", Scalar::Float(f64::NAN), "x = nan"),
+        ("x = nan", Scalar::Float(1.0), "x = 1.0"),
+    ] {
+        let mut d = doc(&format!("{before}\n"));
+        d.set(&path(&before[..1]), value).unwrap_or_else(|e| panic!("{before}: {e}"));
+        assert_eq!(d.text(), format!("{after}\n"), "{before}");
+    }
+    // The value it holds already, however written, leaves the text as it is.
+    let mut d = doc("x = 1e2\n");
+    d.set(&path("x"), Scalar::Float(100.0)).expect("the same value");
+    assert_eq!((d.text(), d.revision()), ("x = 1e2\n", 0));
+}
+
+#[test]
+fn an_element_of_an_array_written_over_lines_shows_its_own_comment() {
+    let d = doc("list = [\n  1, # one\n  2, # two\n  3 # three\n]\ninline = [4, 5] # all\n");
+    let comments: Vec<(String, Option<String>)> = d.fields().into_iter().map(|f| (f.path.to_string(), f.comment)).collect();
+    let some = |c: &str| Some(c.to_string());
+    assert_eq!(
+        comments,
+        vec![
+            ("list[0]".to_string(), some("one")),
+            ("list[1]".to_string(), some("two")),
+            ("list[2]".to_string(), some("three")),
+            ("inline[0]".to_string(), None),
+            ("inline[1]".to_string(), None),
+        ]
+    );
+}
+
+#[test]
+fn each_line_keeps_its_own_ending_through_edits() {
+    let text = "a = 1\r\nb = 2\nc = 3\r\nd = '''\nx\ny'''\r\n";
+    // A form edit changes that line alone, ending included.
+    let mut d = doc(text);
+    d.set(&path("b"), Scalar::Integer(5)).expect("an edit");
+    assert_eq!(d.to_bytes(), text.replacen("b = 2", "b = 5", 1).as_bytes());
+    // A value written over fewer lines drops its own lines' endings, the others' stay.
+    d.set(&path("d"), Scalar::String("z".into())).expect("an edit");
+    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "a = 1\r\nb = 5\nc = 3\r\nd = '''\nz'''\r\n");
+    // A line typed in takes the ending of the line it is typed at; the others keep theirs.
+    let mut d = doc(text);
+    d.set_text("a = 1\nb = 2\nnew = 4\nc = 3\nd = '''\nx\ny'''\n").expect("a line added");
+    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "a = 1\r\nb = 2\nnew = 4\r\nc = 3\r\nd = '''\nx\ny'''\r\n");
+    d.set_text("b = 2\nnew = 4\nc = 3\nd = '''\nx\ny'''\n").expect("a line removed");
+    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "b = 2\nnew = 4\r\nc = 3\r\nd = '''\nx\ny'''\r\n");
+}
+
+#[test]
+fn a_text_view_s_edit_keeps_the_characters_it_reads_otherwise() {
+    // A native text view reads a no-break space back as a space, and a line or paragraph
+    // separator as a line feed: an edit elsewhere keeps them as the file has them.
+    let text = "a = \"x\u{a0}y\" # n\u{a0}b\nb = 1 # p\u{2028}q\u{2029}r\n";
+    let viewed = "a = \"x y\" # n b\nb = 1 # p\nq\nr\n";
+    let mut d = doc(text);
+    d.set_view_text(viewed).expect("the same text, as the view reads it");
+    assert_eq!((d.text(), d.revision()), (text, 0));
+    d.set_view_text(&viewed.replacen("b = 1", "b = 2", 1)).expect("an edit");
+    assert_eq!(d.text(), text.replacen("b = 1", "b = 2", 1));
+    // Typed next to such a character, the character stays.
+    d.set_view_text(&viewed.replacen("b = 1", "b = 2", 1).replacen("x y", "x yz", 1)).expect("an edit");
+    assert_eq!(d.text(), text.replacen("b = 1", "b = 2", 1).replacen("x\u{a0}y", "x\u{a0}yz", 1));
+    // What the view's edit replaces is the view's: a no-break space typed over is gone.
+    d.set_view_text("a = \"x\" # n b\nb = 2 # p\nq\nr\n").expect("an edit");
+    assert_eq!(d.text(), "a = \"x\" # n\u{a0}b\nb = 2 # p\u{2028}q\u{2029}r\n");
 }
 
 #[test]

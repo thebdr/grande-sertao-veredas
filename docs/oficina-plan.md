@@ -163,9 +163,12 @@ each a clause of Oficina's block proven by a test that drives the real window (t
 1. **The platform** (C-252, Q372): X11 on Linux unless the person names one; see Foundations.
 2. **Form and text** (C-253): every TOML file of a project opens as text and as a form; the tester
    writes a project file, a binding and the host's file with it. The document keeps every
-   comment, space and quote, a form edit changing one value's characters and nothing else (the
-   spike's point 2, `toml_edit`, CR LF and a byte-order mark put back); a text that does not parse
-   is refused at its line and column. The text view serves every format at once, a test file's
+   comment, space and quote: a form edit writes the new value's text in the old value's place,
+   in its quoting and radix, and parses the text again (the spike's point 2 read values and spans
+   with `toml_edit`; writing the whole document back through it regrouped dotted keys and
+   requoted strings, C-253's first refute round), each line's own ending and a byte-order mark
+   put back. A text that does not parse, typed or read so, is held and marked at its line and
+   column, the form waiting at the last text that parsed. The text view serves every format at once, a test file's
    own grammar included; the form of C-253 is the form of the document's own values, every TOML
    file at once. **The form shaped by a format's schema** (C-258) comes once the schema files
    exist (below), first `veredas-project`, `veredas-binding` and `veredas-supervisao`.
