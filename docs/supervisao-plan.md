@@ -171,8 +171,9 @@ description` writes it again, committed with the type.
     a `range` is finite, low below high; a rule holds exactly one comparison, its numbers finite; a
     `target` (a value tile's, bars'), a trend's limit and a tick are finite numbers; a `key` only on
     a numeric series; an action's label, a dashboard's name, a column's name and the layout's path
-    are not blank (stated not empty; all spaces the reader refuses), a dashboard's name unique; a span within the dashboard's columns; a trend's limit exactly one of above or below; a
-    trend's, bars', a timeline's and levels' objects numeric, a timeline's with no rule over another
+    are not blank (stated not empty; all spaces the reader refuses), a dashboard's name unique; a
+    span within the dashboard's columns; a trend's limit exactly one of above or below; a trend's,
+    bars', a timeline's and levels' objects numeric, a timeline's with no rule over another
     series; cells' spread above 0 and its `value` column numeric; a column's rule naming no
     `source`, `series` or `key`; a sort column among the listed columns; words read trimmed
     (`show`, `state`) wider than the description's one form. This list is kept by review against
@@ -294,6 +295,46 @@ Routes (all under one address; `<name>` a session):
 
 Each phase ends with `cargo nextest run --workspace` green bare, `cargo test -p leis` green, and
 its clauses recorded, refuted and verified. Push at the end of a phase green end to end.
+
+## The join: the host reaches a plant through portal's shared instance (2026-12-09)
+The plan's decisions log of 2026-12-09 ("who joins the shared instance, and its write switch",
+item 3): the host's every session is the project's shared instance (C-099), joined, as its only
+path; no session runs in the host's process, and the host's graph takes portal by `peer` alone (no
+store, no engine). The design:
+- **Opening** (C-049): each session of the file is `shared::open(project, portal_exe, opts)` under
+  the member name `supervisao`, `portal_exe` the `veredas-portal` beside the host's own executable
+  (refused by name when absent), the folder of instances the home's (`OpenOptions::dir`, a test's
+  own in the tests); an instance running another project's digest is refused by name (no
+  `join_edited`). The membership is held for the host's life; its stop is leaving, every session's,
+  and an instance the host started stops on its own when its last member leaves.
+- **Portal's surface under `/s/<name>/portal/`** (C-049, C-053, C-054): every request passed to the
+  instance as it came (method, path and query, body, the headers a reader needs), the token added,
+  the answer passed back as it came, a stream as a stream; the instance's own routes (its SQL,
+  about, members' and arming routes) never passed, answered 404. The page's reads (tables, series)
+  and its writes (posted to the instance's write route, through its one switch) go through it; the
+  host never arms.
+- **The object feed** (C-050): the instance's event stream (numeric samples, keyed) and its
+  snapshot (each source's health, polled); the latest value of a series the stream does not carry
+  (text, time) read from the instance's listing, polled; a keyed series' keys seen within their
+  forget window read at join and after a lag from the samples table; arrival stamped by the host on
+  receipt. The instance away is every object stale, as a source away is.
+- **The dashboards** (C-052): every panel computed in Rust from the instance's windowed reads
+  (series windows, table pages and charts), never its SQL route.
+- **The files** (C-048): what a session's project states of its store and recording is the
+  instance's starter's; the host's comparison of two sessions' database files stands for sessions
+  of one file, whose instances each open their own.
+- **The component** (C-047): portal by `peer` alone.
+
+The code moves as one change (the host, the feed, the dashboards and the pass-through read one
+instance; no step leaves a session in the process), and every clause it reaches goes back through
+its rounds in the order of the log: C-049, C-050, C-052, C-053, C-054, C-048, C-047. Then C-056, a
+page left open, on the joined host.
+
+Asked of portal (through the orchestrator, 2026-12-09): a raw pass-through on its peer client,
+`PeerClient` forwarding one request with the token and handing back the answer as it came, a
+stream as a stream. Supervisão's sources dial no socket of their own (C-054's reading), and a client
+of hyper's would move the engine's build (portal's traps), so the pass-through is portal's to give;
+everything else the host needs, the client already reads.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 15 November 2026 that touch supervisão
