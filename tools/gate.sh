@@ -22,6 +22,9 @@
 # Its exit code is 2 for a refused argument, else the build's if it failed, else the first failing
 # pass's, else 0. Every pass there is runs and none stops at its first failure, so a red run
 # names every failing test. Run it bare, never piped.
+#
+# Who changes this script runs the release tool's tests too (`-p leis -p alforge`): a cut runs the
+# suite through this file, and `tools/alforge/tests/bundle.rs` holds what it runs, call by call.
 set -u
 refuse() {
     echo "tools/gate.sh: $1" >&2
