@@ -1,13 +1,15 @@
 {
   "clause": "C-206",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T17:18:33.268Z",
-  "headCommit": "9908de61afd89079c66c4ba7dfb6dd1fd1b307d5",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T17:29:17.670Z",
+  "headCommit": "dea823a0239ddf61d44e099f6b36dfed50442a17",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/conveyor.rs",
       "file": "crates/veredas-comissionador/tests/conveyor.rs",
-      "symbolSha": "c545ca22a986145c750e14d37644e6788dd633340f527d1a562f62e6976555b9"
+      "symbolSha": "738811c0a5dda69a1aa3f28c01dcfa3adba59c827fed33c46ba9c4aa2ecd22ca"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md): rounds 4 and 5 found the code right, round 4 a sentence of the page (answered in fab927a6), round 5 two of the page (answered in the page) and a gap of the tests; the residuals are in .zen/residuals.md"
 }
