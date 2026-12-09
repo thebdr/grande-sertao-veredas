@@ -1,13 +1,15 @@
 {
   "clause": "C-202",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T03:10:29.188Z",
-  "headCommit": "639f271e42a4804994c2669933df06f67819de1e",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T06:59:16.084Z",
+  "headCommit": "196fcf88f25280bcc9d60a75a2efb81cd16f7b26",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/live.rs",
       "file": "crates/veredas-comissionador/tests/live.rs",
-      "symbolSha": "646e7cda0f44f0a91be19a153dd51c8bf89a3c62df65f0a484759de586346931"
+      "symbolSha": "7b3a9d617de4f29df6f19aeafebdac987a2ee6a0c3a898fbe83f2182aca84144"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log): rounds 9 and 10 found gaps in the tests only, the engine right; the residuals are in .zen/residuals.md"
 }

@@ -71,3 +71,34 @@ Rounds 25 and 26 found gaps in the tests only, the code right; both were answere
 
 Rounds 25 and 26 found gaps in the tests only, the code right; both were answered by tests
 (255bf55e, 86c40450) before the rule. Nothing left.
+
+## C-202, the engine, live: verified 2026-12-09 after ten rounds
+
+Rounds 9 and 10 found gaps in the tests only, the engine right (`src/run.rs`, `plant.rs`, `eval.rs`
+as round 8 left them). Left from round 10 (its account is the last section of
+`.zen/evidence/C-202.md`):
+
+- **A store fault in a wait's re-read of a shared stamp.** A wait reads the store at its start, in
+  its window, and again at a stamp where a table has two rows (`run.rs`, the re-read of `latest` at
+  the row's stamp). The store test fails every value reading or every window, and `plc_main` never
+  has two rows at one stamp, so a re-read that took a fault for no value (a timeout, passing by `on
+  timeout`) or for a routable fault (passing by `on error`) would pass every test. The critic's
+  layout: the rules' project, two `a` rows at one stamp (`log_together`), `wait a.x == 9 timeout
+  9s` with `on error, timeout -> stop pass`, a plant answering its first `latest_until` and failing
+  the second: aborted on the store today, live and replayed.
+- **The disarm when a run ends by panicking.** The switch is disarmed by a guard on the run's end
+  whichever way it ends; every way out the tests try returns through the run's main loop, so a
+  disarm moved after it would pass every test and leave portal's switch armed after an embedder's
+  listener panicked. The critic's layout: a confirmed `write plc_main.run := 1`, a listener
+  panicking at the Write event, caught with `catch_unwind`: the switch is off afterwards today.
+
+## C-203, replay: verified 2026-12-09 after ten rounds
+
+Rounds 9 and 10 found gaps in the tests only, the engine right. Left from round 10 (its account is
+the last section of `.zen/evidence/C-203.md`):
+
+- **The settle wait before a window ending at the present.** The test replays such a window over a
+  line stamped 60 ms before its end and passes at that stamp; without the wait (the critic's
+  emulation: a plant whose `now_ms` runs 300 ms ahead) the same assertion held in 3 runs of 12,
+  so a green run does not show the wait is there. A wrapping plant recording the store's present at
+  its first reading, at least the window's end and the settle, would hold it.
