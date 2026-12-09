@@ -153,6 +153,76 @@ server away, a write that may or may not have reached the plant) ends the step i
 aborts the run unless the test routes it. Replayed, nothing is sent; the step passes with the
 note "not sent: replay" (Q315).
 
+## A live run joins the project's shared instance
+
+Decided in the plan's decisions log (2026-12-09, "who joins the shared instance, and its write
+switch"), inside Q31 entry 22, Q313 (c), Q314 (b) and Q320 2 (a): one portal instance per project
+on a host, shared by what tests and what monitors (portal's C-099 to C-102). A live run is one of
+its members, so the plant is polled by one process, and the run, its hold on the switch and its
+writes are seen by the instance's other members (Oficina's Session pane, C-254; a supervisão page).
+
+**Which runs join.** `run` on Linux opens the project's instance as the member `comissionador`
+(`shared::open`, portal's `peer` feature): the one that runs on the host for this project, found
+through the rendezvous in the home's folder of instances, or one it starts from `veredas-portal`
+beside its own executable (a release ships them side by side, the decisions log's point 5). The
+run reads and writes through the instance (`InstancePlant`, the second implementation of `Plant`)
+and its end is its leaving; the instance stops after its grace when the run was its last member.
+Two runs of one project at once are two members of one instance, so the store-name retry of a
+session started in process (C-205's rounds 12 to 14) does not apply to them. Portal's executable
+not beside comissionador's, or an instance that cannot start, refuses the run (4) by its cause,
+nothing run and nothing kept.
+
+**What stays in process, and why.** A `replay` starts its own session from the project, as now:
+its window is a past one, whose rows the instance's store need not hold (that store begins at the
+instance's start, the session's start reading what its logs hold back), it sends nothing, and it
+needs nothing polled from the plant, so it starts no instance and joins none; its session's
+switch stays off ("never over the wire" stands for it). A store the project names outright that a
+running instance holds refuses such a replay by portal's text. A live run on a host with no
+shared instance (Windows, portal's P-024) starts its own session as before, with C-205's limit
+stated: a second session on the plant, with a switch of its own, unseen by an instance's users.
+
+**The switch.** What a run must be confirmed for is decided from the test and the project file
+alone, before anything starts, as now (Q320, Q321): a test that writes is refused unless its
+gated writes are confirmed by their fingerprint or the project arms the switch itself (then the
+instance's base is armed for every member). A confirmed run places a member's hold
+(`POST /api/arming`, through the instance's own route behind its token) once joined and before its
+first step, and releases it at its end; the instance releases it too when the run's process dies
+(its membership ends). A switch already armed when the run joins (the project's base, another
+member's hold) is said so at the start, and the run's own hold goes beside it, so another
+member's release does not turn it off under the run; released at its end, the switch is left as
+the others hold it (Q320 2 (a)). Another member may release its own hold or leave mid-run; the
+run's writes stay armed by its hold. Q323 stands as (a): a replay over a project that arms its own
+switch is refused; through an instance such a project's base is armed, which a live run says.
+
+**An edited project.** An instance running the project as it was before an edit is refused by
+name with both digests (portal's `SharedError::Edited`), nothing run and nothing kept; `--join-edited`
+joins it as it runs, the tester's choice, said in the run's output. The run checks its test
+against the instance's catalog; which tags are writable and which messages a channel sends it
+compiles from the project file as it reads it (portal's `opc::compile`, each channel's catalog),
+the instance's own digest unless joined edited, where a write the instance does not allow is
+refused by the instance at that step: portal serving them is asked (below).
+
+**What it reads of the instance.** The catalog (`/api/tables`); a table's rows in a window of the
+store's axis (`/api/table/data`, the page `query_rows` gives in process, newest first); the
+switch and the members (`/api/instance`); the session's name and each log's `history_read`, waited
+for as a live run waits now (the snapshot's health, read by key until portal types it); the plant
+clock on the host (the instance's clock is the same host's). It writes (`/api/opc/write`, the tag
+by its node id) and sends (`/api/channels/send`), and keeps what it read as its evidence as now.
+
+**Asked of portal** (through the orchestrator): the writable tags and the channels' messages a
+member may write and send, as the instance runs them; `history_read` typed in the snapshot's
+health (Oficina's ask too).
+
+**Its tests.** A run and a second member on one instance, one process polling the bench's plant;
+the run's hold seen by the other member while it runs and gone after, the switch left as the
+other holds it; a run that finds the switch held by the other member; an edited project refused
+by name, then joined by choice; a run killed mid-run, its hold and membership released by the
+instance; two runs at once as two members of one instance.
+
+**The one-time cost.** C-205's live-run tests go through an instance and its statement changes;
+C-200's guard holds the join and the hold each in one place; C-206's page and test run through an
+instance: each goes back through its refute rounds. C-201 to C-204 keep their tests.
+
 ## What the engine offers Oficina
 Oficina's designer and run-and-report screen (A6.2) stand on this, all of it headless and tested
 here, so Oficina's tests drive its interface and not the engine's logic:
@@ -199,7 +269,8 @@ veredas_comissionador
   model     a test and its functions as the engine runs them: steps, actions, routes, expressions
   check     the whole check: names, routes, retries, calls, reads; the counts; the flow graph
   eval      values and expressions: the types, the comparisons across them, interpolation
-  plant     the door to portal: the catalog, rows in a window, the gated write and send (Live)
+  plant     the door to portal: the catalog, rows in a window, the gated write and send, in
+            process (`LivePlant`) or through the project's shared instance (`InstancePlant`)
   run       the interpreter: the clock, steps, outcomes, branches, retries, functions, events
   record    the runs folder: the record and the report written and read back, note, signature
   edit      the flow view's edits as text (later, as Oficina's designer needs them)
@@ -231,6 +302,10 @@ veredas_comissionador
    `docs/comissionador-conveyor.md`, a conveyor over OPC UA with its logs beside it, named by the
    tester machine's conveyor contract (`docs/alforge-plan.md`), copied from its page and run with
    the executable against the bench in the suite. Clause C-206.
+8. **The shared instance** (2026-12-09, the decisions log): a live run joins the project's
+   instance as a member, holds the switch for its confirmed writes, leaves at its end (above, "A
+   live run joins the project's shared instance"). Clause C-207; C-200, C-205 and C-206 back
+   through their rounds.
 
 Each phase ends with `tools/gate.sh --profile no-browser -p leis -p veredas-comissionador` green
 (its reach: `cargo tree -i veredas-comissionador --workspace -e normal,build,dev --prefix none`),
