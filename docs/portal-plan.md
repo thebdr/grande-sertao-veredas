@@ -341,7 +341,7 @@ address = "127.0.0.1:38411"
 token = "<64 hexadecimal digits>"
 project_file = "/home/veredas/plants/conveyor/project.toml"
 digest = "<SHA-256 of the project file and every file it references>"
-portal_version = "2.0.0-alpha.1"
+portal_version = "2.0.0-alpha.2"
 started_ms = 1796731200000
 ```
 

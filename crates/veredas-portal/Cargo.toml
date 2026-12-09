@@ -1,7 +1,7 @@
 [package]
 name = "veredas-portal"
 # Its own SemVer (law L3), starting at core's current MAJOR (the plan, "Versioning").
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 edition.workspace = true
 publish = false
 # The architect, 2026-11-25 (docs/questions.md Q35): every crate but Oficina states this expression
