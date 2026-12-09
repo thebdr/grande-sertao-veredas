@@ -186,16 +186,31 @@ bool oficina_watch_edits(QObject *edit)
             const Composing &c = *composing;
             composing->used = true;
             const int selected = c.selectionEnd - c.selectionStart;
-            // The replacement range, at the caret once the selection is removed, in the text as
-            // it was.
-            const int start = c.selectionStart + c.replacementStart;
-            const int end = start + c.replacementLength;
-            const int f = std::min(c.selectionStart, start);
-            const int t = std::max(c.selectionEnd, end <= c.selectionStart ? end : end + selected);
-            if (newLen - oldLen == c.committed - selected - c.replacementLength && 0 <= f && f <= t && t <= oldLen) {
+            // The selection removed, the caret at its start; then the replacement range from the
+            // caret, as Qt's cursor takes it: a place outside the text leaves the cursor where it
+            // was (C-253's twelfth refute round).
+            const int caret = c.selectionStart;
+            const int len = oldLen - selected;
+            int a = caret + c.replacementStart;
+            if (a < 0 || a > len)
+                a = caret;
+            int b = a + c.replacementLength;
+            if (b < 0 || b > len)
+                b = a;
+            if (b < a)
+                std::swap(a, b);
+            // The range in the text as it was, past the selection removed; the change is it alone
+            // when nothing was selected, not the characters between it and the caret. With a
+            // selection too, the two as one change over both: a line end between them is written
+            // anew (rare: an input method sees the caret's line alone as its surrounding text).
+            const int oa = a < caret ? a : a + selected;
+            const int ob = b <= caret ? b : b + selected;
+            const int f = selected > 0 ? std::min(c.selectionStart, oa) : oa;
+            const int t = selected > 0 ? std::max(c.selectionEnd, ob) : ob;
+            if (newLen - oldLen == c.committed - selected - (b - a) && 0 <= f && f <= t && t <= oldLen) {
                 from = f;
                 oldTo = t;
-                newTo = f + (t - f) + (newLen - oldLen);
+                newTo = t + (newLen - oldLen);
                 exact = true;
             }
         }
