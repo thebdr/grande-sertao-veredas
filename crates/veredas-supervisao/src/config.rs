@@ -188,6 +188,11 @@ fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
                 if let Some((_, other, theirs)) = opened.iter().find(|(k, _, _)| *k == wal) {
                     return Err(ConfigError::Invalid(format!("session `{}`: the write-ahead log the engine keeps beside {what} (`.wal`) is the database file session `{other}` opens for {}: {tail}", s.name, short(theirs))));
                 }
+                // And another session's log (a log made a link to another's): two engines writing
+                // one log.
+                if let Some((_, other, theirs)) = logs.iter().find(|(k, _, _)| *k == wal) {
+                    return Err(ConfigError::Invalid(format!("session `{}`: the write-ahead log the engine keeps beside {what} (`.wal`) is the write-ahead log the engine keeps beside the database file session `{other}` opens for {}: {tail}", s.name, short(theirs))));
+                }
                 logs.push((wal, &s.name, what.clone()));
             }
             opened.push((at, &s.name, what));

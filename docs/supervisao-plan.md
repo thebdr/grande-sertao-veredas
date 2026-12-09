@@ -84,6 +84,11 @@ the gateway, the desktop, the supervision app) each did.
   and store through portal's library, and its page writes by posting to portal's own write routes
   under `/s/<name>/portal/`, where the switch and the whitelist answer. There is no write path in
   supervisão's code; the switch is armed by the project, never over the wire.
+- **No two sessions of a host open one database file**, nor one write-ahead log, however their
+  paths are written; a path the database engine may read otherwise than as a file here (a
+  database's type, another file system, a URL, the home folder) is refused by name, never read as
+  the engine would (Q190, ruled 2026-11-26, "Refuse it by name"). The supervisão file's reference
+  is `docs/binding-schema.md`.
 - **The plant model is configuration.** A binding file and an SVG, plain text, written by a person
   or by anything; no export, workbook or vendor project format is read (Q18). The layout's geometry
   is the SVG's, never computed from a plant's data. The layout is drawn in Inkscape (Q25, decided

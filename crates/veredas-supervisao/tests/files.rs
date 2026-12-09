@@ -630,7 +630,9 @@ fn two_sessions_never_open_one_database_file() {
         let (cwd, home) = (dir.path().join("cwd"), dir.path().join("home"));
         std::fs::create_dir_all(&home).unwrap();
         let otherwise = "a path whose first part holds a colon or which begins with `~`, which the database engine may read otherwise than as a file here (a database's type, another file system, a URL, the home folder): give the supervisão file and the project a plain path";
-        for first in ["~", "~x", "duckdb:", "DuckDB:", "file:", "sqlite:", "sqlite3:", "my_ext:", "md:", "s3:", "http:", "c:"] {
+        // (A first part holding its colon at its end, and in its middle: `sqlite:dbs` is the engine's
+        // type `sqlite` and the path `dbs`.)
+        for first in ["~", "~x", "duckdb:", "DuckDB:", "file:", "sqlite:", "sqlite3:", "my_ext:", "md:", "s3:", "http:", "c:", "sqlite:dbs", "ab:cd", "duckdb:x"] {
             for after in ["", "/b", "//b", "///b"] {
                 let given = format!("{first}{after}/supervisao.toml");
                 lay(&cwd.join(std::path::Path::new(&format!("{first}{after}"))), "store = { disk = \"../one.duckdb\" }", "store = \"ram\"", "the hall");
@@ -639,6 +641,28 @@ fn two_sessions_never_open_one_database_file() {
                 std::fs::remove_dir_all(cwd.join(first)).unwrap();
             }
         }
+        // Every file the engine opens for a session refused so, each named (portal's `Store` matched in
+        // full: a store pinned to a file and a store of each run's own, and a record beside each store
+        // kept in memory), under a first part with its colon at its end, in its middle, and `~`.
+        let mut kinds = std::collections::BTreeSet::new();
+        for store in ["store = \"ram\"", "store = { window_s = 60 }", "store = { disk = \"../one.duckdb\" }", "store = { dir = \"../stores\" }"] {
+            let kind = match &two(store, "store = \"ram\"", "the hall").unwrap_or_else(|e| panic!("{store}: {e}")).sessions[0].project.store {
+                veredas_portal::project::Store::Ram => "ram",
+                veredas_portal::project::Store::Window { .. } => "window",
+                veredas_portal::project::Store::Disk { .. } => "disk",
+                veredas_portal::project::Store::PerSession { .. } => "dir",
+            };
+            kinds.insert(kind);
+            let (text, what) = if matches!(kind, "ram" | "window") { (format!("{store}\nrecord = {{ dir = \"../records\", max_mb = 5 }}"), "its record (") } else { (store.to_string(), "its store (") };
+            for first in ["duckdb:", "sqlite:dbs", "~"] {
+                let given = format!("{first}/b/supervisao.toml");
+                lay(&cwd.join(format!("{first}/b")), &text, "store = \"ram\"", "the hall");
+                let (code, err) = check(&cwd, &home, std::ffi::OsStr::new(&given));
+                assert!(code == Some(2) && err.contains(&format!("session `loop`: {what}")) && err.contains(otherwise), "{kind} under {given}: {code:?} {err}");
+                std::fs::remove_dir_all(cwd.join(first)).unwrap();
+            }
+        }
+        assert_eq!(kinds.len(), 4, "every store portal keeps, its files refused under an odd path: {kinds:?}");
         // A plain relative path loads (no colon in its first part, none beginning with `~`, though one
         // stands further on), its store refused beside the file it names.
         let real = dir.path().join("real");
@@ -665,6 +689,25 @@ fn two_sessions_never_open_one_database_file() {
         assert!(got.contains("the write-ahead log the engine keeps beside its store (") && got.contains("(`.wal`) is the database file session `loop` opens for its store: two sessions of one host open no file alike"), "a store whose log is another's file: {got}");
         let got = refused(two("store = \"ram\"\nrecord = { dir = \"../records\", max_mb = 5 }", "store = { disk = \"../records/the_loop-19700101-000000.record.duckdb.wal\" }", "the hall"));
         assert!(got.contains(&wal("record")), "a store pinned to a record's log: {got}");
+        // And two logs alike: each session's own file, the hall's log a link to the loop's log, its
+        // target not made yet and standing, refused naming both sessions (two engines would write one
+        // log).
+        for made in [false, true] {
+            let link = move |root: &std::path::Path| {
+                let stores = root.join("stores");
+                std::fs::create_dir_all(&stores).unwrap();
+                if made {
+                    std::fs::write(stores.join("one.duckdb.wal"), b"").unwrap();
+                }
+                std::os::unix::fs::symlink("one.duckdb.wal", stores.join("two.duckdb.wal")).unwrap();
+            };
+            let got = refused(two_by("store = { disk = \"../stores/one.duckdb\" }", "store = { disk = \"../stores/two.duckdb\" }", "the hall", false, &link));
+            assert!(
+                got.starts_with("session `hall`: the write-ahead log the engine keeps beside its store (") && got.contains("(`.wal`) is the write-ahead log the engine keeps beside the database file session `loop` opens for its store: two sessions of one host open no file alike"),
+                "two logs alike, the link's target {}: {got}",
+                if made { "standing" } else { "not made yet" }
+            );
+        }
     }
     // One file written relative and absolute, the supervisão file read by a path relative to the
     // folder the test runs in: refused.
@@ -1323,7 +1366,10 @@ No two sessions of one file open one database file: a store pinned to one file, 
 each run's own or a record kept in one folder by projects whose names portal writes as one file
 name (each file named from the project's name, its letters, digits, `-` and `_` kept and every other
 character written `_`, and the host's start, the same instant for every session), is refused when
-the file loads, naming both sessions. A place is one however its path is written: made absolute and
+the file loads, naming both sessions; so is a database's write-ahead log (`<file>.wal`, the engine's
+own beside it) that is another session's file or log. A path the database engine may read otherwise
+than as a file here (its first part holding a colon, a one-letter drive on Windows apart, or
+beginning with `~`) is refused by name, for every file a session opens (Q190). A place is one however its path is written: made absolute and
 read part by part as the drive reads it, a part that is a link followed to where it leads whether
 or not that stands yet, and on Windows without case (Unicode's lowercase). Another folder, or a name portal writes as another
 file name, for one of them loads.
