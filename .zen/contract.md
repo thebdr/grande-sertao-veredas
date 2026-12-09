@@ -979,7 +979,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** `veredas-core`'s feature `net`, on by default, holds its plant-facing layers (the value model, the worker plumbing, the telegram and OPC UA client layers, the generator of a format's description) and every crate they stand on; without its default features core is its slim layer alone (`schema`, `rng`, `state`, `form`, and `fieldbus` empty of its masters) on serde, toml and thiserror, no crate of a plant's stack in its graph, and the OPC UA server, the demo plant and each fieldbus master are features of their own, off by default. The promise is for a crate built alone, cargo unifying features across a workspace's build. How the test holds each form's graph, gates, public items and slim behaviour as cargo, rustc and rustdoc see them, and the clause's limits, are in its evidence file.
 - **Verification:** automated → crates/veredas-core/tests/features.rs
 - **Evidence:** .zen/evidence/C-073.md
-- **Status:** implemented
+- **Status:** verified
 
 ## C-074: The OPC UA server: one folder of typed variables on a real endpoint, each client's write checked and handed to the caller
 - **Date:** 2026-11-26
