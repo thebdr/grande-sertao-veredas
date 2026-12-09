@@ -98,7 +98,26 @@ impl Plant {
         std::fs::write(dir.path().join("none.test"), test_of("N", "  step r report plc_main.level\n")).expect("a test writing nothing");
         std::fs::write(dir.path().join("gone.test"), test_of("G", "  step w write plc_main.nothere := 1\n")).expect("a test writing a tag the session lacks");
         std::fs::write(dir.path().join("long.test"), test_of("L", "  step hold wait plc_main.level > 5 timeout 60s\n")).expect("a test that waits");
+        // Listed by path from the project's folder; an unstamped `.test`, a run's kept copy and a
+        // hidden folder's not.
+        std::fs::create_dir_all(dir.path().join("sub")).expect("a folder");
+        std::fs::write(dir.path().join("sub/deep.test"), test_of("D", "  step r report plc_main.level\n")).expect("a test in a folder");
+        std::fs::write(dir.path().join("plain.test"), "test \"x\" {\n}\n").expect("an unstamped .test");
+        for kept in ["runs/X/0001", ".hidden"] {
+            std::fs::create_dir_all(dir.path().join(kept)).expect("a folder");
+            std::fs::write(dir.path().join(kept).join("test.test"), test_of("X", "  step r report plc_main.level\n")).expect("a stamped test not listed");
+        }
         Plant { dir, home: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home"), _bench: bench }
+    }
+
+    /// The project's instance joined by another user named `name` (supervisão's host, say), held
+    /// until dropped.
+    fn other(&self, name: &str) -> Other {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("a runtime");
+        let mut opts = veredas_portal::shared::OpenOptions::new(name);
+        opts.dir = Some(self.home.path().join(".local/state/veredas/portal"));
+        let joined = rt.block_on(veredas_portal::shared::open(&self.dir.path().join("project.toml"), &beside("veredas-portal"), &opts)).expect("the other user joins");
+        Other { joined: Some(joined), rt }
     }
 
     fn start(&self) -> Shell {
@@ -106,6 +125,19 @@ impl Plant {
         let shell = Shell::start(&[self.dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home)]);
         shell.invoke("oficina/area", "showRuns", &[]);
         shell
+    }
+}
+
+/// Another member of the project's instance, its membership held on a runtime of its own.
+struct Other {
+    joined: Option<veredas_portal::shared::Joined>,
+    rt: tokio::runtime::Runtime,
+}
+
+impl Drop for Other {
+    fn drop(&mut self) {
+        let joined = self.joined.take();
+        self.rt.block_on(async move { drop(joined) });
     }
 }
 
@@ -140,9 +172,9 @@ fn rows(shell: &Shell) -> Vec<Vec<String>> {
 fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signed() {
     let t = Plant::new();
     let shell = t.start();
-    // The project's tests, by path.
-    shell.wait_until(&item("testPick"), "count", Duration::from_secs(20), |c| c == "5", "five tests listed");
-    shell.wait_for(&item("runStatus"), "text", "5 test file(s)");
+    // The project's tests, by path, in name order.
+    shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
+    assert_eq!(shell.property(PANE, "testsJson"), r#"["bad.test","gone.test","long.test","none.test","sub/deep.test","w.test"]"#);
     // The writing test: its gated write listed, its fingerprint, the limit the confirmation states.
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
@@ -169,9 +201,10 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     assert_eq!((r[1][3].as_str(), r[1][5].as_str()), ("plc_main.run := 1", "Good"));
     assert_eq!(r[5][3], "plc_main.level = 0.9");
     assert!(r[0][6].contains(" – "), "a step's two moments: {:?}", r[0]);
-    let verdict = shell.property(&item("runVerdict"), "text");
-    assert!(verdict.starts_with("passed"), "{verdict}");
-    assert!(shell.property(&item("runInstance"), "text").starts_with("instance process "));
+    assert_eq!(shell.property(&item("runVerdict"), "text"), "passed, decided at r: the run passed its last step");
+    let instance = shell.property(&item("runInstance"), "text");
+    let pid = instance.strip_prefix("instance process ").and_then(|r| r.strip_suffix(", started by the run")).unwrap_or_else(|| panic!("{instance}"));
+    assert!(pid.parse::<u32>().is_ok(), "{instance}");
     assert_eq!(shell.property(PANE, "phase"), "ended");
     let kept = shell.property(&item("runKept"), "text");
     let folder = kept.strip_prefix("kept in ").unwrap_or_else(|| panic!("{kept}")).to_string();
@@ -186,7 +219,9 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     shell.click(&item("signRecord"));
     shell.wait_for(&item("recordStanding"), "text", "signed");
     let signatures = shell.property(&item("recordSignatures"), "text");
-    assert!(signatures.starts_with("tester: Ana Lima, "), "{signatures}");
+    let moment = signatures.strip_prefix("tester: Ana Lima, ").unwrap_or_else(|| panic!("{signatures}"));
+    let b = moment.as_bytes();
+    assert!(moment.len() == 23 && b[4] == b'-' && b[10] == b' ' && b[13] == b':' && b[19] == b'.' && moment.bytes().filter(u8::is_ascii_digit).count() == 17, "a moment on the plant's clock: {moment}");
     // Signed again in the same role: the report's refusal, with its kind.
     shell.click(&item("signRecord"));
     shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("signed: "), "the refusal's kind");
@@ -196,14 +231,19 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
 fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_told_as_the_run_tells_them() {
     let t = Plant::new();
     let shell = t.start();
-    shell.wait_until(&item("testPick"), "count", Duration::from_secs(20), |c| c == "5", "five tests listed");
+    shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
     // A test with a problem: told at its place.
     check(&shell, "bad.test");
     phase(&shell, "problems", Duration::from_secs(30));
     assert!(shell.property(&item("runProblems"), "text").starts_with("bad.test:"), "{}", shell.property(&item("runProblems"), "text"));
-    // Its writes listed, then the test edited: the run refuses the confirmation and lists them again.
+    // Its writes listed while another member holds the project's instance: the limit names it.
+    let other = t.other("supervisao");
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
+    let limit = shell.property(&item("confirmLimit"), "text");
+    assert!(limit.ends_with("the project's instance runs now; its members: supervisao"), "{limit}");
+    drop(other);
+    // Then the test edited: the run refuses the confirmation and lists them again.
     let before = shell.property(&item("confirmFingerprint"), "text");
     std::fs::write(t.dir.path().join("w.test"), test_of("W", &format!("{WRITES}  step again write plc_main.run := 1\n"))).expect("edited");
     reveal(&shell, "confirmRun");
@@ -249,4 +289,92 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "ended", Duration::from_secs(60));
     let r = rows(&shell);
     assert_eq!((r[0][1].as_str(), r[0][4].as_str()), ("hold", "stopped"), "{r:?}");
+}
+
+/// The TOML blocks of a reference in `docs/`, in order.
+fn toml_blocks(name: &str) -> Vec<String> {
+    let doc = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(name)).expect("the reference");
+    doc.split("```toml\n").skip(1).map(|b| b.split("\n```").next().expect("a block").to_string()).collect()
+}
+
+#[test]
+fn the_session_s_replies_are_listed_and_a_project_arming_its_switch_runs_with_no_confirmation() {
+    beside("veredas-comissionador");
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
+    std::fs::write(dir.path().join("channel.toml"), &toml_blocks("channel-schema.md")[0]).expect("the channel");
+    std::fs::write(dir.path().join("catalog.toml"), &toml_blocks("controller-schema.md")[0]).expect("the catalog");
+    // The project arms its switch itself; its channel answers every announcement. Only checked:
+    // `writes` starts no session, so nothing is reached.
+    let project = project("opc.tcp://127.0.0.1:1/").replace("writes_armed = false", "writes_armed = true")
+        + "\n[[channel]]\nsource_id = \"sorter\"\nrole = \"connect\"\nhost = \"127.0.0.1\"\nport = 1\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\nreplies = [ { on = \"announce\", send = \"answer\", fields = [ { name = \"item\", from = \"item\" }, { name = \"dest\", value = 4 }, { name = \"flag\", value = 1 } ] } ]\n";
+    std::fs::write(dir.path().join("project.toml"), project).expect("the project");
+    std::fs::write(dir.path().join("w.test"), test_of("W", WRITES)).expect("the writing test");
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
+    let home_s = home.path().display().to_string();
+    let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)]);
+    shell.invoke("oficina/area", "showRuns", &[]);
+    shell.wait_for(&item("runStatus"), "text", "1 test file(s)");
+    check(&shell, "w.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the project arms its switch itself: ready to run, no confirmation asked");
+    assert_eq!(shell.property(&item("confirmHeading"), "text"), "Its gated writes and the session's replies: the project arms its switch itself, so none is confirmed.");
+    assert_eq!(shell.property(&item("write0"), "text"), "write plc_main.run := 1");
+    assert_eq!(shell.property(&item("reply0"), "text"), "sorter: on announce reply answer(item: from item, dest: \"4\", flag: \"1\")");
+    assert!(shell.visible(&item("startRun")) && !shell.visible(&item("confirmRun")) && !shell.visible(&item("confirmLimit")));
+}
+
+#[test]
+fn a_run_s_output_out_of_its_reference_is_said_after_it_ends_and_a_record_not_kept_says_why() {
+    // A stand-in for comissionador's executable, beside a copy of Oficina's: a run printing a
+    // format of another version, and one ending with its record not kept.
+    let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder of executables");
+    let window = bin.path().join("veredas-oficina");
+    std::fs::copy(env!("CARGO_BIN_EXE_veredas-oficina"), &window).expect("the window copied");
+    let stand_in = r#"#!/bin/sh
+case "$1" in
+  writes) echo '{"format": "veredas-gated-writes", "version": 1, "test": "T", "session": "s", "writes": [], "replies": [], "fingerprint": null, "project_arms": false}' ;;
+  run)
+    case "$2" in
+      v2.test) echo '{"format": "veredas-run-events", "version": 2, "event": "run", "file": "v2.test", "project": "project.toml", "mode": "live"}'; sleep 1 ;;
+      lost.test)
+        echo '{"format": "veredas-run-events", "version": 1, "event": "run", "file": "lost.test", "project": "project.toml", "mode": "live"}'
+        echo '{"event": "ended", "verdict": "passed", "decided_at": null, "reason": "nothing to do"}'
+        echo '{"event": "not_kept", "reason": "runs/T/0001: Permission denied (os error 13)"}'
+        exit 5 ;;
+    esac ;;
+esac
+"#;
+    let exe = bin.path().join("veredas-comissionador");
+    std::fs::write(&exe, stand_in).expect("the stand-in");
+    std::process::Command::new("chmod").arg("755").arg(&exe).status().expect("made executable");
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
+    std::fs::write(dir.path().join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"p\"\n").expect("a project");
+    for t in ["v2.test", "lost.test"] {
+        std::fs::write(dir.path().join(t), test_of("T", "  step r report x\n")).expect("a test");
+    }
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
+    let home_s = home.path().display().to_string();
+    let shell = Shell::start_exe(&window, &[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)], &[]);
+    shell.invoke("oficina/area", "showRuns", &[]);
+    shell.wait_for(&item("runStatus"), "text", "2 test file(s)");
+    // Another version of the run's format: refused, and said still once the run has ended.
+    check(&shell, "v2.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "unread", Duration::from_secs(30));
+    assert_eq!(
+        shell.property(&item("runStatus"), "text"),
+        "the run's output is not read past: `veredas-run-events` version 2 is not `veredas-run-events` version 1: this Oficina reads that one alone (exit 0)"
+    );
+    // A record not kept: why, beside the verdict.
+    check(&shell, "lost.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "ended", Duration::from_secs(30));
+    assert_eq!(shell.property(&item("runVerdict"), "text"), "passed: nothing to do");
+    assert_eq!(shell.property(&item("runNotKept"), "text"), "not kept: runs/T/0001: Permission denied (os error 13)");
+    assert!(!shell.visible(&item("record")), "no record to note or sign");
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the run ended passed (exit 5)");
 }

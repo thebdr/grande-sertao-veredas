@@ -312,6 +312,8 @@ impl qobject::TestRuns {
                 self.as_mut().set_phase(qs(phase));
                 let status = if writes.asks() {
                     format!("{} gated write(s) and {} reply(ies) to confirm before the run", w.len(), replies.len())
+                } else if fingerprint.is_some() {
+                    "the project arms its switch itself: ready to run, no confirmation asked".to_string()
                 } else {
                     "no write to confirm: ready to run".to_string()
                 };
@@ -475,6 +477,13 @@ impl qobject::TestRuns {
             self.as_mut().set_problems(qs(&run.problems.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n")));
             self.as_mut().set_phase(qs("problems"));
             self.as_mut().set_status(qs("the test file has problems"));
+            return;
+        }
+        // Its output refused partway (another format or version, a line out of the reference's
+        // shape): the reason stays said, and the run is not taken for one that stopped early.
+        if let Some(e) = &run.error {
+            self.as_mut().set_phase(qs("unread"));
+            self.as_mut().set_status(qs(&format!("the run's output is not read past: {e} (exit {code})")));
             return;
         }
         self.as_mut().set_phase(qs("ended"));

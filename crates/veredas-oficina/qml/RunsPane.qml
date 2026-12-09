@@ -17,6 +17,8 @@ Rectangle {
     Component.onCompleted: if (folder.length > 0) runs.watch(folder)
 
     readonly property string phase: runs.phase
+    // The tests listed, for a test to read.
+    readonly property string testsJson: JSON.stringify(runs.tests)
 
     // The run's rows as drawn, for a test to read: set by `describe`.
     property string rowsJson: ""
@@ -104,7 +106,9 @@ Rectangle {
                 spacing: 2
                 Layout.fillWidth: true
                 Text {
-                    text: runs.phase === "confirm" ? qsTr("Its gated writes, and the session's automatic replies the switch lets through:") : qsTr("It writes nothing to confirm.")
+                    objectName: "confirmHeading"
+                    text: runs.phase === "confirm" ? qsTr("Its gated writes, and the session's automatic replies the switch lets through:")
+                        : (JSON.parse(runs.writesJson).length > 0 ? qsTr("Its gated writes and the session's replies: the project arms its switch itself, so none is confirmed.") : qsTr("It writes nothing to confirm."))
                     textFormat: Text.PlainText
                     color: "#C8C8CE"
                 }

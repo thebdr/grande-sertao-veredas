@@ -174,10 +174,16 @@ impl Shell {
     /// [`Shell::start`], the variables `unset` taken out of the shell's environment last (the
     /// platform's own among them, for a test that names it otherwise or not at all).
     pub fn start_with(args: &[&str], envs: &[(&str, &str)], unset: &[&str]) -> Shell {
+        Shell::start_exe(Path::new(env!("CARGO_BIN_EXE_veredas-oficina")), args, envs, unset)
+    }
+
+    /// [`Shell::start_with`], the window's executable at `exe` (a copy of it beside stand-ins of
+    /// the executables it starts, for a test).
+    pub fn start_exe(exe: &Path, args: &[&str], envs: &[(&str, &str)], unset: &[&str]) -> Shell {
         let port = free_port();
         let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-{port}.log"));
         let out = std::fs::File::create(&log).expect("the log");
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_veredas-oficina"));
+        let mut cmd = Command::new(exe);
         // Qt's platform: `offscreen` (no display) unless the run names another, `xcb` for X11.
         let platform = std::env::var("OFICINA_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".to_string());
         // On Windows `offscreen` reads fonts from Qt's own `lib/fonts`, which Qt no longer fills:

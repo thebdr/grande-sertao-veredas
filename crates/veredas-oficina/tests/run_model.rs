@@ -152,3 +152,16 @@ fn the_reference_s_record_change_reads_as_changed_and_refused() {
     assert_eq!(read_change(&b[1]).expect("refused"), Change::Refused(vec![Refusal { kind: "signed".into(), text: "runs/t/0001: the report is signed, so it is frozen: a correction is a new run".into() }]));
     assert!(read_change(&b[0].replace("\"version\": 1", "\"version\": 2")).is_err());
 }
+
+#[test]
+fn an_event_out_of_the_reference_s_shape_stops_the_reading_there() {
+    let b = blocks("## A run's events");
+    for bad in [b[4].replace(", \"to\": \"2026-12-09 19:20:01.134\"", ""), b[3].replace("\"sent\": true", "\"sent\": \"yes\"")] {
+        let mut run = Run::default();
+        run.take(&b[0]);
+        run.take(&bad);
+        assert!(run.error.is_some(), "{bad}");
+        run.take(&b[8]);
+        assert_eq!(run.kept, None, "not read past it: {bad}");
+    }
+}
