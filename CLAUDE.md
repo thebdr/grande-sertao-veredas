@@ -53,7 +53,7 @@ A Rust workspace; each component is a crate with a version of its own. Read this
 - `cargo build --workspace` · `cargo nextest run --workspace`, run bare, never piped (a pipe hides
   the exit code). Green on the development machine (Linux) is the gate; Windows is tested in a VM
   with a clone of its own. GitHub runs the suite too on every push (`.github/workflows/leis.yml`),
-  a clean-checkout check no push waits for (the architect, 2026-11-22). L6 reads git history, so
+  a clean-checkout check no push waits for. L6 reads git history, so
   the laws need a repository with its commits.
 - Typed errors in library code, no `unwrap`/`expect` on I/O paths; tests may unwrap.
 - Blocked on ambiguity: write the question to `docs/questions.md`, take the most reversible
@@ -61,9 +61,22 @@ A Rust workspace; each component is a crate with a version of its own. Read this
 - Commits go to `main` directly (no PR workflow), under "Commit and push" below.
 - No tool that waits on a person or on the desktop app's window: a page is probed headless.
 - Component traps, recipes and harness hooks go to `docs/<nome>-plan.md` and `.zen/evidence/`,
-  never here. This file stays one screen; Veredas 1's grew to 42 KB.
+  never here. This file stays one screen.
 
-## Several sessions at once (the architect, 2026-11-22)
+## Working rules
+- A decision is judged by its long-term effect unless the architect names another horizon; a
+  one-time cost is reported, not asked about.
+- A ruling or a briefing is written down as a technical summary (what is decided, its scope,
+  what changes for whom, how it is checked), never relayed as a quotation, never hedged.
+- A gate's exit code is read before a commit or a push, which goes in a call of its own.
+- A zen record of a test that measures time takes the suite lock, like the suite.
+- A new clause names, in its own text, the clauses it overlaps.
+- Machine practice (the machine, builds and critics, background runs, waits in tests, the
+  Windows guest) is in `.zen/practice.md`: read it before a first build.
+- Agent memory holds only how the architect wants the sessions to work, and pointers: no
+  project state, no component trap, nothing the repository already says.
+
+## Several sessions at once
 - One member session per component: its main developer, the only writer of its crate, its plan
   and its clauses. One orchestrating session starts them, checks every "done" against git and the
   contract, and carries the questions to the architect; a member never asks the architect.
@@ -85,7 +98,7 @@ A Rust workspace; each component is a crate with a version of its own. Read this
   `cargo nextest run --profile no-browser -p leis -p <each package of its reach>`, its reach being
   `cargo tree -i veredas-<nome> --workspace -e normal,build,dev --prefix none` (its crate and what
   depends on it). Never `--workspace` with a filter: that links all 190 test executables of the
-  suite (14.5 GB written, 2026-12-09) to run a few.
+  suite to run a few.
   The orchestrator runs the whole suite on `main` as pushes land and names the push that turned
   a test red. A run that holds a test that measures time or drives a browser (maquinar's and
   supervisão's plans name them) goes one at a time on the machine, built first so the lock is

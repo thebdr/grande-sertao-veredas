@@ -1,0 +1,160 @@
+# Practice on the development machine
+
+How every session builds, tests, runs critics and keeps its runs alive on the development
+machine. It holds practice, not rules of the product: the rules are `CLAUDE.md`'s, a component's
+traps are its plan's, and why a practice was chosen is in the decisions log of
+`docs/veredas-plan.md`. The orchestrating session keeps this file; a member asks it for a change.
+Read it before a first build.
+
+## The machine
+
+The Linux machine every session runs on since 2026-11-22: 24 cores, 61 GB of memory, the clone
+in `~/code/grande-sertao-veredas`. Session tools print UTC; `date` and `git log` print the
+machine's local time, so read `date` before stating a time.
+
+**Limits**
+- A session has no sudo here. Tools install in the home folder; a need for root (a system
+  package, a capability, swap) is reported, stated exactly, and never worked around silently.
+- Memory is the limit, not disk. On 2026-11-22 the kernel's out-of-memory killer took the desktop
+  app and every session with it (53 C++ compilers of the bundled engine at once, 35 GB). Since
+  then: the engine lock ("Builds" below), 8 jobs a cargo run (`~/.cargo/config.toml`), a C or
+  C++ build of one's own at 4 jobs, one virtual machine of at most 6 GB at a time, and the
+  orchestrator's guard, which sends TERM to every `cc1plus` under 5 GB available.
+- `/tmp` is a tmpfs with a quota per user, and every scratchpad is under it: memory, emptied by a
+  reboot.
+
+**Where things live**
+- Toolchain: Rust through rustup (`~/.cargo/bin`), cargo-nextest, sccache, Node in
+  `~/.local/opt` (linked in `~/.local/bin`). A shell older than the install lacks them: prefix
+  `PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"`.
+- `~/.cargo/config.toml` gives every cargo run the test browser (`VEREDAS_BROWSER`: Chrome for
+  Testing under `~/.local/opt/chrome-for-testing/`), Qt's qmake (`QMAKE`: Qt 6.12 under
+  `~/.local/opt/Qt/`) and the compile cache.
+- The contract tool, the `<plugin>` of `CLAUDE.md`:
+  `~/.claude/plugins/cache/implication-machine-marketplace/implication-machine/0.1.0`.
+- Veredas 1, read only: `~/code/Veredas`. Never edit, commit or push there.
+- Member worktrees: `.claude/worktrees/<name>-<hex>` on branch `claude/<name>-<hex>`.
+- Each session's long-lived files (build folders of critics, scratch trees, tools, reports):
+  `~/.cache/veredas/<member>/`; the orchestrator's are in `~/.cache/veredas/orquestrador/`, with
+  its whole-suite worktree `main`.
+- The Windows desk's export of 2026-11-22 (session notes, partly out of date, never the
+  repository's): `~/.cache/veredas/handoff-2026-11-22/`. Nothing reads from it.
+
+**The hook trap.** A terminal application on this machine writes a hook for every session event
+into `~/.claude/settings.json`; each runs a program that is gone when that application is not
+running. A `WorktreeCreate` hook replaces git's own worktree creation, so its failure stops a
+session from starting ("WorktreeCreate hook failed."). A session that fails to start with that
+message: look there first; a change to that file needs the architect's yes.
+
+## Builds
+
+A build writes only what the change in hand needs. On 2026-12-09 the sessions wrote 900 GiB to
+the SSD in five hours.
+
+**Why:** a test executable that links the database engine is 135 to 180 MB, and a workspace test
+build links about 190 executables; the test runner builds every test executable of the packages
+cargo selects before a filter applies; a version move or a lock change leaves the old units
+beside the new. To measure again: a session's writes are `write_bytes` in `/proc/<pid>/io` of its
+process (reaped children included), the disk's are field 7 x 512 of `/sys/block/<disk>/stat`.
+
+- Test by package, through the gate ("Tests" below). Keep one package set per build folder:
+  another set, `--lib` alone, or a dependency moved to another target table resolves features
+  differently and compiles shared crates again. Portal's light build is `--no-default-features`.
+- **The engine as a shared library.** A development tree links the database engine as one shared
+  library built once per machine (portal's C-104), through a cargo table that a `.cargo/config.toml`
+  above the tree links to: one in `.claude/worktrees/.cargo/` for every member's worktree, one in
+  each member's folder under `~/.cache/veredas/` for its critic trees. Never a `.cargo/` inside a
+  tree: supervisão's `component` test refuses it. The main checkout, the orchestrator's
+  whole-suite tree and the tree a release cut runs in build the engine static, as shipped. One
+  run static in a linked tree is asked of the orchestrator, never had by removing a link.
+- **The engine lock.** Where the engine is compiled (a static tree, an unfamiliar build shape) it
+  is compiled by one build at a time on the machine: that build goes behind
+  `CARGO_BUILD_JOBS=16 flock /tmp/veredas-engine.lock`. To try an unfamiliar build shape, run it
+  under `timeout 120` and stop at `Compiling libduckdb-sys`.
+- **The compile cache.** sccache fronts every compile (`rustc-wrapper` in `~/.cargo/config.toml`).
+  It shares compile time, not bytes, among the trees listed as `basedirs` in
+  `~/.config/sccache/config`; a tree shares only if it is listed (the orchestrator adds it) and
+  builds into its own `target/`. On an error naming sccache, rerun that command with
+  `RUSTC_WRAPPER=` in front and tell the orchestrator.
+- One kept build folder per tree. No seed is copied, per round or per suite run. A folder is not
+  reset for its size (the orchestrator sweeps stale units), is never renamed or copied (build
+  scripts record its absolute path), and its tree is not removed while a background job builds
+  from it. A folder cargo did not create itself lacks `CACHEDIR.TAG`, which a test of the bench
+  uses to find its own build folder: let cargo create the folder.
+- Third-party crates carry no debug information in development builds (the workspace manifest's
+  comment has the one `--config` that gives a crate its lines back for a command).
+
+## Tests
+
+- **The gate before a push** is `CLAUDE.md`'s: `tools/gate.sh --profile no-browser -p leis -p
+  <each package of the reach>` (contract C-300). It builds, runs every test the runner's file
+  puts in no test group with no lock, then the grouped tests behind `/tmp/veredas-suite.lock`.
+  Its arguments are a selection and nothing else; run it bare and read its exit code.
+- One test by name is `cargo nextest run` of one's own, behind
+  `flock /tmp/veredas-suite.lock` when the test is grouped.
+- A test that measures time, drives a browser or otherwise needs the machine to itself is given a
+  test group in `.config/nextest.toml` by the orchestrator, on its member's word; its member's
+  plan lists it. A member that renames such a test says so: a filter that names no test says
+  nothing.
+- A test red at the machine's full width and green alone is sensitive to load. It waits for what
+  it reads (a row drawn, a focus taken, a file written), never for a while; a window it opens
+  takes no input method of the machine's.
+- **Every wait has a deadline** and a message naming what it waited for: a read, a child's exit,
+  a file or a state to appear (`try_wait` in a loop, never `wait()` on a process that may not
+  end). A child test process speaks through files in the test's temporary folder, not through
+  its output, which the test harness captures. A spawned child is killed in a guard's `Drop`. A
+  two-process test without deadlines once held the suite lock 51 minutes, each process waiting
+  on the other.
+- The test runner ends any test after twenty minutes and the run goes red
+  (`.config/nextest.toml`); a test that honestly needs longer states its own limit there.
+
+## Refute critics
+
+- One critic at a time per member; the next waits for the running one's report.
+- A critic works in a scratch git worktree of its own, kept from round to round and checked out
+  at the commit under review, building into that tree's `target/`. Never point
+  `CARGO_TARGET_DIR` at the member's worktree: cargo keys artifacts by relative path and judges
+  freshness by file times, so the mutant is linked into the member's own next run.
+- Its brief says to `cd` into the scratch tree in every shell and script. A log naming another
+  path is a run that did not happen: check the path before taking a "held" or a "green".
+- A mutant run names its clause's test files (`--test a --test b`), never a package's whole
+  tests; a critic of a law builds `-p leis` only.
+- A file restored after a mutant is older than the mutant's build: `touch` it before the next
+  build, or the next run is the mutant's binary. After any mix-up,
+  `git ls-files crates/<crate> | xargs touch` before recording a run.
+- A critic keeps each mutant's replay file and log as it goes. One killed by a restart is resumed
+  and told which mutant was applied; the same critic is resumed for a clause's next rounds, never
+  started anew.
+- Rounds end by rule: `CLAUDE.md`, "The zen loop here", and `.zen/residuals.md`.
+
+## Background runs
+
+Ten sessions run the same commands on one machine, and a run that never started, or that someone
+else's command stopped, reports nothing.
+
+- A run longer than a couple of minutes starts as a background run of the session's shell tool,
+  never with `&` inside a call: that shell dies when the call returns and the log stays empty.
+  Wait on the completion notice, not on a line the run prints.
+- Stop only a process that is provably yours: by its PID among your shell's children, or by
+  `readlink /proc/<pid>/cwd` naming your own worktree. Never `pkill -f` a command pattern: every
+  member runs the same commands. A stray run of yours that holds a lock is waited for, not
+  killed.
+- To wait for a process: `while kill -0 <pid>`, or `pgrep -x <name>` (the kernel's 15-character
+  name). A loop on `pgrep -f <pattern>` matches its own shell and never ends. A minute after
+  queuing a chain, check that its first real step started (its log exists).
+- Write nothing in a tree while its suite runs: a draft file there can fail the suite. Drafts go
+  in a copy under `~/.cache/veredas/<member>/`.
+
+## The Windows guest
+
+A Windows 11 guest (QEMU/KVM, 8 cores, 16 GB, no GPU) stands for the Windows machine in tests.
+Its way in is a script of Oficina's on this machine,
+`~/.cache/veredas/oficina/win11/ssh.sh '<PowerShell command>'` (by key, from this machine alone),
+with `dev.sh` beside it for the compiler's environment; the step-by-step is in the orchestrator's
+notes, not here.
+
+- A logon over SSH there gets neither the user's PATH nor a desktop, so a test on Qt's `windows`
+  platform runs as an interactive scheduled task in the signed-in session (`launch-run.ps1`).
+- It has a clone of its own; nothing is shared with this machine's trees.
+- Shut it down after a run (`virsh shutdown win11`): it is the one virtual machine the memory
+  limit allows.
