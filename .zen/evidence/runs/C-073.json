@@ -35,15 +35,15 @@
     "package(veredas-core) & binary(features)"
   ],
   "exitCode": 0,
-  "outputSha": "5d50267c446b9f8f881d087b482eedc94ada7c95f1e9e1b687985af6e71ec16f",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s\n────────────\n Nextest run ID 097969ca-2eaf-4b35-9bab-75395473f4ea with nextest profile: no-browser\n    Starting 8 tests across 1 binary (138 binaries skipped)\n        PASS [   0.026s] (1/8) veredas-core::features the_default_holds_the_plant_facing_layers_and_each_master_is_its_own\n        PASS [   0.119s] (2/8) veredas-core::features every_feature_gate_is_where_it_belongs\n        PASS [   0.653s] (3/8) veredas-core::features a_consumer_without_the_default_features_reads_stamps_states_and_draws\n        PASS [   2.009s] (4/8) veredas-core::features without_its_default_features_core_stands_on_serde_toml_and_thiserror_alone\n        PASS [  13.116s] (5/8) veredas-core::features each_form_holds_the_layers_it_promises\n        PASS [  13.219s] (6/8) veredas-core::features the_library_compiles_without_its_default_features_and_with_the_masters_alone\n        PASS [ 137.097s] (7/8) veredas-core::features the_slim_layer_behaves_the_same_in_every_form\n        SLOW [>300.000s] (───) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n        PASS [ 444.854s] (8/8) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n────────────\n     Summary [ 444.855s] 8 tests run: 8 passed (1 slow), 0 skipped",
-  "ranAt": "2026-12-09T07:08:36.615Z",
-  "headCommit": "c2116410606448fee003644c19d30d8714e9511a",
+  "outputSha": "011dd7541a9a035d7d2c0dedda690e0c58baac1fa29400c0114a09305b50f13f",
+  "outputTail": "────────────\n Nextest run ID 239f799f-93a0-475f-adaa-b51dc96ec3d9 with nextest profile: no-browser\n    Starting 8 tests across 1 binary (138 binaries skipped)\n        PASS [   0.025s] (1/8) veredas-core::features the_default_holds_the_plant_facing_layers_and_each_master_is_its_own\n        PASS [   0.085s] (2/8) veredas-core::features every_feature_gate_is_where_it_belongs\n        PASS [   0.519s] (3/8) veredas-core::features a_consumer_without_the_default_features_reads_stamps_states_and_draws\n        PASS [   2.091s] (4/8) veredas-core::features without_its_default_features_core_stands_on_serde_toml_and_thiserror_alone\n        PASS [  22.566s] (5/8) veredas-core::features each_form_holds_the_layers_it_promises\n        PASS [  22.669s] (6/8) veredas-core::features the_library_compiles_without_its_default_features_and_with_the_masters_alone\n        PASS [ 198.242s] (7/8) veredas-core::features the_slim_layer_behaves_the_same_in_every_form\n        SLOW [>300.000s] (───) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n        SLOW [>600.000s] (───) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n        PASS [ 627.226s] (8/8) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n────────────\n     Summary [ 627.227s] 8 tests run: 8 passed (1 slow), 0 skipped",
+  "ranAt": "2026-12-09T08:19:37.858Z",
+  "headCommit": "67e01b8b52ebfe489d57970a962632341ed82619",
   "tests": [
     {
       "name": "crates/veredas-core/tests/features.rs",
       "file": "crates/veredas-core/tests/features.rs",
-      "fileSha": "8fb999be2b9b4a77088da4c7fa66edbb6cced4019fd290c2ddeabce06862140f"
+      "fileSha": "baff84f38f8bbf5bf4fa4102756336c060b4c646592becf2e358117b32ce848e"
     }
   ]
 }
