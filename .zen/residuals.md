@@ -92,6 +92,14 @@ as round 8 left them). Left from round 10 (its account is the last section of
   listener panicked. The critic's layout: a confirmed `write plc_main.run := 1`, a listener
   panicking at the Write event, caught with `catch_unwind`: the switch is off afterwards today.
 
+- **The step bound's boundary and its count of every step** (from C-201's refute round 21). The
+  engine aborts a run after 100 000 steps taken, whatever its routes; `live.rs` holds the bound by one
+  endless route back and its message alone. A bound one short (aborting at 99 999) gives the same
+  message, and an engine counting only steps a route back reaches would let a straight test of
+  100 001 steps pass: no test notices either. The critic's cases: a route back passing at exactly
+  100 000 steps and aborted one past it, and a straight test of 100 001 steps aborted. Trivial with
+  it: the reason says "without an end" for a run whose end lies ahead.
+
 ## C-203, replay: verified 2026-12-09 after ten rounds
 
 Rounds 9 and 10 found gaps in the tests only, the engine right. Left from round 10 (its account is

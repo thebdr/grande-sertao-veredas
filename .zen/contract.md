@@ -551,7 +551,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** A test file and the function files it uses are read into the model the engine runs and checked as `docs/test-schema.md` states the language: the reading of a file stops at its first error of form, the check names every problem it finds, each with its file, line and column, never a panic, in time linear in the file but the search of a cycle's way back, inside its own cycle. A used file is read only when it is a file of its own, reached by a path relative to the test's folder through no name Windows keeps for a device, a `\` and a `:` refused on every system so that those check alike on each (other names Windows reads its own way, a trailing dot, its reserved characters, letter case, are not judged). What the designer shows (the counts, a function's signature and description) comes from the same reading. Its limits, whole, are in its evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-comissionador/tests/grammar.rs
 - **Evidence:** .zen/evidence/C-201.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-290: The release manifest: a set of component versions pinned at one commit, read as versioned TOML and checked against history
 - **Date:** 2026-11-22
