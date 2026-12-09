@@ -4512,6 +4512,34 @@ by its target and its moment; until then (a), the claim narrowed.
 
 ---
 
+## Q323 - What does a run or a replay do with a project that arms its own write switch?
+
+**Raised** 2026-12-09, by the comissionador session, from C-205's sixteenth refute round.
+
+A project may arm portal's write switch at its start (`[session]`, its switch's position). The
+executable starts the project's session as the project is written, so the switch is armed from the
+session's start and the session's replies (Q321) reach the plant from then on: during a run that is
+then refused (its binding, a window, a history's bound), and during a replay, whose own sends never
+reach the plant (C-203). Q320 2 (a) ruled that a run leaves a switch it finds armed as found; the
+guard of C-200 lets only the run arm and disarm the switch, so the executable cannot keep the
+session disarmed while it judges the run. Options:
+- (a) A replay over such a project refused before its session starts; a live run's session answers
+  the plant from its start as the project asks, a run refused after that among it, the clause
+  saying so.
+- (b) The executable keeps the session's switch off until the binding accepts a live run, then sets
+  it as the project asks (as found), and never arms a replay's session: C-200's guard then lets the
+  executable disarm the session it started, once, before the run.
+- (c) Both a run and a replay over such a project refused: a project that arms itself is
+  supervisão's or an operator's, never a test's.
+
+The assistant recommends (b): a test's run sends nothing it has not judged it may, and the project's
+own arming still holds for the run as found.
+
+**Taken meanwhile**: (a); the executable refuses such a replay before its session starts, and C-205
+says that a live run's session answers from its start.
+
+**Reversible?** Yes: one refusal in `main.rs` and the clause's words.
+
 ## Q49 - Whose types does a form's schema come from?
 
 **Raised** 2026-12-08, by the orchestrator, from core's note on forms (the shared notes'
