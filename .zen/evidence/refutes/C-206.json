@@ -1,13 +1,15 @@
 {
   "clause": "C-206",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T09:43:43.105Z",
-  "headCommit": "f6eb7760c0d49db0d75bc12d278e611bc7a23d70",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T09:50:28.326Z",
+  "headCommit": "ba4b1c152b25ac495c5d30397bec3ffbe437b4f0",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/conveyor.rs",
       "file": "crates/veredas-comissionador/tests/conveyor.rs",
-      "symbolSha": "0f8a3f80ac40d3dda92a4610565a3120f9e23f0365e21823b3a3652656b884c6"
+      "symbolSha": "6133fb2154a6d454d65a6b98de11696cf90ef330d6384c9ad03982afe21f7439"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log): rounds 2 and 3 found gaps in the tests only, the page and its run right; the residuals are in .zen/residuals.md"
 }

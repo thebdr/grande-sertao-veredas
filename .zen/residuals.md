@@ -147,3 +147,22 @@ the critic's mutants and their exact edits are named there):
   read under another name, an alias or a bound method, is seen by no reading of text), as it states
   for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
   no test drives that answer.
+
+## C-206, the tester's conveyor: verified 2026-12-09 after three rounds
+
+Rounds 2 and 3 found gaps in the tests only, the page and its run right. Left from round 3 (its
+account is the last section of `.zen/evidence/C-206.md`):
+
+- **The reactions compared by their text, not by what fires.** The test keeps the reactions whose
+  `on_write` is `cmd` and whose `equals` is `"1"` as written; the bench fires on more (an `equals`
+  of `"01"` read as the tag's type, an `on_write` with blanks, a reaction with no `equals` firing on
+  any change). The critic's layout: the three `equals = "0"` reactions on the trunk removed, an
+  `"01"` reaction holding `t3_running` false until 2.5 s, one with no `equals` on `t2_running`, and
+  an `"01"` barrier at 2.8 s: every assertion held, the trunk left running after the stop. The whole
+  reaction list of `transporte` compared to the page's nine would hold it.
+- **A tag's own fields not compared.** `pe_scan` given a starting value and a `randomize` flipping
+  it every 150 ms passed every assertion, the barrier blocked from the start. Each tag compared
+  whole (its type, access, no starting value, no draw nor ramp) would hold it.
+- Aside, not counted by the critic: the page's words on the bench's terminal cite
+  `docs/bench-schema.md`, which does not state that the bench stops when its input closes; the
+  executable's header and `docs/maquinar-plan.md` do.
