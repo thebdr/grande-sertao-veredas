@@ -1,18 +1,20 @@
 {
   "clause": "C-200",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T17:05:23.066Z",
-  "headCommit": "567e0981911a03dbda9e204a3e34569940b358fe",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T17:13:32.016Z",
+  "headCommit": "e13bc8c125409365e25e35be6633e4ab8325fb49",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/component.rs",
       "file": "crates/veredas-comissionador/tests/component.rs",
-      "symbolSha": "de586e7ceec6d0248ba1e3a5398ff08ae3da90197a5379778d6fc9db3fab55f8"
+      "symbolSha": "48102735c59eaab5a0f379c3a6b493102715a49922bce2ef2951f633d16132ea"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
       "file": "tools/leis/tests/real_tree.rs",
       "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md): rounds 12 and 13 found the code right, round 12 five gaps of the guard (answered in 3bcf3c03), round 13 three gaps of the guard and a statement claiming more than it held (the statement corrected); the residuals are in .zen/residuals.md"
 }
