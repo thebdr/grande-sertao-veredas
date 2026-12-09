@@ -218,3 +218,19 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
 - **Not attacked by a round:** a container's `#[serde(from)]` or `try_from`,
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
+
+## C-255, log trailing: verified 2026-12-09 after eighteen rounds
+
+Rounds 17 and 18 found gaps in the tests only, the code right; round 17's gaps were answered by
+tests (3d58259f). Left from round 18, and one item earlier rounds left as measured, not tested (the
+accounts are the last sections of `.zen/evidence/C-255.md`; the critics' mutants are named there):
+
+- **An instance's kept lines and a log's first live lines in one take: the kept lines first.** The
+  bridge's `take_pending` takes `arrive_kept` before `arrive`; taking the live lines first survives
+  every test (paused, the live lines open a gap the kept lines then fill as older lines, counted as
+  nothing new: "2 new" for "4 new"). It needs a log's kept lines and its first live lines in one
+  take, which depends on the window's thread being busy as a log is read again. Moving the take
+  into the model (one call for a take's kept and live lines) and asserting the count there would
+  answer it.
+- **The window telling the view of changes one by one with no copy of its rows for each** (round
+  13): measured (two logs of ten thousand lines written at once, at capacity), not tested.

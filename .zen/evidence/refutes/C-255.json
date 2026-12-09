@@ -1,8 +1,8 @@
 {
   "clause": "C-255",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T11:54:12.580Z",
-  "headCommit": "3d58259f99bb6607ab404f4b2b2316facf12ea18",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T12:05:42.164Z",
+  "headCommit": "4650f2e6b53f812c84bfa54446d5f8e72bdc0a27",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/trail.rs",
@@ -14,5 +14,7 @@
       "file": "crates/veredas-oficina/tests/trail_model.rs",
       "symbolSha": "4ac16081c2191453293e0fc787b69ec7542f68b7ad4ec80be63459bfa91bbedf"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 17 and 18 found gaps in the tests only, the code right; the residuals are in .zen/residuals.md"
 }

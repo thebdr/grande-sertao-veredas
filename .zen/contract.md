@@ -1035,7 +1035,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** The window's logs pane trails the logs of the project open in the tree when a person asks: it joins the project's shared portal instance as the member `oficina` (starting it from portal's executable beside Oficina's when none runs) and shows every line each log gives as it arrives, matched by a rule or not, with its arrival time, its log and its rules; where a log's numbers jump, the trail's model holds a gap. Lines are held in arrival order across logs and in each log's own order, up to 50 000, each arrival costing the window what arrived and one pass over what it holds; following, the newest line stays in view, and paused, the view stays where it was and what arrives is counted; a filter by log, by rule or by text (its case set aside unless asked, as Unicode's simple case folding) hides lines and never drops one, and the lines selected copy exactly or with their time and log. Its limits and fine print (finding the project, joining and leaving the instance, gaps and runs, the order under a stepped clock, drawing and wrapping, the capacity) and the cases its tests hold are its evidence file's section "The clause in full", the statement a critic judges.
 - **Verification:** automated → crates/veredas-oficina/tests/trail.rs, crates/veredas-oficina/tests/trail_model.rs
 - **Evidence:** .zen/evidence/C-255.md
-- **Status:** implemented
+- **Status:** verified
 
 ## C-300: A gate in two passes: the machine's lock held only for the tests the runner's file groups
 - **Date:** 2026-12-09
