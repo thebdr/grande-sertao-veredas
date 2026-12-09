@@ -658,6 +658,13 @@ Measured on release 2.0.0-alpha.1 (2026-11-22):
   is copied, with its SHA-256, to `/home/thebdr/veredas-entrega/` (1.09 GB), which no reset of a
   build folder touches.
 - A superseded or failed cut's folder is removed whole; a trial's, by its test when it passes.
+- **Writes to the host's disk** (the orchestrator, 2026-12-09: the sessions wrote 900 GiB to the
+  SSD in a night, the release member 280 of them). Every VM disk is opened `cache=unsafe`: each is
+  a per-run overlay or a cached image made under a `.part` name, so the guest's flushes need not
+  reach the host's disk. A record's writes are measured by step (the builder's release build, the
+  bundle, the machine's install, each boot, the OVA and its opening) before the next is run; a
+  record of the machine reusing the trial cut of the same commit and recipe, and the OVA's disk
+  read in place of a second copy, are the next cuts, after the first package.
 
 ## Rules
 - **A release pins a tree.** One release, one commit; a manifest checkable at any later commit

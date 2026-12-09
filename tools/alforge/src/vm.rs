@@ -95,13 +95,18 @@ fn args_with(spec: &Spec, socket: Option<&Path>) -> Vec<String> {
         .collect();
     let disk = spec.disk.display().to_string();
     let snapshot = if spec.snapshot { ",snapshot=on" } else { "" };
+    // Every disk a VM here writes is thrown away or remade after a crash of the host: a per-run
+    // overlay, or a cached image written under a `.part` name and renamed only once its run ended
+    // well. QEMU keeps the guest's flushes to itself (`cache=unsafe`), so a build's or an install's
+    // many syncs cost the host's disk no writes of their own (the orchestrator, 2026-12-09: the
+    // sessions' writes to the SSD cut).
     let format = if spec.disk.extension().is_some_and(|e| e == "vmdk") { "vmdk" } else { "qcow2" };
     a.push("-machine".into());
     a.push("pc".into());
     match spec.hardware {
         Hardware::Virtio => {
             a.push("-drive".into());
-            a.push(format!("file={disk},if=none,id=sys,format={format},discard=unmap,detect-zeroes=unmap{snapshot}"));
+            a.push(format!("file={disk},if=none,id=sys,format={format},discard=unmap,detect-zeroes=unmap,cache=unsafe{snapshot}"));
             a.push("-device".into());
             a.push("virtio-blk-pci,drive=sys,bootindex=0".into());
         }
@@ -109,7 +114,7 @@ fn args_with(spec: &Spec, socket: Option<&Path>) -> Vec<String> {
             a.push("-device".into());
             a.push("pvscsi,id=scsi0".into());
             a.push("-drive".into());
-            a.push(format!("file={disk},if=none,id=sys,format={format},discard=unmap,detect-zeroes=unmap{snapshot}"));
+            a.push(format!("file={disk},if=none,id=sys,format={format},discard=unmap,detect-zeroes=unmap,cache=unsafe{snapshot}"));
             a.push("-device".into());
             a.push("scsi-hd,drive=sys,bus=scsi0.0,bootindex=0".into());
         }

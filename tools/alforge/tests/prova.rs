@@ -407,7 +407,7 @@ fn the_proof_boots_the_shipped_disk_on_vmwares_devices_alone() {
     let (cpus, mem, port) = (r.machine.cpus.to_string(), r.machine.memory_mb.to_string(), r.machine.supervisao_port);
     let whole: Vec<String> = [
         "-accel", "kvm", "-cpu", "host", "-nodefaults", "-no-user-config", "-machine", "pc", "-device", "pvscsi,id=scsi0", "-drive",
-        "file=/x/disk1.vmdk,if=none,id=sys,format=vmdk,discard=unmap,detect-zeroes=unmap,snapshot=on", "-device", "scsi-hd,drive=sys,bus=scsi0.0,bootindex=0", "-netdev",
+        "file=/x/disk1.vmdk,if=none,id=sys,format=vmdk,discard=unmap,detect-zeroes=unmap,cache=unsafe,snapshot=on", "-device", "scsi-hd,drive=sys,bus=scsi0.0,bootindex=0", "-netdev",
         &format!("user,id=net0,hostfwd=tcp:127.0.0.1:18902-:{port}"), "-device", &format!("vmxnet3,netdev=net0,mac={mac}"), "-smp", &cpus, "-m", &mem, "-vga", "std",
         "-display", "none", "-monitor", "none", "-no-reboot", "-qmp", "tcp:127.0.0.1:14444,server=on,wait=off", "-serial", "file:/x/console.log",
     ]
@@ -417,7 +417,7 @@ fn the_proof_boots_the_shipped_disk_on_vmwares_devices_alone() {
     assert_eq!(args, whole);
     let after = |flag: &str| -> Vec<&str> { args.windows(2).filter(|w| w[0] == flag).map(|w| w[1].as_str()).collect() };
     assert_eq!(after("-device"), ["pvscsi,id=scsi0", "scsi-hd,drive=sys,bus=scsi0.0,bootindex=0", &format!("vmxnet3,netdev=net0,mac={}", maquina::PROOF_MAC)]);
-    assert_eq!(after("-drive"), ["file=/x/disk1.vmdk,if=none,id=sys,format=vmdk,discard=unmap,detect-zeroes=unmap,snapshot=on"]);
+    assert_eq!(after("-drive"), ["file=/x/disk1.vmdk,if=none,id=sys,format=vmdk,discard=unmap,detect-zeroes=unmap,cache=unsafe,snapshot=on"]);
     assert_eq!(after("-netdev"), [format!("user,id=net0,hostfwd=tcp:127.0.0.1:18902-:{}", r.machine.supervisao_port)]);
     assert_eq!((after("-smp"), after("-m")), (vec![r.machine.cpus.to_string().as_str()], vec![r.machine.memory_mb.to_string().as_str()]));
 }
