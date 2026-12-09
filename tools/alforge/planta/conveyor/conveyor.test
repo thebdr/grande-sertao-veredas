@@ -1,0 +1,31 @@
+format = "veredas-test"
+version = 1
+
+# CNV-001 · The conveyor starts, a parcel reaches the scanner, parcels reach lane S
+test "The conveyor starts, a parcel reaches the scanner, parcels reach lane S" {
+  id      CNV-001
+  area    conveyor
+  portal  conveyor
+  modes   live, replay
+  timeout 3min
+  use     functions/conveyor.fn
+  let     parcels = 20
+
+  step start      write transporte.cmd := 1
+  step running    wait transporte.state == 1 and transporte.t1_running == 1 and transporte.t2_running == 1 and transporte.t3_running == 1 timeout 5s
+                  on timeout -> halt
+  step scanned    wait transporte.pe_scan == 1 timeout 10s
+                  on timeout -> halt
+  step out        call CountOut(lane: "S", parcels: parcels) -> counted
+                  on timeout -> halt
+  step enough     check counted == parcels
+                  on fail -> halt
+  step off        write transporte.cmd := 0
+  step stopped    wait transporte.state == 0 timeout 5s
+                  on timeout -> halt
+  step summary    report counted, transporte.state
+                  stop pass
+  step halt       write transporte.cmd := 0
+                  report "the conveyor stopped before {parcels} parcels reached lane S"
+                  stop fail
+}

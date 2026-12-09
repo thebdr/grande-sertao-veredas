@@ -33,3 +33,46 @@ tags = [
 ]
 # Outlet 3's release empties it, once a project arms its writes (this plant's does not).
 reactions = [ { on_write = "release3", equals = "1", tag = "fill3", then = [ { after_ms = 500, set = "0" } ] } ]
+
+# The conveyor of comissionador's worked first test (docs/comissionador-conveyor.md, "The plant, on
+# the bench"), played beside the loop: its controller `transporte` on port 4856 and the scanner's and
+# the outfeed's logs, a line every 200 ms each whether or not a parcel passed (the bench's emitters
+# draw on an interval). Its project, test and function are in `conveyor/`.
+[[emitter]]
+name = "scanner"
+template = "{ts} SCAN id=A{id} origin=A"
+ts_format = "%Y-%m-%d %H:%M:%S%.3f"
+values = [ { name = "id", low = 1000, high = 9999 } ]
+interval_ms = 200
+file = "scanner.log"
+
+[[emitter]]
+name = "outfeed"
+template = "{ts} OUT id=A{id} lane=S"
+ts_format = "%Y-%m-%d %H:%M:%S%.3f"
+values = [ { name = "id", low = 1000, high = 9999 } ]
+interval_ms = 200
+file = "outfeed.log"
+
+[[opc]]
+name = "transporte"
+port = 4856
+tags = [
+  { id = "cmd", type = "int", access = "read-write" },
+  { id = "state", type = "int" },
+  { id = "t1_running", type = "bool" },
+  { id = "t2_running", type = "bool" },
+  { id = "t3_running", type = "bool" },
+  { id = "pe_scan", type = "bool" },
+]
+reactions = [
+  { on_write = "cmd", equals = "1", tag = "state", then = [ { after_ms = 100, set = "1" } ] },
+  { on_write = "cmd", equals = "1", tag = "t1_running", then = [ { after_ms = 100, set = "true" } ] },
+  { on_write = "cmd", equals = "1", tag = "t2_running", then = [ { after_ms = 200, set = "true" } ] },
+  { on_write = "cmd", equals = "1", tag = "t3_running", then = [ { after_ms = 300, set = "true" } ] },
+  { on_write = "cmd", equals = "1", tag = "pe_scan", then = [ { after_ms = 800, set = "true" }, { after_ms = 1000, set = "false" } ] },
+  { on_write = "cmd", equals = "0", tag = "state", then = [ { after_ms = 100, set = "0" } ] },
+  { on_write = "cmd", equals = "0", tag = "t1_running", then = [ { after_ms = 100, set = "false" } ] },
+  { on_write = "cmd", equals = "0", tag = "t2_running", then = [ { after_ms = 100, set = "false" } ] },
+  { on_write = "cmd", equals = "0", tag = "t3_running", then = [ { after_ms = 100, set = "false" } ] },
+]

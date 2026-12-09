@@ -445,9 +445,20 @@ feed A, wait until every conveyor runs, send the divert to S, and pass once 20 `
 lines are read within two minutes; stop the lines either way. A run's gated writes are the person's
 to confirm (Q314).
 
-**In the machine**: supervisão serves the conveyor as a second session beside the loop; Oficina, when
-it ships, opens the conveyor's project; the guide's first page says how to begin (open the page,
-start the plant, run the first test). C-292's proof plays the loop until it plays the conveyor.
+**In the machine, for the first package (2026-12-09)**: the bench plays the conveyor beside the
+loop, from one file: the page's stand-in (docs/comissionador-conveyor.md, "The plant, on the
+bench"), its controller `transporte` on port 4856 (`cmd`, `state`, `t1_running` to `t3_running`,
+`pe_scan`) and the scanner's and outfeed's logs, a line every 200 ms each, written into the bench's
+`logs/` beside the sorter's. `~/planta/conveyor/` holds the page's project, test and function, the
+project's two logs read one folder up (`../logs/`); `tests/prova.rs` holds every other byte to the
+page. A tester runs `veredas-comissionador run conveyor.test --project project.toml` there, confirms
+the three gated writes by their fingerprint (`--arm`), and finds the run kept in `runs/cnv-001/`;
+run on this machine's bench on 2026-12-09, it passed, 20 parcels counted. Supervisão's page still
+draws the loop: a binding and layout of the conveyor are supervisão's to draw, and the full
+conveyor of the contract above (parcels fed and taken, a sensor's log line per parcel, the feed
+and the divert written as Booleans) waits on maquinar's and portal's work. Oficina's window opens
+on `~/planta`. The guide's first page says how to begin. C-292's proof still plays the loop alone;
+the conveyor's run on the machine is the architect's trial's to see.
 
 **Who does what.** What the bench lacks today, asked of maquinar through the orchestrator: its
 models (`reflexo`: conveyor, sensor, actuator) on the tags of an `[[opc]]` part, not only Modbus

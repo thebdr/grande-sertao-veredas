@@ -1,0 +1,39 @@
+format = "veredas-project"
+version = 1
+name = "conveyor"
+
+[session]
+writes_armed = false
+
+[[opc]]
+source_id = "transporte"
+endpoint_url = "opc.tcp://127.0.0.1:4856/"
+poll_ms = 50
+rules = [ { name = "transporte", tags = [
+  { node_id = "ns=2;s=cmd", series = "cmd", type = "int", writable = true },
+  { node_id = "ns=2;s=state", series = "state", type = "int" },
+  { node_id = "ns=2;s=t1_running", series = "t1_running", type = "int" },
+  { node_id = "ns=2;s=t2_running", series = "t2_running", type = "int" },
+  { node_id = "ns=2;s=t3_running", series = "t3_running", type = "int" },
+  { node_id = "ns=2;s=pe_scan", series = "pe_scan", type = "int" },
+] } ]
+
+[[log]]
+id = "scanner"
+file = "../logs/scanner.log"
+timestamp = { pattern = "^(?P<ts>\\S+ \\S+)", formats = ["%Y-%m-%d %H:%M:%S%.3f"] }
+
+[[log]]
+id = "outfeed"
+file = "../logs/outfeed.log"
+timestamp = { pattern = "^(?P<ts>\\S+ \\S+)", formats = ["%Y-%m-%d %H:%M:%S%.3f"] }
+
+[[rule]]
+name = "scans"
+pattern = "SCAN id=(?P<id>\\S+) origin=(?P<origin>\\S+)"
+scope = "scanner"
+
+[[rule]]
+name = "outs"
+pattern = "OUT id=(?P<id>\\S+) lane=(?P<lane>\\S+)"
+scope = "outfeed"

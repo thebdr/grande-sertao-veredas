@@ -124,6 +124,58 @@ fn ppm(w: usize, h: usize, page: usize, canvas: (u8, u8, u8)) -> Vec<u8> {
     out
 }
 
+/// The machine's plant plays the conveyor of comissionador's worked first test beside the loop
+/// (docs/alforge-plan.md, "The conveyor plant"; the first package for testers, 2026-12-09): its
+/// files are the page's own (docs/comissionador-conveyor.md), held to its blocks so they cannot
+/// drift. The test and its function as written; the project as written but for its two logs, read
+/// from the bench's `logs/` one folder up (`conveyor/` beside it); and the bench's file holding the
+/// page's two emitters and its controller `transporte` as written, beside the loop's parts, no port
+/// and no log file twice.
+#[test]
+fn the_machines_plant_plays_the_conveyor_of_the_worked_first_test() {
+    let root = repo_root();
+    let page = std::fs::read_to_string(root.join("docs/comissionador-conveyor.md")).unwrap();
+    // The page's fenced blocks in order, by their language: the bench, the project, the test, the
+    // function.
+    let mut blocks: Vec<(String, String)> = Vec::new();
+    let mut rest = page.as_str();
+    while let Some(i) = rest.find("```") {
+        let after = &rest[i + 3..];
+        let lang_end = after.find('\n').unwrap();
+        let lang = after[..lang_end].to_string();
+        let body = &after[lang_end + 1..];
+        let end = body.find("```").unwrap();
+        if !lang.is_empty() {
+            blocks.push((lang, body[..end].to_string()));
+        }
+        rest = &body[end + 3..];
+    }
+    let of = |lang: &str, n: usize| blocks.iter().filter(|(l, _)| l == lang).nth(n).map(|(_, b)| b.clone()).unwrap();
+    let plant = root.join("tools/alforge/planta");
+    let read = |rel: &str| std::fs::read_to_string(plant.join(rel)).unwrap();
+    assert_eq!(read("conveyor/conveyor.test"), of("test", 0));
+    assert_eq!(read("conveyor/functions/conveyor.fn"), of("function", 0));
+    let project = of("toml", 1);
+    assert_eq!(project.matches("file = \"logs/").count(), 2);
+    assert_eq!(read("conveyor/project.toml"), project.replace("file = \"logs/", "file = \"../logs/"));
+    // The bench: the page's emitters and controller among the machine's parts, as written.
+    let bench: toml::Value = toml::from_str(&read("bench.toml")).unwrap();
+    let theirs: toml::Value = toml::from_str(&of("toml", 0)).unwrap();
+    assert_eq!(bench["out_dir"], theirs["out_dir"], "the logs in one folder");
+    for kind in ["emitter", "opc"] {
+        for part in theirs[kind].as_array().unwrap() {
+            assert!(bench[kind].as_array().unwrap().contains(part), "the page's {kind} `{}` played as written", part["name"]);
+        }
+    }
+    let ports: Vec<i64> = bench["opc"].as_array().unwrap().iter().map(|o| o["port"].as_integer().unwrap()).collect();
+    assert_eq!(ports, [4855, 4856], "the loop's controller and the conveyor's, each on its own port");
+    let mut files: Vec<&str> = bench["emitter"].as_array().unwrap().iter().map(|e| e["file"].as_str().unwrap()).collect();
+    let all = files.len();
+    files.sort();
+    files.dedup();
+    assert_eq!(files.len(), all, "no log file written by two emitters");
+}
+
 #[test]
 fn the_page_is_found_by_its_own_canvas_colour() {
     let head = alforge::git::text(&repo_root(), &["rev-parse", "HEAD"]).unwrap().unwrap().trim().to_string();

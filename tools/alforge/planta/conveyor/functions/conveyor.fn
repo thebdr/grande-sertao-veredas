@@ -1,0 +1,14 @@
+format = "veredas-functions"
+version = 1
+
+# Counts the parcels the outfeed log says reached a lane, up to a number, all within two minutes.
+function CountOut(lane: text, parcels: int) -> (counted: int) {
+  reads   outs
+  timeout 2min
+
+  counted = 0
+  for n in 1 .. parcels {
+    o = await outs where o.lane == lane
+    counted += 1
+  }
+}
