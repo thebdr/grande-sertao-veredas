@@ -12,6 +12,10 @@
 //!   the verdict, keep the run under `<folder>/<id>/<nnnn>/` (`runs` beside the test by default),
 //!   and leave. An instance running the project as it was before an edit is joined only with
 //!   `--join-edited`.
+//! - `writes <test> --project <project.toml> [--json]`: the test's gated writes and the session's
+//!   replies with the fingerprint that confirms them (`--arm`), nothing run: no session started and
+//!   no instance joined (C-208); `--json` gives a program one object, `veredas-gated-writes`
+//!   version 1 (`docs/comissionador-output.md`).
 //! - `replay <test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>]`: the
 //!   same over the window of the store of a session started in this process from the project file
 //!   (its switch off), between the two moments (`YYYY-MM-DD HH:MM[:SS[.mmm]]` on the plant's
@@ -58,6 +62,7 @@ macro_rules! tell {
 }
 
 const USAGE: &str = "usage: veredas-comissionador check <file.test | file.fn>
+       veredas-comissionador writes <file.test> --project <project.toml> [--json]
        veredas-comissionador run <file.test> --project <project.toml> [--runs <folder>] [--arm <fingerprint>] [--join-edited]
        veredas-comissionador replay <file.test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>]";
 
@@ -107,6 +112,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("check") if args.len() == 2 => check(&args[1]),
         Some("run") | Some("replay") => go(&args),
+        Some("writes") => writes(&args),
         _ => usage(),
     }
 }
@@ -222,7 +228,7 @@ fn go(args: &[String]) -> ExitCode {
             tell!("the run cannot be kept: {}: {e}", folder.display());
             4
         }
-        Ok(()) => with_session(&project, &c, &runs, &mode, join_edited),
+        Ok(()) => with_session(&project, &c, &runs, &mode, join_edited, What::Run),
     };
     if code == 4 {
         // Deepest first; a folder something else has filled meanwhile stays.
@@ -276,15 +282,107 @@ fn tell_refused(refused: &Refused, c: &Checked, replies: &[String]) {
     }
 }
 
+/// The format of what `writes --json` prints (`docs/comissionador-output.md`).
+const WRITES_FORMAT: &str = "veredas-gated-writes";
+
+/// What a command does with the project it read: run the test, or list its gated writes alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum What {
+    Run,
+    Writes { json: bool },
+}
+
+/// `writes <test> --project <project.toml> [--json]`: the test's gated writes and the session's
+/// replies with their fingerprint, nothing run (C-208).
+fn writes(args: &[String]) -> ExitCode {
+    let Some(test) = args.get(1).filter(|t| !t.starts_with("--")) else { return usage() };
+    let (mut project, mut json) = (None, false);
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" if !json => {
+                json = true;
+                i += 1;
+            }
+            "--project" if project.is_none() => {
+                let Some(value) = args.get(i + 1).filter(|v| !v.is_empty() && !v.starts_with("--")) else { return usage() };
+                project = Some(PathBuf::from(value));
+                i += 2;
+            }
+            _ => return usage(),
+        }
+    }
+    let Some(project) = project else { return usage() };
+    let c: Checked = match load_test(Path::new(test)) {
+        Ok(c) => c,
+        Err(ps) if json => {
+            let problems: Vec<serde_json::Value> = ps.iter().map(|p| serde_json::json!({ "file": p.file, "line": p.line, "column": p.column, "message": p.message })).collect();
+            say!("{}", serde_json::json!({ "format": WRITES_FORMAT, "version": 1, "problems": problems }));
+            return ExitCode::from(1);
+        }
+        Err(ps) => return problems(ps),
+    };
+    ExitCode::from(with_session(&project, &c, Path::new(""), &RunOptions::live(), false, What::Writes { json }))
+}
+
+/// The test's gated writes and the session's replies, with the fingerprint that confirms them (none
+/// when the test writes nothing) and whether the project arms the switch itself: for a person, the
+/// lines a refused run prints; for a program, one object (C-208).
+fn show_writes(c: &Checked, replies: &[String], project_arms: bool, session: &str, json: bool) -> u8 {
+    let writes = gated_writes(c);
+    let fingerprint = (!writes.is_empty()).then(|| veredas_comissionador::run::writes_fingerprint(c, replies));
+    if json {
+        say!(
+            "{}",
+            serde_json::json!({
+                "format": WRITES_FORMAT,
+                "version": 1,
+                "test": c.test.id().unwrap_or_default(),
+                "session": session,
+                "writes": writes,
+                "replies": replies,
+                "fingerprint": fingerprint,
+                "project_arms": project_arms,
+            })
+        );
+        return 0;
+    }
+    match &fingerprint {
+        None => say!("the test writes nothing: a run asks for no confirmation"),
+        Some(fp) => {
+            let mut what = plural(writes.len(), "gated write", "gated writes");
+            if !replies.is_empty() {
+                what.push_str(&format!(" and the session's {}", plural(replies.len(), "reply", "replies")));
+            }
+            say!("its {what}, confirmed as `{fp}`");
+            for w in &writes {
+                say!("  {w}");
+            }
+            for r in replies {
+                say!("  {r}");
+            }
+            if project_arms {
+                say!("the project arms portal's write switch itself: a run asks for no confirmation");
+            }
+        }
+    }
+    0
+}
+
 /// The plant's session started from its project file, the test run against it and kept: the exit
 /// code.
-fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, join_edited: bool) -> u8 {
+fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, join_edited: bool, what: What) -> u8 {
 
     // The plant's portal session, started from its project file in this process.
     let loaded = match veredas_portal::project::load_file(project) {
         Ok(p) => p,
         Err(e) => {
-            tell!("{}: {e}", project.display());
+            let reason = format!("{}: {e}", project.display());
+            if what == (What::Writes { json: true }) {
+                say!("{}", serde_json::json!({ "format": WRITES_FORMAT, "version": 1, "refused": { "kind": "project", "reasons": [reason] } }));
+            } else {
+                tell!("{reason}");
+            }
             return 4;
         }
     };
@@ -310,6 +408,10 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             })
         })
         .collect();
+    // The gated writes asked for alone: listed with the session's replies, nothing run.
+    if let What::Writes { json } = what {
+        return show_writes(c, &replies, loaded.writes_armed(), &loaded.name, json);
+    }
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
     // What needs no session is refused before one starts, so a refused run makes no store on the
     // drive and lets nothing reach the plant (C-205's refute rounds 16 and 17): a test written for

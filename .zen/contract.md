@@ -981,6 +981,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Verification:** automated → crates/veredas-comissionador/tests/instance.rs
 - **Evidence:** .zen/evidence/C-207.md
 - **Status:** verified
+
+## C-208: The gated writes listed for a program: a test's writes and the session's replies with their fingerprint, nothing run
+- **Date:** 2026-12-09
+- **Source:** user (the orchestrator's brief of 2026-12-09 from docs/oficina-plan.md "Comissionador, for the run": "the list of a test's gated writes and the session's replies with their fingerprint for a test and a project"; Q314 (b), Q320, Q321 (a)); docs/comissionador-plan.md "The executable for a program"
+- **Description:** `veredas-comissionador writes <test> --project <project.toml>` lists what a run of the test over the project asks the person to confirm: the test's gated writes and the session's replies, the fingerprint that confirms them (`--arm`, none when the test writes nothing) and whether the project arms the switch itself, nothing run (no session started, no instance joined, nothing kept): for a person the lines a refused run prints, for a program (`--json`) one object, `veredas-gated-writes` version 1, as `docs/comissionador-output.md` states it, a test's problems and a project that does not load each in their own object. Overlaps C-202 (the engine's list and fingerprint, `run::gated_writes`, `run::writes_fingerprint`), C-205 (the executable's refusal listing the same, its exit codes) and C-207 (a run's confirmation through an instance).
+- **Verification:** automated → crates/veredas-comissionador/tests/writes.rs | the executable over the bench's project: the page's first block held whole but for the fingerprint's 32 lowercase hexadecimal digits, which are the ones a refused run names; the person's lines those of the refused run's listing; a project arming the switch said so; a test writing nothing, no fingerprint; nothing run (no run folder, no instance's folder, no session at the bench); a test's problems and a project that does not load each the page's example whole, exit 1 and 4, and their person's form on standard error; seven wrong command lines, exit 2, nothing on standard output.
+- **Evidence:** .zen/evidence/C-208.md
+- **Status:** implemented
 ## C-116: The PROFINET device's record read: ARP and the implicit read of I&M0 and the port's real data at its address
 - **Date:** 2026-11-23
 - **Source:** user (the briefing of 13 to 16 November 2026: a PROFINET device on aranha's codecs; P-020; the aranha session's ask for a connectionless read of the nameplate and the neighbour data, aranha's plan phase 6 "reads the bench device's port data by the implicit read", fixture first; docs/maquinar-plan.md "P-020: the bench devices, as they land")
