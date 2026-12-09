@@ -245,6 +245,10 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   Telling the two apart measures time (a timed test, asked by name if wanted).
 - **A session shown `stopped`** (round 2's G5): a session stops only as its instance stops, which
   ends the membership first; no test reaches the word.
+- **A press in the instant after the wait's join is taken** (round 3's G8): the wait's own check on
+  the pane's thread leaves that membership if a press came first; no test lands a press in that
+  instant (it would need a hook in the window for the test), so a mutant without the check stays
+  green.
 
 ## C-255, log trailing: verified 2026-12-09 after eighteen rounds
 

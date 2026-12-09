@@ -623,6 +623,16 @@ fn a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_s
     edit(&t);
     notice(&shell, NOTICE);
     shell.wait_for("oficina/restart", "visible", "true");
+    // Saved mid-edit then: no restart while the files do not load (it would stop the instance and
+    // start nothing); saved whole, the restart again.
+    let edited = std::fs::read_to_string(t.project()).expect("the project");
+    std::fs::write(t.project(), edited.replace("name = \"the session\"", "name = ")).expect("saved mid-edit");
+    shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(20), |s| s.starts_with("the project's files do not load: "), "the files' refusal noted");
+    shell.wait_for("oficina/restart", "visible", "false");
+    assert!(running(pid), "the instance kept");
+    std::fs::write(t.project(), &edited).expect("saved whole");
+    shell.wait_for("oficina/sessionNote", "text", "");
+    shell.wait_for("oficina/restart", "visible", "true");
     shell.click("oficina/restart");
     shell.wait_for("oficina/sessionNote", "text", "restarting with the saved files");
     wait_gone(pid, Duration::from_secs(40));
@@ -902,4 +912,14 @@ fn of_two_project_files_the_first_by_name_is_watched() {
     std::fs::write(t.dir.path().join("aa-project.toml"), PROJECT).expect("a second project file");
     let shell = t.start();
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {} runs", t.dir.path().join("aa-project.toml").display()));
+}
+
+#[test]
+fn of_two_project_files_the_first_by_name_is_watched_whatever_the_folder_lists_first() {
+    portal();
+    let t = Plant::new();
+    // A name after `project.toml`: the folder may list it first, the name's order wins.
+    std::fs::write(t.dir.path().join("zz-project.toml"), PROJECT).expect("a second project file");
+    let shell = t.start();
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {} runs", t.project().display()));
 }

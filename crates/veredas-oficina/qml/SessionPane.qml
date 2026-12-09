@@ -146,7 +146,7 @@ Rectangle {
                 Button {
                     objectName: "restart"
                     text: qsTr("Restart with the saved files")
-                    visible: session.alone
+                    visible: session.alone && session.loadable
                     onClicked: session.restart()
                 }
             }

@@ -36,6 +36,7 @@ pub mod qobject {
         #[qproperty(bool, earlier)]
         #[qproperty(bool, started_here, cxx_name = "startedHere")]
         #[qproperty(bool, alone)]
+        #[qproperty(bool, loadable)]
         #[qproperty(QString, instance)]
         #[qproperty(QString, members_json, cxx_name = "membersJson")]
         #[qproperty(QString, writes)]
@@ -90,6 +91,8 @@ pub struct PortalSessionRust {
     earlier: bool,
     started_here: bool,
     alone: bool,
+    /// The project's files load by portal's reader, as the last read found them.
+    loadable: bool,
     instance: QString,
     members_json: QString,
     writes: QString,
@@ -114,6 +117,7 @@ impl Default for PortalSessionRust {
             earlier: false,
             started_here: false,
             alone: false,
+            loadable: true,
             instance: QString::default(),
             members_json: qs("[]"),
             writes: QString::default(),
@@ -305,6 +309,7 @@ impl qobject::PortalSession {
 
     /// The window's membership taken (by this pane or the logs pane): what it joined.
     fn joined(mut self: Pin<&mut Self>, instance: PeerInstance, started_here: bool, earlier: bool) {
+        self.as_mut().set_loadable(true);
         let status = format!("joined the portal instance of {} ({})", self.project_text(), if started_here { "started here" } else { "joined" });
         self.as_mut().set_note(QString::default());
         self.as_mut().set_phase(qs("joined"));
@@ -335,11 +340,16 @@ impl qobject::PortalSession {
         }
         match &tick.files {
             Ok(digest) => {
+                self.as_mut().set_loadable(true);
                 if let Ok(i) = &tick.instance {
                     self.as_mut().set_earlier(&i.digest != digest);
                 }
             }
-            Err(why) => self.as_mut().set_note(qs(&format!("the project's files do not load: {why}"))),
+            Err(why) => {
+                // No restart while they do not load: it would stop the instance and start nothing.
+                self.as_mut().set_loadable(false);
+                self.as_mut().set_note(qs(&format!("the project's files do not load: {why}")));
+            }
         }
         match tick.instance {
             Ok(i) => self.as_mut().apply_instance(&i),
@@ -477,10 +487,15 @@ impl qobject::PortalSession {
                     // Joined: the watch shows the membership taken, unless an action came in the
                     // moment between its taking and now, which has it left. Or not kept: the
                     // action that stopped the wait has said so.
-                    Ok(Some(_)) => {
+                    Ok(Some(l)) => {
+                        let (instance, started_here, earlier) = (l.instance.clone(), l.started_here, l.earlier);
                         let _ = thread.queue(move |s| {
                             if s.waits.load(Ordering::SeqCst) != mine {
                                 link::leave();
+                            } else {
+                                // Shown here, in order with a press, whichever of this and the
+                                // watch comes first.
+                                s.joined(instance, started_here, earlier);
                             }
                         });
                         return;
@@ -504,6 +519,10 @@ impl qobject::PortalSession {
     fn leave(mut self: Pin<&mut Self>) {
         self.as_mut().act();
         if self.phase.to_string() == "waiting" {
+            // A membership the wait took and the pane has not shown yet goes too.
+            if self.file.as_ref().is_some_and(|f| link::held().is_some_and(|l| &l.project == f)) {
+                link::leave();
+            }
             self.as_mut().set_note(qs("stopped waiting"));
             self.as_mut().settle();
             return;
@@ -513,6 +532,13 @@ impl qobject::PortalSession {
 
     fn restart(mut self: Pin<&mut Self>) {
         if self.phase.to_string() != "joined" || !self.earlier || !self.alone {
+            return;
+        }
+        let Some(file) = self.file.clone() else { return };
+        // Files that do not load would start nothing: the instance is kept.
+        if let Err(why) = link::files(&file) {
+            self.as_mut().set_loadable(false);
+            self.as_mut().set_note(qs(&format!("the project's files do not load: {why}")));
             return;
         }
         link::leave();
