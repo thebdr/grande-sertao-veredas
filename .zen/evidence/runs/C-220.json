@@ -14,15 +14,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "6da8f315710288072298e2b265f14726fb9f00287866fbe944e3eb32a21fd850",
-  "outputTail": "test no_source_reaches_outside_its_crate_by_a_path_or_an_include_on_any_platform ... ok\ntest in_the_suites_workspace_build_its_graph_is_the_reviewed_one ... ok\ntest a_build_script_sets_no_cfg_links_no_library_and_compiles_its_crate_s_files_alone ... ok\ntest its_sources_are_its_own_and_core_s_header_reader_alone ... ok\ntest no_socket_in_its_sources_or_the_engine_s ... ok\ntest the_fork_s_own_suite_passes_on_the_versions_abaco_builds ... ok\n\ntest result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.52s\n\n   Compiling ironcalc_base v0.9.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/abaco-cc2f0b/forks/ironcalc/base)\n   Compiling ironcalc v0.9.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/abaco-cc2f0b/forks/ironcalc/xlsx)\n   Compiling veredas-abaco v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/abaco-cc2f0b/crates/veredas-abaco)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.20s\n     Running tests/real_tree.rs (target/debug/build/leis/d36ed3829d15a811/out/real_tree-d36ed3829d15a811)\n     Running tests/component.rs (target/debug/build/veredas-abaco/0199b3847176d2de/out/component-0199b3847176d2de)",
-  "ranAt": "2026-12-08T23:52:01.263Z",
-  "headCommit": "480ea5c43b2f68036a2111d9a7e156d28b3819fd",
+  "outputSha": "166f9a09b2ddd7e8a3a14eb392392d8648dab5daf92f722838fea99cf39afab7",
+  "outputTail": "test no_source_reaches_outside_its_crate_by_a_path_or_an_include_on_any_platform ... ok\ntest its_sources_are_its_own_and_core_s_header_reader_alone ... ok\ntest a_build_script_sets_no_cfg_links_no_library_and_compiles_its_crate_s_files_alone ... ok\ntest in_the_suites_workspace_build_its_graph_is_the_reviewed_one ... ok\ntest no_socket_in_its_sources_or_the_engine_s ... ok\ntest the_fork_s_own_suite_passes_on_the_versions_abaco_builds ... ok\n\ntest result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 34.86s\n\n   Compiling ironcalc_base v0.9.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/abaco-cc2f0b/forks/ironcalc/base)\n   Compiling ironcalc v0.9.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/abaco-cc2f0b/forks/ironcalc/xlsx)\n   Compiling veredas-abaco v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/abaco-cc2f0b/crates/veredas-abaco)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.00s\n     Running tests/real_tree.rs (target/debug/build/leis/5d4cc5230afa5d85/out/real_tree-5d4cc5230afa5d85)\n     Running tests/component.rs (target/debug/build/veredas-abaco/2fd6adee7a656ec5/out/component-2fd6adee7a656ec5)",
+  "ranAt": "2026-12-09T04:41:52.668Z",
+  "headCommit": "81689653b61b468d6f044abae866a81852c453cf",
   "tests": [
     {
       "name": "crates/veredas-abaco/tests/component.rs",
       "file": "crates/veredas-abaco/tests/component.rs",
-      "fileSha": "599097e33fcd6334221555795a907e552d6d4f0206fb310ec3e790bc7530ed10"
+      "fileSha": "fbada8c3a915eca5f35c3a53734b3232dd9fc78529f7afc3295133ba1e8db844"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
