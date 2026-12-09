@@ -158,3 +158,36 @@ A test file with problems prints them instead of running, exit 1:
 A run ended by the tester or by a signal prints what it made so far; a program reads the exit code.
 `crates/veredas-comissionador/tests/events.rs` holds this section: each event the executable prints
 against its block here, by its keys and the kinds of their values.
+
+## A record noted or signed: `veredas-record-change` version 1
+
+`veredas-comissionador note <folder> <text> --json` sets the tester's note on a kept run, and
+`veredas-comissionador sign <folder> --role <role> --name <name> --json` signs its report
+(`record::note`, `record::sign`, C-204's rules; C-210): each prints the report as it then stands,
+one object:
+
+```json
+{"format": "veredas-record-change", "version": 1, "folder": "runs/t/0001", "note": "Destination 4 held full throughout.", "signatures": [{"role": "tester", "name": "Ana Lima", "at": "2026-12-09 19:40:12.004"}], "awaiting": ["witness"], "standing": "awaiting witness"}
+```
+
+- `folder`: the run's folder as the command line names it.
+- `note`: the tester's note, `""` when none.
+- `signatures`: every signature in the order made: its role (`tester` or `witness`), the name as
+  typed, the moment on the plant's clock.
+- `awaiting`: the roles the test names to sign that have not signed yet, in the test's order.
+- `standing`: `unsigned`, `awaiting <roles>` or `signed`, as `docs/report-schema.md` says.
+
+Exit 0. A change the report refuses prints `refused` with its kind, the report unchanged, exit 4:
+
+```json
+{"format": "veredas-record-change", "version": 1, "refused": {"kind": "signed", "reasons": ["runs/t/0001: the report is signed, so it is frozen: a correction is a new run"]}}
+```
+
+| kind | what is refused |
+|---|---|
+| `signed` | the report is signed (frozen to notes and further signatures), or the role has signed already |
+| `signature` | a role that is not `tester` or `witness`, or not one the test names; a name with no letter or digit |
+| `record` | the folder holds no report that can be read |
+
+For a person, `noted: <folder>` or `signed: <folder>` and the standing on the next line, a refusal
+on standard error. `crates/veredas-comissionador/tests/record_commands.rs` holds this section.

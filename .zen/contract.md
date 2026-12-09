@@ -997,6 +997,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Verification:** automated → crates/veredas-comissionador/tests/events.rs
 - **Evidence:** .zen/evidence/C-209.md
 - **Status:** implemented
+
+## C-210: A kept run noted and signed from the command line, for a person or a program
+- **Date:** 2026-12-09
+- **Source:** user (the orchestrator's brief of 2026-12-09 from docs/oficina-plan.md "Comissionador, for the run": "`note` and `sign` on a record"; Q312 (d), (e)); docs/comissionador-plan.md "The executable for a program"
+- **Description:** `veredas-comissionador note <folder> <text>` sets the tester's note on a kept run and `sign <folder> --role <tester | witness> --name <name>` signs its report, by the record's own rules (C-204: a signed report frozen to notes and further signatures, each role the test names signing once, the report awaiting them): for a person the folder and how the report then stands, a refusal on standard error; for a program (`--json`) one object, `veredas-record-change` version 1 as `docs/comissionador-output.md` states it, the report's note, signatures, awaited roles and standing, or a refusal with its kind (`signed`, `signature`, `record`); a refusal changes nothing, exit 4. Overlaps C-204 (`record::note`, `record::sign`, the report's reference) and C-209 (a program's refusal with its kind).
+- **Verification:** automated → crates/veredas-comissionador/tests/record_commands.rs | the executable over runs kept by replays: a note for a person (the folder, `unsigned`) and for a program (the page's block, the report's note set); signed, frozen, a further note and signature refused `signed` in the record's words, the report byte for byte unchanged; a test naming `tester` and `witness`, each awaited, a role signing once, a note refused once anyone signed, `signed` once both have; a role that is none, a name with no letter, `signature`; a folder with no report, `record`; nine wrong command lines 2, nothing on standard output, nothing changed.
+- **Evidence:** .zen/evidence/C-210.md
+- **Status:** implemented
 ## C-116: The PROFINET device's record read: ARP and the implicit read of I&M0 and the port's real data at its address
 - **Date:** 2026-11-23
 - **Source:** user (the briefing of 13 to 16 November 2026: a PROFINET device on aranha's codecs; P-020; the aranha session's ask for a connectionless read of the nameplate and the neighbour data, aranha's plan phase 6 "reads the bench device's port data by the implicit read", fixture first; docs/maquinar-plan.md "P-020: the bench devices, as they land")

@@ -1,0 +1,158 @@
+//! A kept run noted and signed from the command line (contract: C-210): `note <folder> <text>` and
+//! `sign <folder> --role <role> --name <name>`, for a person or with `--json` for a program, held
+//! to `docs/comissionador-output.md`'s blocks.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use common::*;
+use serde_json::Value;
+use veredas_comissionador::record;
+
+fn exe(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).env("HOME", dir).args(args).output().unwrap()
+}
+
+fn out(o: &Output) -> (i32, Vec<String>, Vec<String>) {
+    let lines = |b: &[u8]| String::from_utf8_lossy(b).lines().map(str::to_string).collect::<Vec<_>>();
+    (o.status.code().unwrap_or(-1), lines(&o.stdout), lines(&o.stderr))
+}
+
+/// The kind of a JSON value, an object's by its keys and a list's by its first member's.
+fn shape(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(_) => "truth".into(),
+        Value::Number(_) => "number".into(),
+        Value::String(_) => "text".into(),
+        Value::Array(a) => format!("[{}]", a.first().map(shape).unwrap_or_default()),
+        Value::Object(o) => {
+            let fields: BTreeMap<&String, String> = o.iter().map(|(k, v)| (k, shape(v))).collect();
+            format!("{fields:?}")
+        }
+    }
+}
+
+/// The page's blocks of `veredas-record-change`: the report as it stands, then a refusal.
+fn reference() -> (Value, Value) {
+    let mut found: Vec<Value> = blocks("comissionador-output.md", "json").iter().map(|b| serde_json::from_str::<Value>(b).unwrap()).filter(|v| v["format"] == "veredas-record-change").collect();
+    assert_eq!(found.len(), 2);
+    let refused = found.pop().unwrap();
+    (found.pop().unwrap(), refused)
+}
+
+/// The one object a `--json` command printed.
+fn one(o: &Output) -> (i32, Value) {
+    let (code, stdout, stderr) = out(o);
+    assert_eq!((stdout.len(), stderr.len()), (1, 0), "{stdout:?} {stderr:?}");
+    (code, serde_json::from_str(&stdout[0]).unwrap())
+}
+
+/// Two runs of a test kept in `dir` (replays over a log read whole), the first test naming no role
+/// to sign, the second `tester` and `witness`: their folders.
+fn kept(dir: &Path) -> (String, String) {
+    let t = veredas_portal::serve::store_now_ms() - 60_000;
+    let at = chrono::DateTime::from_timestamp_millis(t).unwrap().naive_utc().format("%Y-%m-%d %H:%M:%S%.3f");
+    std::fs::write(dir.join("plant.log"), format!("{at} temp=20.0\n")).unwrap();
+    std::fs::write(
+        dir.join("project.toml"),
+        "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\nstart = { last_hours = 2 }\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\ntimestamp = { pattern = \"^(?P<ts>\\\\S+ \\\\S+)\", formats = [\"%Y-%m-%d %H:%M:%S%.3f\"] }\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("t.test"), test_of("  step s stop pass\n")).unwrap();
+    std::fs::write(dir.join("w.test"), format!("{HEAD}test \"w\" {{\n  id W\n  sign tester, witness\n  step s stop pass\n}}\n")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(t + 500), veredas_comissionador::eval::time_text(t + 2_000));
+    for test in ["t.test", "w.test"] {
+        let (code, _, stderr) = out(&exe(dir, &["replay", test, "--project", "project.toml", "--from", &from, "--to", &to]));
+        assert_eq!(code, 0, "{stderr:?}");
+    }
+    (Path::new("runs/t/0001").display().to_string(), Path::new("runs/w/0001").display().to_string())
+}
+
+#[test]
+fn a_kept_run_is_noted_and_signed_and_then_frozen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (t, w) = kept(dir.path());
+    let (stands, refused) = reference();
+    // A note, for a person: the folder, then how the report stands.
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["note", &t, "first look"]));
+    assert_eq!((code, stdout, stderr.len()), (0, vec![format!("noted: {t}"), "unsigned".to_string()], 0));
+    assert_eq!(record::read(&dir.path().join(&t)).unwrap().note, "first look");
+    // For a program: the report as it stands, the page's block.
+    let (code, got) = one(&exe(dir.path(), &["note", &t, "Destination 4 held full throughout.", "--json"]));
+    assert_eq!(code, 0);
+    let mut want = stands.clone();
+    want["folder"] = Value::String(t.clone());
+    want["signatures"] = serde_json::json!([]);
+    want["awaiting"] = serde_json::json!([]);
+    want["standing"] = Value::String("unsigned".into());
+    assert_eq!(got, want);
+    // Signed: frozen, a further note and signature refused, the report unchanged.
+    let (code, got) = one(&exe(dir.path(), &["sign", &t, "--role", "tester", "--name", "Ana Lima", "--json"]));
+    assert_eq!((code, got["standing"].as_str(), got["signatures"][0]["name"].as_str()), (0, Some("signed"), Some("Ana Lima")));
+    let mut signed = stands.clone();
+    signed["awaiting"] = serde_json::json!([]);
+    assert_eq!(shape(&got), shape(&signed), "the page's block, no role named to await");
+    let before = std::fs::read_to_string(dir.path().join(&t).join("report.toml")).unwrap();
+    let (code, got) = one(&exe(dir.path(), &["note", &t, "later", "--json"]));
+    let mut want = refused.clone();
+    want["refused"]["reasons"] = serde_json::json!([format!("{t}: the report is signed, so it is frozen: a correction is a new run")]);
+    assert_eq!((code, got), (4, want));
+    let (code, got) = one(&exe(dir.path(), &["sign", &t, "--role", "witness", "--name", "Bo", "--json"]));
+    assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("signed")));
+    assert_eq!(std::fs::read_to_string(dir.path().join(&t).join("report.toml")).unwrap(), before, "unchanged");
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["note", &t, "later"]));
+    assert_eq!((code, stdout.len()), (4, 0));
+    assert_eq!(stderr, [format!("{t}: the report is signed, so it is frozen: a correction is a new run")]);
+    // The roles a test names: each awaited, each signing once, signed once both have.
+    let (code, stdout, _) = out(&exe(dir.path(), &["sign", &w, "--role", "witness", "--name", "Bo"]));
+    assert_eq!((code, stdout), (0, vec![format!("signed: {w}"), "awaiting tester".to_string()]));
+    let (code, got) = one(&exe(dir.path(), &["sign", &w, "--role", "witness", "--name", "Bo", "--json"]));
+    assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("signed")), "a role signs once");
+    let (code, got) = one(&exe(dir.path(), &["note", &w, "between", "--json"]));
+    assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("signed")), "a report anyone signed is frozen to notes: {got}");
+    let (code, got) = one(&exe(dir.path(), &["sign", &w, "--role", "tester", "--name", "Ana", "--json"]));
+    assert_eq!((code, got["awaiting"].clone(), got["standing"].as_str()), (0, serde_json::json!([]), Some("signed")));
+    assert_eq!(got["signatures"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let (t, w) = kept(dir.path());
+    // A role that is none, a role the test does not name, a name with no letter: `signature`.
+    for (folder, role, name) in [(&t, "boss", "Ana"), (&w, "tester", "--"), (&t, "tester", "...")] {
+        let o = exe(dir.path(), &["sign", folder, "--role", role, "--name", name, "--json"]);
+        if name == "--" {
+            assert_eq!(o.status.code(), Some(2), "a value that looks like an option");
+            continue;
+        }
+        let (code, got) = one(&o);
+        assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("signature")), "{got}");
+    }
+    // A folder that holds no report: `record`.
+    std::fs::create_dir(dir.path().join("empty")).unwrap();
+    let (code, got) = one(&exe(dir.path(), &["note", "empty", "x", "--json"]));
+    assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{got}");
+    // Wrong command lines: the usage on standard error, nothing on standard output, nothing changed.
+    for args in [
+        vec!["note"],
+        vec!["note", &t],
+        vec!["note", &t, "a", "b"],
+        vec!["note", &t, "a", "--json", "--json"],
+        vec!["note", &t, "a", "--role", "tester"],
+        vec!["sign", &t, "--role", "tester"],
+        vec!["sign", &t, "--name", "Ana"],
+        vec!["sign", &t, "--role", "tester", "--role", "tester", "--name", "Ana"],
+        vec!["sign", &t, "--role", "tester", "--name", "Ana", "extra"],
+    ] {
+        let (code, stdout, stderr) = out(&exe(dir.path(), &args));
+        assert_eq!((code, stdout.len()), (2, 0), "{args:?}");
+        assert!(stderr[0].starts_with("usage: "), "{args:?}: {stderr:?}");
+    }
+    let r = record::read(&dir.path().join(&t)).unwrap();
+    assert_eq!((r.note.as_str(), r.signatures.len()), ("", 0));
+}

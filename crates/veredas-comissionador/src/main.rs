@@ -16,6 +16,10 @@
 //!   `veredas-run-events` version 1 (C-209, `docs/comissionador-output.md`): its steps, criteria,
 //!   reports, writes and verdict as the library's events, where it was kept, and a refusal with
 //!   its kind; a person's lines and standard error are then left empty.
+//! - `note <folder> <text> [--json]` and `sign <folder> --role <tester|witness> --name <name>
+//!   [--json]`: the tester's note set, or the report signed, on a kept run (C-210, C-204's rules: a
+//!   signed report frozen); for a person the folder and how the report stands, for a program one
+//!   object, `veredas-record-change` version 1; a change the report refuses exits 4.
 //! - `writes <test> --project <project.toml> [--json]`: the test's gated writes and the session's
 //!   replies with the fingerprint that confirms them (`--arm`), nothing run: no session started and
 //!   no instance joined (C-208); `--json` gives a program one object, `veredas-gated-writes`
@@ -67,6 +71,8 @@ macro_rules! tell {
 
 const USAGE: &str = "usage: veredas-comissionador check <file.test | file.fn>
        veredas-comissionador writes <file.test> --project <project.toml> [--json]
+       veredas-comissionador note <run folder> <text> [--json]
+       veredas-comissionador sign <run folder> --role <tester | witness> --name <name> [--json]
        veredas-comissionador run <file.test> --project <project.toml> [--runs <folder>] [--arm <fingerprint>] [--join-edited] [--json]
        veredas-comissionador replay <file.test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>] [--json]";
 
@@ -117,6 +123,7 @@ fn main() -> ExitCode {
         Some("check") if args.len() == 2 => check(&args[1]),
         Some("run") | Some("replay") => go(&args),
         Some("writes") => writes(&args),
+        Some("note") | Some("sign") => change(&args),
         _ => usage(),
     }
 }
@@ -346,6 +353,87 @@ impl Talk {
             tell!("{text}");
         }
         4
+    }
+}
+
+/// The format of what `note --json` and `sign --json` print (`docs/comissionador-output.md`).
+const CHANGE_FORMAT: &str = "veredas-record-change";
+
+/// `note <folder> <text> [--json]` and `sign <folder> --role <role> --name <name> [--json]`: the
+/// tester's note set, or the report signed, on a kept run (C-210; `record::note`, `record::sign`).
+fn change(args: &[String]) -> ExitCode {
+    let signing = args[0] == "sign";
+    let Some(folder) = args.get(1).filter(|f| !f.is_empty() && !f.starts_with("--")) else { return usage() };
+    let (mut text, mut role, mut name, mut json) = (None, None, None, false);
+    let mut i = 2;
+    while i < args.len() {
+        let value = || args.get(i + 1).filter(|v| !v.is_empty() && !v.starts_with("--")).cloned();
+        match args[i].as_str() {
+            "--json" if !json => {
+                json = true;
+                i += 1;
+            }
+            "--role" if signing && role.is_none() => {
+                let Some(v) = value() else { return usage() };
+                role = Some(v);
+                i += 2;
+            }
+            "--name" if signing && name.is_none() => {
+                let Some(v) = value() else { return usage() };
+                name = Some(v);
+                i += 2;
+            }
+            // A note's text: the one word after the folder, which may be empty (a note cleared).
+            t if !signing && text.is_none() && !t.starts_with("--") => {
+                text = Some(t.to_string());
+                i += 1;
+            }
+            _ => return usage(),
+        }
+    }
+    let folder = Path::new(folder);
+    let done = if signing {
+        let (Some(role), Some(name)) = (role, name) else { return usage() };
+        record::sign(folder, &role, &name)
+    } else {
+        let Some(text) = text else { return usage() };
+        record::note(folder, &text)
+    };
+    match done {
+        Ok(report) => {
+            if json {
+                let signatures: Vec<serde_json::Value> = report.signatures.iter().map(|g| serde_json::json!({ "role": g.role, "name": g.name, "at": g.at })).collect();
+                say!(
+                    "{}",
+                    serde_json::json!({
+                        "format": CHANGE_FORMAT,
+                        "version": 1,
+                        "folder": folder.display().to_string(),
+                        "note": report.note,
+                        "signatures": signatures,
+                        "awaiting": report.awaiting(),
+                        "standing": report.standing(),
+                    })
+                );
+            } else {
+                say!("{}: {}", if signing { "signed" } else { "noted" }, folder.display());
+                say!("{}", report.standing());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let kind = match &e {
+                record::RecordError::Signed { .. } | record::RecordError::SignedAs { .. } => "signed",
+                record::RecordError::BadSignature(_) => "signature",
+                _ => "record",
+            };
+            if json {
+                say!("{}", serde_json::json!({ "format": CHANGE_FORMAT, "version": 1, "refused": { "kind": kind, "reasons": [e.to_string()] } }));
+            } else {
+                tell!("{e}");
+            }
+            ExitCode::from(4)
+        }
     }
 }
 
