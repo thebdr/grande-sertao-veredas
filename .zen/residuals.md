@@ -191,6 +191,19 @@ the critic's mutants and their exact edits are named there):
   for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
   no test drives that answer.
 
+## C-201, the test and function files: verified again 2026-12-09 at round 22, after the guarded read
+
+Round 22 held on the guarded read (ab7f9e83). Left, trivial or out of this machine's reach:
+
+- **A very large file costs its size, linearly** (round 13's ruling): `load_test` of a 256 MiB file
+  takes about a minute of the debug build's CPU, 7× its 32 MiB time; a 2 GiB sparse file held the
+  debug executable past 60 s at 2.1 GB of memory.
+- **A socket is refused as "not a file (a folder, a pipe or a device)"**, the words not naming a
+  socket.
+- **Windows, not probed:** the pipe tests are `#[cfg(unix)]`; there `read_file` has no open without
+  waiting, and a path such as `\\.\pipe\x` is judged by Rust's `is_file` alone. Whether it is
+  refused without waiting needs the Windows guest.
+
 ## C-209, a run's events for a program: verified 2026-12-09 at its tenth round
 
 Round 10 held. Rounds 4 to 9 found the limits' words false or not whole (portal's reads of a file
