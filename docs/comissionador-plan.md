@@ -256,8 +256,8 @@ here, so Oficina's tests drive its interface and not the engine's logic:
   whole; a note added; a report signed, and frozen once signed.
 
 **For the first delivery** (2026-12-08). Oficina runs no session and drives comissionador as its
-executable (`docs/oficina-plan.md`, "How Oficina meets the others"). What the executable gives a
-screen today, and what is to build:
+executable (`docs/oficina-plan.md`, "How Oficina meets the others"). What the executable gave a
+screen on that day, and what was to build (built as "The executable for a program" says, below):
 - **The gated writes, to confirm**: a run without `--arm` lists the test's gated writes and the
   session's replies with their fingerprint, as text on standard error, once the session started
   (Q320, Q321). To build: a command printing them for a test and a project as JSON, nothing run.
@@ -269,6 +269,49 @@ screen today, and what is to build:
   commands (the library's `record::note`, `record::sign`).
 - **A refusal** is plain text (`Refused`); a screen telling the switch off from a binding
   problem needs its kind.
+
+## The executable for a program
+
+Asked by Oficina's plan ("Comissionador, for the run") and briefed by the orchestrator on
+2026-12-09: a screen drives the executable and reads what it prints, so the executable gives a
+program what the library holds, in formats of their own, each stated in
+`docs/comissionador-output.md` and held to the letter by the tests. What a person reads stays as it
+is: the program's form is asked for with `--json`, given once, on `writes`, `run`, `replay`,
+`note` and `sign`. A program's output is a format like a file's: each JSON text names its `format`
+and its `version` in its first object, so a program refuses a version it does not know.
+
+- **The gated writes, to confirm** (C-208): `writes <test> --project <project.toml>` lists a test's
+  gated writes and the session's replies with their fingerprint, nothing run: no session started
+  and no instance joined, the test and the project read as a run reads them. For a person, the
+  lines a refused run prints; with `--json`, one object, `veredas-gated-writes` version 1: the
+  test's id, the project's session name, the writes as the test writes them, the replies as the
+  project gives them, the fingerprint that confirms them (`--arm`), and whether the project arms
+  the switch itself (then a run asks for none).
+- **A run followed** (C-209): `run --json` and `replay --json` print the run's events as one JSON
+  object a line, `veredas-run-events` version 1, named in the first line with the test, the mode
+  and the project: the instance joined (a live run through it, C-207), each step started and ended
+  (its attempt, outcome, detail and moments), each criterion, each value or note reported, each
+  write or send with its answer, the verdict, and the record's folder at the end (or why it was not
+  kept). A refused run's last line is the refusal with its kind; a test with problems, its problems
+  with their places. Not taken for the first delivery: a line while a wait waits, the value last
+  read and the time left. The engine reads the store every 50 ms and decides a wait in itself;
+  a line per read would flood a screen and one a second needs the engine to hand out its
+  condition's values mid-wait, a change of C-202's events. A screen shows a step's start (its
+  moment) and its text from the test; the wait's bound is in the test. Asked again if Oficina's
+  screen needs it.
+- **A refusal's kind** (C-209): every refusal a program reads names its kind, typed where it is
+  made (never read back from its words): `command line` aside (exit 2, the usage, a program's own
+  mistake), `test` (the file's problems), `project` (it does not load, a store keeping a window, a
+  replay over a project arming itself), `instance` (portal's executable missing, another release,
+  one that cannot start or none answering), `edited` (the instance runs an edited project: joined
+  with `--join-edited`), `session` (the session of the run's own did not start), `history` (a log's
+  history not in the store at the bound), `store` (the store could not be read), `record` (the run
+  cannot be kept), and the engine's own (C-202): `session name`, `mode`, `window`, `binding` and
+  `confirmation` (the switch off for unconfirmed writes, the writes and the fingerprint with it).
+- **Its record** (C-210): `note <folder> <text>` and `sign <folder> --role <role> --name <name>`
+  over a kept run (`record::note`, `record::sign`, C-204's rules: a signed report frozen, a role a
+  test names), for a person a line, with `--json` the report's state as one object,
+  `veredas-record-change` version 1.
 
 ## Module map
 ```
@@ -283,7 +326,7 @@ veredas_comissionador
   run       the interpreter: the clock, steps, outcomes, branches, retries, functions, events
   record    the runs folder: the record and the report written and read back, note, signature
   edit      the flow view's edits as text (later, as Oficina's designer needs them)
-  main.rs   veredas-comissionador check | run | replay
+  main.rs   veredas-comissionador check | writes | run | replay | note | sign, `--json` for a program
 ```
 
 ## Phases
@@ -315,6 +358,9 @@ veredas_comissionador
    instance as a member, holds the switch for its confirmed writes, leaves at its end (above, "A
    live run joins the project's shared instance"). Clause C-207; C-200, C-205 and C-206 back
    through their rounds.
+9. **The executable for a program** (2026-12-09, Oficina's first delivery): the gated writes as
+   JSON, a run's events as JSON lines with a refusal's kind, `note` and `sign` as commands
+   (above, "The executable for a program"). Clauses C-208, C-209, C-210.
 
 Each phase ends with `tools/gate.sh --profile no-browser -p leis -p veredas-comissionador` green
 (its reach: `cargo tree -i veredas-comissionador --workspace -e normal,build,dev --prefix none`),
