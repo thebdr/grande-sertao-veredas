@@ -452,7 +452,10 @@ executables 14.5 GB before it, 8.3 after):
   28 forms, development and release, and a probe per form, in `<target>/tmp/features-check`), about
   5.5 GB when a dependency or a feature moves and every form's third-party crates rebuild. It takes
   380 to 630 s when only core moved, and took 1274 s on 2026-11-26 when the forms rebuilt; its
-  override in `.config/nextest.toml` (e0d35414) ends it after forty minutes, not twenty.
+  override in `.config/nextest.toml` (e0d35414) ends it after forty minutes, not twenty. A change
+  to `Cargo.lock` alone counts as a moved dependency: with one line moved, a dev-dependency of the
+  laws that no form of core builds, its slowest test took 946 s in the orchestrator's tree on
+  2026-12-09.
 - **A C-074 kill-check** writes about 0.15 GB a mutant: core's library and the one test file the
   clause links, built alone (`--test opc_server`).
 - **One package set per build folder.** The build and every run of it name the same packages:
@@ -460,7 +463,11 @@ executables 14.5 GB before it, 8.3 after):
   pre-push script runs the suite's gate over that set (`tools/gate.sh`, C-300, since 2026-12-09):
   one build, the tests in no group with no lock, the grouped ones (core's masters and `mestres` in
   `timed`) behind the machine's lock. A test of core's that measures time goes in `timed`, which
-  the orchestrator adds to `.config/nextest.toml` when told its name.
+  the orchestrator adds to `.config/nextest.toml` when told its name. That file names core's test
+  binaries `features`, `enip_scanner` and `modbus_client`, and the package `mestres`: renaming or
+  removing one changes its name there in the same commit (the name alone is core's to edit; the
+  groups and time limits stay the orchestrator's), or the laws' `gate_names` test is red on the
+  name it cannot find (C-300).
 
 Core's critics work in one kept tree: the git worktree `~/.cache/veredas/core/critic-tree`
 (detached; a round checks out the commit under review), building into its own `target/`, listed
