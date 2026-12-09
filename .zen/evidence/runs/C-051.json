@@ -10,15 +10,15 @@
     "layout"
   ],
   "exitCode": 0,
-  "outputSha": "8e532405fb22c1dc3373b13c11dcebfd14b1b8a49c0854f8907ea4a7e939734c",
-  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.86s\n\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/7dd425d8fb749dcb/out/layout-7dd425d8fb749dcb)",
-  "ranAt": "2026-12-08T22:06:34.673Z",
-  "headCommit": "b402ee379eb4176e713c6e350bcf1a5ef4b8b95a",
+  "outputSha": "203b0e1e6e923697132c0686237e1ba8bdadf07d9a8cebeb776f2e647e57d5b8",
+  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 42.02s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/d6eafaacb0e0a10d/out/layout-d6eafaacb0e0a10d)",
+  "ranAt": "2026-12-09T01:08:02.994Z",
+  "headCommit": "45d01e8231dacf630c4b8e4a13d9479742dbcac3",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/layout.rs",
       "file": "crates/veredas-supervisao/tests/layout.rs",
-      "fileSha": "92e22d7ea9d0d88501498a84c007efbbd47ec8e90e378403d1d089832d7294a8"
+      "fileSha": "fa980e08ca8cdc37fcfe8625e897708f068951c0b34f8ed1df803d9ad799d624"
     }
   ]
 }
