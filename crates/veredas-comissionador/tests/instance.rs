@@ -725,6 +725,31 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
 }
 
 #[test]
+fn a_project_file_that_is_a_link_is_read_from_its_target_s_folder() {
+    // Round 12: through a project file that is a link, the run loaded the files it names (its
+    // channel's file and catalog) beside the link, while its digests and the instance read them
+    // beside the target, as portal does: the run bound against other catalogs than the instance
+    // ran. Here the link's folder holds no channel files at all: `writes` and a live run through
+    // the link read the target's, and the run joins the instance it starts on them.
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _bench = setup(dir.path());
+    let a = dir.path().join("a");
+    std::fs::create_dir(&a).unwrap();
+    symlink("../project.toml", a.join("project.toml")).unwrap();
+    assert!(!a.join("channel.toml").exists() && !a.join("catalog.toml").exists());
+    std::fs::write(a.join("w.test"), test_of(WRITES)).unwrap();
+    std::fs::write(a.join("read.test"), test_of("  step a check plc_main.level < 5\n")).unwrap();
+    let (code, stdout, stderr) = out(&command(&a, &home, &["writes", "w.test", "--project", "project.toml", "--json"]).output().unwrap());
+    assert_eq!((code, stdout.len(), stderr.len()), (0, 1, 0), "{stdout:?} {stderr:?}");
+    let (code, stdout, stderr) = out(&command(&a, &home, &["run", "read.test", "--project", "project.toml"]).output().unwrap());
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert!(stdout[0].starts_with("portal instance ") && stdout[0].ends_with(" (started by this run), joined as `comissionador`"), "{stdout:?}");
+    assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
+}
+
+#[test]
 fn a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept() {
     // Round 3: of the refusals the statement lists, the edited project's alone was held. Portal's
     // executable not beside the run's, one that cannot start, and an instance of another release:

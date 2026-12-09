@@ -533,6 +533,11 @@ fn show_writes(c: &Checked, replies: &[String], project_arms: bool, session: &st
 /// The plant's session started from its project file, the test run against it and kept: the exit
 /// code.
 fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, join_edited: bool, what: What) -> u8 {
+    // A project file that is a link is read from its target's folder, as portal reads it (the files
+    // it names, its channels' among them, beside the target), so the load, the digests and the
+    // instance name one set of files (C-207's round 12); the run's words then name the target.
+    let target = std::fs::symlink_metadata(project).is_ok_and(|m| m.file_type().is_symlink()).then(|| std::fs::canonicalize(project).ok()).flatten();
+    let project = target.as_deref().unwrap_or(project);
 
     // The files as the run reads them, by the digest an instance is known by (portal's
     // `project_digest`, which reads them apart from the load): for a live run through an instance,

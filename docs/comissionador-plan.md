@@ -230,7 +230,8 @@ the instance as it runs (C-209's round 11). The finer answer, the confirmation l
 replies the instance runs so the join is allowed where they agree, needs the instance to serve its reply rules or their digest:
 asked of portal (below). The run checks its test
 against the instance's catalog; which tags are writable and which messages a channel sends it
-compiles from the project file as it reads it (portal's `opc::compile`, each channel's catalog),
+compiles from the project file as it reads it (a project file that is a link read from its
+target's folder, as portal reads it, and named by its target in the run's words) (portal's `opc::compile`, each channel's catalog),
 the instance's own digest unless joined edited, where a write the instance does not allow is
 refused by the instance at that step: portal serving them is asked (below).
 
