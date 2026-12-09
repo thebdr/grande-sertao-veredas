@@ -254,13 +254,13 @@ pub fn differs_from(root: &Path, commit: &str) -> Result<Option<String>, git::Gi
 }
 
 /// Why cargo, run in `root`, would build other than the commit says by its configuration, one line
-/// a finding: every file cargo reads there (`.cargo/config` and `.cargo/config.toml` in `root` and
-/// in each folder above it, then in `cargo_home`), and every file one of them includes, holding a
-/// table under `target.<x>` (cargo takes each for a `links` override: what a build script would
-/// link, given instead, as portal's engine is in development builds, docs/portal-plan.md C-104), a
-/// `[patch]` or `paths` (a crate's source in place of the one the lock names), or a `[source]` (a
-/// replacement of where crates come from). A file that does not read is named too. Empty when none
-/// does.
+/// a finding: every file cargo reads there (`.cargo/config` or else `.cargo/config.toml` in `root`
+/// and in each folder above it, then in `cargo_home`: `config` alone where both lie, as cargo reads
+/// them), and every file one of them includes, holding a table under `target.<x>` (cargo takes each
+/// for a `links` override: what a build script would link, given instead, as portal's engine is in
+/// development builds, docs/portal-plan.md C-104), a `[patch]` naming a crate or a non-empty
+/// `paths` (a crate's source in place of the one the lock names), or a `[source]` replacing one
+/// (`replace-with`). A file that does not read is named too. Empty when none does.
 pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
     cargo_overrides_of(root, cargo_home, true)
 }
@@ -273,10 +273,12 @@ pub fn cargo_overrides_of(root: &Path, cargo_home: Option<&Path>, links: bool) -
         Ok(p) => p,
         Err(e) => return vec![format!("{}: {e}", root.display())],
     };
-    // Cargo's own order: the deepest folder first, the home last.
-    let mut files: std::collections::VecDeque<PathBuf> = start.ancestors().flat_map(|d| ["config", "config.toml"].map(|n| d.join(".cargo").join(n))).collect();
+    // Cargo's own order: the deepest folder first, the home last; in a folder holding both `config`
+    // and `config.toml`, cargo reads `config` alone (and warns).
+    let pick = |d: &Path| if d.join("config").exists() { d.join("config") } else { d.join("config.toml") };
+    let mut files: std::collections::VecDeque<PathBuf> = start.ancestors().map(|d| pick(&d.join(".cargo"))).collect();
     if let Some(home) = cargo_home {
-        files.extend(["config", "config.toml"].map(|n| home.join(n)));
+        files.push_back(pick(home));
     }
     let mut seen = std::collections::BTreeSet::new();
     while let Some(file) = files.pop_front() {
@@ -310,13 +312,16 @@ pub fn cargo_overrides_of(root: &Path, cargo_home: Option<&Path>, links: bool) -
                 }
             }
         }
-        if table.contains_key("patch") {
+        // Each where it puts something in place: a `[patch]` naming a crate, `paths` naming a folder,
+        // a `[source]` replacing one (`replace-with`); a table or a list that names nothing, or a
+        // source only defined, puts nothing anywhere.
+        if table.get("patch").is_some_and(|p| p.as_table().is_none_or(|t| t.values().any(|v| v.as_table().is_none_or(|c| !c.is_empty())))) {
             out.push(format!("{shown}: `[patch]` puts other sources in place of crates the lock names"));
         }
-        if table.contains_key("paths") {
+        if table.get("paths").is_some_and(|p| p.as_array().is_none_or(|a| !a.is_empty())) {
             out.push(format!("{shown}: `paths` puts local folders in place of crates the lock names"));
         }
-        if table.contains_key("source") {
+        if table.get("source").is_some_and(|s| s.as_table().is_none_or(|t| t.values().any(|v| v.as_table().is_none_or(|v| v.contains_key("replace-with"))))) {
             out.push(format!("{shown}: `[source]` puts other sources in place of where crates come from"));
         }
         // An included file is read as the including one is, its path relative to that one's folder

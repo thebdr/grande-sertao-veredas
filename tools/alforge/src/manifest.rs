@@ -258,7 +258,8 @@ fn lexical(path: &Path) -> PathBuf {
 /// folder above it in the tree whose manifest states a `[workspace]` that does not pass it over (an
 /// `exclude` entry it lies under, unless a `members` entry it lies under names it) or is a package
 /// naming its workspace (`package.workspace`, refused outside the tree), or, with none, the search
-/// past the tree. A manifest that does not read is cargo's to refuse.
+/// past the tree; the climb ends, the package its own root, at a folder `target/package`, as
+/// cargo's does. A manifest that does not read is cargo's to refuse.
 fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
     let read = |p: &Path| std::fs::read_to_string(p).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok());
     let manifest = tree.join(dir).join("Cargo.toml");
@@ -273,6 +274,11 @@ fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
     while let Some(up) = at.parent().map(Path::to_path_buf) {
         if !up.starts_with(tree) {
             break;
+        }
+        // Cargo's climb ends at a packaged crate's folder (`target/package`): the package below is
+        // its own root.
+        if up.ends_with("target/package") {
+            return None;
         }
         if let Some(t) = read(&up.join("Cargo.toml")) {
             if let Some(ws) = t.get("workspace").and_then(toml::Value::as_table) {

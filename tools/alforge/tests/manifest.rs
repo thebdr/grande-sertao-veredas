@@ -3675,7 +3675,7 @@ fn round_forty_six_a_configuration_names_no_compiler_and_a_members_pointer_is_fo
     };
     let (plain, refusals) = read_under(&tempfile::tempdir().unwrap().path().join("cache"));
     assert_eq!(refusals, Vec::<String>::new());
-    // A configuration above the cache naming a compiler, a wrapper and flags of its own, git for
+    // A configuration above the cache naming a compiler, wrappers and flags of its own, git for
     // crates.io's index, and what a build script linking `duckdb` would link (a `links` table, as
     // this machine's development engine is linked): the reading runs the suite's own rustc with no
     // wrapper or flag on crates.io's sparse index, and runs no build script, so it reads as with
@@ -3684,7 +3684,7 @@ fn round_forty_six_a_configuration_names_no_compiler_and_a_members_pointer_is_fo
     std::fs::create_dir_all(above.path().join(".cargo")).unwrap();
     std::fs::write(
         above.path().join(".cargo/config.toml"),
-        "[build]\nrustc = \"/nonexistent/rustc\"\nrustc-wrapper = \"/nonexistent/wrapper\"\nrustflags = [\"--no-such-flag\"]\n\n[registries.crates-io]\nprotocol = \"git\"\n\n[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-link-lib = [\"duckdb\"]\n",
+        "[build]\nrustc = \"/nonexistent/rustc\"\nrustc-wrapper = \"/nonexistent/wrapper\"\nrustc-workspace-wrapper = \"/nonexistent/workspace-wrapper\"\nrustflags = [\"--no-such-flag\"]\n\n[registries.crates-io]\nprotocol = \"git\"\n\n[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-link-lib = [\"duckdb\"]\n",
     )
     .unwrap();
     let (held, refusals) = read_under(&above.path().join("cache"));
@@ -3729,5 +3729,47 @@ fn round_forty_six_a_configuration_names_no_compiler_and_a_members_pointer_is_fo
         std::fs::create_dir_all(&at).unwrap();
         let held = manifest::components_at_in(r.path(), &c, &at, &mut Vec::new()).unwrap();
         assert_eq!(held["veredas-b"].inputs, beyond, "{}", at.display());
+    }
+}
+
+#[test]
+fn round_forty_seven_a_configuration_that_puts_nothing_in_place_and_a_packaged_crates_folder() {
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\nexclude = [\"vendor\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", "[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nfoo = { path = \"../../vendor/target/package/foo-0.1.0\" }\n");
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    // A packaged crate's folder (`target/package/<crate>`), its package no workspace of its own:
+    // cargo's search for its workspace ends there, the package its own root.
+    r.write("vendor/target/package/foo-0.1.0/Cargo.toml", "[package]\nname = \"foo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"1\"\n");
+    r.write("vendor/target/package/foo-0.1.0/src/lib.rs", "\n");
+    lock_by_cargo(&r);
+    let c = r.commit("a packaged crate used by path");
+    let read_under = |parent: &Path| {
+        std::fs::create_dir_all(parent).unwrap();
+        let mut refusals = Vec::new();
+        let held = manifest::components_at_in(r.path(), &c, parent, &mut refusals).unwrap();
+        (held, refusals)
+    };
+    let (plain, refusals) = read_under(&tempfile::tempdir().unwrap().path().join("cache"));
+    assert_eq!(refusals, Vec::<String>::new());
+    let read = plain["veredas-b"].inputs.clone().unwrap();
+    assert!(read.0.contains_key("vendor/target/package/foo-0.1.0/") && read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{read:?}");
+    // Configurations above the cache that put nothing in place: a source defined and replacing
+    // none, an empty `paths`, a `[patch]` naming no crate, and a `config.toml` beside a `config`,
+    // which cargo does not read. The reading the same as with none.
+    for (files, what) in [
+        (vec![("config.toml", "[source.mirror]\ndirectory = \"/x\"\n")], "a source replacing none"),
+        (vec![("config.toml", "paths = []\n")], "an empty paths"),
+        (vec![("config.toml", "[patch.crates-io]\n")], "a patch naming no crate"),
+        (vec![("config", "\n"), ("config.toml", "[source.crates-io]\nreplace-with = \"mirror\"\n\n[source.mirror]\ndirectory = \"/x\"\n")], "a config.toml beside a config"),
+    ] {
+        let above = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(above.path().join(".cargo")).unwrap();
+        for (name, text) in &files {
+            std::fs::write(above.path().join(".cargo").join(name), text).unwrap();
+        }
+        let (held, refusals) = read_under(&above.path().join("cache"));
+        assert_eq!(refusals, Vec::<String>::new(), "{what}");
+        assert_eq!(held, plain, "{what}");
     }
 }
