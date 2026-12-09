@@ -460,8 +460,9 @@ impl<'a> Reader<'a> {
                 .ok_or_else(|| not_describable(place(at), "a constant that is not text"))?;
             return Ok((text_kind(schema, vec![word.to_string()]), false));
         }
+        // Any value includes none: a field of any value may be left out like an `Option`.
         let Some(one) = one else {
-            return Ok((Kind::Any, false));
+            return Ok((Kind::Any, true));
         };
         let kind = match one {
             "boolean" => Kind::Bool,

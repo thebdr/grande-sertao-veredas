@@ -332,6 +332,19 @@ fn rusts_types_become_the_kinds_a_form_shows() {
         either: Either,
         /// Anything at all.
         anything: serde_json::Value,
+        /// A 32-bit count: schemars writes its minimum alone, the width its maximum.
+        count: u32,
+        /// A 32-bit signed number: schemars writes neither end.
+        signed: i32,
+        /// An 8-bit signed number.
+        tiny: i8,
+        /// A 64-bit count.
+        big: u64,
+        /// Perhaps anything.
+        maybe: Option<serde_json::Value>,
+        /// Anything, none when absent.
+        #[serde(default)]
+        loose: serde_json::Value,
     }
     /// A mode.
     #[derive(Deserialize, Serialize, JsonSchema)]
@@ -378,6 +391,23 @@ fn rusts_types_become_the_kinds_a_form_shows() {
         }
     );
     assert_eq!(kind("anything"), Kind::Any);
+    assert_eq!(kind("count"), integer(Some(0), Some(4_294_967_295)));
+    assert_eq!(
+        kind("signed"),
+        integer(Some(-2_147_483_648), Some(2_147_483_647))
+    );
+    assert_eq!(kind("tiny"), integer(Some(-128), Some(127)));
+    assert_eq!(kind("big"), integer(Some(0), None));
+    // Any value includes none, so a field of any value may be left out.
+    for key in ["maybe", "loose"] {
+        let f = at(&d, key);
+        assert_eq!(
+            (f.required, &f.kind, &f.default),
+            (false, &Kind::Any, &None),
+            "{key}"
+        );
+    }
+    assert!(at(&d, "anything").required);
     assert_eq!(at(&d, "version").kind, integer(Some(3), Some(3)));
     assert!(at(&d, "byte").required);
 }
@@ -599,6 +629,19 @@ fn a_kind_carries_what_its_type_says_of_counts_lengths_formats_sets_and_empty_ta
         address: std::net::IpAddr,
     }
     let d = generate::of::<Shapes>("veredas-shapes", 1).unwrap();
+    /// # A heading
+    ///
+    /// The body of the top's text.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct HeadedTop {
+        format: String,
+        version: u32,
+    }
+    assert_eq!(
+        generate::of::<HeadedTop>("veredas-x", 1).unwrap().text,
+        "A heading\n\nThe body of the top's text."
+    );
     assert_eq!(d.text, "Stamped.\n\nIts second paragraph, on two lines.");
     assert!(!d.body.closed);
     let kind = |k: &str| at(&d, k).kind.clone();
@@ -745,6 +788,39 @@ fn what_no_kind_holds_is_refused_by_name_where_it_is() {
         not(
             "groups[].groups[]",
             "a type that holds itself (`#/$defs/Group`)"
+        )
+    );
+
+    /// A disk.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Disk {
+        format: String,
+        version: u32,
+        /// Its root folder.
+        root: Folder,
+    }
+    /// A folder.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Folder {
+        /// Its entries.
+        #[serde(default)]
+        entries: Vec<Entry>,
+    }
+    /// An entry.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Entry {
+        /// A folder inside it, if any.
+        folder: Option<Folder>,
+    }
+    // A type that holds itself through another.
+    assert_eq!(
+        generate::of::<Disk>("veredas-x", 1),
+        not(
+            "root.entries[].folder",
+            "a type that holds itself (`#/$defs/Folder`)"
         )
     );
 

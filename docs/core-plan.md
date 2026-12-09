@@ -282,7 +282,10 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   `#[schemars(range(min = 10))] port: Port`) is dropped by schemars 1.2.3 before the generator sees
   it: the field's schema is its `$ref` and its text alone (measured 2026-12-09). State the range on
   the type. A reader whose types hold themselves (groups within groups) is refused until the model
-  has a kind for a table a field refers to by name.
+  has a kind for a table a field refers to by name. Refused too, with no text as the reason since no
+  doc comment reaches them: an internally tagged enum's tag key, an enum-keyed map's keys and
+  `Duration`'s fields; and `#[deprecated]` or `skip_serializing` on a field (schemars' `deprecated`,
+  `writeOnly`), words the description does not read (C-075 round 2, 2026-12-09).
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);
