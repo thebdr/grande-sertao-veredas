@@ -1,18 +1,18 @@
 {
   "clause": "C-253",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T04:46:54.460Z",
-  "headCommit": "2b3145316b3258e19cf9a16fbbef47d484bd5de5",
+  "ranAt": "2026-12-09T05:16:37.367Z",
+  "headCommit": "153f6f869fad463dc8d17fb199e83175fbf22e44",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/document.rs",
       "file": "crates/veredas-oficina/tests/document.rs",
-      "symbolSha": "961cf4475982c7b008dda3e0f10b7fa478799d3325dbded8fbec888b92277901"
+      "symbolSha": "5306cbd00101e20664b51a0a21521e8c71b3fd571270e22891af3a7262bab079"
     },
     {
       "name": "crates/veredas-oficina/tests/document_model.rs",
       "file": "crates/veredas-oficina/tests/document_model.rs",
-      "symbolSha": "b2a8c70437f21501ae0f36475fef2d40fcdca36db179841a2bb650dac40bfae4"
+      "symbolSha": "889060ee75a3bf33c6550ed73f67d00aae2a467b471b8d7e54975fc78f966a82"
     }
   ]
 }
