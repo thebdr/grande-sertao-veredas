@@ -139,7 +139,8 @@ and a line whose first symbol is `->` continues the line before it.
 `1e3`), `true` and `false`, a duration (a number and its unit with no space between: `250ms`,
 `5s`, `2min`, `1h`, read exactly, so `1.001s` is 1001 ms) and a string in double quotes. In a string, `\"`, `\\`, `\n`, `\t`, `\{` and
 `\}` are the character, and `{` an expression `}` is the expression's value as text
-(`"rerouted {rerouted}/{items}"`).
+(`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`. The test's title and a check's
+label are plain text: no expression in them.
 
 ## The test file
 
@@ -171,12 +172,13 @@ pair of quotes removed.
 - `timeout` (`10min`): the whole run's bound, on the run's clock (the plant's time, which a replay
   of the run's own window reproduces, never the machine's work), judged at each step and between
   its actions. A wait with no timeout of its own is bounded by what is left of it.
-- `use` (none; once per file): a function file, its path relative to the test file's folder; a
-  path from the root or a drive, one holding a `:` (Windows ends a drive or a device's name at
-  one; refused on every system, so a test checks alike on each), one through a name Windows keeps
-  for a device (those above, and `COM¹` to `COM³`, `LPT¹` to `LPT³`, a stem's trailing blanks
-  dropped as Windows drops them), or one to no file of its own (a folder, a pipe, a device, a file
-  that reads past its length) is a used file that cannot be read.
+- `use` (none; once per file): a function file, its path relative to the test file's folder, its
+  names separated by `/`; a path holding a `\` or a `:` (Windows separates names at the one and
+  ends a drive or a device's name at the other; refused on every system before any other look, so
+  a test checks alike on each), one from the root, one through a name Windows keeps for a device
+  (those above, and `COM¹` to `COM³`, `LPT¹` to `LPT³`, a stem's trailing blanks dropped as Windows
+  drops them), or one to no file of its own (a folder, a pipe, a device, a file that reads past its
+  length) is a used file that cannot be read.
 - `sign` (none): the roles that must sign each run's report, `tester`, `witness` or both
   (`docs/questions.md` Q312 (e)): the report awaits each until it has signed.
 - `let` (none; once per name): `let <name> = <expression>`, a constant, the expression made of
@@ -383,9 +385,10 @@ or a call's.
 
 Before a run, the engine reads the test and every function file it uses. Reading a file stops at
 its first error of form, named with its file, line and column: a header that is not the stamp or
-holds another key; something that cannot be read (a string, a backquote or a `{` not closed, an
-unknown escape or character, a number run into letters, a duration that is not whole
-milliseconds, a number past its range); a word where another is expected, a parenthesis or a
+holds another key; something that cannot be read (a string, a backquote or a `{` not closed, a `}`
+alone in a string, an expression in a test's title or a check's label, an unknown escape or
+character, a number run into letters, a duration that is not whole milliseconds, a number past its
+range); a word where another is expected, a parenthesis or a
 brace not closed; one of the language's words used as a name; a setting that is unknown, has no
 value or comes after a step; a mode, an action, an outcome or a type that is none; an action after
 a step's `branch` or `stop`, or after its `on` lines; a `read` whose values and names differ in

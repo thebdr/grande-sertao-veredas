@@ -412,6 +412,8 @@ fn literals_read_as_the_reference_says() {
     assert_eq!(one("report \"open"), ["6:17: a string not closed on its line"]);
     assert_eq!(one("report \"a \\q b\""), ["6:17: `\\q` is no escape (\\\", \\\\, \\n, \\t, \\{, \\})"]);
     assert_eq!(one("report \"a } b\""), ["6:17: a `}` alone in a string (written `\\}`)"]);
+    // Refute round 15: a check's label is plain text, as the test's title is (the reference says so).
+    assert_eq!(one("check 1 == 1 as \"{x}\""), ["6:27: a check's label (a string) is plain text: no `{` expression `}` in it"]);
     assert_eq!(one("report \"a {b\""), ["6:17: a `{` in a string not closed by `}` (a `{` alone is written `\\{`)"]);
     assert_eq!(one("report \"a {} b\""), ["6:20: a `{` in a string holds an expression (a `{` alone is written `\\{`)"]);
     assert_eq!(one("report \"a {1 2} b\""), ["6:23: `2` where the `}` closing the expression was expected"]);
@@ -1800,35 +1802,26 @@ fn a_used_file_that_reads_without_end_or_is_swapped_for_a_pipe_ends_the_check() 
 }
 
 #[test]
-fn a_used_path_holding_a_colon_is_refused_on_every_system() {
-    // Refute round 14: Windows ends a device's name at a `:` (`nul:x.fn` is NUL) and `C:f.fn` is on
-    // a drive there, while elsewhere each is a plain name a file may hold: refused on every system,
-    // so a test checks alike on each, even where the file is there.
+fn a_used_path_holding_a_colon_or_a_backslash_is_refused_alike_on_every_system() {
+    // Refute rounds 14 and 15: Windows ends a device's name at a `:` (`nul:x.fn` is NUL), reads a
+    // letter and a `:` as a drive (`C:f.fn`, `a:b.fn`), and separates names at a `\` (`sub\nul.fn`
+    // through a device, `\x.fn` from the root, `..\x.fn` the parent's, `\\srv\share\x.fn` a
+    // share), while elsewhere each is a plain name a file may hold: refused on every system before
+    // any other look, the same problem on each, even where the file is there.
     let dir = tempfile::tempdir().unwrap();
-    let mut paths = vec!["nul:x.fn", "con:", "aux:", "com1:x", "a:b.fn"];
-    if !cfg!(windows) {
-        paths.push("C:f.fn");
-    }
-    for (i, used) in paths.into_iter().enumerate() {
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    let colon = ["nul:x.fn", "con:", "aux:", "com1:x", "a:b.fn", "C:f.fn", "sub/a:b.fn"];
+    let backslash = ["sub\\nul.fn", "\\x.fn", "..\\x.fn", "\\\\srv\\share\\x.fn", "functions\\routing.fn", "C:\\x.fn"];
+    let cases = colon.iter().map(|u| (u, "a `:` is in its path, where Windows ends a drive or a device's name"));
+    let cases = cases.chain(backslash.iter().map(|u| (u, "a `\\` is in its path, where Windows separates names: `/` separates them on every system")));
+    for (i, (used, why)) in cases.enumerate() {
         #[cfg(unix)]
         std::fs::write(dir.path().join(used), blocks("function").remove(0)).unwrap();
         let file = dir.path().join(format!("t{i}.test"));
         std::fs::write(&file, test_of(&format!("  use {used}\n  step a stop pass\n"))).unwrap();
         let got = veredas_comissionador::load_test(&file).map(|_| ()).map_err(|ps| ps.iter().map(|p| p.message.clone()).collect::<Vec<_>>());
-        assert_eq!(got, Err(vec![format!("`{used}` cannot be read: a `:` is in its path, where Windows ends a drive or a device's name")]), "{used}");
+        assert_eq!(got, Err(vec![format!("`{used}` cannot be read: {why}")]), "{used}");
     }
-}
-
-#[test]
-#[cfg(windows)]
-fn a_used_path_on_a_drive_is_refused_as_from_the_root() {
-    // Refute round 13: `C:f.fn` has a drive and no root, and joined to the test's folder it replaced
-    // the folder with the drive's own: refused as no path relative to the test's folder.
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("t.test");
-    std::fs::write(&file, test_of("  use C:f.fn\n  step a stop pass\n")).unwrap();
-    let got = veredas_comissionador::load_test(&file).map(|_| ()).map_err(|ps| ps.iter().map(|p| p.message.clone()).collect::<Vec<_>>());
-    assert_eq!(got, Err(vec!["`C:f.fn` cannot be read: a path relative to the test file's folder, not from the root".to_string()]));
 }
 
 #[test]
@@ -2097,7 +2090,8 @@ and a line whose first symbol is `->` continues the line before it.
 `1e3`), `true` and `false`, a duration (a number and its unit with no space between: `250ms`,
 `5s`, `2min`, `1h`, read exactly, so `1.001s` is 1001 ms) and a string in double quotes. In a string, `\"`, `\\`, `\n`, `\t`, `\{` and
 `\}` are the character, and `{` an expression `}` is the expression's value as text
-(`"rerouted {rerouted}/{items}"`).
+(`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`. The test's title and a check's
+label are plain text: no expression in them.
 
 ## The test file
 
@@ -2129,12 +2123,13 @@ pair of quotes removed.
 - `timeout` (`10min`): the whole run's bound, on the run's clock (the plant's time, which a replay
   of the run's own window reproduces, never the machine's work), judged at each step and between
   its actions. A wait with no timeout of its own is bounded by what is left of it.
-- `use` (none; once per file): a function file, its path relative to the test file's folder; a
-  path from the root or a drive, one holding a `:` (Windows ends a drive or a device's name at
-  one; refused on every system, so a test checks alike on each), one through a name Windows keeps
-  for a device (those above, and `COM¹` to `COM³`, `LPT¹` to `LPT³`, a stem's trailing blanks
-  dropped as Windows drops them), or one to no file of its own (a folder, a pipe, a device, a file
-  that reads past its length) is a used file that cannot be read.
+- `use` (none; once per file): a function file, its path relative to the test file's folder, its
+  names separated by `/`; a path holding a `\` or a `:` (Windows separates names at the one and
+  ends a drive or a device's name at the other; refused on every system before any other look, so
+  a test checks alike on each), one from the root, one through a name Windows keeps for a device
+  (those above, and `COM¹` to `COM³`, `LPT¹` to `LPT³`, a stem's trailing blanks dropped as Windows
+  drops them), or one to no file of its own (a folder, a pipe, a device, a file that reads past its
+  length) is a used file that cannot be read.
 - `sign` (none): the roles that must sign each run's report, `tester`, `witness` or both
   (`docs/questions.md` Q312 (e)): the report awaits each until it has signed.
 - `let` (none; once per name): `let <name> = <expression>`, a constant, the expression made of
@@ -2341,9 +2336,10 @@ or a call's.
 
 Before a run, the engine reads the test and every function file it uses. Reading a file stops at
 its first error of form, named with its file, line and column: a header that is not the stamp or
-holds another key; something that cannot be read (a string, a backquote or a `{` not closed, an
-unknown escape or character, a number run into letters, a duration that is not whole
-milliseconds, a number past its range); a word where another is expected, a parenthesis or a
+holds another key; something that cannot be read (a string, a backquote or a `{` not closed, a `}`
+alone in a string, an expression in a test's title or a check's label, an unknown escape or
+character, a number run into letters, a duration that is not whole milliseconds, a number past its
+range); a word where another is expected, a parenthesis or a
 brace not closed; one of the language's words used as a name; a setting that is unknown, has no
 value or comes after a step; a mode, an action, an outcome or a type that is none; an action after
 a step's `branch` or `stop`, or after its `on` lines; a `read` whose values and names differ in

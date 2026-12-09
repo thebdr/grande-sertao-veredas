@@ -70,22 +70,26 @@ pub fn load_test(path: &Path) -> Result<Checked, Vec<Problem>> {
 #[cfg(target_os = "linux")]
 const OPEN_NOT_WAITING: i32 = 0o4000;
 
-/// A used function file's text: a path relative to the test file's folder (no root, no drive, no
-/// `:`), through no name Windows keeps for a device, to a file of its own. A pipe, a device or a folder
+/// A used function file's text: a path relative to the test file's folder (no `\`, no `:`, no root,
+/// no drive), through no name Windows keeps for a device, to a file of its own. A pipe, a device or a folder
 /// is refused (a pipe's open waits for a writer, a device reads without end): looked at by its name,
 /// then opened without waiting and judged by what was opened, so nothing swapped in between is
 /// read; and read to its length, a file that reads past it (a file of the system's, one written
 /// while it is read) refused. So the check always ends.
 fn read_used(dir: &Path, used: &str) -> Result<String, String> {
     use std::io::Read;
+    // Windows separates names at a `\` and ends a drive or a device's name at a `:`, where elsewhere
+    // each is a plain name's character: refused on every system before any other look, so a test
+    // checks alike on each, its problem the same.
+    if used.contains('\\') {
+        return Err("a `\\` is in its path, where Windows separates names: `/` separates them on every system".to_string());
+    }
+    if used.contains(':') {
+        return Err("a `:` is in its path, where Windows ends a drive or a device's name".to_string());
+    }
     let rel = Path::new(used);
     if rel.is_absolute() || rel.has_root() || rel.components().any(|c| matches!(c, std::path::Component::Prefix(_))) {
         return Err("a path relative to the test file's folder, not from the root".to_string());
-    }
-    // Windows ends a drive or a device's name at a `:` (`nul:x.fn`, `con:`), and a name holding one
-    // is a plain name elsewhere: refused on every system, so a test checks alike on each.
-    if used.contains(':') {
-        return Err("a `:` is in its path, where Windows ends a drive or a device's name".to_string());
     }
     if rel.components().any(|c| matches!(c, std::path::Component::Normal(n) if crate::record::device_name(&n.to_string_lossy()))) {
         return Err("a name Windows keeps for a device is in its path".to_string());
