@@ -35,15 +35,15 @@
     "package(veredas-core) & binary(form)"
   ],
   "exitCode": 0,
-  "outputSha": "c22585cdfa6a8fd8ebc33acd37d941d421c064e87a348b9534a6f61a5b2b3c7c",
-  "outputTail": " Nextest run ID 9c8c9acd-7fba-4110-859e-657593765255 with nextest profile: no-browser\n    Starting 11 tests across 1 binary (139 binaries skipped)\n        PASS [   0.004s] ( 1/11) veredas-core::form a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them\n        PASS [   0.004s] ( 2/11) veredas-core::form a_kind_carries_what_its_type_says_of_counts_lengths_formats_sets_and_empty_tables\n        PASS [   0.004s] ( 3/11) veredas-core::form rusts_types_become_the_kinds_a_form_shows\n        PASS [   0.004s] ( 4/11) veredas-core::form what_a_form_could_not_show_truly_is_refused_by_name\n        PASS [   0.004s] ( 5/11) veredas-core::form the_catalog_file_is_described_key_by_key\n        PASS [   0.004s] ( 6/11) veredas-core::form the_channel_file_is_described_key_by_key_with_its_defaults_ranges_words_and_texts\n        PASS [   0.004s] ( 7/11) veredas-core::form what_no_kind_holds_is_refused_by_name_where_it_is\n        PASS [   0.005s] ( 8/11) veredas-core::form a_table_default_leaves_out_what_it_holds_no_value_for\n        PASS [   0.006s] ( 9/11) veredas-core::form a_field_is_found_by_its_path_through_tables_lists_and_maps\n        PASS [   0.007s] (10/11) veredas-core::form the_channel_and_catalog_descriptions_are_kept_as_their_readers_types_give_them\n        PASS [   0.009s] (11/11) veredas-core::form a_description_file_is_checked_byte_for_byte_and_the_first_differing_line_named\n────────────\n     Summary [   0.010s] 11 tests run: 11 passed, 0 skipped",
-  "ranAt": "2026-12-09T09:43:36.483Z",
-  "headCommit": "cc74e553ab03821d5b466fe69f69dd5c67f14d6a",
+  "outputSha": "63e017166bf1013204428990f71d815a4c5f4b65133c8e4f4111ef0cecd4a15c",
+  "outputTail": "    Starting 12 tests across 1 binary (139 binaries skipped)\n        PASS [   0.006s] ( 1/12) veredas-core::form what_no_kind_holds_is_refused_by_name_where_it_is\n        PASS [   0.006s] ( 2/12) veredas-core::form a_kind_carries_what_its_type_says_of_counts_lengths_formats_sets_and_empty_tables\n        PASS [   0.006s] ( 3/12) veredas-core::form what_a_form_could_not_show_truly_is_refused_by_name\n        PASS [   0.007s] ( 4/12) veredas-core::form the_catalog_file_is_described_key_by_key\n        PASS [   0.007s] ( 5/12) veredas-core::form the_channel_and_catalog_descriptions_are_kept_as_their_readers_types_give_them\n        PASS [   0.008s] ( 6/12) veredas-core::form a_default_is_what_schemars_wrote_and_a_dropped_one_is_refused_wherever_it_hides\n        PASS [   0.010s] ( 7/12) veredas-core::form a_description_file_is_checked_byte_for_byte_and_the_first_differing_line_named\n        PASS [   0.016s] ( 8/12) veredas-core::form a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them\n        PASS [   0.016s] ( 9/12) veredas-core::form a_table_default_leaves_out_what_it_holds_no_value_for\n        PASS [   0.017s] (10/12) veredas-core::form the_channel_file_is_described_key_by_key_with_its_defaults_ranges_words_and_texts\n        PASS [   0.018s] (11/12) veredas-core::form rusts_types_become_the_kinds_a_form_shows\n        PASS [   0.019s] (12/12) veredas-core::form a_field_is_found_by_its_path_through_tables_lists_and_maps\n────────────\n     Summary [   0.019s] 12 tests run: 12 passed, 0 skipped",
+  "ranAt": "2026-12-09T10:32:21.140Z",
+  "headCommit": "84719229d2f40d79edd4dacbfd8aa383bdc9a979",
   "tests": [
     {
       "name": "crates/veredas-core/tests/form.rs",
       "file": "crates/veredas-core/tests/form.rs",
-      "fileSha": "359b1a8aedddae810aa79973bacbc5983759412ead269c256866424d80cba3dc"
+      "fileSha": "8758c5a06645c807563477be3dcae9e84895377ad926e2be3f49f331dc023b3a"
     }
   ]
 }
