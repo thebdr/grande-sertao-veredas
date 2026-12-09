@@ -3571,3 +3571,85 @@ fn the_lock_repairs_rounds_a_failing_resolve_git_and_star_a_patched_member_a_rai
     let c = r.commit("the helper states bitflags after the lock");
     assert_eq!(inputs(&r, &c, "veredas-b"), not_pinned("bitflags", "helper", "^2"));
 }
+
+#[test]
+fn round_forty_five_what_lies_above_the_cache_steers_no_reading() {
+    // A commit cargo 1.100 reads (edition 2024, resolver 3), its lock written by cargo.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", "[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nitoa = \"1\"\n");
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    lock_by_cargo(&r);
+    let c = r.commit("a member using itoa");
+    let read_under = |parent: &Path| {
+        std::fs::create_dir_all(parent).unwrap();
+        let mut refusals = Vec::new();
+        let held = manifest::components_at_in(r.path(), &c, parent, &mut refusals).unwrap();
+        (held, refusals)
+    };
+    // A toolchain file naming a toolchain this machine does not hold, above the cache and in a folder
+    // of the repository's working tree that holds it: the reading runs the suite's toolchain (as
+    // rustup picks it where the repository lies) all the same.
+    let above = tempfile::tempdir().unwrap();
+    std::fs::write(above.path().join("rust-toolchain.toml"), "[toolchain]\nchannel = \"no-such-toolchain\"\n").unwrap();
+    let in_repo = r.path().join("cache-folder");
+    std::fs::create_dir_all(&in_repo).unwrap();
+    std::fs::write(in_repo.join("rust-toolchain.toml"), "[toolchain]\nchannel = \"no-such-toolchain\"\n").unwrap();
+    for parent in [above.path().join("cache"), in_repo.join("cache")] {
+        let (held, refusals) = read_under(&parent);
+        assert_eq!(refusals, Vec::<String>::new(), "{}", parent.display());
+        assert!(held["veredas-b"].inputs.as_ref().unwrap().0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{}", parent.display());
+    }
+    std::fs::remove_dir_all(&in_repo).unwrap();
+    // A cargo configuration above the cache that puts other sources in place of where crates come
+    // from, or of a crate the lock names: refused by its file, before cargo reads the commit.
+    for (config, finding) in [
+        ("[source.crates-io]\nreplace-with = \"elsewhere\"\n\n[source.elsewhere]\ndirectory = \"/nonexistent\"\n", "`[source]` puts other sources in place of where crates come from"),
+        ("[patch.crates-io]\nitoa = { path = \"/nonexistent\" }\n", "`[patch]` puts other sources in place of crates the lock names"),
+    ] {
+        let above = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(above.path().join(".cargo")).unwrap();
+        std::fs::write(above.path().join(".cargo/config.toml"), config).unwrap();
+        let (held, refusals) = read_under(&above.path().join("cache"));
+        assert!(held.is_empty());
+        let file = above.path().canonicalize().unwrap().join(".cargo/config.toml");
+        assert_eq!(refusals, [format!("commit {c} cannot be read here: cargo's configuration where it is read changes what cargo reads of it:\n{}: {finding}", file.display())]);
+    }
+
+    // A package by path the workspace excludes, which inherits a key from the workspace it has
+    // none of (the root defines it), and one naming its workspace beyond the tree: each refused by
+    // name in what uses it, decided from the manifests before cargo looks.
+    let helper = |extra: &str, dep: &str| format!("[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}\n[dependencies]\n{dep}");
+    for (manifest_text, want) in [
+        (
+            helper("", "itoa = { workspace = true }\n"),
+            "libs/helper is in no workspace of the tree (the workspaces above it pass it over and it states none of its own): cargo would look for one above the tree, which the history does not hold",
+        ),
+        (helper("workspace = \"../../..\"\n", ""), "libs/helper names its workspace outside the commit's tree (`package.workspace = \"../../..\"`)"),
+        (helper("workspace = \"../../../..\"\n", ""), "libs/helper names its workspace outside the commit's tree (`package.workspace = \"../../../..\"`)"),
+    ] {
+        let r = Repo::new();
+        r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\nexclude = [\"libs\"]\n\n[workspace.dependencies]\nitoa = \"1\"\n");
+        r.write("crates/veredas-b/Cargo.toml", "[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nhelper = { path = \"../../libs/helper\" }\n");
+        r.write("crates/veredas-b/src/lib.rs", "\n");
+        r.write("libs/helper/Cargo.toml", &manifest_text);
+        r.write("libs/helper/src/lib.rs", "\n");
+        let c = r.commit("a helper the tree's workspaces do not take in");
+        let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+        assert_eq!(held["veredas-b"].inputs, Err(want.to_string()), "{manifest_text}");
+    }
+
+    // A fork's own workspace that excludes a folder and names a package in it as a member all the
+    // same: cargo reads the package there, and so does the reading.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\nexclude = [\"forks\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", "[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\npeca = { path = \"../../forks/garfo/libs/peca\" }\n");
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write("forks/garfo/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"libs/peca\"]\nexclude = [\"libs\"]\n");
+    r.write("forks/garfo/libs/peca/Cargo.toml", "[package]\nname = \"peca\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"1\"\n");
+    r.write("forks/garfo/libs/peca/src/lib.rs", "\n");
+    lock_by_cargo(&r);
+    let c = r.commit("a member its fork's workspace names under a folder it excludes");
+    let read = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap()["veredas-b"].inputs.clone().unwrap();
+    assert!(read.0.contains_key("forks/garfo/libs/peca/") && read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{read:?}");
+}

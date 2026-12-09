@@ -703,7 +703,8 @@ fn a_paths_override_a_component_s_namesake_in_a_starred_folder_and_a_commit_name
     assert_eq!(by_message.stdout, out.stdout);
 
     // A `paths` override of the caller's configuration, an unchanged copy of the locked crate
-    // outside the tree: cargo reads it there, which the builder never does, so the list is refused.
+    // outside the tree: cargo would read it there, which the builder never does, so the list is
+    // refused, by the reading of the commit's components (C-290) naming the file before cargo runs.
     let d = tempfile::tempdir().unwrap();
     let copy = d.path().join("override/itoa");
     let src = std::fs::read_dir(machine_cargo_home().join("registry/src")).unwrap().map(|e| e.unwrap().path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("index.crates.io-")).unwrap().join("itoa-1.0.19");
@@ -714,7 +715,7 @@ fn a_paths_override_a_component_s_namesake_in_a_starred_folder_and_a_commit_name
     let over = run(&c, Some(&home));
     assert_eq!(over.status.code(), Some(2), "{}", String::from_utf8_lossy(&over.stdout));
     let why = String::from_utf8_lossy(&over.stderr);
-    assert!(why.contains(&format!("cargo reads itoa 1.0.19 from {}, outside the commit's tree", copy.display())), "{why}");
+    assert!(why.contains(&format!("cannot be read here: cargo's configuration where it is read changes what cargo reads of it:\n{}: `paths` puts local folders in place of crates the lock names", home.join("config.toml").display())), "{why}");
     // The same home without the override: the same document as the machine's.
     std::fs::write(home.join("config.toml"), "").unwrap();
     let plain = run(&c, Some(&home));

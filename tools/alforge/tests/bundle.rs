@@ -171,6 +171,11 @@ fn the_suite_runs_only_where_cargos_configuration_changes_nothing_it_builds() {
     let got = found(Some(&home));
     assert!(got[0].starts_with(&format!("{} does not read as cargo's configuration: ", tree.join(".cargo/config.toml").display())), "{got:?}");
     assert_eq!(got.len(), 3, "{got:?}");
+    // A replacement of where crates come from (`[source]`), in the home: found too.
+    std::fs::remove_dir_all(tree.join(".cargo")).unwrap();
+    std::fs::remove_dir_all(up.join(".cargo")).unwrap();
+    std::fs::write(home.join("config.toml"), "[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"/x\"\n").unwrap();
+    assert_eq!(found(Some(&home)), vec![format!("{}: `[source]` puts other sources in place of where crates come from", home.join("config.toml").display())]);
 }
 
 #[test]

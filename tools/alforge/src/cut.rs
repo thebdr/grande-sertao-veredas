@@ -258,8 +258,9 @@ pub fn differs_from(root: &Path, commit: &str) -> Result<Option<String>, git::Gi
 /// in each folder above it, then in `cargo_home`), and every file one of them includes, holding a
 /// table under `target.<x>` (cargo takes each for a `links` override: what a build script would
 /// link, given instead, as portal's engine is in development builds, docs/portal-plan.md C-104), a
-/// `[patch]` or `paths` (a crate's source in place of the one the lock names). A file that does not
-/// read is named too. Empty when none does.
+/// `[patch]` or `paths` (a crate's source in place of the one the lock names), or a `[source]` (a
+/// replacement of where crates come from). A file that does not read is named too. Empty when none
+/// does.
 pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
     let mut out = Vec::new();
     let start = match root.canonicalize() {
@@ -308,6 +309,9 @@ pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
         }
         if table.contains_key("paths") {
             out.push(format!("{shown}: `paths` puts local folders in place of crates the lock names"));
+        }
+        if table.contains_key("source") {
+            out.push(format!("{shown}: `[source]` puts other sources in place of where crates come from"));
         }
         // An included file is read as the including one is, its path relative to that one's folder
         // (cargo's `include`: a list of paths or of `{ path, optional }` tables), before the rest.

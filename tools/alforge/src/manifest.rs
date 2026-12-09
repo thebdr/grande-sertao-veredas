@@ -237,6 +237,55 @@ pub struct Held {
     pub portal: Result<Vec<Linked>, String>,
 }
 
+/// `path` with its `.` and `..` parts resolved by their names alone, as a path a manifest writes is.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Why cargo's search for the workspace of the package at `dir` (from the top of `tree`) would leave
+/// the tree, as cargo searches (`find_workspace_root`): none when the package states a `[workspace]`
+/// of its own; the folder its `package.workspace` names, refused outside the tree; else the nearest
+/// folder above it in the tree whose manifest states a `[workspace]` that does not pass it over (an
+/// `exclude` entry it lies under, unless a `members` entry it lies under names it), or, with none,
+/// the search past the tree. A manifest that does not read is cargo's to refuse.
+fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
+    let read = |p: &Path| std::fs::read_to_string(p).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok());
+    let manifest = tree.join(dir).join("Cargo.toml");
+    let own = read(&manifest)?;
+    if own.contains_key("workspace") {
+        return None;
+    }
+    if let Some(named) = own.get("package").and_then(|p| p.get("workspace")).and_then(toml::Value::as_str) {
+        return (!lexical(&tree.join(dir).join(named)).starts_with(tree)).then(|| format!("{dir} names its workspace outside the commit's tree (`package.workspace = \"{named}\"`)"));
+    }
+    let mut at = tree.join(dir);
+    while let Some(up) = at.parent().map(Path::to_path_buf) {
+        if !up.starts_with(tree) {
+            break;
+        }
+        if let Some(t) = read(&up.join("Cargo.toml"))
+            && let Some(ws) = t.get("workspace").and_then(toml::Value::as_table)
+        {
+            let under = |key: &str| ws.get(key).and_then(toml::Value::as_array).into_iter().flatten().filter_map(toml::Value::as_str).any(|e| manifest.starts_with(lexical(&up.join(e))));
+            if !under("exclude") || under("members") {
+                return None;
+            }
+        }
+        at = up;
+    }
+    Some(format!("{dir} is in no workspace of the tree (the workspaces above it pass it over and it states none of its own): cargo would look for one above the tree, which the history does not hold"))
+}
+
 /// A package named `veredas-portal` a component's executables link, as cargo resolves their build.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Linked {
@@ -331,6 +380,15 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // ends every such search there, the same wherever the cache lies.
         let sentinel = scratch.join("Cargo.toml");
         std::fs::write(&sentinel, "[workspace]\n")?;
+        // The suite's toolchain, as rustup picks it where the repository lies in the suite's own
+        // environment (crate::cut::suite_command): every command of the reading runs that one, so
+        // no toolchain file or override above the cache (or in a working tree that holds it) picks
+        // another.
+        let printed = crate::cut::suite_command(root, &scratch, &["rustc", "--print", "sysroot"], std::env::vars_os()).stdin(Stdio::null()).output()?;
+        if !printed.status.success() {
+            return Ok(Some(format!("commit {commit}: rustc cannot say the suite's toolchain where the repository lies: {}", String::from_utf8_lossy(&printed.stderr).trim())));
+        }
+        let sysroot = String::from_utf8_lossy(&printed.stdout).trim().to_string();
         match git::export_tree(root, commit, &[], &tree) {
             Ok(_) => {}
             Err(git::ExportError::Refused(why)) => return Ok(Some(format!("commit {commit}: {why}"))),
@@ -347,6 +405,13 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 return Ok(Some(format!("commit {commit}: its {f} is a cargo configuration in the tree, which a release's build does not follow: what one sets reaches past what a version names")));
             }
         }
+        // Nor one cargo reads for the tree from a folder above it (the cache's, a working tree's that
+        // holds it) or from its home, that changes what cargo reads of the commit (C-291's
+        // finding of such a file, crate::cut::cargo_overrides): the history does not hold it.
+        let configured = crate::cut::cargo_overrides(&tree, crate::cut::cargo_home().as_deref());
+        if !configured.is_empty() {
+            return Ok(Some(format!("commit {commit} cannot be read here: cargo's configuration where it is read changes what cargo reads of it:\n{}", configured.join("\n"))));
+        }
         // A root that is no workspace sends cargo looking for one above the tree, in folders the
         // history does not hold.
         let Ok(root_manifest) = String::from_utf8(std::fs::read(tree.join("Cargo.toml"))?) else {
@@ -359,7 +424,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // Cargo and rustc in the suite's own environment (crate::cut::suite_command), as the cut and
         // the list run them: no toolchain variable of the caller's (`RUSTUP_TOOLCHAIN`, `CARGO`,
         // `RUSTC`) reads the commit another way.
-        let run = |argv: &[&str]| crate::cut::suite_command(&tree, &scratch, argv, std::env::vars_os()).stdin(Stdio::null()).output();
+        let run = |argv: &[&str]| crate::cut::suite_command(&tree, &scratch, argv, std::env::vars_os()).env("RUSTUP_TOOLCHAIN", &sysroot).stdin(Stdio::null()).output();
         // Whether the commit holds a lock, read once, before cargo resolves anything: where it holds
         // none, each `cargo tree` writes one into the tree, which every reading after it (a
         // member's lock walk, the next `cargo tree`) would take for the commit's.
@@ -470,6 +535,10 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 break;
             }
             for dir in unknown {
+                if let Some(why) = workspace_outside(&tree, &dir) {
+                    unread.insert(dir, why);
+                    continue;
+                }
                 let at = tree.join(&dir).join("Cargo.toml").display().to_string();
                 let out = run(&["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", &at])?;
                 let meta: Option<serde_json::Value> = out.status.success().then(|| serde_json::from_slice(&out.stdout).ok()).flatten();
