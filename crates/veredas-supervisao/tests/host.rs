@@ -29,6 +29,19 @@ fn declared_routes(file: &str) -> Vec<(String, String)> {
     routes_in(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap(), file)
 }
 
+/// Portal's routes as its source declares them, split where the host takes them: those of
+/// `serve::router`, which the host nests under each session's `/portal`, and those of every other
+/// router of portal's (its instance's own, the SQL route among them), which the host never nests.
+fn portal_routes() -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let file = "../veredas-portal/src/serve.rs";
+    let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap().replace("\r\n", "\n");
+    let at = text.find("pub fn router(").expect("portal's router");
+    let end = at + text[at..].find("\n}\n").expect("the router's end");
+    let mut others = routes_in(&text[..at], file);
+    others.extend(routes_in(&text[end..], file));
+    (routes_in(&text[at..end], file), others)
+}
+
 /// The host's routes as its source declares them, split where it does: those at the root
 /// (declared before its loop over the sessions) and each session's own (declared in it).
 fn host_routes() -> (Vec<(String, String)>, Vec<(String, String)>) {
@@ -231,7 +244,12 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
         assert_eq!(text.matches(".nest(").count(), nests.len(), "{file}");
         assert!(nests.iter().all(|n| text.contains(n)), "{file}");
     }
-    let portal = declared_routes("../veredas-portal/src/serve.rs");
+    let (portal, instance_only) = portal_routes();
+    let all = declared_routes("../veredas-portal/src/serve.rs");
+    assert_eq!(all.len(), portal.len() + instance_only.len(), "every route of portal's read as nested or not");
+    // The host nests portal's `router` alone, never another of its routers.
+    let host_text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host.rs")).unwrap();
+    assert!(host_text.contains("veredas_portal::serve::router(") && !host_text.contains("sql_router") && !host_text.contains("serve::guarded"), "the host nests portal's router alone");
     assert!(["/events", "/api/session", "/api/opc/write"].iter().all(|p| portal.iter().any(|(_, q)| q == p)) && portal.iter().any(|(m, _)| m == "POST"), "{portal:?}");
     let (root, own) = host_routes();
     assert_eq!(root.iter().map(|(_, p)| p.as_str()).collect::<Vec<_>>(), ["/", "/assets/app.js", "/assets/app.css", "/api/sessions"]);
@@ -250,6 +268,14 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
             assert_ne!(answered(addr, m, &at).0, 404, "{m} {at}");
         }
         for at in [p.clone(), format!("/portal{p}"), format!("/s/loop{p}"), format!("/s/hall{p}"), format!("/s/nope/portal{p}")] {
+            assert_eq!(answered(addr, m, &at), (404, Some(json!({ "error": format!("nothing is served at {at}") }))), "{m} {at}");
+        }
+    }
+    // Portal's instance's own routes (its SQL route) answer nowhere under the host: a page never
+    // reaches a query over the store, nor the files and the network the engine reads (C-100).
+    assert!(instance_only.iter().any(|(m, p)| m == "POST" && p == "/api/sql"), "{instance_only:?}");
+    for (m, p) in &instance_only {
+        for at in [p.clone(), format!("/portal{p}"), format!("/s/loop/portal{p}"), format!("/s/hall/portal{p}"), format!("/s/loop{p}")] {
             assert_eq!(answered(addr, m, &at), (404, Some(json!({ "error": format!("nothing is served at {at}") }))), "{m} {at}");
         }
     }
@@ -1855,7 +1881,9 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
         assert_eq!(r.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()), Some("nosniff"), "{code}");
     }
     // The statuses the handlers write, by name and by a write's refusal's code.
-    const NAMED: [(&str, u16); 7] = [("BAD_REQUEST", 400), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("PAYLOAD_TOO_LARGE", 413), ("INTERNAL_SERVER_ERROR", 500), ("BAD_GATEWAY", 502), ("SERVICE_UNAVAILABLE", 503)];
+    // (Portal's whole file is read, its instance's own among them, which the host never nests: its
+    // token guard's refusal, 401, and the SQL route's query stopped at its time, 504.)
+    const NAMED: [(&str, u16); 9] = [("BAD_REQUEST", 400), ("UNAUTHORIZED", 401), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("PAYLOAD_TOO_LARGE", 413), ("INTERNAL_SERVER_ERROR", 500), ("BAD_GATEWAY", 502), ("SERVICE_UNAVAILABLE", 503), ("GATEWAY_TIMEOUT", 504)];
     let mut written = std::collections::BTreeSet::new();
     for file in ["src/host.rs", "../veredas-portal/src/serve.rs"] {
         let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap().replace("\r\n", "\n");
@@ -1873,10 +1901,11 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
         }
     }
     // Reached by a request of this file (200, 400, 403, 404 and 405 by `answered` above; 413, 502
-    // and 503 below), or by the middleware's check alone: a store or a computation failing (500) and
-    // a write the plant may have seen (504).
+    // and 503 below), or by the middleware's check alone: a store or a computation failing (500), a
+    // write the plant may have seen (504), and portal's instance's token refused (401), which the
+    // host never answers (its nested router carries no guard).
     const REACHED: [u16; 8] = [200, 400, 403, 404, 405, 413, 502, 503];
-    const BY_THE_CHECK_ALONE: [u16; 2] = [500, 504];
+    const BY_THE_CHECK_ALONE: [u16; 3] = [401, 500, 504];
     assert!(written.contains(&504) && written.contains(&413), "{written:?}");
     for code in &written {
         assert!(REACHED.contains(code) != BY_THE_CHECK_ALONE.contains(code), "{code}: reached here or named as the check's alone, and not both");
