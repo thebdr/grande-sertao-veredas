@@ -15,15 +15,15 @@
     "trace"
   ],
   "exitCode": 0,
-  "outputSha": "10e5b42f57ca6ae8d7574785b5e10c9b0fbb2ce85550ed1cc11c80362cf8a1dd",
-  "outputTail": "        PASS [   0.008s] (39/51) alforge::bundle the_run_together_is_refused_for_every_way_the_plant_is_not_running_each_named\n        PASS [   0.003s] (40/51) alforge::bundle the_staged_qt_loads_the_icu_the_recipe_names\n        PASS [   0.291s] (41/51) alforge::bundle the_suite_runs_only_where_cargos_configuration_changes_nothing_it_builds\n        PASS [   0.005s] (42/51) alforge::bundle the_suite_runs_the_default_profile_whatever_the_shell_holds\n        PASS [   0.033s] (43/51) alforge::bundle the_toolchain_named_is_the_one_the_suite_runs_with\n        PASS [   1.197s] (44/51) alforge::bundle the_cut_refuses_an_untracked_file_and_a_release_already_in_releases\n        PASS [   0.449s] (45/51) alforge::trace a_cargo_a_build_script_runs_is_judged_as_any_program\n        PASS [   0.005s] (46/51) alforge::trace a_childs_lines_printed_before_the_clone_that_starts_it_are_read_as_that_childs\n        PASS [   0.005s] (47/51) alforge::trace a_traced_build_names_what_each_process_but_cargo_opened_to_read\n        PASS [   0.004s] (48/51) alforge::trace the_tracer_follows_every_process_and_shows_each_file_as_the_kernel_opened_it\n        PASS [   1.986s] (49/51) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [  10.496s] (50/51) alforge::bundle portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name\n        PASS [  12.504s] (51/51) alforge::bundle on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it\n────────────\n     Summary [  15.075s] 51 tests run: 51 passed, 0 skipped",
-  "ranAt": "2026-12-09T16:38:35.122Z",
-  "headCommit": "1ef218687e6d2f9532b4cbce30840c91e26f107f",
+  "outputSha": "aeaaae2e702e608f4b7e5bbc236e5cd98ab7331a5fef46e3209419199f3bd479",
+  "outputTail": "        PASS [   0.007s] (39/51) alforge::bundle the_run_together_is_refused_for_every_way_the_plant_is_not_running_each_named\n        PASS [   0.004s] (40/51) alforge::bundle the_staged_qt_loads_the_icu_the_recipe_names\n        PASS [   0.318s] (41/51) alforge::bundle the_suite_runs_only_where_cargos_configuration_changes_nothing_it_builds\n        PASS [   0.005s] (42/51) alforge::bundle the_suite_runs_the_default_profile_whatever_the_shell_holds\n        PASS [   0.033s] (43/51) alforge::bundle the_toolchain_named_is_the_one_the_suite_runs_with\n        PASS [   1.105s] (44/51) alforge::bundle the_cut_refuses_an_untracked_file_and_a_release_already_in_releases\n        PASS [   0.472s] (45/51) alforge::trace a_cargo_a_build_script_runs_is_judged_as_any_program\n        PASS [   0.005s] (46/51) alforge::trace a_childs_lines_printed_before_the_clone_that_starts_it_are_read_as_that_childs\n        PASS [   0.004s] (47/51) alforge::trace a_traced_build_names_what_each_process_but_cargo_opened_to_read\n        PASS [   0.004s] (48/51) alforge::trace the_tracer_follows_every_process_and_shows_each_file_as_the_kernel_opened_it\n        PASS [   1.579s] (49/51) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [  11.949s] (50/51) alforge::bundle on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it\n        PASS [  12.048s] (51/51) alforge::bundle portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name\n────────────\n     Summary [  14.725s] 51 tests run: 51 passed, 0 skipped",
+  "ranAt": "2026-12-09T16:53:00.669Z",
+  "headCommit": "854a51fb776592e603065300ec11de220f719715",
   "tests": [
     {
       "name": "tools/alforge/tests/bundle.rs",
       "file": "tools/alforge/tests/bundle.rs",
-      "fileSha": "721e33c7fe0e8d5e99ea8773936410516bacbc1f7845a2b111e87bb3c5d8830c"
+      "fileSha": "bd256e697015cb2345766866a4b416c679b3f461c3434d306ae1a40f1377e92d"
     },
     {
       "name": "tools/alforge/tests/trace.rs",
