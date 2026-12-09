@@ -277,6 +277,8 @@ fn a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it() {
     // Another program writes the file meanwhile.
     let theirs = SAMPLE.replacen("ratio = 1.5", "ratio = 2.5", 1);
     fs::write(&file, &theirs).expect("theirs");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(
         &ed(0, "editorError"),
@@ -319,6 +321,8 @@ fn a_file_that_is_not_toml_opens_as_text_alone_and_one_that_is_not_text_says_why
     shell.type_text(&ed(0, "textView"), "= =");
     shell.wait_for(&ed(0, "save"), "enabled", "true");
     assert_eq!(shell.property(&ed(0, "editorError"), "text"), "");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(&file).expect("read"), test_text.replacen("2 s", "= =", 1));
@@ -365,6 +369,8 @@ fn a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_wind
     );
     // Saved, its close button comes back, and pressed it closes the editors' group; picked
     // again, a file opens with what the disk holds now.
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(close_enabled("editor0"), X::Bool(true));
@@ -433,6 +439,8 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     select_in_text(&shell, 0, &after_form, "= 7");
     shell.type_text(&ed(0, "textView"), "= 8");
     shell.wait_for(&ed(0, "field4"), "text", "8");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     let expected = edited(text).replacen("= 7", "= 8", 1);
@@ -471,6 +479,8 @@ fn a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails() {
     shell.wait_for(&ed(0, "form"), "count", "3");
     shell.wait_for(&ed(0, "field2"), "text", "8");
     assert_eq!(dock_title(&shell, "editor0"), X::Str("broken.toml •".into()));
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(&file).expect("read"), text.replacen("= = 7", "= 8", 1));
@@ -515,6 +525,8 @@ fn a_typed_edit_is_written_where_it_was_made() {
     shell.wait_for(&ed(0, "editorError"), "text", "");
     shell.wait_for(&ed(0, "form"), "enabled", "true");
     shell.wait_for(&ed(0, "field2"), "text", "7");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(dir.path().join("nbsp.toml")).expect("read"), viewed);
@@ -526,6 +538,8 @@ fn a_typed_edit_is_written_where_it_was_made() {
     select_in_text(&shell, 1, "one\n\ntwo\n", "two");
     shell.type_text(&ed(1, "textView"), "TWO");
     shell.wait_for(&ed(1, "textView"), "text", "one\n\nTWO\n");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(1, "save"), "enabled", "true");
     shell.click(&ed(1, "save"));
     shell.wait_for(&ed(1, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("twice.txt")).expect("read"), b"one\r\r\nTWO\n");
@@ -537,6 +551,8 @@ fn a_typed_edit_is_written_where_it_was_made() {
     shell.invoke(&ed(2, "textView"), "select", &[X::Int(6), X::Int(7)]);
     shell.key(&ed(2, "textView"), KEY_BACKSPACE, 0);
     shell.wait_for(&ed(2, "textView"), "text", "x = 1\n\ny = 2\n");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(2, "save"), "enabled", "true");
     shell.click(&ed(2, "save"));
     shell.wait_for(&ed(2, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("blank.toml")).expect("read"), b"x = 1\r\n\ny = 2\n");
@@ -609,6 +625,8 @@ fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
     shell.wait_for(&ed(0, "editorError"), "text", "");
     shell.wait_for(&ed(0, "form"), "count", "3");
     shell.wait_for(&ed(0, "stamp"), "text", "veredas-example 1");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("twice.toml")).expect("read"), b"format = \"veredas-example\"\r\n\r\nversion = 1\r\nport = 7\r\n");
@@ -625,6 +643,8 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
     shell.invoke(&ed(0, "textView"), "select", &[X::Int(4), X::Int(4)]);
     shell.key(&ed(0, "textView"), KEY_RETURN, 0);
     shell.wait_for(&ed(0, "textView"), "text", "one\n\ntwo\nthree\n");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("lone.txt")).expect("read"), b"one\r\rtwo\rthree\r");
@@ -636,6 +656,8 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
     select_in_text(&shell, 1, "a\nx\nb\n", "x");
     shell.key(&ed(1, "textView"), KEY_BACKSPACE, 0);
     shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(1, "save"), "enabled", "true");
     shell.click(&ed(1, "save"));
     shell.wait_for(&ed(1, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("between.txt")).expect("read"), b"a\r\rb\n");
@@ -696,6 +718,8 @@ fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
         shell.wait_until(&ed(2, "editorError"), "text", Duration::from_secs(10), |e| if line.is_empty() { e.is_empty() } else { e.starts_with(line) }, line);
     }
     shell.wait_for(&ed(2, "form"), "count", "3");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(2, "save"), "enabled", "true");
     shell.click(&ed(2, "save"));
     shell.wait_for(&ed(2, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(dir.path().join("mac.toml")).expect("read"), shown);
@@ -858,6 +882,8 @@ fn a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_ke
     shell.invoke(&ed(2, "textView"), "select", &[X::Int(1), X::Int(1)]);
     assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("é".into())]), X::Bool(true));
     shell.wait_for(&ed(2, "textView"), "text", "aéb\ncd\nef\n");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(2, "save"), "enabled", "true");
     shell.click(&ed(2, "save"));
     shell.wait_for(&ed(2, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(dir.path().join("lf.txt")).expect("read"), "aéb\r\ncd\nef\n");
@@ -892,6 +918,8 @@ fn a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_
     select_range(&shell, 0, 2, 4);
     shell.key(&ed(0, "textView"), KEY_RETURN, 0);
     shell.wait_for(&ed(0, "textView"), "text", "a\n\nc\nd\n");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("w.txt")).expect("read"), b"a\n\nc\nd\n");
@@ -925,6 +953,8 @@ fn a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_
     // A text of line breaks alone reads back empty through the driver: its length is read.
     shell.wait_for(&ed(3, "textView"), "length", "1");
     shell.wait_for(&ed(3, "textView"), "lineCount", "2");
+    // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+    shell.wait_for(&ed(3, "save"), "enabled", "true");
     shell.click(&ed(3, "save"));
     shell.wait_for(&ed(3, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("all.txt")).expect("read"), b"\n");
@@ -936,6 +966,8 @@ fn an_input_method_s_change_is_the_one_its_event_makes() {
     let dir = project(&files);
     let shell = start(dir.path());
     let saved = |n: usize, name: &str| {
+        // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+        shell.wait_for(&ed(n, "save"), "enabled", "true");
         shell.click(&ed(n, "save"));
         shell.wait_for(&ed(n, "save"), "enabled", "false");
         fs::read(dir.path().join(name)).expect("read")
@@ -1012,6 +1044,8 @@ fn an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own() {
         select_range(&shell, n, caret, caret);
         assert_eq!(shell.invoke(&format!("oficina/editor{n}"), "commitOver", &[X::Str(commit.into()), X::Int(start), X::Int(length)]), X::Bool(true), "{name}");
         shell.wait_for(&ed(n, "textView"), "text", shown);
+        // Pressed once its edit has enabled it, as a person presses it (a press before is none).
+        shell.wait_for(&ed(n, "save"), "enabled", "true");
         shell.click(&ed(n, "save"));
         shell.wait_for(&ed(n, "save"), "enabled", "false");
         assert_eq!(fs::read(dir.path().join(name)).expect("read"), saved, "{name}");
