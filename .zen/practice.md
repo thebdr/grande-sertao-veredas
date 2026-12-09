@@ -105,6 +105,16 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   `git log origin/main..HEAD` being empty after a fetch.
 - One test by name is `cargo nextest run` of one's own, behind
   `flock /tmp/veredas-suite.lock` when the test is grouped.
+- **Cargo's reach misses who runs an executable.** Oficina's tests run comissionador's executable
+  and portal's, comissionador's and (after its join) supervisão's run portal's, the release tool's
+  run `tools/gate.sh`: none of it is an edge cargo knows, so the gate of the member that owns the
+  executable does not run those tests. A change to what such an executable prints for a program,
+  refuses or exits with (its reference's text, a refusal's kind) is told to the orchestrator
+  before its push, with the reference's change; the member whose tests read it adapts in its next
+  push, and the whole-suite run between the two pushes is red by name. On 2026-12-09
+  comissionador's repair of a held run on an edited instance (22f98e47, 23:03) left Oficina's
+  `runs` test waiting for a phase that no longer came: red in the whole suite at 55ff548b, Oficina
+  meeting the new kind at 23:55 (3833df53).
 - A test that starts portal's shared instance (comissionador's, Oficina's, supervisão's once its
   host joins) runs the `veredas-portal` that stands beside its own executable, and a gate by
   package builds that executable only when portal's package is in the selection. Before such a
