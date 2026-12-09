@@ -17,20 +17,20 @@
     "document_model"
   ],
   "exitCode": 0,
-  "outputSha": "aa980e482ea56168c3af59189e22c03dedc28030530813d973980d383016fdfd",
-  "outputTail": "        PASS [   1.123s] (34/46) veredas-oficina::document the_error_marker_is_drawn_at_the_character_where_the_text_fails\n        PASS [   1.127s] (35/46) veredas-oficina::document a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there\n        PASS [   1.127s] (36/46) veredas-oficina::document a_file_that_is_not_toml_opens_as_text_alone_and_one_that_is_not_text_says_why\n        PASS [   1.137s] (37/46) veredas-oficina::document a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails\n        PASS [   1.151s] (38/46) veredas-oficina::document saving_writes_the_file_whole_with_its_line_endings_and_its_mark\n        PASS [   2.075s] (39/46) veredas-oficina::document a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_window\n        PASS [   2.083s] (40/46) veredas-oficina::document line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line\n        PASS [   2.107s] (41/46) veredas-oficina::document a_typed_edit_is_written_where_it_was_made\n        PASS [   2.109s] (42/46) veredas-oficina::document a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_state\n        PASS [   2.110s] (43/46) veredas-oficina::document edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save\n        PASS [   2.133s] (44/46) veredas-oficina::document an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_the_form\n        PASS [   3.728s] (45/46) veredas-oficina::document_model every_value_of_every_toml_text_of_the_suite_edits_alone\n        PASS [   4.093s] (46/46) veredas-oficina::document a_click_into_the_text_changes_nothing\n────────────\n     Summary [   4.094s] 46 tests run: 46 passed, 0 skipped",
-  "ranAt": "2026-12-09T06:49:28.192Z",
-  "headCommit": "28856c8b433f3625a15bc7717928ccce3bf1969b",
+  "outputSha": "2042ede8fb4dc18941c03bea4a0a28de7744077428f9d1794894b17e42b58de6",
+  "outputTail": "        PASS [   1.153s] (37/49) veredas-oficina::document a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there\n        PASS [   1.156s] (38/49) veredas-oficina::document a_file_that_is_not_toml_opens_as_text_alone_and_one_that_is_not_text_says_why\n        PASS [   1.172s] (39/49) veredas-oficina::document the_error_marker_is_drawn_at_the_character_where_the_text_fails\n        PASS [   1.181s] (40/49) veredas-oficina::document saving_writes_the_file_whole_with_its_line_endings_and_its_mark\n        PASS [   2.071s] (41/49) veredas-oficina::document a_typed_edit_is_written_where_it_was_made\n        PASS [   2.080s] (42/49) veredas-oficina::document a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_state\n        PASS [   2.156s] (43/49) veredas-oficina::document a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_window\n        PASS [   2.164s] (44/49) veredas-oficina::document an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_the_form\n        PASS [   2.182s] (45/49) veredas-oficina::document edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save\n        PASS [   2.174s] (46/49) veredas-oficina::document line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line\n        PASS [   3.001s] (47/49) veredas-oficina::document_model every_value_of_every_toml_text_of_the_suite_edits_alone\n        PASS [   4.076s] (48/49) veredas-oficina::document a_click_into_the_text_changes_nothing\n        PASS [  11.079s] (49/49) veredas-oficina::document a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_them\n────────────\n     Summary [  11.080s] 49 tests run: 49 passed, 0 skipped",
+  "ranAt": "2026-12-09T07:59:22.341Z",
+  "headCommit": "f13fb1db2ecfabf58fc7ce4aa7dd56c5f486ecd1",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/document.rs",
       "file": "crates/veredas-oficina/tests/document.rs",
-      "fileSha": "df97cac892310d661f94670d9bc5df09779a02c6636bf05ad580d6c54ddaca7c"
+      "fileSha": "c9342c8036f72d88b1e0280bd89709d72458555a3f7a2ab84a7d70d29c00aa8a"
     },
     {
       "name": "crates/veredas-oficina/tests/document_model.rs",
       "file": "crates/veredas-oficina/tests/document_model.rs",
-      "fileSha": "409744a1c30cc865d8cab714955387b02ae1ece1672f822333907c7765a65004"
+      "fileSha": "7f5a56044b103ebf67f40efd81802f25d403491724484881cf2c50c6c32ff4c6"
     }
   ]
 }
