@@ -552,6 +552,138 @@ fn files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold() {
     assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
 }
 
+/// A project file that is a pipe, each reader that opens it served the next text queued, or
+/// `default` when none is: the files one reader reads and the next differ as the test says, at no
+/// moment of their choosing. The writer waits between two readers, so one reader's end is never
+/// taken for the next one's.
+struct Served {
+    path: PathBuf,
+    queue: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+    reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    writer: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Served {
+    fn new(path: &Path, default: String) -> Served {
+        use std::io::Write;
+        use std::sync::atomic::Ordering;
+        assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+        let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<String>::new()));
+        let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (p, q, r, s) = (path.to_path_buf(), queue.clone(), reads.clone(), stop.clone());
+        let writer = std::thread::spawn(move || {
+            loop {
+                // Waits for a reader.
+                let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&p) else { return };
+                if s.load(Ordering::SeqCst) {
+                    return;
+                }
+                let text = q.lock().unwrap().pop_front().unwrap_or_else(|| default.clone());
+                match f.write_all(text.as_bytes()) {
+                    Ok(()) => {
+                        r.fetch_add(1, Ordering::SeqCst);
+                    }
+                    Err(_) => q.lock().unwrap().push_front(text),
+                }
+                drop(f);
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        });
+        Served { path: path.to_path_buf(), queue, reads, stop, writer: Some(writer) }
+    }
+
+    /// The next readers served these texts, in order, once no reader has come for a second.
+    fn next(&self, texts: &[&str]) {
+        loop {
+            let before = self.reads.load(std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(Duration::from_secs(1));
+            if self.reads.load(std::sync::atomic::Ordering::SeqCst) == before {
+                break;
+            }
+        }
+        let mut q = self.queue.lock().unwrap();
+        assert!(q.is_empty(), "texts queued and not read: {q:?}");
+        q.extend(texts.iter().map(|t| t.to_string()));
+    }
+
+    fn queued(&self) -> usize {
+        self.queue.lock().unwrap().len()
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        use std::os::unix::fs::OpenOptionsExt;
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        // A reader that does not wait lets a writer waiting for one go, until it has seen the stop.
+        if let Some(w) = self.writer.take() {
+            let until = Instant::now() + Duration::from_secs(5);
+            while !w.is_finished() && Instant::now() < until {
+                let _ = std::fs::OpenOptions::new().read(true).custom_flags(0o4000).open(&self.path);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if w.is_finished() {
+                let _ = w.join();
+            }
+        }
+    }
+}
+
+#[test]
+fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
+    // Round 6: in the window between the run's digest and portal's own read of the files, portal
+    // finds the files alike with what the instance runs and joins; the run, which read other files,
+    // counts the instance edited. The project file is a pipe: the instance runs B, and the run's
+    // three reads (the project, then the digest's load and read) are served A, portal's two B.
+    // Without `--join-edited`, a run that holds nothing leaves at once, refused `edited` in its
+    // words with both digests; one that would hold, its file arming the switch, `edited_hold`; with
+    // the flag, the run joins it, said in its first line. Before round 5's answer the run joined
+    // without the flag, its first line naming `--join-edited`.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::write(dir.path().join("plant.log"), "").unwrap();
+    let b = "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\nwrites_armed = false\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\n";
+    let a = format!("{b}# a\n");
+    let armed = a.replacen("writes_armed = false", "writes_armed = true", 1);
+    std::fs::write(dir.path().join("t.test"), test_of("  step s stop pass\n")).unwrap();
+    std::fs::write(dir.path().join("w.test"), test_of("  step w write plc_main.run := 1\n")).unwrap();
+    let path = dir.path().join("project.toml");
+    let served = Served::new(&path, b.to_string());
+    let other = Member::join(&path, &home, "oficina", false);
+    let theirs = other.instance().digest;
+    // Without the flag, for a person and for a program.
+    let prefix = format!("project.toml: the run did not join its project's portal instance: the project's files changed while the run joined (the instance runs digest {theirs}, the run read digest ");
+    served.next(&[&a, &a, &a]);
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml"]).output().unwrap());
+    assert_eq!((code, stdout.len(), stderr.len(), served.queued()), (4, 0, 1, 0), "{stdout:?} {stderr:?}");
+    let ours = stderr[0].strip_prefix(&prefix).and_then(|s| s.strip_suffix("): run again, or join what runs (`--join-edited`)")).unwrap_or_else(|| panic!("{stderr:?}"));
+    assert!(ours.len() == 64 && ours != theirs, "{ours}");
+    served.next(&[&a, &a, &a]);
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml", "--json"]).output().unwrap());
+    assert_eq!((code, stdout.len(), stderr.len()), (4, 2, 0), "{stdout:?} {stderr:?}");
+    let refused: serde_json::Value = serde_json::from_str(&stdout[1]).unwrap();
+    assert_eq!((refused["event"].as_str(), refused["reasons"][0]["kind"].as_str()), (Some("refused"), Some("edited")), "{refused}");
+    assert!(refused["reasons"][0]["text"].as_str().unwrap().starts_with(&prefix), "{refused}");
+    assert!(!dir.path().join("runs/t").exists(), "nothing kept");
+    // A run that would hold, its file arming the switch: `edited_hold`, the flag not given.
+    served.next(&[&armed]);
+    let o = command(dir.path(), &home, &["writes", "w.test", "--project", "project.toml", "--json"]).output().unwrap();
+    let fp = serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap()["fingerprint"].as_str().unwrap().to_string();
+    served.next(&[&armed, &armed, &armed]);
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
+    assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]));
+    // With the flag, a run that holds nothing joins it as it runs.
+    served.next(&[&a, &a, &a]);
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert_eq!(stdout[0], format!("portal instance {} (running, running the project as it was before its last edit (`--join-edited`)), joined as `comissionador`", other.instance().pid));
+    assert_eq!(members(&other.instance()), (vec!["oficina".to_string()], vec![]));
+    other.leave(&home);
+    drop(served);
+}
+
 #[test]
 fn a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept() {
     // Round 3: of the refusals the statement lists, the edited project's alone was held. Portal's

@@ -219,8 +219,8 @@ the instance's project arm) joins as before. The instance is held to the files a
 them, by their digest taken as it reads them: files edited while it joins (an instance it starts
 loads them seconds later) count as an edit, and so do files that no longer read. Edited between
 the run's reading and portal's own, so that portal finds them alike, they are joined (C-207's
-round 5): a run without the flag then leaves at once, refused `edited`, and a run that would hold
-leaves before any hold, refused `edited_hold`. The finer answer, the confirmation listing the
+round 5): a run that would hold then leaves before any hold, refused `edited_hold`, flag or not,
+and one that would not, given no flag, leaves at once, refused `edited`. The finer answer, the confirmation listing the
 replies the instance runs so the join is allowed where they agree, needs the instance to serve its reply rules or their digest:
 asked of portal (below). The run checks its test
 against the instance's catalog; which tags are writable and which messages a channel sends it
@@ -248,7 +248,8 @@ the run's hold seen by the other member while it runs and gone after, the switch
 other holds it; a run that finds the switch held by the other member; an edited project refused
 by name, then joined by choice; a run that would hold the switch over an edited instance
 refused, never joined, flag or not, where the file leaves the switch off, or joined and left with
-no hold where the file arms it, `edited` first without the flag; a run killed mid-run, its hold
+no hold where the file arms it, `edited` first without the flag; files changed while a run joins
+(a project file that is a pipe, each reader served its version), refused by kind; a run killed mid-run, its hold
 and membership released by the instance; two runs at once as two members of one instance.
 
 **The one-time cost.** C-205's live-run tests go through an instance and its statement changes;
@@ -327,11 +328,13 @@ and its `version` in its first object, so a program refuses a version it does no
   mistake), a test's problems told as `problems` rather than as a refusal, `project` (it does not
   load, a store keeping a window, a
   replay over a project arming itself), `instance` (portal's executable missing, another release,
-  one that cannot start or none answering), `edited` (the instance runs an edited project, or
-  other files than the run read, and the flag was not given: joined with `--join-edited` by a run
-  that holds no switch), `edited_hold` (a run that would hold the
-  switch over an edited instance: restart it on the saved files; with the flag alone where the
-  project file arms the switch, `edited` coming first without it), `session` (the session of the run's own did not start), `history` (a log's
+  one that cannot start or none answering), `edited` (the instance runs other files than the
+  run read, the flag not given: portal's refusal before any join, or the run's once joined when
+  the files changed between its reading and portal's, unless it would hold; joined with
+  `--join-edited` by a run that holds no switch), `edited_hold` (a run that would hold the
+  switch over an edited instance: restart it on the saved files; flag or not, but where the
+  project file arms the switch and portal refuses the edited instance first without the flag,
+  `edited`), `session` (the session of the run's own did not start), `history` (a log's
   history not in the store at the bound), `store` (the store could not be read), `record` (the run
   cannot be kept), and the engine's own (C-202): `session_name`, `mode`, `window`, `binding`,
   `confirmation` (the switch off for unconfirmed writes, the writes and the fingerprint with it),
