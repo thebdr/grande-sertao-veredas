@@ -191,6 +191,17 @@ the critic's mutants and their exact edits are named there):
   for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
   no test drives that answer.
 
+## C-208, the gated writes for a program: verified 2026-12-09 at its first round
+
+Round 1 held. Left, the tests alone:
+
+- **The fingerprint's sameness over a richer test and project** (a function file, several channels
+  and replies, values with quotes, separators, line ends and non-ASCII letters) is held by no test:
+  `writes.rs` checks one test and one reply. Probed right.
+- **A function file's problems in the JSON, and standard error empty at exit 0**, not asserted.
+- **A test path that is a pipe blocks the command** (`writes`, `check` and `run` alike): the test
+  file is read with no guard, where C-201's reader guards the files a test uses. C-201's.
+
 ## C-207, a live run joins the shared instance: verified 2026-12-09 after four rounds
 
 Rounds 3 and 4 found the code right (round 3 a gap of the tests, answered; round 4 the plan's switch

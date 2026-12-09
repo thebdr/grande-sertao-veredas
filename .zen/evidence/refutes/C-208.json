@@ -1,0 +1,13 @@
+{
+  "clause": "C-208",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T18:13:14.247Z",
+  "headCommit": "4375da7de27139a8d841741f0e3322ff63950990",
+  "tests": [
+    {
+      "name": "crates/veredas-comissionador/tests/writes.rs",
+      "file": "crates/veredas-comissionador/tests/writes.rs",
+      "symbolSha": "8130ee778090c44c665b54000b5b569477978f73d860a6323c794e782728d3ca"
+    }
+  ]
+}
