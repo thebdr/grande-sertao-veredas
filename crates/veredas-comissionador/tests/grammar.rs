@@ -412,6 +412,9 @@ fn literals_read_as_the_reference_says() {
     assert_eq!(one("report \"open"), ["6:17: a string not closed on its line"]);
     assert_eq!(one("report \"a \\q b\""), ["6:17: `\\q` is no escape (\\\", \\\\, \\n, \\t, \\{, \\})"]);
     assert_eq!(one("report \"a } b\""), ["6:17: a `}` alone in a string (written `\\}`)"]);
+    // Refute round 16: a `\"` inside a string's braces was read as the string's end and named a `{`
+    // not closed; an expression in a string holds no `\` (the reference says so).
+    assert_eq!(one("report \"a {n == \\\"b\\\"} c\""), ["6:17: a `{` expression `}` in a string holds no `\\`: a string in it is a constant's (`let`)"]);
     // Refute round 15: a check's label is plain text, as the test's title is (the reference says so).
     assert_eq!(one("check 1 == 1 as \"{x}\""), ["6:27: a check's label (a string) is plain text: no `{` expression `}` in it"]);
     assert_eq!(one("report \"a {b\""), ["6:17: a `{` in a string not closed by `}` (a `{` alone is written `\\{`)"]);
@@ -1209,7 +1212,21 @@ fn a_long_call_chain_and_a_long_cycle_are_checked_at_once() {
         assert_eq!((last.line, last.column, last.message.clone()), (4 + 3 * (n - 1) + 1, 7, format!("`ghost{}` is read but nothing assigns it", n - 1)));
         took
     };
-    linear(&[("a chain of calls", 1_000, &calls), ("a problem a function", 2_000, &ghosts)]);
+    // Refute round 16: functions sharing one line, each description found without a scan back along
+    // it.
+    let one_line = |n: usize| {
+        let mut f = String::from(FHEAD);
+        f.push_str("# described\n");
+        for i in 0..n {
+            f.push_str(&format!("function L{i}() {{ }} "));
+        }
+        f.push('\n');
+        let mut got = None;
+        let took = on_cpu(|| got = Some(check_functions(&f, "f.fn").unwrap()));
+        assert_eq!(got.map(|g| g.functions.len()), Some(n));
+        took
+    };
+    linear(&[("a chain of calls", 1_000, &calls), ("a problem a function", 2_000, &ghosts), ("functions on one line", 10_000, &one_line)]);
     quadratic(&[("a cycle through every function", 300, &cycle)]);
 }
 
@@ -1810,13 +1827,19 @@ fn a_used_path_holding_a_colon_or_a_backslash_is_refused_alike_on_every_system()
     // any other look, the same problem on each, even where the file is there.
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("sub")).unwrap();
-    let colon = ["nul:x.fn", "con:", "aux:", "com1:x", "a:b.fn", "C:f.fn", "sub/a:b.fn"];
-    let backslash = ["sub\\nul.fn", "\\x.fn", "..\\x.fn", "\\\\srv\\share\\x.fn", "functions\\routing.fn", "C:\\x.fn"];
+    // Refute round 16: from the root and through a device's name too, so the separators' look is
+    // held first on every system.
+    let colon = ["nul:x.fn", "con:", "aux:", "com1:x", "a:b.fn", "C:f.fn", "sub/a:b.fn", "/a:b.fn", "nul/a:b.fn"];
+    let backslash = ["sub\\nul.fn", "\\x.fn", "..\\x.fn", "\\\\srv\\share\\x.fn", "functions\\routing.fn", "C:\\x.fn", "/x\\y.fn"];
     let cases = colon.iter().map(|u| (u, "a `:` is in its path, where Windows ends a drive or a device's name"));
     let cases = cases.chain(backslash.iter().map(|u| (u, "a `\\` is in its path, where Windows separates names: `/` separates them on every system")));
     for (i, (used, why)) in cases.enumerate() {
         #[cfg(unix)]
-        std::fs::write(dir.path().join(used), blocks("function").remove(0)).unwrap();
+        if !used.starts_with('/') {
+            let at = dir.path().join(used);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, blocks("function").remove(0)).unwrap();
+        }
         let file = dir.path().join(format!("t{i}.test"));
         std::fs::write(&file, test_of(&format!("  use {used}\n  step a stop pass\n"))).unwrap();
         let got = veredas_comissionador::load_test(&file).map(|_| ()).map_err(|ps| ps.iter().map(|p| p.message.clone()).collect::<Vec<_>>());
@@ -2090,8 +2113,9 @@ and a line whose first symbol is `->` continues the line before it.
 `1e3`), `true` and `false`, a duration (a number and its unit with no space between: `250ms`,
 `5s`, `2min`, `1h`, read exactly, so `1.001s` is 1001 ms) and a string in double quotes. In a string, `\"`, `\\`, `\n`, `\t`, `\{` and
 `\}` are the character, and `{` an expression `}` is the expression's value as text
-(`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`. The test's title and a check's
-label are plain text: no expression in them.
+(`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`, and an expression in a string
+holds no `\`, so no string of its own (a constant names one). The test's title and a check's label
+are plain text: no expression in them.
 
 ## The test file
 
@@ -2337,8 +2361,8 @@ or a call's.
 Before a run, the engine reads the test and every function file it uses. Reading a file stops at
 its first error of form, named with its file, line and column: a header that is not the stamp or
 holds another key; something that cannot be read (a string, a backquote or a `{` not closed, a `}`
-alone in a string, an expression in a test's title or a check's label, an unknown escape or
-character, a number run into letters, a duration that is not whole milliseconds, a number past its
+alone in a string, a `\` in a string's expression, an expression in a test's title or a check's
+label, an unknown escape or character, a number run into letters, a duration that is not whole milliseconds, a number past its
 range); a word where another is expected, a parenthesis or a
 brace not closed; one of the language's words used as a name; a setting that is unknown, has no
 value or comes after a step; a mode, an action, an outcome or a type that is none; an action after

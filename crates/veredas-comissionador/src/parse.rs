@@ -182,6 +182,9 @@ struct Parser<'a> {
     inner: bool,
     /// How deep the blocks being read nest.
     blocks: usize,
+    /// The start of every line of the source, found once when a description is first asked for,
+    /// so each function's description costs its own comment lines however many share a line.
+    line_starts: std::cell::OnceCell<Vec<usize>>,
 }
 
 /// How deep blocks and expressions (parentheses, calls, `not`, `-`) may nest, counted together,
@@ -194,7 +197,7 @@ type R<T> = Result<T, Problem>;
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str, file: &'a str, toks: Vec<Token>) -> Parser<'a> {
-        Parser { src, file, toks, i: 0, paren: 0, nest: 0, ops: 0, exprs: 0, blocks: 0, inner: false }
+        Parser { src, file, toks, i: 0, paren: 0, nest: 0, ops: 0, exprs: 0, blocks: 0, inner: false, line_starts: std::cell::OnceCell::new() }
     }
 
     // ---- tokens --------------------------------------------------------------------------------
@@ -913,7 +916,7 @@ impl<'a> Parser<'a> {
 
     fn function(&mut self) -> R<Function> {
         let head = self.expect_word("function")?;
-        let description = description_above(self.src, head.span.start);
+        let description = description_above(self.src, self.line_starts.get_or_init(|| line_starts(self.src)), head.span.start);
         let name = self.name("a function's name")?;
         if is_builtin(&name.value) {
             return Err(self.problem(name.span.start, format!("`{}` is a built-in call, not a function's name", name.value)));
@@ -1419,18 +1422,24 @@ fn plural(n: usize) -> &'static str {
 }
 
 /// The comment lines right above the line where `at` sits, `#` and one space taken off each.
-fn description_above(src: &str, at: usize) -> String {
-    let line_start = src[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
+/// The start of every line of `src`, in order.
+fn line_starts(src: &str) -> Vec<usize> {
+    std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1)).collect()
+}
+
+/// The comment lines right above the line holding `at`, found by the lines' starts (`starts`, every
+/// one of `src`'s): no scan back along a line, however many functions share it (C-201's refute
+/// round 16).
+fn description_above(src: &str, starts: &[usize], at: usize) -> String {
+    let mut line = starts.partition_point(|&s| s <= at).saturating_sub(1);
     let mut lines: Vec<&str> = Vec::new();
-    let mut end = line_start;
-    while end > 0 {
-        let prev_start = src[..end - 1].rfind('\n').map(|i| i + 1).unwrap_or(0);
-        let line = src[prev_start..end - 1].trim_end_matches('\r').trim();
-        match line.strip_prefix('#') {
+    while line > 0 {
+        let text = src[starts[line - 1]..starts[line] - 1].trim_end_matches('\r').trim();
+        match text.strip_prefix('#') {
             Some(c) => lines.push(c.strip_prefix(' ').unwrap_or(c)),
             None => break,
         }
-        end = prev_start;
+        line -= 1;
     }
     lines.reverse();
     lines.join("\n")

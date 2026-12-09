@@ -394,10 +394,16 @@ impl Lexer<'_> {
                     self.bump();
                     let inner = self.pos;
                     while let Some(c) = self.peek() {
-                        if c == '}' || c == '\n' || c == '"' {
+                        if c == '}' || c == '\n' || c == '"' || c == '\\' {
                             break;
                         }
                         self.bump();
+                    }
+                    // An expression in a string holds no `\`, so no string of its own: a constant
+                    // names one (C-201's refute round 16).
+                    if self.peek() == Some('\\') {
+                        self.skip_string();
+                        return Tok::Bad("a `{` expression `}` in a string holds no `\\`: a string in it is a constant's (`let`)".to_string());
                     }
                     if self.peek() != Some('}') {
                         self.skip_string();

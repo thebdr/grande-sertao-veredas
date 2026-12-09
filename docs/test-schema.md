@@ -139,8 +139,9 @@ and a line whose first symbol is `->` continues the line before it.
 `1e3`), `true` and `false`, a duration (a number and its unit with no space between: `250ms`,
 `5s`, `2min`, `1h`, read exactly, so `1.001s` is 1001 ms) and a string in double quotes. In a string, `\"`, `\\`, `\n`, `\t`, `\{` and
 `\}` are the character, and `{` an expression `}` is the expression's value as text
-(`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`. The test's title and a check's
-label are plain text: no expression in them.
+(`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`, and an expression in a string
+holds no `\`, so no string of its own (a constant names one). The test's title and a check's label
+are plain text: no expression in them.
 
 ## The test file
 
@@ -386,8 +387,8 @@ or a call's.
 Before a run, the engine reads the test and every function file it uses. Reading a file stops at
 its first error of form, named with its file, line and column: a header that is not the stamp or
 holds another key; something that cannot be read (a string, a backquote or a `{` not closed, a `}`
-alone in a string, an expression in a test's title or a check's label, an unknown escape or
-character, a number run into letters, a duration that is not whole milliseconds, a number past its
+alone in a string, a `\` in a string's expression, an expression in a test's title or a check's
+label, an unknown escape or character, a number run into letters, a duration that is not whole milliseconds, a number past its
 range); a word where another is expected, a parenthesis or a
 brace not closed; one of the language's words used as a name; a setting that is unknown, has no
 value or comes after a step; a mode, an action, an outcome or a type that is none; an action after
