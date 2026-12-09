@@ -392,6 +392,16 @@ packages for testing, so let's pause some of the packages and focus on the ones 
    2026-11-25) is a priority: until it is built a test run and supervisão's host each start a
    session of their own on the same plant.
 
+2026-12-09, a first package for testers this week (the architect):
+1. Asked "Cut a first package for testers this week, with clauses green but not all verified?",
+   "Yes, this week". The package is what `main` holds green in the whole suite at its cut:
+   supervisão's page, comissionador from the command line with a worked first test, the bench
+   playing a conveyor plant, Oficina's window as far as it stands, in the tester machine. A clause
+   still in its refute rounds ships; verifying goes on behind the package, and what a tester
+   reports goes before the next round.
+2. "log trailing is a priority": of Oficina's surfaces it is not one to leave out of a delivery,
+   and portal serves a log's lines for it next after the shared instance.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
