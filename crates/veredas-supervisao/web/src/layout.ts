@@ -1038,17 +1038,21 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     if (drag?.panning) panned = true;
     drag = null;
   });
-  // A move with that button no longer held ends it too, over the drawing or off it (its release lost
-  // to a native menu, say), read at the window before the drawing's own listener: the page sees no
-  // move outside the browser's window.
-  window.addEventListener("mousemove", (e) => { if (drag && !(e.buttons & 1)) drag = null; }, true);
+  // Read at the window, before the drawing's own listener, wherever the pointer is (the page sees no
+  // move outside the browser's window): a move with that button no longer held ends the pan (its
+  // release lost to a native menu, say), and a press becomes a pan once the pointer has gone the slop
+  // from where it went down, over the drawing or off it.
+  window.addEventListener("mousemove", (e) => {
+    if (!drag) return;
+    if (!(e.buttons & 1)) {
+      drag = null;
+      return;
+    }
+    if (!drag.panning && Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) >= SLOP) drag.panning = true;
+  }, true);
   svg.addEventListener("click", (e) => { if (panned) { panned = false; e.stopImmediatePropagation(); } }, true);
   svg.addEventListener("mousemove", (e) => {
-    if (!drag) return;
-    if (!drag.panning) {
-      if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < SLOP) return;
-      drag.panning = true;
-    }
+    if (!drag?.panning) return;
     if (e.clientX === drag.x && e.clientY === drag.y) return;
     fitted = false;
     const r = svg.getBoundingClientRect();

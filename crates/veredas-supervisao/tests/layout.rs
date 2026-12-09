@@ -3039,24 +3039,65 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0, "y": ground.1, "button": "left", "buttons": 0, "clickCount": 1 }));
     still(&mut page);
     assert_eq!(dragged, off, "a lost release, moves off the drawing with no button held, then a press off it dragged over it: no pan");
-    // Another button's press and release during a pan end nothing: the pan goes on while its own
-    // button is held.
+    // Every other button's press and release during a pan end nothing and begin nothing: the pan goes
+    // on while its own button is held, a move under the slop after them panning, and a release there
+    // picking nothing and clearing nothing (outlet 3 held selected throughout).
+    for (other, mask) in [("middle", 4u32), ("right", 2), ("back", 8), ("forward", 16)] {
+        button(&mut page, "Fit");
+        still(&mut page);
+        let outlet3 = centre_of(&mut page, "outlet-3");
+        gesture(&mut page, outlet3, (0.0, 0.0), 0);
+        still(&mut page);
+        assert_eq!(page.eval(SELECTED), json!(["outlet-3"]), "outlet 3 picked before the {other} button");
+        mm(&mut page, ground.0, ground.1, 0);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0, "y": ground.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+        mm(&mut page, ground.0 - 20.0, ground.1 - 15.0, 1);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": other, "buttons": 1 | mask, "clickCount": 1 }));
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": other, "buttons": 1, "clickCount": 1 }));
+        still(&mut page);
+        let mid = vb(&mut page);
+        mm(&mut page, ground.0 - 23.0, ground.1 - 15.0, 1);
+        still(&mut page);
+        let on = vb(&mut page);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 23.0, "y": ground.1 - 15.0, "button": "left", "buttons": 0, "clickCount": 1 }));
+        still(&mut page);
+        assert!(panned_between(&mid, &on), "the {other} button pressed and let go mid-pan: a move under the slop after it pans on, {on} from {mid}");
+        assert_eq!(page.eval(SELECTED), json!(["outlet-3"]), "the {other} button mid-pan: the release under the slop after it clears nothing");
+    }
+    gesture(&mut page, ground, (0.0, 0.0), 0);
+    still(&mut page);
+    assert_eq!(page.eval(SELECTED), json!([]), "a click on the background clears the selection");
+    // The slop counted wherever the pointer is: a press that goes past it off the drawing alone and
+    // comes back to where it went down is a pan, its release there picking nothing (a press on outlet
+    // 3, out to the side panel and back) and clearing nothing (a press on the background 2 px inside
+    // the drawing's edge, out across it, every move over the drawing within a pixel of the press).
     button(&mut page, "Fit");
     still(&mut page);
-    mm(&mut page, ground.0, ground.1, 0);
-    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0, "y": ground.1, "button": "left", "buttons": 1, "clickCount": 1 }));
-    mm(&mut page, ground.0 - 20.0, ground.1 - 15.0, 1);
-    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": "middle", "buttons": 5, "clickCount": 1 }));
-    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": "middle", "buttons": 1, "clickCount": 1 }));
+    let outlet3 = centre_of(&mut page, "outlet-3");
+    let side = page.eval(r#"(() => { const r = document.querySelector(".side").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"#);
+    let side = (side[0].as_f64().unwrap(), side[1].as_f64().unwrap());
+    mm(&mut page, outlet3.0, outlet3.1, 0);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": outlet3.0, "y": outlet3.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+    mm(&mut page, side.0, side.1, 1);
+    mm(&mut page, outlet3.0, outlet3.1, 1);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": outlet3.0, "y": outlet3.1, "button": "left", "buttons": 0, "clickCount": 1 }));
     still(&mut page);
-    let mid = vb(&mut page);
-    mm(&mut page, ground.0 - 40.0, ground.1 - 30.0, 1);
-    mm(&mut page, ground.0 - 60.0, ground.1 - 45.0, 1);
+    assert_eq!(page.eval(SELECTED), json!([]), "a press on outlet 3 out to the side panel and back, let go where it went down: nothing picked");
+    gesture(&mut page, outlet3, (0.0, 0.0), 0);
     still(&mut page);
-    let on = vb(&mut page);
-    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 60.0, "y": ground.1 - 45.0, "button": "left", "buttons": 0, "clickCount": 1 }));
+    assert_eq!(page.eval(SELECTED), json!(["outlet-3"]), "outlet 3 picked by a click");
+    let edge = page.eval(r#"(() => { const svg = document.querySelector("svg.plant"), r = svg.getBoundingClientRect(); for (let y = r.top + 20; y < r.bottom - 20; y += 5) if (document.elementFromPoint(r.right - 2, y) === svg) return [r.right - 2, y]; return null; })()"#);
+    let edge = (edge[0].as_f64().unwrap(), edge[1].as_f64().unwrap());
+    mm(&mut page, edge.0, edge.1, 0);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": edge.0, "y": edge.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+    for (dx, dy) in [(1.0, 0.0), (3.0, 0.0), (30.0, 20.0), (60.0, 40.0), (30.0, 20.0), (3.0, 0.0), (0.0, 0.0)] {
+        mm(&mut page, edge.0 + dx, edge.1 + dy, 1);
+    }
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": edge.0, "y": edge.1, "button": "left", "buttons": 0, "clickCount": 1 }));
     still(&mut page);
-    assert!(panned_between(&mid, &on), "another button's press and release mid-pan end nothing: the pan goes on, {on} from {mid}");
+    assert_eq!(page.eval(SELECTED), json!(["outlet-3"]), "a press on the background at the drawing's edge, past the slop off it and back, let go where it went down: nothing cleared");
+    gesture(&mut page, ground, (0.0, 0.0), 0);
+    still(&mut page);
     // And a still click on the background clears the selection, as before.
     button(&mut page, "Fit");
     still(&mut page);
