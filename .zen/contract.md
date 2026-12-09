@@ -392,7 +392,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** Per session, every object's latest value from portal's frames and caches, its state by the first rule that holds, stale when it has no value, its source is away or its value is older than its bound, and a marker's place along its path (one per key of a keyed series, a key forgotten past its bound, and dropped from what the feed holds unless an object or a rule names it, so keys that come and go leave nothing behind), served as a snapshot and a stream of changes with the session's switch and health and a status at least every second; the feed reads on past a lag of the session's frames. C-056 measures it over a run of half an hour. Every case and every limit, as they stand, are the evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-supervisao/tests/feed.rs
 - **Evidence:** .zen/evidence/C-050.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-051: The 2D layout: the SVG bound by object ID, live
 - **Date:** 2026-11-09

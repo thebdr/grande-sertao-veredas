@@ -578,3 +578,22 @@ the critic's mutants and their exact edits are named there):
   stayed green, a grid's `minutes` then read though the described grid holds none. The suggested
   hold: a foreign key on the example's panel of each kind, serde's refusal listing the keys that
   arm's table reads, compared both ways with the option's described keys.
+
+## C-050, the object feed: verified 2026-12-10 by the stopping rule
+
+Reopened on 2026-12-09 for the keys the fold held (1f6ce7cb; found by C-056's long run). Rounds 11
+and 12 found gaps in the tests only, the code right; round 11's were answered by tests (1716e095).
+Left from round 12 (its account is the last round's section of `.zen/evidence/C-050.md`; the
+critic's mutants, exact edits and killing probes are in the scratch tree's `mut/C-050/r12/`):
+
+- **A key named across `show`.** The keys a fold holds by name are driven through a state object, a
+  key-bound marker and a rule on a state object; a level or value object bound to a key, and a rule
+  with a key on a level, value or marker object, never are. The suggested hold: every `Show` (the
+  exhaustive match the marker side already uses) bound to a key, and every `Show` carrying a rule
+  over a key, the key held and read past every bound.
+- **A clock's step back, by its size.** One step of 100 s is driven; a step under a second, at it,
+  between it and the markers' bound, and past the bound would drive the class (the code's own
+  thresholds). A step under a second not restarting the count (its M3) stays green.
+- **The weighing's phase.** Every asserted weighing falls on a whole second; the five `feed::TICK`
+  phases within `WEIGH_EVERY_MS` (0, 200, 400, 600 and 800 ms) would drive it. A weighing clock
+  rounded down to the second (its M4) stays green.
