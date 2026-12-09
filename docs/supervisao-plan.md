@@ -167,13 +167,16 @@ description` writes it again, committed with the type.
     engine keeps beside them; a path the engine may read otherwise is refused by name.
   - The binding file, rules after reading: an object's id is an ASCII letter, then letters, digits,
     `-`, `_` or `.`, not `app` nor `sv-*`, unique whatever the case; `level` and `move` need a
-    numeric series, `move` a `path` and a layout; a `range` is finite, low below high; a rule holds
-    exactly one comparison, its numbers finite; a `key` only on a numeric series; an action's label
-    and a dashboard's name are not blank, a dashboard's name unique; a span within the dashboard's
-    columns; a trend's limit exactly one of above or below; a trend's, bars', a timeline's and
-    levels' objects numeric, a timeline's with no rule over another series; cells' spread above 0;
-    a column's rule naming no `source`, `series` or `key`; a sort column among the listed columns;
-    words read trimmed (`show`, `state`) wider than the description's one form.
+    numeric series, `move` a `path` and a layout, and a `path` only on a marker (`show = "move"`);
+    a `range` is finite, low below high; a rule holds exactly one comparison, its numbers finite; a
+    `target` (a value tile's, bars'), a trend's limit and a tick are finite numbers; a `key` only on
+    a numeric series; an action's label and a dashboard's name are not blank, a dashboard's name
+    unique; a span within the dashboard's columns; a trend's limit exactly one of above or below; a
+    trend's, bars', a timeline's and levels' objects numeric, a timeline's with no rule over another
+    series; cells' spread above 0 and its `value` column numeric; a column's rule naming no
+    `source`, `series` or `key`; a sort column among the listed columns; words read trimmed
+    (`show`, `state`) wider than the description's one form. This list is kept by review against
+    the reader's refusals (a test compares no prose with them).
   - The binding file, references: to the project, through the session (sources and their series,
     tables and their columns, an action's OPC source and its writable tag); to the layout, an SVG
     (object ids and `path` as element ids, with the element rules); to the file's own entries

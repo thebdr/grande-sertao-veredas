@@ -36,6 +36,9 @@ pub const TABLE_LIMIT_MAX: usize = 1_000;
 pub const CELLS_ROWS_MAX: usize = 50_000;
 /// The bins of a cells panel's distribution.
 pub const CELLS_BINS: usize = 20;
+/// The kinds of panel the reader takes, every other refused by name before a panel is read: the one
+/// list the reader's dispatch, its refusal and the form's description (C-055) are held to.
+pub const PANEL_KINDS: [&str; 8] = ["value", "trend", "bars", "timeline", "grid", "levels", "table", "cells"];
 
 // ---- what a project carries ----------------------------------------------------------------------
 
@@ -501,6 +504,7 @@ struct RawRule {
     /// Another series the rule compares. Absent, the object's own.
     series: Option<String>,
     /// The key of the series compared. Absent, the object's own.
+    #[schemars(length(min = 1))]
     key: Option<String>,
 }
 
@@ -1142,6 +1146,10 @@ fn numeric_object(place: &str, i: usize, objects: &[Object]) -> Result<(), Strin
 
 fn compile_panel(place: &str, kind: &str, t: toml::Value, objects: &[Object], u: &Universe, columns: u32) -> Result<Panel, String> {
     let de = |e: toml::de::Error| de_err(place, e.message());
+    if !PANEL_KINDS.contains(&kind) {
+        let kinds: Vec<String> = PANEL_KINDS.iter().map(|k| format!("`{k}`")).collect();
+        return Err(format!("{place}: the kind `{kind}` is none of {}", kinds.join(", ")));
+    }
     let (title, span, kind) = match kind {
         "value" => {
             let p: PValue = t.try_into().map_err(de)?;
@@ -1285,7 +1293,7 @@ fn compile_panel(place: &str, kind: &str, t: toml::Value, objects: &[Object], u:
             let minutes = minutes_of(place, p.minutes, 60)?;
             (p.title.or(Some(p.table.clone())), p.span, PanelKind::Cells { table: p.table, key: p.key, value: p.value, minutes, bucket_minutes, spread: p.spread })
         }
-        other => return Err(format!("{place}: the kind `{other}` is none of `value`, `trend`, `bars`, `timeline`, `grid`, `levels`, `table`, `cells`")),
+        other => return Err(format!("{place}: the kind `{other}` is read by no panel")),
     };
     let span = span_of(place, span, columns)?;
     let title = title.unwrap_or_else(|| match &kind {
