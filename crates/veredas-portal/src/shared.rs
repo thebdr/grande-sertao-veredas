@@ -312,16 +312,24 @@ enum Look {
 
 async fn look(r: &Rendezvous, canonical: &Path, digest: &str, opts: &OpenOptions, ours: Option<u32>) -> Result<Look, SharedError> {
     let client = PeerClient::new(r.address.clone()).with_token(r.token.clone()).with_timeout(CALL_TIMEOUT);
-    let instance = match client.instance().await {
-        Ok(i) => i,
+    let answer = match client.get_json("/api/instance").await {
+        Ok(v) => v,
         // Nothing there, a stranger on the port, or an instance not answering yet.
         Err(_) => return Ok(Look::Nobody),
     };
+    // The release first, by itself: another release's answer may have another shape, and it is
+    // refused by its release, never taken for nobody there.
+    let Some(release) = answer.get("portal_version").and_then(serde_json::Value::as_str) else {
+        return Ok(Look::Nobody);
+    };
+    if release != PORTAL_VERSION {
+        return Err(SharedError::Release { project: canonical.to_path_buf(), theirs: release.to_string(), ours: PORTAL_VERSION.into() });
+    }
+    let Ok(instance) = serde_json::from_value::<PeerInstance>(answer) else {
+        return Ok(Look::Nobody);
+    };
     if instance.project_file != canonical || instance.stopping {
         return Ok(Look::Nobody);
-    }
-    if instance.portal_version != PORTAL_VERSION {
-        return Err(SharedError::Release { project: canonical.to_path_buf(), theirs: instance.portal_version, ours: PORTAL_VERSION.into() });
     }
     if instance.digest != digest && !opts.join_edited {
         return Err(SharedError::Edited { project: canonical.to_path_buf(), theirs: instance.digest, ours: digest.into() });

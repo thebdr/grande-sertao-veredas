@@ -543,7 +543,7 @@ impl PeerClient {
         Ok(RawEvents { body: answer.body, parser: SseParser::default(), ready: VecDeque::new(), silence: STREAM_SILENCE, done: false, heard: tokio::time::Instant::now() })
     }
 
-    async fn get_json(&self, path: &str) -> Result<Value, PeerError> {
+    pub(crate) async fn get_json(&self, path: &str) -> Result<Value, PeerError> {
         self.bounded(async {
             let mut answer = refused(self.open(path, "application/json").await?).await?;
             let bytes = answer.body.whole().await?;

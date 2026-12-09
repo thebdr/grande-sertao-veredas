@@ -388,6 +388,26 @@ started_ms = 1796731200000
   arming by its hold); Oficina's session control is opening and leaving, its explorer the SQL
   route.
 
+## A source's figures for Oficina's session health (planned, C-103)
+
+Oficina's session health (C-254) asks, per source in `/api/session`'s health, `unmatched` (a log's
+lines no rule matched) beside `count`, and its reconnects and its lag, all typed in portal's
+client. They land as C-103, after the table of writes (C-097): the pump counts a log's unmatched
+lines where it already counts them for C-102's trail, the OPC and channel workers count their
+reconnects where they already report a retry, and the snapshot gives each with the client's
+`PeerSnapshot` carrying the health typed (state, detail, count, unmatched, reconnects, lag, last
+arrival, last stamp, history read). A log's lag is the time from its newest line's arrival to its
+row in the store; what lag means for an OPC source or a channel is put to Oficina with the build.
+
+**Why the client carries the OPC UA stack.** Oficina counted 174 crates in `peer` with no default
+features. The client is portal's crate with its store and server off, and the crate's data plane is
+not behind a feature: `shared::open` loads the project file to know its digest, and the project
+reader compiles each OPC source and channel against core's types (core's OPC client among them),
+which is how a project is refused before anything starts. A client without the data plane would be
+a crate of its own or a feature cutting the reader, the tail and the telegram layer apart; neither
+is cheap, and the cost Oficina measures is build time, not the engine (C-250 holds that). Left as is
+unless Oficina's build time asks for it.
+
 ## Log trailing (C-102)
 
 Built 2026-12-09, the architect's priority that day, for Oficina's trail of a log (C-255). A line

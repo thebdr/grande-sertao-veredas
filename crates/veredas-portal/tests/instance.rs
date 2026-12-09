@@ -100,7 +100,9 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     let elsewhere = dir.path().join("alias").join(".").join("project.toml");
     let rt = rt();
 
+    let opened_at = veredas_portal::now_unix_ms();
     let a = rt.block_on(shared::open(&project, exe(), &options("supervisão", &instances))).unwrap();
+    let joined_at = veredas_portal::now_unix_ms();
     let b = rt.block_on(shared::open(&elsewhere, exe(), &options("comissionador", &instances))).unwrap();
     // One instance: the first started it, the second found it by the project's own path.
     assert!(a.started_here && !b.started_here);
@@ -127,11 +129,12 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     assert!(r.address.starts_with("127.0.0.1:"));
     assert!(r.token.len() == 64 && r.token.bytes().all(|c| c.is_ascii_hexdigit()), "{}", r.token);
     assert_eq!(place.id.len(), 32);
+    assert!(r.started_ms >= opened_at && r.started_ms <= joined_at, "{} not in {opened_at}..{joined_at}", r.started_ms);
 
     // The instance lists both, by name; its interface answers its token alone.
     let listed = rt.block_on(a.client.instance()).unwrap();
     assert_eq!(listed.members.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), vec!["supervisão", "comissionador"]);
-    assert_eq!((listed.project_file, listed.digest, listed.stopping), (canonical.clone(), digest.clone(), false));
+    assert_eq!((listed.project_file, listed.digest, listed.stopping, listed.started_ms), (canonical.clone(), digest.clone(), false, r.started_ms));
     let stranger = PeerClient::new(r.address.clone());
     assert!(matches!(rt.block_on(stranger.snapshot()), Err(PeerError::Status { code: 401, .. })));
 
@@ -156,22 +159,37 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     assert_eq!((back.instance.pid, back.started_here), (pid, false));
     std::thread::sleep(Duration::from_secs(7));
     assert!(alive(pid) && back.membership.is_held(), "the instance ran on past its grace for the member who came back");
-    // The last leaves for good: after its grace the instance stops, its rendezvous removed, its
-    // session stopped before its lock is let go, the process waited for.
+    // The last leaves for good: after its grace the instance stops, in order, watched a few
+    // milliseconds apart: its rendezvous gone before its server stops answering; its lock let go
+    // only once its session has stopped (its log says so, and the process holds the plant's log
+    // open no more); the lock free 5 s to 8 s after the last member left; the process waited for.
     let left = Instant::now();
     drop(back);
     let lock = std::fs::OpenOptions::new().read(true).write(true).open(place.lock_file()).unwrap();
+    let plant_log = std::fs::canonicalize(dir.path().join("plant.log")).unwrap();
+    let reads_the_log = |pid: u32| std::fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|d| d.flatten().any(|e| std::fs::read_link(e.path()).is_ok_and(|t| t == plant_log)));
+    assert!(reads_the_log(pid), "the session reads the plant's log while it runs");
+    let address: std::net::SocketAddr = r.address.parse().unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
-    while lock.try_lock().is_err() {
+    let mut answering = true;
+    let freed = loop {
         assert!(Instant::now() < deadline, "the lock still held 15 s after the last member left");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+        if answering && std::net::TcpStream::connect_timeout(&address, Duration::from_millis(100)).is_err() {
+            answering = false;
+            assert!(!place.rendezvous_file().exists(), "the server stopped answering before the rendezvous was removed");
+        }
+        if lock.try_lock().is_ok() {
+            break left.elapsed();
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    };
+    assert!(!reads_the_log(pid), "the lock was free while the session still read the plant's log");
     let log = std::fs::read_to_string(place.log_file()).unwrap();
     assert!(log.contains("stopped: LastLeft"), "the lock was free before the session stopped: {log}");
+    assert!(freed >= Duration::from_secs(5) && freed < Duration::from_secs(8), "{freed:?}");
     lock.unlock().unwrap();
     drop(lock);
     assert!(ended(pid, &place.rendezvous_file(), Duration::from_secs(5)), "the instance stopped after its last member left");
-    assert!(left.elapsed() >= Duration::from_secs(5), "{:?}", left.elapsed());
     let log = std::fs::read_to_string(place.log_file()).unwrap();
     assert!(log.contains("stopped: LastLeft"), "{log}");
     assert!(!log.contains(&r.token), "the token is in no log");
@@ -199,6 +217,15 @@ fn members_hold_the_one_switch_armed_and_a_member_that_leaves_releases_its_hold(
     let armed = |j: &Joined| rt.block_on(j.client.snapshot()).unwrap().writes_armed;
     let write = |j: &Joined, v: &str| rt.block_on(j.client.tag_write("plc", &word, v));
     let stop = |j: &Joined| rt.block_on(j.client.send("sorter", None, "command", &stop_command()));
+    // The instance's own routes answer its token alone: without it no state, no membership and no
+    // hold, the switch as it was.
+    let r = shared::read_rendezvous(&place(&instances, &project).rendezvous_file()).unwrap().unwrap();
+    let stranger = PeerClient::new(r.address.clone());
+    assert!(matches!(rt.block_on(stranger.instance()), Err(PeerError::Status { code: 401, .. })));
+    assert!(matches!(rt.block_on(stranger.join_as("stranger")), Err(PeerError::Status { code: 401, .. })));
+    assert!(matches!(rt.block_on(stranger.arm(a.membership.id(), true)), Err(PeerError::Status { code: 401, .. })));
+    assert!(!armed(&a));
+    assert_eq!(rt.block_on(a.client.instance()).unwrap().members.len(), 2);
 
     // Off, as the project says: a member's write and send are refused by the one switch.
     assert!(!armed(&a) && !armed(&b));
@@ -369,10 +396,11 @@ fn what_cannot_be_joined_is_refused_by_name() {
         Err(e @ SharedError::Rendezvous { version: 2, .. }) => assert!(e.to_string().contains("version 2 is not `veredas-portal-instance` version 1"), "{e}"),
         other => panic!("{other:?}"),
     }
-    // An instance of another release: refused with both named.
+    // An instance of another release, its answer of another shape: refused by its release, with
+    // both named.
     let fake = rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let fake_addr = fake.local_addr().unwrap();
-    let body = json!({ "pid": 1, "portal_version": "9.9.9", "project_file": canonical, "digest": "d", "started_ms": 0, "stopping": false, "writes_armed": false, "base_armed": false, "members": [] }).to_string();
+    let body = json!({ "portal_version": "9.9.9", "process": 1, "project": canonical }).to_string();
     rt.spawn(async move {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         loop {
@@ -471,25 +499,28 @@ fn the_executable_keeps_its_rendezvous_in_the_home_s_folder_and_waits_30_s_for_a
     let started = Instant::now();
     // No `--instances`: the home's folder, whatever the environment says of a runtime or a state
     // folder.
-    let child = std::process::Command::new(EXE)
-        .arg("--instance")
-        .arg(&project)
-        .env("HOME", &home)
-        .env("XDG_RUNTIME_DIR", &runtime)
-        .env("XDG_STATE_HOME", &state)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    let out = dir.path().join("instance.out");
+    let mut child = Killed(
+        std::process::Command::new(EXE)
+            .arg("--instance")
+            .arg(&project)
+            .env("HOME", &home)
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("XDG_STATE_HOME", &state)
+            .stdout(std::fs::File::create(&out).unwrap())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let place = Place::new(&home.join(".local/state/veredas/portal"), &std::fs::canonicalize(&project).unwrap());
     assert!(wait(Duration::from_secs(10), || place.rendezvous_file().exists()), "the rendezvous in the home's folder");
     assert!(!runtime.exists() && !state.exists());
     // No member: it stops after 30 s, not sooner, not much later.
-    let out = child.wait_with_output().unwrap();
+    assert!(wait(Duration::from_secs(45), || matches!(child.0.try_wait(), Ok(Some(_)))), "the instance with no member still ran 45 s after its start");
     let took = started.elapsed();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(child.0.try_wait().unwrap().unwrap().success());
     assert!(took >= Duration::from_secs(30) && took < Duration::from_secs(40), "{took:?}");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("stopped: NoMember"));
+    assert!(std::fs::read_to_string(&out).unwrap().contains("stopped: NoMember"));
     assert!(!place.rendezvous_file().exists());
 }
 
@@ -533,4 +564,77 @@ fn the_rendezvous_is_never_read_half_written() {
     writer.join().unwrap();
     assert!(reads > 0);
     assert_eq!(torn, 0, "{torn} of {reads} reads found no whole rendezvous");
+}
+
+/// A user's side in a process of its own, for the test below: when the test names a project, it
+/// opens it with no folder named, writes `<pid> <started here>` to the file the test names once it
+/// joined, and holds its membership until the test's leave file appears (a minute at most). Run by
+/// the suite with no project named, it does nothing. It speaks through files, never its output,
+/// which the test harness captures.
+#[test]
+fn a_user_opening_with_no_folder_named() {
+    let Ok(project) = std::env::var("VEREDAS_C099_USER_PROJECT") else { return };
+    let says = PathBuf::from(std::env::var("VEREDAS_C099_USER_SAYS").unwrap());
+    let leave = PathBuf::from(std::env::var("VEREDAS_C099_USER_LEAVES").unwrap());
+    let rt = rt();
+    let joined = rt.block_on(shared::open(Path::new(&project), exe(), &OpenOptions::new("a user"))).unwrap();
+    std::fs::write(&says, format!("{} {}", joined.instance.pid, joined.started_here)).unwrap();
+    assert!(wait(Duration::from_secs(60), || leave.exists()), "the test never said to leave");
+    drop(joined);
+}
+
+/// A child process killed when the test ends, a failed assertion included: no user outlives its test.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn users_opening_with_no_folder_named_meet_in_the_home_s_folder_whatever_their_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project(dir.path(), None, false);
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let leave = dir.path().join("leave");
+    // Two users of the one home, each told of a runtime folder of its own, and of a state folder.
+    let user = |runtime: &str| {
+        let says = dir.path().join(format!("{runtime}.joined"));
+        let child = Killed(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "a_user_opening_with_no_folder_named", "--test-threads", "1"])
+                .env("VEREDAS_C099_USER_PROJECT", &project)
+                .env("VEREDAS_C099_USER_SAYS", &says)
+                .env("VEREDAS_C099_USER_LEAVES", &leave)
+                .env("HOME", &home)
+                .env("XDG_RUNTIME_DIR", dir.path().join(runtime))
+                .env("XDG_STATE_HOME", dir.path().join("state"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        assert!(wait(Duration::from_secs(40), || std::fs::read_to_string(&says).is_ok_and(|t| t.contains(' '))), "the user of {runtime} never said it joined");
+        let text = std::fs::read_to_string(&says).unwrap();
+        let (pid, started) = text.split_once(' ').unwrap();
+        (child, pid.parse::<u32>().unwrap(), started == "true")
+    };
+    let (mut one, pid, one_started) = user("run-1");
+    let (mut two, pid_two, two_started) = user("run-2");
+    assert_eq!(pid, pid_two, "one instance for both");
+    assert!(one_started && !two_started);
+    let place = Place::new(&home.join(".local/state/veredas/portal"), &std::fs::canonicalize(&project).unwrap());
+    let r = shared::read_rendezvous(&place.rendezvous_file()).unwrap().unwrap();
+    assert_eq!(r.pid, pid);
+    assert!(!dir.path().join("run-1").exists() && !dir.path().join("run-2").exists() && !dir.path().join("state").exists());
+    // Told to leave, both leave and end; the instance stops after its grace.
+    std::fs::write(&leave, "").unwrap();
+    for (name, user) in [("one", &mut one), ("two", &mut two)] {
+        assert!(wait(Duration::from_secs(30), || matches!(user.0.try_wait(), Ok(Some(_)))), "user {name} did not end");
+        assert!(user.0.try_wait().unwrap().unwrap().success(), "user {name} failed");
+    }
+    assert!(wait(Duration::from_secs(15), || !alive(pid) && !place.rendezvous_file().exists()), "the instance did not stop once both users left");
 }
