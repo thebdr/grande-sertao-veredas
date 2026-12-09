@@ -166,3 +166,18 @@ account is the last section of `.zen/evidence/C-206.md`):
 - Aside, not counted by the critic: the page's words on the bench's terminal cite
   `docs/bench-schema.md`, which does not state that the bench stops when its input closes; the
   executable's header and `docs/maquinar-plan.md` do.
+
+## C-200, comissionador as a component: verified 2026-12-09 after eleven rounds
+
+Rounds 10 and 11 found gaps in the guard only, the sources right. Left from round 11 (its account
+is in `.zen/evidence/C-200.md`):
+
+- **A project read from another file under the name `project`.** The guard holds the load
+  statement's argument to the token `project`, and nothing ties that name to the `--project` path:
+  `project` rebound at the top of `with_session` to a file written with a view added, or `go`
+  calling `with_session` with such a file, passes all fourteen guard tests, and the view's SQL
+  (`read_text('/etc/hostname')`) reaches the store and the report. A tuple pattern shadowing
+  `loaded` inside the start's loop passes too. Holding `project` to `go`'s `--project` binding and
+  `with_session`'s parameter, unshadowed, and refusing any other binding of `loaded`, `config` or
+  `project`, would hold it; or an executable test whose run over a project with no view is refused a
+  table the project does not have.
