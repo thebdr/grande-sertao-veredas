@@ -4567,3 +4567,11 @@ it is (`l5_a_crate_the_workspace_does_not_list_is_not_judged`), so a ruling for 
 that test with the law.
 
 **Reversible?** Yes: a check added to a law, with its clause.
+
+**Decided** 2026-12-09, by the architect. Asked "Q50: should L5 follow a component's dependencies
+through crates the workspace does not list?", with the three options above on the page and (b)
+recommended, the choices offered being "Yes, L5 follows them" and "No, leave as is". Answer: "Yes,
+L5 follows them". So (b): law L5 follows a component's dependencies through the crates of the
+repository that the workspace does not list, however many, and judges a member reached that way as
+the component's own edge against its row; C-005 and its tests change with the law, and the case that
+held the limit as it was changes with them.
