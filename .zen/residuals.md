@@ -382,11 +382,20 @@ critic's mutants named there):
   wait's check showing the membership itself, and a press while waiting leaving a membership of
   the project the wait took and the pane has not shown.
 
-## C-258, the form shaped by a format's description: refute rounds under way
+## C-258, the form shaped by a format's description: verified 2026-12-09 after four rounds
+
+Round 3 found gaps in the tests only, answered by tests, and round 4 nothing. Left (the accounts
+are the last sections of `.zen/evidence/C-258.md`):
 
 - **The tooltip shown when a key is pointed at** (round 3): the key's tooltip holds the
   description's text and what its reader takes (tested through its `tip`), shown while the key is
   hovered; the tests' driver has no pointing, so a mutant never showing it stays green.
+- **An insert's read-back check** (round 4): the text an added key makes is parsed again and the
+  value read back before it is taken; no input reaches a failure (tables written inline, through
+  dotted keys or only through their tables' headers are refused before it), so a mutant without
+  it stays green. It guards the edit's own making, as C-253's edit does.
+- **What no description on main has:** an open table's mark (`sets it aside`), a map's keys and a
+  value under `Any` are the code's, untested; the statement names them as limits.
 
 ## C-255, log trailing: verified 2026-12-09 after eighteen rounds
 

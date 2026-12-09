@@ -1,0 +1,20 @@
+{
+  "clause": "C-258",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T19:35:07.986Z",
+  "headCommit": "c983f63868886ad463417b4da64220d9bbb86403",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/form.rs",
+      "file": "crates/veredas-oficina/tests/form.rs",
+      "symbolSha": "41b61d9c12d6cda3dcf50f044376f98bb448a8808feb604311fe9458a9bcea93"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/form_model.rs",
+      "file": "crates/veredas-oficina/tests/form_model.rs",
+      "symbolSha": "2bd2fafa40c6977c61904b3e324461bf51d852c98a6ff8defc617d07414123c9"
+    }
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "round 4 found nothing, after round 3 found gaps in the tests only (the stopping rule of 2026-12-09, CLAUDE.md \"The zen loop here\"); what is left is in .zen/residuals.md (C-258) and the last sections of .zen/evidence/C-258.md"
+}

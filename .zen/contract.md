@@ -1091,7 +1091,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** The editor's form of a TOML file whose stamp names a format and version described in `schemas/` (embedded at build) shows each value with what its reader takes there (its text, whether required, its words as a choice, its default, its bounds) and, after each table's rows, the keys the description allows and the file lacks, a missing scalar of a table at the top or under its own header filled from the form at that table's end; what its reader would refuse or set aside is marked, never refused. A file of another version or of a format with no description keeps the form of its values (C-253), the form saying which description it lacks. Overlaps C-253 (the form and its edits, which this shapes) and C-075 (core's description model and mechanism). Its limits (lists' counts, text formats, what no description can say) and the cases its tests hold are its evidence file's section "The clause in full", the statement a critic judges.
 - **Verification:** automated → crates/veredas-oficina/tests/form.rs, crates/veredas-oficina/tests/form_model.rs
 - **Evidence:** .zen/evidence/C-258.md
-- **Status:** implemented
+- **Status:** verified
 
 ## C-300: A gate in two passes: the machine's lock held only for the tests the runner's file groups
 - **Date:** 2026-12-09
