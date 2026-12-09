@@ -1032,14 +1032,19 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     drag = { x: e.clientX, y: e.clientY, from: { x: e.clientX, y: e.clientY }, panning: false };
     panned = false;
   });
-  window.addEventListener("mouseup", () => { if (drag?.panning) panned = true; drag = null; });
+  // Its own button's release ends a pan, wherever it is let go; another button's ends nothing.
+  window.addEventListener("mouseup", (e) => {
+    if (e.button !== 0) return;
+    if (drag?.panning) panned = true;
+    drag = null;
+  });
+  // A move with that button no longer held ends it too, over the drawing or off it (its release lost
+  // to a native menu, say), read at the window before the drawing's own listener: the page sees no
+  // move outside the browser's window.
+  window.addEventListener("mousemove", (e) => { if (drag && !(e.buttons & 1)) drag = null; }, true);
   svg.addEventListener("click", (e) => { if (panned) { panned = false; e.stopImmediatePropagation(); } }, true);
   svg.addEventListener("mousemove", (e) => {
     if (!drag) return;
-    if (!(e.buttons & 1)) {
-      drag = null;
-      return;
-    }
     if (!drag.panning) {
       if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < SLOP) return;
       drag.panning = true;

@@ -2899,6 +2899,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         still(&mut page);
         let now = vb(&mut page);
         assert!(!panned_between(&before, &now) && page.eval(SELECTED) == json!(["outlet-3"]), "a press released ({dx}, {dy}) from where it went down, under the slop: a click: {now} from {before}, selected {}", page.eval(SELECTED));
+        assert_eq!(zoom_said(&mut page), "Fit", "a click ({dx}, {dy}): the view still on its fit's frame");
     }
     for (dx, dy) in [(4.0, 0.0), (0.0, 4.0), (5.0, 0.0), (0.0, 5.0), (3.0, 3.0), (-5.0, 0.0), (0.0, -5.0)] {
         button(&mut page, "Fit");
@@ -2909,6 +2910,8 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         still(&mut page);
         let now = vb(&mut page);
         assert!(panned_between(&fitted, &now) && page.eval(SELECTED) == json!(["outlet-3"]), "a press released ({dx}, {dy}) away, past the slop: a pan, the infeed not picked: {now} from {fitted}, selected {}", page.eval(SELECTED));
+        // The smallest pan leaves the fit's frame: its scale said, 100 %.
+        assert_eq!(zoom_said(&mut page), "100%", "a pan ({dx}, {dy}), the smallest: off the fit's frame");
     }
     // A click leaves the view fitted: outlet 3's word unsaid at Fit (the frame then without it), a click
     // with a pixel's jitter, the word said again at the drawing's bottom edge: the frame grows over it,
@@ -3003,6 +3006,57 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     }
     still(&mut page);
     assert_eq!(vb(&mut page), released, "a drag released off the drawing: the pointer moved over it after, no button held, pans nothing");
+    // A pan whose release is lost (to a native menu, say) ends on a move with its button no longer
+    // held wherever the pointer is, off the drawing too: a drag to the side panel never let go, moves
+    // there with no button, then a press there dragged over the drawing pans nothing (the moves
+    // carry the buttons held alone, as a pointer reports them).
+    let mm = |page: &mut Browser, x: f64, y: f64, buttons: u32| {
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y, "buttons": buttons }));
+    };
+    button(&mut page, "Fit");
+    still(&mut page);
+    mm(&mut page, ground.0, ground.1, 0);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0, "y": ground.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+    mm(&mut page, ground.0 - 20.0, ground.1 - 15.0, 1);
+    let (sx, sy) = (ground.0 - 20.0, ground.1 - 15.0);
+    for i in 1..=6 {
+        let f = i as f64 / 6.0;
+        mm(&mut page, sx + (side.0 - sx) * f, sy + (side.1 - sy) * f, 1);
+    }
+    for i in 1..=4 {
+        mm(&mut page, side.0 + 3.0 * i as f64, side.1 + 2.0 * i as f64, 0);
+    }
+    mm(&mut page, side.0, side.1, 0);
+    still(&mut page);
+    let off = vb(&mut page);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": side.0, "y": side.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+    for i in 1..=6 {
+        let f = i as f64 / 6.0;
+        mm(&mut page, side.0 + (ground.0 - side.0) * f, side.1 + (ground.1 - side.1) * f, 1);
+    }
+    still(&mut page);
+    let dragged = vb(&mut page);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0, "y": ground.1, "button": "left", "buttons": 0, "clickCount": 1 }));
+    still(&mut page);
+    assert_eq!(dragged, off, "a lost release, moves off the drawing with no button held, then a press off it dragged over it: no pan");
+    // Another button's press and release during a pan end nothing: the pan goes on while its own
+    // button is held.
+    button(&mut page, "Fit");
+    still(&mut page);
+    mm(&mut page, ground.0, ground.1, 0);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0, "y": ground.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+    mm(&mut page, ground.0 - 20.0, ground.1 - 15.0, 1);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": "middle", "buttons": 5, "clickCount": 1 }));
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": "middle", "buttons": 1, "clickCount": 1 }));
+    still(&mut page);
+    let mid = vb(&mut page);
+    mm(&mut page, ground.0 - 40.0, ground.1 - 30.0, 1);
+    mm(&mut page, ground.0 - 60.0, ground.1 - 45.0, 1);
+    still(&mut page);
+    let on = vb(&mut page);
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 60.0, "y": ground.1 - 45.0, "button": "left", "buttons": 0, "clickCount": 1 }));
+    still(&mut page);
+    assert!(panned_between(&mid, &on), "another button's press and release mid-pan end nothing: the pan goes on, {on} from {mid}");
     // And a still click on the background clears the selection, as before.
     button(&mut page, "Fit");
     still(&mut page);
@@ -3054,7 +3108,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
-    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000), ("item=A1 at=3", 1000), ("item=A1 at=5", 300), ("item=A1 at=3", 1000), ("item=A1 at=55", 1000), ("item=A1 at=7", 1000), ("item=A1 at=55", 1000), ("item=A1 at=3", 1000)] {
+    for (line, then) in [("item=A1 at=12", 500), ("item=C3 at=70", 500), ("item=A1 at=14", 500), ("item=C3 at=71", 500), ("item=A1 at=16", 300), ("item=A1 at=17", 300), ("item=A1 at=18", 2500), ("item=A1 at=25", 1000), ("item=A1 at=95", 400), ("item=A1 at=97", 1000), ("item=A1 at=3", 1000), ("item=A1 at=5", 300), ("item=A1 at=3", 1000), ("item=A1 at=55", 1000), ("item=A1 at=7", 1000), ("item=A1 at=55", 1000), ("item=A1 at=3", 1000), ("item=A1 at=25", 1000), ("item=A1 at=75", 1000), ("item=A1 at=25", 1000), ("item=A1 at=75.5", 1000), ("item=A1 at=25", 1000)] {
         say(line);
         pause(then);
     }
@@ -3111,12 +3165,14 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // held to a second; the step past half forward set at once; the step after it slid from that
     // one's own arrival; the step past half backward set at once; a step of a second, and the step
     // back 0.3 s after it sliding its whole 0.3 s (the browser's run held to the length set, above);
-    // 0.52 forward set at once, 0.48 back and 0.48 forward slid, 0.52 back set at once. The parcel, a
+    // 0.52 forward set at once, 0.48 back and 0.48 forward slid, 0.52 back set at once; then at the
+    // wrap's very edge, exactly half (25 to 75 and back, 0.25 and 0.75 in doubles) slid each way, and
+    // 0.505 (25 to 75.5 and back) set at once each way. The parcel, a
     // second apart, never short, its return after its place went set at once.
     let a1: Vec<f64> = slides.iter().filter(|(k, _)| k == "A1").map(|(_, m)| *m).collect();
     let parcel: Vec<f64> = slides.iter().filter(|(k, _)| k == "parcel").map(|(_, m)| *m).collect();
     assert!(
-        a1.len() == 14
+        a1.len() == 19
             && a1[..4].iter().any(|m| *m > 0.0 && *m < 600.0)
             && a1[..4].iter().any(|m| *m >= 600.0)
             && a1[4] == 1000.0
@@ -3130,7 +3186,12 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
             && a1[10] == -1.0
             && a1[11] >= 600.0
             && a1[12] >= 600.0
-            && a1[13] == -1.0,
+            && a1[13] == -1.0
+            && a1[14] >= 600.0
+            && a1[15] >= 600.0
+            && a1[16] >= 600.0
+            && a1[17] == -1.0
+            && a1[18] == -1.0,
         "A1's slides by its gaps (-1 a jump): {a1:?}"
     );
     assert!(parcel.len() >= 3 && parcel[parcel.len() - 3] >= 600.0 && parcel[parcel.len() - 2] == -1.0 && parcel[parcel.len() - 1] >= 600.0, "the parcel's slides a second apart, its return set at once (-1): {parcel:?}");
