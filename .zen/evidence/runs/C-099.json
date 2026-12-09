@@ -10,15 +10,15 @@
     "instance"
   ],
   "exitCode": 0,
-  "outputSha": "75a5e787b8ef40a169e9bf6f88377ea55ca788fae30d27bcd71846f3e8da5ee4",
-  "outputTail": "\nrunning 7 tests\ntest what_cannot_be_joined_is_refused_by_name ... ok\ntest an_instance_stops_with_no_member_on_its_signal_and_ends_its_memberships ... ok\ntest a_project_armed_by_its_file_stays_armed_under_the_holds ... ok\ntest a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instance ... ok\ntest an_edited_project_is_joined_only_by_choice_and_the_digest_covers_what_it_references ... ok\ntest members_hold_the_one_switch_armed_and_a_member_that_leaves_releases_its_hold ... ok\ntest users_of_a_project_share_one_instance_which_stops_when_the_last_leaves ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.91s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s\n     Running tests/instance.rs (target/debug/build/veredas-portal/23edd1fcea0c91c0/out/instance-23edd1fcea0c91c0)",
-  "ranAt": "2026-12-09T00:43:53.473Z",
-  "headCommit": "d5fd7f12b25302f9ca88d0ad2fffb721ed1bf642",
+  "outputSha": "f1c95594d3d547a071f319a39d3c5d9a505f43b67b0b9bfa71e8e61010b0fb23",
+  "outputTail": "running 9 tests\ntest the_rendezvous_is_never_read_half_written ... ok\ntest what_cannot_be_joined_is_refused_by_name ... ok\ntest an_instance_stops_with_no_member_on_its_signal_and_ends_its_memberships ... ok\ntest a_project_armed_by_its_file_stays_armed_under_the_holds ... ok\ntest a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instance ... ok\ntest an_edited_project_is_joined_only_by_choice_and_the_digest_covers_what_it_references ... ok\ntest members_hold_the_one_switch_armed_and_a_member_that_leaves_releases_its_hold ... ok\ntest users_of_a_project_share_one_instance_which_stops_when_the_last_leaves ... ok\ntest the_executable_keeps_its_rendezvous_in_the_home_s_folder_and_waits_30_s_for_a_first_member ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.13s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s\n     Running tests/instance.rs (target/debug/build/veredas-portal/23edd1fcea0c91c0/out/instance-23edd1fcea0c91c0)",
+  "ranAt": "2026-12-09T00:51:41.110Z",
+  "headCommit": "8ffabce85776bcde4ffd6a4c94d169537510d21a",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/instance.rs",
       "file": "crates/veredas-portal/tests/instance.rs",
-      "fileSha": "37bd88948894e9f625496515c1537c92f179d795755e42c816b7c8a8af1ac0c4"
+      "fileSha": "2412cb01026ce2b7d038dcae3d14c91b19583e93c1f4bafbad2a5a046ed06790"
     }
   ]
 }
