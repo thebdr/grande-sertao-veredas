@@ -193,29 +193,36 @@ fn l5_a_dependency_renamed_in_the_workspace_table_is_seen() {
     );
 }
 
-/// C-005's words for the map and its rules, as `.zen/contract.md` has them. `CLAUSE` below is
-/// these words as rows; the walks hold `MAP` to `CLAUSE`, and
+/// C-005's description, as `.zen/contract.md` has it, whole. `CLAUSE` below is its map as rows;
+/// the walks hold `MAP` to `CLAUSE`, and
 /// `l5_the_clause_s_words_are_the_ones_the_copy_was_made_from` holds these words to the contract, so
-/// the sentence, the copy and the map move together or a test is red.
-const SENTENCE: &str = "anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture), a tool may depend on anything, and a crate that is not a member is not the map's business.";
+/// the description, the copy and the map move together or a test is red.
+const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture), a tool may depend on anything, and a crate that is not a member is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
 
 #[test]
 fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
     // The walks hold `MAP` to `CLAUSE`, a copy made by hand: nothing read the contract, so the
-    // clause's sentence could change (a row narrowed, a component added) and the copy stay as it was
-    // (C-005's fourth refute of 2026-12-09). The sentence is held here word for word: whoever changes
-    // it meets this test, and brings `SENTENCE`, `CLAUSE` and `MAP` to the new words together.
+    // clause could change (a row narrowed, a component added) and the copy stay as it was (C-005's
+    // fourth refute of 2026-12-09). Held from "anything may use core" on, the words before it could
+    // still move alone: "normal or build" cut to "normal", "a component" widened to "a member", a
+    // sentence added after the last (the fifth refute). So the description is held whole, and the
+    // clause is found once: whoever changes a word of it meets this test, and brings `DESCRIPTION`,
+    // `CLAUSE` and `MAP` to the new words together.
     let contract = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.zen/contract.md"))
         .expect("the contract reads");
+    assert_eq!(contract.lines().filter(|l| l.starts_with("## C-005:")).count(), 1, "the contract has C-005 once");
     let mut clause = contract.lines().skip_while(|l| !l.starts_with("## C-005:")).skip(1).take_while(|l| !l.starts_with("## "));
     let description = clause.find(|l| l.starts_with("- **Description:**")).expect("C-005 has its description");
-    assert!(
-        description.contains(SENTENCE),
-        "C-005's sentence is no longer the one CLAUSE was copied from; bring SENTENCE, CLAUSE and MAP to it:\n{description}"
+    assert_eq!(
+        description,
+        format!("- **Description:** {DESCRIPTION}"),
+        "C-005's description is no longer the one CLAUSE was copied from; bring DESCRIPTION, CLAUSE and MAP to it"
     );
+    assert_eq!(clause.find(|l| l.starts_with("- **Description:**")), None, "and it has one description");
 }
 
-/// The clause's own sentence (`SENTENCE`), copied here as rows on purpose and not read from `MAP`:
+/// The map of the clause's description (`DESCRIPTION`), copied here as rows on purpose and not read
+/// from `MAP`:
 /// what each component may use besides core. `orcl-*` is the family, as the clause says it.
 const CLAUSE: &[(&str, &[&str])] = &[
     ("veredas-core", &[]),
@@ -372,6 +379,32 @@ fn l5_an_edge_counts_however_its_table_and_its_entry_are_written() {
     assert_eq!(of_a_bench_with("[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), normal);
     assert_eq!(of_a_bench_with("[target.'cfg(unix)'.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
     assert_eq!(of_a_bench_with("[target.x86_64-unknown-linux-gnu.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
+    // a member with two target tables: an edge counts in whichever it sits, the first by key or the
+    // second, and in both (every case above wrote one table, so a law reading the first alone, or
+    // the last alone, passed them and hid an edge planted in the bench's real manifest: C-005's
+    // fifth refute of 2026-12-09)
+    assert_eq!(
+        of_a_bench_with(
+            "[target.'cfg(unix)'.dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n\
+             [target.'cfg(windows)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"
+        ),
+        normal
+    );
+    assert_eq!(
+        of_a_bench_with(
+            "[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n\
+             [target.'cfg(windows)'.dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"
+        ),
+        normal
+    );
+    assert_eq!(
+        of_a_bench_with(
+            "[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n\
+             [target.'cfg(windows)'.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n\
+             [target.x86_64-unknown-linux-gnu.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"
+        ),
+        [normal.clone(), build.clone(), normal.clone()].concat()
+    );
     // cargo's older spelling of the build table
     assert_eq!(of_a_bench_with("[build_dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
     // and a dev-dependency stays free in each of its forms
