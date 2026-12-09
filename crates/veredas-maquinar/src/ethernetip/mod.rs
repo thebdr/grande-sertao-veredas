@@ -1043,8 +1043,8 @@ fn forward_open(shared: &Shared, peer: SocketAddr, generation: u64, body: &[u8],
             return refuse_open(shared, triple, extended::INVALID_CONFIGURATION_SIZE, Some(want as u16));
         }
     }
-    let output_header = conn.output_header.unwrap_or(DataHeader::RunIdle);
-    let input_header = conn.input_header.unwrap_or(DataHeader::Modeless);
+    let output_header = conn.output_header.unwrap_or(config::OUTPUT_HEADER);
+    let input_header = conn.input_header.unwrap_or(config::INPUT_HEADER);
     let o_size = wire_size(size_of(output), output_header);
     let t_size = wire_size(size_of(input), input_header);
     if fo.o_to_t.size as usize != o_size || (!large && o_size > 511) {

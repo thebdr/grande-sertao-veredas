@@ -18,42 +18,57 @@ pub mod esc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use esc::Esc;
 #[cfg(target_os = "linux")]
 use esc::{Identity, PdoEntry};
 
-/// One process-data entry, as the bench file writes it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A process-data entry: the object it maps and its size.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntryConfig {
+    /// The index of the object the entry maps.
     pub index: u16,
+    /// The subindex of the object the entry maps.
     pub subindex: u8,
+    /// The entry's size in bits.
+    #[schemars(range(min = 1, max = 64))]
     pub bits: u8,
 }
 
-/// One SubDevice.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A SubDevice: what its EEPROM says of it, and its process data.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeviceConfig {
-    /// The name the bench's handle reads and sets it by.
+    /// The name the bench's handle reads and sets it by: not empty nor padded, and no other
+    /// device's of the segment.
     pub name: String,
+    /// Its vendor id.
     #[serde(default)]
     pub vendor_id: u32,
+    /// Its product code.
     #[serde(default)]
     pub product_code: u32,
+    /// Its revision number.
     #[serde(default)]
     pub revision: u32,
+    /// Its serial number.
     #[serde(default)]
     pub serial: u32,
-    /// The name its EEPROM gives a master.
+    /// The name its EEPROM gives a master: 1 to 255 ASCII characters.
     #[serde(default = "default_product_name")]
     pub product_name: String,
+    /// Its station alias.
     #[serde(default)]
     pub alias: u16,
+    /// Its output entries (written by the master), as inline tables: at most 255 entries and 1024
+    /// bytes.
     #[serde(default)]
     pub outputs: Vec<EntryConfig>,
+    /// Its input entries (read by the master), as inline tables: at most 255 entries and 1024
+    /// bytes.
     #[serde(default)]
     pub inputs: Vec<EntryConfig>,
 }

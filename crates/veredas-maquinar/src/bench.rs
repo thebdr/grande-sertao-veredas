@@ -15,7 +15,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use veredas_core::schema::HeaderError;
 use veredas_core::telegram::Role;
 use veredas_core::telegram::catalog::{self, Catalog};
@@ -36,6 +37,14 @@ use crate::opc::{self, OpcConfig, OpcError, OpcHandle, OpcStatus};
 pub const FORMAT: &str = "veredas-bench";
 /// The one version this reader knows.
 pub const VERSION: u32 = 1;
+
+/// The bench file's description, generated from the types this reader reads into (core's
+/// `describe`), so a form is built from what the reader takes without linking the bench; kept as
+/// `schemas/veredas-bench.v1.json` by `tests/description.rs` (docs/maquinar-plan.md, "The bench
+/// file's description"). What a file must also satisfy after reading is the reader's refusal.
+pub fn describe() -> Result<veredas_core::form::Description, veredas_core::describe::Error> {
+    veredas_core::describe::of::<FileV1>(FORMAT, VERSION)
+}
 
 /// Why a bench file was refused, or a part did not start.
 #[derive(Debug, thiserror::Error)]
@@ -76,33 +85,55 @@ fn invalid(msg: impl Into<String>) -> BenchError {
     BenchError::Invalid(msg.into())
 }
 
-#[derive(Deserialize)]
+/// A bench file: the plant a consumer meets before the real one, its parts listed by name (log
+/// emitters, OPC UA, Modbus and EtherNet/IP servers, PROFINET devices, EtherCAT segments, scenes
+/// and the models behind the devices' points, telegram channels), each configured, none
+/// programmed, the files they point at kept beside it. Every part's name is exact, with no
+/// surrounding whitespace, no dot and no control character, and no two parts share one; a path is
+/// relative to the bench file's folder.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct FileV1 {
+    /// The file's format: always `veredas-bench`.
     #[allow(dead_code)]
     format: String,
+    /// The format's version this file is written in.
     #[allow(dead_code)]
     version: u32,
+    /// The seed of the emitters' and the channels' draws, for a run that repeats: an emitter
+    /// without a seed of its own draws from this seed plus its index, a channel and its controller
+    /// from this seed. Absent, an emitter and a channel take the clock, and a controller its rules
+    /// file's `seed`, else the clock.
     #[serde(default)]
     seed: Option<u64>,
+    /// The folder the emitters write in, created when there is an emitter.
     #[serde(default = "default_out_dir")]
     out_dir: String,
+    /// The log emitters.
     #[serde(default)]
     emitter: Vec<EmitterConfig>,
+    /// The OPC UA servers.
     #[serde(default)]
     opc: Vec<NamedOpc>,
+    /// The Modbus servers.
     #[serde(default)]
     modbus: Vec<NamedModbus>,
+    /// The EtherNet/IP adapters.
     #[serde(default)]
     ethernetip: Vec<NamedEnip>,
+    /// The PROFINET devices.
     #[serde(default)]
     profinet: Vec<NamedProfinet>,
+    /// The emulated EtherCAT segments.
     #[serde(default)]
     ethercat: Vec<NamedEthercat>,
+    /// The scenes, each a scene file beside the bench file.
     #[serde(default)]
     fisica: Vec<NamedFisica>,
+    /// The models behind the devices' points, a part's models moving one scene or none.
     #[serde(default)]
     reflexo: Vec<NamedReflexo>,
+    /// The telegram channels.
     #[serde(default)]
     channel: Vec<ChannelFile>,
 }
@@ -111,24 +142,41 @@ fn default_out_dir() -> String {
     ".".into()
 }
 
-/// An OPC UA server with the name the bench calls it by, and the server's own keys beside
-/// (spelled out, since serde's `flatten` would let a misspelled key through).
-#[derive(Deserialize)]
+/// An OPC UA server: a controller's tags on a real endpoint.
+// The server's own keys are spelled out beside the name the bench calls it by, since serde's
+// `flatten` would let a misspelled key through.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedOpc {
+    /// The part's name.
     name: String,
+    /// The address the server binds and advertises: a client matches the endpoint url the server
+    /// advertises, so this is the reachable host, never `0.0.0.0`.
     #[serde(default)]
+    #[schemars(extend("default" = "127.0.0.1"))]
     bind: Option<String>,
+    /// The port; 0 lets the machine choose a free one.
     #[serde(default)]
+    #[schemars(extend("default" = 4855))]
     port: Option<u16>,
+    /// A user the server accepts by name and password. Absent, anonymous alone, which is always
+    /// accepted.
     #[serde(default)]
     user: Option<opc::Credentials>,
+    /// The most nodes one Read may carry; a call with more is refused whole. Absent, the stack's
+    /// own limit.
     #[serde(default)]
+    #[schemars(range(min = 1))]
     max_nodes_per_read: Option<usize>,
+    /// The most sessions held at once, as a controller with few slots does. Absent, no limit of
+    /// the bench's.
     #[serde(default)]
+    #[schemars(range(min = 1))]
     max_sessions: Option<usize>,
+    /// The tags, as inline tables.
     #[serde(default)]
     tags: Vec<opc::TagConfig>,
+    /// What the plant does when a client writes a tag, as inline tables.
     #[serde(default)]
     reactions: Vec<opc::Reaction>,
 }
@@ -151,28 +199,52 @@ impl NamedOpc {
     }
 }
 
-/// A Modbus server with the name the bench calls it by, and the server's own keys beside
-/// (spelled out, as the OPC UA server's are).
-#[derive(Deserialize)]
+/// A Modbus server: a device's four tables over Modbus/TCP, coils and discrete inputs (bits), input
+/// and holding registers (16-bit words), a client writing the coils and the holding registers only.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedModbus {
+    /// The part's name.
     name: String,
+    /// The address the server listens on.
     #[serde(default)]
+    #[schemars(extend("default" = "127.0.0.1"))]
     bind: Option<String>,
+    /// The port: on Linux a port below 1024 needs a privilege, so a bench there names another; 0
+    /// lets the machine choose a free one.
     #[serde(default)]
+    #[schemars(extend("default" = 502))]
     port: Option<u16>,
+    /// The unit identifier the device plays, a request to another unit answered with exception 0B
+    /// as a gateway answers for a device that is not there. Absent, every unit is the device.
     #[serde(default)]
     unit: Option<u8>,
+    /// The most connections held at once; one more is accepted and closed at once. Absent, no
+    /// limit of the bench's.
     #[serde(default)]
+    #[schemars(range(min = 1))]
     max_connections: Option<usize>,
+    /// The coils' table size, its addresses 0 to the size less one. Absent, the table reaches the
+    /// end of its last point, and holds nothing without one.
     #[serde(default)]
+    #[schemars(range(max = 65536))]
     coils: Option<u32>,
+    /// The discrete inputs' table size, its addresses 0 to the size less one. Absent, the table
+    /// reaches the end of its last point, and holds nothing without one.
     #[serde(default)]
+    #[schemars(range(max = 65536))]
     discrete_inputs: Option<u32>,
+    /// The input registers' table size, its addresses 0 to the size less one. Absent, the table
+    /// reaches the end of its last point, and holds nothing without one.
     #[serde(default)]
+    #[schemars(range(max = 65536))]
     input_registers: Option<u32>,
+    /// The holding registers' table size, its addresses 0 to the size less one. Absent, the table
+    /// reaches the end of its last point, and holds nothing without one.
     #[serde(default)]
+    #[schemars(range(max = 65536))]
     holding_registers: Option<u32>,
+    /// The points, as inline tables.
     #[serde(default)]
     points: Vec<modbus::PointConfig>,
 }
@@ -197,31 +269,54 @@ impl NamedModbus {
     }
 }
 
-/// An EtherNet/IP adapter with the name the bench calls it by, the adapter's own keys beside.
-#[derive(Deserialize)]
+/// An EtherNet/IP adapter: a device's assemblies over EtherNet/IP, explicit messages on a TCP
+/// session and Class 1 cyclic I/O over UDP.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedEnip {
+    /// The part's name.
     name: String,
+    /// The address the adapter listens on, IPv4 as a dotted quad (EtherNet/IP's items carry IPv4
+    /// addresses alone; an IPv6 address or a host name is refused).
     #[serde(default)]
+    #[schemars(extend("default" = "127.0.0.1"))]
     bind: Option<String>,
+    /// The encapsulation port, TCP for sessions and UDP for a ListIdentity; 0 lets the machine
+    /// choose, the same port for both.
     #[serde(default)]
+    #[schemars(extend("default" = 44818))]
     port: Option<u16>,
+    /// The Class 1 port, UDP; 0 lets the machine choose, the port then given in every
+    /// Forward_Open's reply.
     #[serde(default)]
+    #[schemars(extend("default" = 2222))]
     io_port: Option<u16>,
+    /// What ListIdentity and the Identity object report. Absent, the defaults its keys show.
     #[serde(default)]
     identity: Option<ethernetip::Identity>,
+    /// The least RPI accepted, in microseconds; not above `rpi_max_us`.
     #[serde(default)]
+    #[schemars(extend("default" = 1000), range(min = 1))]
     rpi_min_us: Option<u32>,
+    /// The most RPI accepted, in microseconds; not below `rpi_min_us`.
     #[serde(default)]
+    #[schemars(extend("default" = 10000000))]
     rpi_max_us: Option<u32>,
+    /// The most sessions registered at once. Absent, no limit of the bench's.
     #[serde(default)]
+    #[schemars(range(min = 1))]
     max_sessions: Option<usize>,
+    /// The most Class 1 connections open at once. Absent, no limit of the bench's.
     #[serde(default)]
+    #[schemars(range(min = 1))]
     max_connections: Option<usize>,
+    /// The assemblies, as inline tables.
     #[serde(default)]
     assemblies: Vec<ethernetip::AssemblyConfig>,
+    /// The Class 1 connections the adapter accepts, as inline tables.
     #[serde(default)]
     connections: Vec<ethernetip::ConnectionConfig>,
+    /// Named values in the assemblies, as inline tables.
     #[serde(default)]
     points: Vec<ethernetip::PointConfig>,
 }
@@ -248,35 +343,63 @@ impl NamedEnip {
     }
 }
 
-/// A PROFINET device with the name the bench calls it by, the device's own keys beside.
-#[derive(Deserialize)]
+/// A PROFINET device: discovery and naming on a network interface (Linux): a Hello at start, an
+/// Identify it matches answered within the request's response delay, a Set of its name, its
+/// address or the identification signal applied, a Get answered, LLDP on its port; at its address,
+/// ARP and the record read of its I&M0 and its port's data.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedProfinet {
+    /// The part's name.
     name: String,
+    /// The network interface it answers on, by name.
     interface: String,
+    /// Its station name, by the standard's rule for one; empty for a device not yet named, which
+    /// answers no Identify by name.
     #[serde(default)]
+    #[schemars(extend("default" = ""))]
     station: Option<String>,
+    /// Its alias name: a port name, a dot and a station name (`port-001.switch-1`). Absent, none.
     #[serde(default)]
     alias: Option<String>,
+    /// The vendor's text for its type: 1 to 255 visible ASCII characters.
     #[serde(default)]
+    #[schemars(extend("default" = "veredas bench device"))]
     vendor: Option<String>,
+    /// Its vendor id.
     #[serde(default)]
+    #[schemars(extend("default" = 0))]
     vendor_id: Option<u16>,
+    /// Its device id.
     #[serde(default)]
+    #[schemars(extend("default" = 0))]
     device_id: Option<u16>,
+    /// Its IP suite, as an inline table. Absent, none and not set.
     #[serde(default)]
     ip: Option<profinet::IpConfig>,
+    /// A Hello at start.
     #[serde(default)]
+    #[schemars(extend("default" = true))]
     hello: Option<bool>,
+    /// Milliseconds between LLDP frames: 0 sends none, otherwise at least 10 (802.1AB's hour the
+    /// most).
     #[serde(default)]
+    #[schemars(extend("default" = 5000), range(max = 3600000))]
     lldp_interval_ms: Option<u64>,
+    /// Its port's name: `port-xyz` or `port-xyz-abcde` (xyz 001 to 255, abcde five digits).
     #[serde(default)]
+    #[schemars(extend("default" = "port-001"))]
     port: Option<String>,
+    /// The seed of its answers' spread over a response delay. Absent, the clock.
     #[serde(default)]
     seed: Option<u64>,
+    /// Its I&M0 order id: 1 to 20 visible characters.
     #[serde(default)]
+    #[schemars(extend("default" = "veredas bench"))]
     order_id: Option<String>,
+    /// Its I&M0 serial number: up to 16 visible characters; empty, its MAC's twelve hex digits.
     #[serde(default)]
+    #[schemars(extend("default" = ""))]
     serial_number: Option<String>,
 }
 
@@ -304,59 +427,83 @@ impl NamedProfinet {
     }
 }
 
-/// An emulated EtherCAT segment with the name the bench calls it by, its own keys beside.
-#[derive(Deserialize)]
+/// An emulated EtherCAT segment: SubDevices answering a master's frames on a network interface
+/// (Linux), each frame passed through the devices in order and sent back; functional, never exact
+/// in time.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedEthercat {
+    /// The part's name.
     name: String,
+    /// The network interface the master's frames arrive on, by name.
     interface: String,
-    #[serde(default)]
+    /// The SubDevices, in the order the frames pass them, as inline tables.
+    // Required, at least one: a segment without a device is refused, and the form says so
+    // (docs/maquinar-plan.md, "The bench file's description").
+    #[schemars(length(min = 1))]
     devices: Vec<ethercat::DeviceConfig>,
 }
 
-/// A scene with the name the bench calls it by: its file beside the bench file.
-#[derive(Deserialize)]
+/// A scene: a plant's scene, its bodies moved in real time at its step.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedFisica {
+    /// The part's name.
     name: String,
+    /// The path of the scene file (`veredas-cena`).
     scene: String,
 }
 
-/// A part's models with the name the bench calls them by, their keys beside.
-#[derive(Deserialize)]
+/// A part's models: ready-made models making a device's points behave as the machine behind them.
+/// A point is named `<part>.<point>`, a point of a Modbus server or an EtherNet/IP adapter of the
+/// file, and is written by one model at most.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedReflexo {
+    /// The part's name.
     name: String,
+    /// The `[[fisica]]` part whose scene the models move, stepping before each step of the scene;
+    /// conveyors, sensors and actuators need one. Absent, drives alone, every 4 ms.
     #[serde(default)]
     scene: Option<String>,
+    /// The drives, as inline tables.
     #[serde(default)]
     drive: Vec<reflexo::Drive>,
+    /// The conveyors, as inline tables.
     #[serde(default)]
     conveyor: Vec<reflexo::Conveyor>,
+    /// The sensor models, as inline tables.
     #[serde(default)]
     sensor: Vec<reflexo::SensorModel>,
+    /// The actuators, as inline tables.
     #[serde(default)]
     actuator: Vec<reflexo::Actuator>,
 }
 
-/// A channel as the bench file declares it.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A telegram channel: one link, listening or dialling, speaking core's channel file and the
+/// catalog, with a controller riding it or its own messages alone.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChannelFile {
+    /// The part's name.
     pub name: String,
+    /// Which side of the link the channel is.
     pub role: RoleFile,
     /// The address to bind (listen) or the host to dial (connect).
     #[serde(default = "default_host")]
     pub host: String,
+    /// The port to bind or dial.
     pub port: u16,
-    /// Core's channel file, relative to the bench file.
+    /// The path of core's channel file (`veredas-channel`).
     pub channel: String,
-    /// The catalog file, relative to the bench file.
+    /// The path of the catalog file (`veredas-catalog`); its ids ride in the channel file's
+    /// framing.
     pub catalog: String,
-    /// The controller rules file, relative to the bench file; none for a channel that only
-    /// sends its own messages.
+    /// The path of the controller rules file, read against the catalog. Absent, no controller: the
+    /// channel sends its own messages alone.
     #[serde(default)]
     pub controller: Option<String>,
+    /// The channel's own messages, as inline tables.
     #[serde(default)]
     pub messages: Vec<CyclicMessage>,
 }
@@ -365,10 +512,13 @@ fn default_host() -> String {
     "127.0.0.1".into()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// Which side of a telegram link a channel is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum RoleFile {
+    /// Wait for the peer to connect.
     Listen,
+    /// Dial the peer.
     Connect,
 }
 

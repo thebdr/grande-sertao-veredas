@@ -4764,6 +4764,7 @@ dependencies = [
  "libc",
  "rapier3d-f64",
  "regex",
+ "schemars",
  "serde",
  "serde_json",
  "socket2",

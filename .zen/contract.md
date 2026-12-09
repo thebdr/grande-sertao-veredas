@@ -1053,6 +1053,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Evidence:** .zen/evidence/C-300.md
 - **Status:** pending verification
 
+## C-117: The bench file's description: generated from the reader's own types and kept as `schemas/veredas-bench.v1.json`
+- **Date:** 2026-12-09
+- **Source:** user (docs/questions.md Q31 entry 30, ruled 2026-11-25: forms generated from the readers' types); the orchestrator's ask of 2026-12-09 (Oficina's C-258 builds a bench file's form from it, core's brief written from a trial on the bench's types); docs/maquinar-plan.md "The bench file's description"
+- **Description:** `bench::describe()` generates the bench file's description by core's mechanism (C-075) from the types the reader reads into, with a text on every field, the defaults the reader applies in code and the bounds it checks, and `tests/description.rs` keeps it as `schemas/veredas-bench.v1.json` and holds every stated default and bound to the reader. A bench channel's fields show without the three sources it refuses, held key for key to the controller's, and a segment's devices are required, at least one. It describes the file of C-033; the rest of the statement is in the evidence file.
+- **Verification:** automated → crates/veredas-maquinar/tests/description.rs
+- **Evidence:** .zen/evidence/C-117.md
+- **Status:** pending verification
+
 ## Pending Contract Deltas
 
 ### P-003: veredas-controlador — the softPLC

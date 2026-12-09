@@ -29,6 +29,10 @@ regex = { workspace = true }
 socket2 = { workspace = true }
 # Every bench file is TOML, read by serde.
 serde = { workspace = true }
+# The bench file's description is generated from the reader's own types (core's `describe`, which
+# `demo-server` brings): the derive names `::schemars`, and the workspace's exact pin keeps its
+# trait the one `describe::of` asks (docs/maquinar-plan.md, "The bench file's description").
+schemars = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }
 # The server and the channels run on their own runtimes; the executable takes SIGTERM and SIGINT as

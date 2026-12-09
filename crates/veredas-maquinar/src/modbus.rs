@@ -25,7 +25,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -60,7 +61,7 @@ pub mod exception {
 }
 
 /// One of a device's four tables.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Table {
     /// Bits a client reads and writes (outputs).
@@ -111,16 +112,18 @@ impl Table {
 }
 
 /// What a point holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PointType {
     /// One bit of a coil or a discrete input.
     Bool,
+    /// One register, unsigned.
     U16,
+    /// One register, signed.
     I16,
-    /// Two registers.
+    /// Two registers, unsigned.
     U32,
-    /// Two registers.
+    /// Two registers, signed.
     I32,
     /// Two registers, an IEEE 754 single.
     F32,
@@ -148,8 +151,8 @@ impl PointType {
 }
 
 /// Which of a two-register point's registers carries the high word. A register's own two bytes
-/// are always high byte first: that is the protocol's; the order of the words is the device's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+/// are always high byte first, as the protocol sends them; the order of the words is the device's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum WordOrder {
     /// The register at the point's address holds the high word.
@@ -159,23 +162,28 @@ pub enum WordOrder {
     LowFirst,
 }
 
-/// A named value in one of the tables.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A named value in one of the device's tables; no two points of a table share an address.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PointConfig {
-    /// The name the handle reads and sets it by.
+    /// The name the bench's handle reads and sets it by.
     pub name: String,
+    /// The table the point is in.
     pub table: Table,
     /// The protocol's address, from 0: what a request's starting address carries (not the
     /// one-based numbering some manuals print).
     pub address: u16,
-    /// `bool` in a bit table, `u16` in a register table, when absent.
+    /// What the point holds: `bool` in a coil or a discrete input; `u16`, `i16`, `u32`, `i32` or
+    /// `f32` in a register table, the last three over two registers. Absent, `bool` in a bit table
+    /// and `u16` in a register table.
     #[serde(rename = "type", default)]
     pub ty: Option<PointType>,
-    /// The word order of a two-register point; `high-first` when absent; refused on any other.
+    /// Which of a two-register point's registers holds the high word; a point of one register or a
+    /// bit takes none.
     #[serde(default)]
+    #[schemars(extend("default" = "high-first"))]
     pub words: Option<WordOrder>,
-    /// The initial value as text, parsed per the type; the type's zero when empty.
+    /// The initial value as text, parsed per the type; empty, the type's zero.
     #[serde(default)]
     pub value: String,
 }

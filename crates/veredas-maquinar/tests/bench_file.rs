@@ -474,12 +474,6 @@ fn every_key_the_reference_lists_is_the_reader_s_and_states_what_the_reader_does
                     assert!(err.ends_with("reflexo[0] (`rx`).conveyor[0] (`cv`): a conveyor moves a belt of a scene; this part names no `scene`"), "{err}");
                     continue;
                 }
-                if (table.as_str(), key.as_str()) == ("An EtherCAT segment", "devices") {
-                    assert_eq!(default, "none");
-                    let err = refused(&text, &dir);
-                    assert!(err.ends_with("ethercat.devices: a segment holds at least one device"), "{err}");
-                    continue;
-                }
                 let spec = load(&text, &dir).unwrap_or_else(|e| panic!("{table}.{key} documented as `{statement}` but refused when left out: {e}"));
                 match (table.as_str(), key.as_str()) {
                     ("The top level", "seed") => assert!(default == "none" && spec.seed.is_none()),
@@ -540,7 +534,6 @@ fn every_key_the_reference_lists_is_the_reader_s_and_states_what_the_reader_does
                     ("A PROFINET device", "seed") => assert!(default == "none" && spec.profinet[0].1.seed.is_none()),
                     ("A PROFINET device", "order_id") => assert_eq!((default.as_str(), spec.profinet[0].1.order_id.as_str()), ("\"veredas bench\"", "veredas bench")),
                     ("A PROFINET device", "serial_number") => assert!(default == "\"\"" && spec.profinet[0].1.serial_number.is_empty()),
-                    ("An EtherCAT segment", "devices") => panic!("a segment without devices loaded: {:?}", spec.ethercat),
                     ("A channel", "host") => assert_eq!((default.as_str(), &spec.channels[0].role), ("\"127.0.0.1\"", &Role::Listen { bind: "127.0.0.1".into(), port })),
                     ("A channel", "controller") => assert!(default == "none" && spec.channels[0].controller.is_none()),
                     ("A channel", "messages") => assert!(default == "none" && spec.channels[0].messages.is_empty()),
@@ -1631,8 +1624,8 @@ interface, raw frames through aranha's link (Linux), each frame passed through t
 and sent back; functional, never exact in time.
 - `name` (required): the part's name.
 - `interface` (required): the network interface the master's frames arrive on, by name.
-- `devices` (none): the SubDevices in the order the frames pass them, as inline tables; a segment
-  holds at least one.
+- `devices` (required): the SubDevices in the order the frames pass them, as inline tables, at
+  least one.
 
 **A SubDevice** (an entry of `devices`): what its EEPROM says of it, and its process data.
 - `name` (required): the name the bench's handle reads and sets it by.

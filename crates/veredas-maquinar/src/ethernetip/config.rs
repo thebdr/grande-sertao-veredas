@@ -1,6 +1,7 @@
 //! The adapter as the bench file declares it, and its check.
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::EnipError;
 
@@ -84,21 +85,25 @@ impl Default for EnipConfig {
 }
 
 /// What the Identity object and ListIdentity report.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
+    /// The vendor id, the Identity object's first attribute.
     #[serde(default)]
     pub vendor_id: u16,
-    /// 12: a communications adapter.
+    /// The device type, the Identity object's second attribute: 12 is a communications adapter.
     #[serde(default = "default_device_type")]
     pub device_type: u16,
+    /// The product code, the Identity object's third attribute.
     #[serde(default)]
     pub product_code: u16,
-    /// `major.minor`.
+    /// The revision, `major.minor`: the major 1 to 127, the minor 1 to 255.
     #[serde(default = "default_revision")]
     pub revision: String,
+    /// The serial number.
     #[serde(default)]
     pub serial: u32,
+    /// The product's name: at most 32 ASCII characters.
     #[serde(default = "default_product_name")]
     pub product_name: String,
 }
@@ -139,16 +144,25 @@ impl Identity {
     }
 }
 
-/// An assembly: an instance of the assembly object, its data a run of bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// An assembly: an instance of the Assembly object, its data a run of bytes, zeros at the start.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssemblyConfig {
+    /// The assembly's instance: no other assembly's.
+    #[schemars(range(min = 1))]
     pub instance: u16,
+    /// Its bytes.
+    #[schemars(range(max = 65000))]
     pub size: u16,
 }
 
+/// What a connection's consumed data (O→T) carries when its `output_header` is absent.
+pub const OUTPUT_HEADER: DataHeader = DataHeader::RunIdle;
+/// What a connection's produced data (T→O) carries when its `input_header` is absent.
+pub const INPUT_HEADER: DataHeader = DataHeader::Modeless;
+
 /// What a connection's data carries before its bytes, besides the sequence count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DataHeader {
     /// A 32-bit run/idle header.
@@ -157,35 +171,48 @@ pub enum DataHeader {
     Modeless,
 }
 
-/// A Class 1 connection the adapter accepts: the assemblies its path names.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A Class 1 connection the adapter accepts, by the three assemblies its Forward_Open's path names;
+/// the size each direction states counts the data, the 16-bit sequence count, and the run/idle
+/// header when the direction carries one.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionConfig {
-    /// The configuration assembly the path names first.
+    /// The configuration assembly the path names first; a Forward_Open's data segment is written
+    /// into it.
     pub config: u16,
     /// The assembly the adapter consumes (O→T, the originator's outputs).
     pub output: u16,
     /// The assembly the adapter produces (T→O, the originator's inputs).
     pub input: u16,
-    /// What the consumed data carries; `run-idle` when absent.
+    /// What the consumed data carries before its bytes.
     #[serde(default)]
+    #[schemars(extend("default" = "run-idle"))]
     pub output_header: Option<DataHeader>,
-    /// What the produced data carries; `modeless` when absent.
+    /// What the produced data carries before its bytes.
     #[serde(default)]
+    #[schemars(extend("default" = "modeless"))]
     pub input_header: Option<DataHeader>,
 }
 
-/// What a point holds, little-endian as CIP carries it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// What an assembly point holds, little-endian as CIP carries it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PointType {
+    /// One bit of a byte.
     Bool,
+    /// One byte, unsigned.
     U8,
+    /// One byte, signed.
     I8,
+    /// Two bytes, unsigned.
     U16,
+    /// Two bytes, signed.
     I16,
+    /// Four bytes, unsigned.
     U32,
+    /// Four bytes, signed.
     I32,
+    /// Four bytes, an IEEE 754 single.
     F32,
 }
 
@@ -213,19 +240,25 @@ impl PointType {
     }
 }
 
-/// A named value in an assembly's bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A named value in an assembly's bytes; no two points of an assembly share a byte, unless both are
+/// bools on different bits.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PointConfig {
+    /// The name the bench's handle reads and sets it by.
     pub name: String,
+    /// The assembly's instance.
     pub assembly: u16,
     /// The offset of its first byte.
     pub byte: u16,
-    /// A bool's bit in its byte, 0 to 7; only a bool takes one, and a bool needs one.
+    /// A bool's bit in its byte; a bool names one and no other type takes one. Absent, none.
     #[serde(default)]
+    #[schemars(range(max = 7))]
     pub bit: Option<u8>,
+    /// What the point holds. Absent, `bool` with a `bit` and `u8` without.
     #[serde(rename = "type", default)]
     pub ty: Option<PointType>,
+    /// The initial value as text, parsed per the type; empty, the type's zero.
     #[serde(default)]
     pub value: String,
 }

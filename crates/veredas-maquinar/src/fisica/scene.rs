@@ -2,7 +2,8 @@
 //! (`docs/cena-schema.md`). Metres, kilograms, seconds; z up; a part's pose is its centre and three
 //! angles in degrees, yaw about z, then pitch about the new y, then roll about the new x.
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use veredas_core::schema::HeaderError;
 
 use super::FisicaError;
@@ -64,11 +65,11 @@ impl Default for Scene {
     }
 }
 
-/// Where a part stands: its centre and its angles in degrees.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize)]
+/// A pose, as a scene file states one: a centre and the angles in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
-    /// The centre, in metres.
+    /// The centre, in metres: x, y and z.
     pub at: [f64; 3],
     /// About z, in degrees.
     #[serde(default)]

@@ -17,7 +17,8 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use chrono::Local;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use veredas_core::schema::HeaderError;
 use veredas_core::rng::Pcg32;
 use veredas_core::telegram::PeerId;
@@ -42,12 +43,16 @@ pub const STICKY: usize = 10_000;
 // ---------------------------------------------------------------------------------------------
 
 /// A value as a file writes it: a number, a flag or text; every field is text on the wire.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Literal {
+    /// A whole number.
     Int(i64),
+    /// A number with a fraction.
     Float(f64),
+    /// A flag.
     Bool(bool),
+    /// Text.
     Text(String),
 }
 
@@ -64,9 +69,13 @@ impl Literal {
 
 /// One field of a message the controller writes, and where its value comes from: exactly one
 /// of `value`, `range`, `counter`, `cycle`, `template`, `from`, `register`, `now` or `decide`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+// The bench file's description shows a bench channel's face of it, `channel::BenchField`, which
+// `tests/description.rs` holds to this type key for key: a key added here is added there or named
+// as one a bench channel refuses.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FieldSpec {
+    /// The field's name, as the catalog's message names it.
     pub name: String,
     /// A constant.
     #[serde(default)]
@@ -74,13 +83,16 @@ pub struct FieldSpec {
     /// A draw within `[low, high]`, whole at zero `decimals`.
     #[serde(default)]
     pub range: Option<[f64; 2]>,
+    /// The places of a draw from `range`.
     #[serde(default)]
+    #[schemars(range(max = 15))]
     pub decimals: u8,
     /// A number counting up from `first`, back to it after `last`.
     #[serde(default)]
     pub counter: Option<Counter>,
     /// The next of these, round and round.
     #[serde(default)]
+    #[schemars(length(min = 1))]
     pub cycle: Option<Vec<Literal>>,
     /// Text with `{name}` placeholders of the fields before it and of the context.
     #[serde(default)]
@@ -99,11 +111,15 @@ pub struct FieldSpec {
     pub decide: Option<Decide>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A number counting up from `first`, back to it after `last`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Counter {
+    /// The first number.
     #[serde(default = "one")]
     pub first: u64,
+    /// The last number, not below `first`, after which the count starts again at `first`. Absent,
+    /// the count never wraps.
     #[serde(default)]
     pub last: Option<u64>,
 }
@@ -114,13 +130,16 @@ fn one() -> u64 {
 
 /// A destination by rules: first-match patterns, then a weighted spread over what is not
 /// blocked, then a reject value; sticky per key when asked.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Decide {
+    /// The first-match rules, in order.
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// The weighted spread over the destinations not blocked, when no rule matched.
     #[serde(default)]
     pub spread: Vec<Share>,
+    /// The value when every destination is blocked. Absent, none.
     #[serde(default)]
     pub reject: Option<Literal>,
     /// The context field whose value keys a remembered decision.
@@ -130,21 +149,27 @@ pub struct Decide {
 
 /// A first-match rule: `pattern` is a regex over `field`, or `(empty)` for a missing or blank
 /// field.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
+    /// The context field matched.
     pub field: String,
+    /// A regex over the field, or `(empty)` for a missing or blank field.
     pub pattern: String,
+    /// The destination when the pattern matches.
     pub value: Literal,
 }
 
 /// The pattern that means "this field is absent or blank".
 pub const EMPTY_PATTERN: &str = "(empty)";
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A destination's share of a spread.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Share {
+    /// The destination.
     pub value: Literal,
+    /// Its weight against the other shares'.
     pub weight: f64,
 }
 

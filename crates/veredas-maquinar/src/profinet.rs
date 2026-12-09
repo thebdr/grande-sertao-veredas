@@ -24,7 +24,8 @@ use std::time::Duration;
 // The neighbour's deadline is part of the device's state on every target.
 use std::time::Instant;
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use veredas_aranha::profinet::dcp::{self, DeviceIdentity, IpStatus, IpSuite};
 #[cfg(target_os = "linux")]
 use veredas_aranha::profinet::dcp::{Block, BlockBody, DcpPdu, Service, ServiceType};
@@ -54,11 +55,17 @@ pub mod error {
     pub const SET_NOT_POSSIBLE: u8 = 0x05;
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// A device's IP suite: one a host can hold, as a DCP Set's is judged.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IpConfig {
+    /// The address, a dotted quad: 0.0.0.0 for none, whatever the mask and the gateway; otherwise
+    /// in neither 0/8, 127/8, 224/4 nor 240/4, and below /31 neither its subnet's own address nor
+    /// its broadcast.
     pub address: Ipv4Addr,
+    /// The mask, a dotted quad: not 0, its ones contiguous.
     pub mask: Ipv4Addr,
+    /// The gateway, a dotted quad: 0.0.0.0, the address itself or another host of the subnet.
     #[serde(default = "unspecified")]
     pub gateway: Ipv4Addr,
 }

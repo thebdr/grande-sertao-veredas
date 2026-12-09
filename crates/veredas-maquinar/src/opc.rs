@@ -22,7 +22,8 @@ use opcua_server::diagnostics::NamespaceMetadata;
 use opcua_server::node_manager::memory::{SimpleNodeManager, simple_node_manager};
 use opcua_server::{ServerBuilder, ServerEndpoint, ServerHandle, ServerUserToken};
 use opcua_types::{DataTypeId, DataValue, NodeId, ObjectId, Variant, VariableTypeId};
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use veredas_core::opc::demo::{DemoError, Relay};
 use veredas_core::rng::Pcg32;
@@ -91,12 +92,14 @@ impl Default for OpcConfig {
     }
 }
 
-/// A username and password the server accepts. The password shows in neither `Debug` nor any
-/// label.
-#[derive(Clone, PartialEq, Eq, Deserialize)]
+/// A user the server accepts on the username and password path; anonymous is always accepted. The
+/// password shows in no status, log or `Debug`.
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Credentials {
+    /// The user's name; not empty.
     pub name: String,
+    /// The user's password.
     pub password: String,
 }
 
@@ -106,32 +109,38 @@ impl std::fmt::Debug for Credentials {
     }
 }
 
-/// One tag.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A tag of the server.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TagConfig {
-    /// The string identifier inside the bench's namespace; the node id is `ns=<index>;s=<id>`.
+    /// The string identifier inside the bench's namespace; the node id is `ns=<index>;s=<id>`. Not
+    /// empty, and no other tag's.
     pub id: String,
-    /// The browse and display name a client sees; the id when absent.
+    /// The browse and display name a client sees. Absent, the id.
     #[serde(default)]
     pub name: Option<String>,
+    /// What the tag holds.
     #[serde(rename = "type")]
     pub ty: TagType,
+    /// What a client may do with the tag.
     #[serde(default)]
     pub access: Access,
-    /// The initial (and, without a draw, permanent) value, as text, parsed per the type.
+    /// The initial (and, without a draw or a ramp, permanent) value, as text parsed per the type;
+    /// empty, the type's zero.
     #[serde(default)]
     pub value: String,
-    /// A fresh value within a range on an interval; text has no range and takes none.
+    /// A fresh value within a range on an interval; a text tag takes none, and a tag takes a draw
+    /// or a ramp, not both. Absent, no draw.
     #[serde(default)]
     pub randomize: Option<Randomize>,
     /// A value stepping through a range on an interval and wrapping, for plant motion (a place
-    /// along a loop, a level filling); an int or a float, never with a draw.
+    /// along a loop, a level filling); an int or a float, never with `randomize`. Absent, no ramp.
     #[serde(default)]
     pub ramp: Option<Ramp>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// What a tag holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TagType {
     /// An Int32.
@@ -155,13 +164,16 @@ impl TagType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+/// What a client may do with a tag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Access {
+    /// Read only.
     #[default]
     Read,
     /// A command a controller accepts but does not report back: a read is refused.
     Write,
+    /// Read and written.
     ReadWrite,
 }
 
@@ -175,17 +187,23 @@ impl Access {
     }
 }
 
-/// A draw within `[low, high]` (an int draws whole numbers in it; a bool flips and ignores it).
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A draw within `[low, high]` on an interval: an int draws the whole numbers in it, a bool flips
+/// and ignores it.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Randomize {
+    /// The range's low end: finite, not above `high`.
     #[serde(default)]
     pub low: f64,
+    /// The range's high end: finite, not below `low`.
     #[serde(default)]
     pub high: f64,
+    /// A float's places; past 15, a draw keeps 15.
     #[serde(default)]
     pub decimals: u8,
+    /// Milliseconds between draws: at least the server's tick of 20 ms.
     #[serde(default = "default_interval")]
+    #[schemars(range(min = 20))]
     pub interval_ms: u64,
 }
 
@@ -193,25 +211,30 @@ fn default_interval() -> u64 {
     1000
 }
 
-/// A value stepping through `[low, high]` on an interval: each step adds `step` to the tag's
-/// current value, and a value past `high` wraps by the range's width, so a place along a loop
-/// comes round and a level fills, then empties and fills again. It steps from what the tag holds,
-/// so a client's write or a plant-side set inside the range moves the ramp on from there; a value
-/// outside it starts again at `low`. With places, every step is counted in units of the last
-/// place (the range and the step whole numbers of them, refused otherwise), so the ramp reaches
-/// its high exactly and never steps back.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A value stepping through `[low, high]` on an interval: each step adds `step` to what the tag
+/// holds, and a value past `high` wraps by the range's width, so a place along a loop comes round
+/// and a level fills, then empties and fills again. A value outside the range (a client's write, a
+/// plant-side set) starts again at `low`; one inside it moves the ramp on from there.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Ramp {
+    /// The range's low end: finite and below `high`, the tag's initial value inside the range.
     pub low: f64,
+    /// The range's high end: finite and above `low`, the range's width finite.
     pub high: f64,
+    /// Added at each step: above 0 and at most the range's width (with places, counted in their
+    /// units); an int's range and step are whole numbers.
     #[serde(default = "default_step")]
     pub step: f64,
-    /// A float's places, which a float ramp names (its steps counted in their units); an int's
-    /// ramp takes none.
+    /// A float's places, which a float ramp names and an int's takes none of: every step is
+    /// counted in units of the last place, so the ramp reaches its high exactly, and `low`, `high`
+    /// and `step` are whole numbers of those units, at most 2^51 of them. Absent, none (an int's).
     #[serde(default)]
+    #[schemars(range(max = 15))]
     pub decimals: Option<u8>,
+    /// Milliseconds between steps: at least the server's tick of 20 ms.
     #[serde(default = "default_interval")]
+    #[schemars(range(min = 20))]
     pub interval_ms: u64,
 }
 
@@ -284,29 +307,32 @@ pub fn next_due(at: tokio::time::Instant, every: Duration, now: tokio::time::Ins
     next
 }
 
-/// What the plant does when a client writes into a tag: a timed sequence of values, on the same
-/// tag or another. With `equals` the reaction fires when the tag's value becomes that value (and
-/// again each time it does); without it, on any change of the value. A change is what a client
-/// wrote or the plant side set: the server's own draws and the steps of any reaction are never
-/// one, so a watched tag that is drawn, or set by another reaction's step, fires nothing.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// What the plant does when a client writes into a tag: a timed sequence of values, on the same tag
+/// or another. Only what a client wrote or the plant side set is a change: never a draw, a ramp's
+/// step or a reaction's step, and a float holding NaN is no change from NaN.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Reaction {
     /// The tag watched.
     pub on_write: String,
-    /// The value that fires it, as text parsed per the watched tag's type; absent, any change.
+    /// The value that fires the reaction, as text parsed per the watched tag's type, each time the
+    /// tag becomes it. Absent, any change fires it.
     #[serde(default)]
     pub equals: Option<String>,
-    /// The tag the steps set; the watched tag when absent.
+    /// The tag the steps set. Absent, the watched tag (`on_write`).
     #[serde(default)]
     pub tag: Option<String>,
-    /// The sequence, each step at `after_ms` from the moment the reaction fired.
+    /// The steps, as inline tables, each at its delay from the moment the reaction fired (steps
+    /// falling due in one tick land in the order of their delays).
+    #[schemars(length(min = 1))]
     pub then: Vec<Step>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A step of a reaction: a value set at its delay.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
+    /// Milliseconds from the moment the reaction fired.
     #[serde(default)]
     pub after_ms: u64,
     /// The value set, as text parsed per the target tag's type.

@@ -15,29 +15,73 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Local;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use veredas_core::rng::Pcg32;
 use veredas_core::telegram::catalog::Catalog;
 use veredas_core::telegram::channel::{Channel, ChannelConfig as WireConfig, ChannelEvent, ChannelStatus as WireStatus, PeerId, Role};
 use veredas_core::telegram::framing::{Frame, preview};
 use veredas_core::telegram::schema::ChannelSpec;
 
-use crate::controller::{Context, Controller, ControllerStatus, FieldSpec, Fields, Outgoing, Place, Rules, RulesError};
+use crate::controller::{Context, Controller, ControllerStatus, Counter, FieldSpec, Literal, Fields, Outgoing, Place, Rules, RulesError};
 
 /// The service loop's period.
 pub const TICK: Duration = Duration::from_millis(20);
 /// How many monitor lines are kept.
 pub const RECENT: usize = 100;
 
-/// A message the channel sends on an interval, or on demand with `every_ms` 0.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A message of the catalog the channel sends on an interval, or on demand.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CyclicMessage {
+    /// The message's name in the catalog.
     pub message: String,
+    /// Milliseconds between sends; 0 sends it on demand only.
     #[serde(default)]
     pub every_ms: u64,
+    /// The message's fields, one for every name the message writes, as inline tables.
     #[serde(default)]
+    // The bench's channels take the sources a plain channel has: the form shows those alone
+    // (docs/maquinar-plan.md, "The bench file's description").
+    #[schemars(with = "Vec<BenchField>")]
     pub fields: Vec<FieldSpec>,
+}
+
+/// A field of a message a bench channel sends, and where its value comes from: exactly one of
+/// `value`, `range`, `counter`, `cycle`, `template` or `now`.
+///
+/// The schema-only face of [`FieldSpec`] in the bench file's description: the controller's file
+/// reads the same table with three sources more (`from`, `register`, `decide`), which a bench
+/// channel refuses, so the description names the fields a bench channel takes. Nothing reads into
+/// it; `tests/description.rs` holds it to `FieldSpec` key for key.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BenchField {
+    /// The field's name, as the catalog's message names it.
+    pub name: String,
+    /// A constant: a number, a flag or text.
+    #[serde(default)]
+    pub value: Option<Literal>,
+    /// A draw within `[low, high]`, finite, `low` not above `high`; whole at zero `decimals`.
+    #[serde(default)]
+    pub range: Option<[f64; 2]>,
+    /// The places of a draw from `range`.
+    #[serde(default)]
+    #[schemars(range(max = 15))]
+    pub decimals: u8,
+    /// A number counting up from `first`, back to it after `last`.
+    #[serde(default)]
+    pub counter: Option<Counter>,
+    /// The next of these values, round and round.
+    #[serde(default)]
+    #[schemars(length(min = 1))]
+    pub cycle: Option<Vec<Literal>>,
+    /// Text with `{name}` placeholders of the fields before it.
+    #[serde(default)]
+    pub template: Option<String>,
+    /// The wall clock, in this chrono format.
+    #[serde(default)]
+    pub now: Option<String>,
 }
 
 /// How a bench channel is started: its name, which side of the link it is, the channel file

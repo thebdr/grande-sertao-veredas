@@ -359,6 +359,76 @@ its clauses recorded, refuted and verified. Push at the end of each phase.
   scene was built: the bench builds every scene paused (`fisica::paused`), hooks the models in,
   then runs them.
 
+## The bench file's description (C-117)
+Oficina shows a bench file as a form built from the reader's own types (docs/questions.md Q31
+entry 30), without linking the bench (law L5): `bench::describe()` generates the bench file's
+description by core's mechanism (C-075, docs/core-plan.md "Forms: a format's description"), and
+`tests/description.rs` keeps it as `schemas/veredas-bench.v1.json`, which Oficina embeds
+(its C-258). `VEREDAS_FORMS_WRITE=1 cargo nextest run -p veredas-maquinar --test description`
+writes the file again; a change to the types and the file go in one commit.
+- **What the types carry.** `Serialize` and `JsonSchema` on the 44 types the file is read into
+  (schemars writes no default for a type without `Serialize`), `schemars` from the workspace's
+  exact pin, and a doc comment on every type and field: the form's text, written for the person who
+  edits a bench file, from the keys of `docs/bench-schema.md`. A note for developers is a plain
+  comment. A default the reader applies in code to an absent key (a wrapper's
+  `unwrap_or`, the word order's `unwrap_or_default`, the adapter's `OUTPUT_HEADER` and
+  `INPUT_HEADER`) is stated beside the field (`extend("default" = ...)`). A default that depends on
+  another value is no constant: the field stays optional, and its text says what absence means.
+  The bounds the reader checks are stated as ranges and list lengths.
+- **How it is held.** Every default stated beside the types equals what a bench file without
+  the key resolves to, and the count of stated defaults equals the count pinned. Every bound the
+  description shows beyond a type's own is pinned: a file at the bound loads, one past it is
+  refused with its reason. `BenchField` is held to `FieldSpec` key for key.
+- **A bench channel's fields (decided 2026-12-09).** `FieldSpec` is shared with the controller's
+  file and holds three sources a bench channel always refuses (`from`, `register`, `decide`). The
+  description shows `channel::BenchField`, a schema-only copy without the three
+  (`#[schemars(with = "Vec<BenchField>")]` on `CyclicMessage.fields`). The test holds the copy to
+  `FieldSpec`: the same schema once the three keys and the types only `decide` uses are taken out,
+  texts aside. A key added to `FieldSpec` is refused there until `BenchField` takes it or the test
+  names it refused. Long-term: the form offers only what a bench channel takes, and the controller's
+  file keeps its whole table for the day it is described. Leaving the three in would offer three
+  sources the reader always refuses. Skipping them on `FieldSpec` would drop them from the
+  controller's description too.
+- **A segment's devices (decided 2026-12-09).** `devices` was read with a default and then refused
+  empty; it is now required, with a count of at least one. Long-term: the form says what the
+  reader takes, and does not offer an empty default the reader always refuses. A file without the
+  key is refused by the reader as missing (serde's message), as every required key is, and
+  `docs/bench-schema.md` states it required.
+- **A draw's places.** A ramp's, a value's and a field's `decimals` are refused past 15, and the
+  description says so. A draw's (`randomize.decimals`) are taken from 0 to 255 and drawn with at
+  most 15 (core's `uniform`). The description shows what the reader takes, and the text says the
+  rest. Refusing past 15 there too would change C-026, so it is not done here.
+- **What the description cannot say.** Oficina's form points here, and the reader's refusal
+  judges, with the place named (`docs/bench-schema.md`, the closing paragraph):
+  - Names: a part's name is not blank, padded, dotted or with a control character, and no other
+    part's of any kind; a point's, a device's, a model's and a tag's are unique where they live.
+  - Emitters: the `file` pattern and its rendered name (Windows-safe); `ts_format` and `now` are
+    chrono formats; a value's `low` is not above its `high`, both finite.
+  - OPC UA: a tag's `value` parses as its `type`. A ramp and a draw exclude each other, finite;
+    a ramp's `low` is below its `high`, a draw's not above. An int ramp is whole and takes no
+    `decimals`, and a float ramp needs them. A ramp's step is at most its width, and the start
+    value lies in its range. Reactions name tags.
+  - Modbus: points fit their table's type and size and do not overlap; `words` only on a
+    two-register type.
+  - EtherNet/IP: `bind` is a dotted IPv4 address; `revision` is `major.minor`, `product_name` at
+    most 32 ASCII characters; `rpi_min_us` is not above `rpi_max_us`; connections and points name
+    assemblies; a bool point names a `bit` and no other takes one; no overlap.
+  - PROFINET: station names by the standard's rule, `port-xyz` names, `alias` a port and a station;
+    an IP suite a host can hold; `lldp_interval_ms` 1 to 9 refused; the visible-ASCII lengths of
+    `vendor`, `order_id` and `serial_number`.
+  - EtherCAT: at most 255 entries and 1024 bytes a way; `product_name` 1 to 255 ASCII characters.
+  - Reflexo: conveyors, actuators and sensors need a `scene`; points are `<part>.<point>` of a
+    Modbus server or an EtherNet/IP adapter, of the right kind; one writer per point and one mover
+    per belt or mover; poses within 10000; a drive's rates finite and over 0.
+  - Channels: a field has exactly one source; `range` finite with `low` not above `high`; a
+    `template` parses; every name the catalog's message needs is written.
+  - References: to other files (`out_dir`, `fisica[].scene`, a channel's `channel`, `catalog` and
+    `controller`), and to other entries (`reflexo[].scene` names a `[[fisica]]` part; belts, movers
+    and sensors are named in its scene; `messages[].message` names a catalog message).
+- **Limits** are core's (C-075): a description's keys are in key order, not the file's; a float
+  takes an integer; a rule across fields, a unique name and a reference are the reader's alone.
+  `veredas-cena` and the controller's file are not described here.
+
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch the bench
 (`docs/controlador-plan.md`, `docs/oficina-plan.md`); status P-020.

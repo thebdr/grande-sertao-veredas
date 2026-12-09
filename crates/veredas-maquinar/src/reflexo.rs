@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::fisica::{self, FisicaHandle, Placement, World};
 use crate::{ethernetip, modbus};
@@ -132,57 +133,72 @@ pub struct ReflexoConfig {
     pub actuator: Vec<Actuator>,
 }
 
-/// A drive: a speed ramped toward its setpoint while it runs.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+/// A drive: a speed ramped toward its setpoint while it runs, in the drive's own unit.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Drive {
+    /// The model's name: not empty nor padded, and no other model's of its part.
     pub name: String,
     /// Read: a bool point, run while 1.
     pub run: String,
-    /// Read: a number point, the speed wanted in the drive's unit.
+    /// Read: a number point, the speed wanted.
     pub setpoint: String,
-    /// Read: a bool point, the setpoint negated while 1.
+    /// Read: a bool point, the setpoint negated while 1. Absent, never negated.
     #[serde(default)]
     pub reverse: Option<String>,
-    /// Units a second the speed gains away from 0.
+    /// Units a second the speed gains away from 0: finite and over 0. Through 0 when the sign
+    /// changes, in one ramp, the step that passes 0 carrying on at the acceleration.
     pub accel: f64,
-    /// Units a second the speed loses toward 0 or a smaller setpoint.
+    /// Units a second the speed loses toward 0 or a smaller setpoint: finite and over 0.
     pub decel: f64,
-    /// How near the setpoint the speed counts as at it.
+    /// How near the setpoint the speed counts as at it: finite, 0 or more.
     #[serde(default)]
     pub tolerance: f64,
-    /// Written: a number point, the speed.
+    /// Written: a number point, the speed. Absent, not written.
     #[serde(default)]
     pub speed: Option<String>,
-    /// Written: a bool point, 1 while the speed is not 0.
+    /// Written: a bool point, 1 while the speed is not 0. Absent, not written.
     #[serde(default)]
     pub running: Option<String>,
-    /// Written: a bool point, 1 while running within the tolerance of the setpoint.
+    /// Written: a bool point, 1 while `run` is 1 and the speed is within the tolerance of the
+    /// setpoint (negated while reversed), a setpoint of 0 included. Absent, not written.
     #[serde(default)]
     pub at_speed: Option<String>,
 }
 
 /// A conveyor: a drive whose speed moves a belt of the scene.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Conveyor {
+    /// The model's name: not empty nor padded, and no other model's of its part.
     pub name: String,
     /// The scene's belt.
     pub belt: String,
-    /// The belt's surface speed, m/s, for one unit of the drive's speed.
+    /// The belt's surface speed in m/s for one unit of the drive's speed: finite and not 0; the
+    /// belt's speed is held to the scene's 100 m/s.
     pub metres_per_unit: f64,
+    /// Read: a bool point, run while 1.
     pub run: String,
+    /// Read: a number point, the speed wanted.
     pub setpoint: String,
+    /// Read: a bool point, the setpoint negated while 1. Absent, never negated.
     #[serde(default)]
     pub reverse: Option<String>,
+    /// Units a second the speed gains away from 0: finite and over 0.
     pub accel: f64,
+    /// Units a second the speed loses toward 0 or a smaller setpoint: finite and over 0.
     pub decel: f64,
+    /// How near the setpoint the speed counts as at it: finite, 0 or more.
     #[serde(default)]
     pub tolerance: f64,
+    /// Written: a number point, the speed. Absent, not written.
     #[serde(default)]
     pub speed: Option<String>,
+    /// Written: a bool point, 1 while the speed is not 0. Absent, not written.
     #[serde(default)]
     pub running: Option<String>,
+    /// Written: a bool point, 1 while `run` is 1 and the speed is within the tolerance of the
+    /// setpoint. Absent, not written.
     #[serde(default)]
     pub at_speed: Option<String>,
 }
@@ -204,41 +220,51 @@ impl Conveyor {
     }
 }
 
-/// A sensor: a scene sensor reported on a bool point.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+/// A sensor model: a scene sensor reported on a bool point.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensorModel {
+    /// The model's name: not empty nor padded, and no other model's of its part.
     pub name: String,
     /// The scene's sensor.
     pub sensor: String,
-    /// Written: a bool point, 1 while something is inside (0 when normally closed).
+    /// Written: a bool point, 1 while a body or a mover is inside.
     pub point: String,
+    /// The point 0 while something is inside, and 1 while the sensor is empty.
     #[serde(default)]
     pub normally_closed: bool,
-    /// How long something stays inside before the point says so, in milliseconds.
+    /// Milliseconds the scene's sensor stays occupied without a break before the point says so.
     #[serde(default)]
+    #[schemars(range(max = 600000))]
     pub on_delay_ms: u32,
-    /// How long the sensor stays empty before the point says so, in milliseconds.
+    /// Milliseconds the scene's sensor stays empty without a break before the point says so.
     #[serde(default)]
+    #[schemars(range(max = 600000))]
     pub off_delay_ms: u32,
 }
 
 /// An actuator: a cylinder moving a mover of the scene between two poses.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Actuator {
+    /// The model's name: not empty nor padded, and no other model's of its part.
     pub name: String,
     /// The scene's mover.
     pub mover: String,
     /// Read: a bool point, extend while 1, retract while 0.
     pub extend: String,
+    /// The pose at the retracted end.
     pub retracted: Placement,
+    /// The pose at the extended end.
     pub extended: Placement,
-    /// The time from one end to the other, in milliseconds.
+    /// Milliseconds from one end to the other: the mover moves along the straight line between
+    /// the poses at an even speed, its angles with it.
+    #[schemars(range(min = 1, max = 600000))]
     pub stroke_ms: u32,
-    /// Written: bool points, 1 at that end.
+    /// Written: a bool point, 1 at the retracted end. Absent, not written.
     #[serde(default)]
     pub retracted_switch: Option<String>,
+    /// Written: a bool point, 1 at the extended end. Absent, not written.
     #[serde(default)]
     pub extended_switch: Option<String>,
 }

@@ -1,0 +1,2829 @@
+{
+  "form": 1,
+  "format": "veredas-bench",
+  "version": 1,
+  "text": "A bench file: the plant a consumer meets before the real one, its parts listed by name (log emitters, OPC UA, Modbus and EtherNet/IP servers, PROFINET devices, EtherCAT segments, scenes and the models behind the devices' points, telegram channels), each configured, none programmed, the files they point at kept beside it. Every part's name is exact, with no surrounding whitespace, no dot and no control character, and no two parts share one; a path is relative to the bench file's folder.",
+  "body": {
+    "fields": [
+      {
+        "key": "channel",
+        "text": "The telegram channels.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "catalog",
+                "text": "The path of the catalog file (`veredas-catalog`); its ids ride in the channel file's framing.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "channel",
+                "text": "The path of core's channel file (`veredas-channel`).",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "controller",
+                "text": "The path of the controller rules file, read against the catalog. Absent, no controller: the channel sends its own messages alone.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "host",
+                "text": "The address to bind (listen) or the host to dial (connect).",
+                "required": false,
+                "default": "127.0.0.1",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "messages",
+                "text": "The channel's own messages, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "every_ms",
+                        "text": "Milliseconds between sends; 0 sends it on demand only.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "fields",
+                        "text": "The message's fields, one for every name the message writes, as inline tables.",
+                        "required": false,
+                        "default": [],
+                        "kind": {
+                          "type": "list",
+                          "item": {
+                            "type": "table",
+                            "fields": [
+                              {
+                                "key": "counter",
+                                "text": "A number counting up from `first`, back to it after `last`.",
+                                "required": false,
+                                "default": null,
+                                "kind": {
+                                  "type": "table",
+                                  "fields": [
+                                    {
+                                      "key": "first",
+                                      "text": "The first number.",
+                                      "required": false,
+                                      "default": 1,
+                                      "kind": {
+                                        "type": "integer",
+                                        "min": 0,
+                                        "max": null
+                                      }
+                                    },
+                                    {
+                                      "key": "last",
+                                      "text": "The last number, not below `first`, after which the count starts again at `first`. Absent, the count never wraps.",
+                                      "required": false,
+                                      "default": null,
+                                      "kind": {
+                                        "type": "integer",
+                                        "min": 0,
+                                        "max": null
+                                      }
+                                    }
+                                  ],
+                                  "closed": true
+                                }
+                              },
+                              {
+                                "key": "cycle",
+                                "text": "The next of these values, round and round.",
+                                "required": false,
+                                "default": null,
+                                "kind": {
+                                  "type": "list",
+                                  "item": {
+                                    "type": "one_of",
+                                    "options": [
+                                      {
+                                        "type": "integer",
+                                        "min": null,
+                                        "max": null
+                                      },
+                                      {
+                                        "type": "float",
+                                        "min": null,
+                                        "max": null
+                                      },
+                                      {
+                                        "type": "bool"
+                                      },
+                                      {
+                                        "type": "text",
+                                        "choices": [],
+                                        "min_length": null,
+                                        "max_length": null,
+                                        "format": null
+                                      }
+                                    ]
+                                  },
+                                  "min_items": 1,
+                                  "max_items": null,
+                                  "unique": false
+                                }
+                              },
+                              {
+                                "key": "decimals",
+                                "text": "The places of a draw from `range`.",
+                                "required": false,
+                                "default": 0,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 0,
+                                  "max": 15
+                                }
+                              },
+                              {
+                                "key": "name",
+                                "text": "The field's name, as the catalog's message names it.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "text",
+                                  "choices": [],
+                                  "min_length": null,
+                                  "max_length": null,
+                                  "format": null
+                                }
+                              },
+                              {
+                                "key": "now",
+                                "text": "The wall clock, in this chrono format.",
+                                "required": false,
+                                "default": null,
+                                "kind": {
+                                  "type": "text",
+                                  "choices": [],
+                                  "min_length": null,
+                                  "max_length": null,
+                                  "format": null
+                                }
+                              },
+                              {
+                                "key": "range",
+                                "text": "A draw within `[low, high]`, finite, `low` not above `high`; whole at zero `decimals`.",
+                                "required": false,
+                                "default": null,
+                                "kind": {
+                                  "type": "list",
+                                  "item": {
+                                    "type": "float",
+                                    "min": null,
+                                    "max": null
+                                  },
+                                  "min_items": 2,
+                                  "max_items": 2,
+                                  "unique": false
+                                }
+                              },
+                              {
+                                "key": "template",
+                                "text": "Text with `{name}` placeholders of the fields before it.",
+                                "required": false,
+                                "default": null,
+                                "kind": {
+                                  "type": "text",
+                                  "choices": [],
+                                  "min_length": null,
+                                  "max_length": null,
+                                  "format": null
+                                }
+                              },
+                              {
+                                "key": "value",
+                                "text": "A constant: a number, a flag or text.",
+                                "required": false,
+                                "default": null,
+                                "kind": {
+                                  "type": "one_of",
+                                  "options": [
+                                    {
+                                      "type": "integer",
+                                      "min": null,
+                                      "max": null
+                                    },
+                                    {
+                                      "type": "float",
+                                      "min": null,
+                                      "max": null
+                                    },
+                                    {
+                                      "type": "bool"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "choices": [],
+                                      "min_length": null,
+                                      "max_length": null,
+                                      "format": null
+                                    }
+                                  ]
+                                }
+                              }
+                            ],
+                            "closed": true
+                          },
+                          "min_items": null,
+                          "max_items": null,
+                          "unique": false
+                        }
+                      },
+                      {
+                        "key": "message",
+                        "text": "The message's name in the catalog.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "port",
+                "text": "The port to bind or dial.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              },
+              {
+                "key": "role",
+                "text": "Which side of the link the channel is.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [
+                    "listen",
+                    "connect"
+                  ],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "emitter",
+        "text": "The log emitters.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "encoding",
+                "text": "How the file is written.",
+                "required": false,
+                "default": "utf-8",
+                "kind": {
+                  "type": "text",
+                  "choices": [
+                    "utf-8",
+                    "utf-16le"
+                  ],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "file",
+                "text": "The file name: chrono specifiers, and `{n}` for the rotation index (`%d%m%Y_Trace{n}.txt`); a name that is empty, holds a path separator or is reserved by the platform is refused.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "interval_ms",
+                "text": "Milliseconds between lines; 0 writes as fast as it can.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": null
+                }
+              },
+              {
+                "key": "max_lines",
+                "text": "Rotate to the next index after this many lines; 0 never rotates on count.",
+                "required": false,
+                "default": 0,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": null
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name: exact, with no surrounding whitespace, no dot and no control character, and no other part's.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "seed",
+                "text": "A fixed seed replays the same values at the emitter's place among the file's emitters. Absent, the bench's `seed` plus the emitter's index, else the clock.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": null
+                }
+              },
+              {
+                "key": "template",
+                "text": "The line: `{ts}` the timestamp, `{name}` a value's placeholder; anything else verbatim.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "ts_format",
+                "text": "The chrono format `{ts}` renders with (`%Y-%m-%d %H:%M:%S`).",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "values",
+                "text": "The values drawn fresh for every line, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "decimals",
+                        "text": "The places rendered.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 15
+                        }
+                      },
+                      {
+                        "key": "high",
+                        "text": "The range's high end: finite, not below `low`.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "low",
+                        "text": "The range's low end: finite, not above `high`.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The placeholder's name: `{name}` in the template.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "ethercat",
+        "text": "The emulated EtherCAT segments.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "devices",
+                "text": "The SubDevices, in the order the frames pass them, as inline tables.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "alias",
+                        "text": "Its station alias.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "inputs",
+                        "text": "Its input entries (read by the master), as inline tables: at most 255 entries and 1024 bytes.",
+                        "required": false,
+                        "default": [],
+                        "kind": {
+                          "type": "list",
+                          "item": {
+                            "type": "table",
+                            "fields": [
+                              {
+                                "key": "bits",
+                                "text": "The entry's size in bits.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 1,
+                                  "max": 64
+                                }
+                              },
+                              {
+                                "key": "index",
+                                "text": "The index of the object the entry maps.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 0,
+                                  "max": 65535
+                                }
+                              },
+                              {
+                                "key": "subindex",
+                                "text": "The subindex of the object the entry maps.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 0,
+                                  "max": 255
+                                }
+                              }
+                            ],
+                            "closed": true
+                          },
+                          "min_items": null,
+                          "max_items": null,
+                          "unique": false
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The name the bench's handle reads and sets it by: not empty nor padded, and no other device's of the segment.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "outputs",
+                        "text": "Its output entries (written by the master), as inline tables: at most 255 entries and 1024 bytes.",
+                        "required": false,
+                        "default": [],
+                        "kind": {
+                          "type": "list",
+                          "item": {
+                            "type": "table",
+                            "fields": [
+                              {
+                                "key": "bits",
+                                "text": "The entry's size in bits.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 1,
+                                  "max": 64
+                                }
+                              },
+                              {
+                                "key": "index",
+                                "text": "The index of the object the entry maps.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 0,
+                                  "max": 65535
+                                }
+                              },
+                              {
+                                "key": "subindex",
+                                "text": "The subindex of the object the entry maps.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 0,
+                                  "max": 255
+                                }
+                              }
+                            ],
+                            "closed": true
+                          },
+                          "min_items": null,
+                          "max_items": null,
+                          "unique": false
+                        }
+                      },
+                      {
+                        "key": "product_code",
+                        "text": "Its product code.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 4294967295
+                        }
+                      },
+                      {
+                        "key": "product_name",
+                        "text": "The name its EEPROM gives a master: 1 to 255 ASCII characters.",
+                        "required": false,
+                        "default": "veredas bench terminal",
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "revision",
+                        "text": "Its revision number.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 4294967295
+                        }
+                      },
+                      {
+                        "key": "serial",
+                        "text": "Its serial number.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 4294967295
+                        }
+                      },
+                      {
+                        "key": "vendor_id",
+                        "text": "Its vendor id.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 4294967295
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": 1,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "interface",
+                "text": "The network interface the master's frames arrive on, by name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "ethernetip",
+        "text": "The EtherNet/IP adapters.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "assemblies",
+                "text": "The assemblies, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "instance",
+                        "text": "The assembly's instance: no other assembly's.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 1,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "size",
+                        "text": "Its bytes.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65000
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "bind",
+                "text": "The address the adapter listens on, IPv4 as a dotted quad (EtherNet/IP's items carry IPv4 addresses alone; an IPv6 address or a host name is refused).",
+                "required": false,
+                "default": "127.0.0.1",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "connections",
+                "text": "The Class 1 connections the adapter accepts, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "config",
+                        "text": "The configuration assembly the path names first; a Forward_Open's data segment is written into it.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "input",
+                        "text": "The assembly the adapter produces (T→O, the originator's inputs).",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "input_header",
+                        "text": "What the produced data carries before its bytes.",
+                        "required": false,
+                        "default": "modeless",
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "run-idle",
+                            "modeless"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "output",
+                        "text": "The assembly the adapter consumes (O→T, the originator's outputs).",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "output_header",
+                        "text": "What the consumed data carries before its bytes.",
+                        "required": false,
+                        "default": "run-idle",
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "run-idle",
+                            "modeless"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "identity",
+                "text": "What ListIdentity and the Identity object report. Absent, the defaults its keys show.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "device_type",
+                      "text": "The device type, the Identity object's second attribute: 12 is a communications adapter.",
+                      "required": false,
+                      "default": 12,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": 65535
+                      }
+                    },
+                    {
+                      "key": "product_code",
+                      "text": "The product code, the Identity object's third attribute.",
+                      "required": false,
+                      "default": 0,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": 65535
+                      }
+                    },
+                    {
+                      "key": "product_name",
+                      "text": "The product's name: at most 32 ASCII characters.",
+                      "required": false,
+                      "default": "veredas bench adapter",
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
+                      }
+                    },
+                    {
+                      "key": "revision",
+                      "text": "The revision, `major.minor`: the major 1 to 127, the minor 1 to 255.",
+                      "required": false,
+                      "default": "1.1",
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
+                      }
+                    },
+                    {
+                      "key": "serial",
+                      "text": "The serial number.",
+                      "required": false,
+                      "default": 0,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": 4294967295
+                      }
+                    },
+                    {
+                      "key": "vendor_id",
+                      "text": "The vendor id, the Identity object's first attribute.",
+                      "required": false,
+                      "default": 0,
+                      "kind": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": 65535
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              },
+              {
+                "key": "io_port",
+                "text": "The Class 1 port, UDP; 0 lets the machine choose, the port then given in every Forward_Open's reply.",
+                "required": false,
+                "default": 2222,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              },
+              {
+                "key": "max_connections",
+                "text": "The most Class 1 connections open at once. Absent, no limit of the bench's.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": null
+                }
+              },
+              {
+                "key": "max_sessions",
+                "text": "The most sessions registered at once. Absent, no limit of the bench's.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": null
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "points",
+                "text": "Named values in the assemblies, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "assembly",
+                        "text": "The assembly's instance.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "bit",
+                        "text": "A bool's bit in its byte; a bool names one and no other type takes one. Absent, none.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 7
+                        }
+                      },
+                      {
+                        "key": "byte",
+                        "text": "The offset of its first byte.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The name the bench's handle reads and sets it by.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "text": "What the point holds. Absent, `bool` with a `bit` and `u8` without.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "bool",
+                            "u8",
+                            "i8",
+                            "u16",
+                            "i16",
+                            "u32",
+                            "i32",
+                            "f32"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "value",
+                        "text": "The initial value as text, parsed per the type; empty, the type's zero.",
+                        "required": false,
+                        "default": "",
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "port",
+                "text": "The encapsulation port, TCP for sessions and UDP for a ListIdentity; 0 lets the machine choose, the same port for both.",
+                "required": false,
+                "default": 44818,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              },
+              {
+                "key": "rpi_max_us",
+                "text": "The most RPI accepted, in microseconds; not below `rpi_min_us`.",
+                "required": false,
+                "default": 10000000,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 4294967295
+                }
+              },
+              {
+                "key": "rpi_min_us",
+                "text": "The least RPI accepted, in microseconds; not above `rpi_max_us`.",
+                "required": false,
+                "default": 1000,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": 4294967295
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "fisica",
+        "text": "The scenes, each a scene file beside the bench file.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "scene",
+                "text": "The path of the scene file (`veredas-cena`).",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "format",
+        "text": "The format's name, which the header reader checks before the body is read.",
+        "required": true,
+        "default": "veredas-bench",
+        "kind": {
+          "type": "text",
+          "choices": [
+            "veredas-bench"
+          ],
+          "min_length": null,
+          "max_length": null,
+          "format": null
+        }
+      },
+      {
+        "key": "modbus",
+        "text": "The Modbus servers.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "bind",
+                "text": "The address the server listens on.",
+                "required": false,
+                "default": "127.0.0.1",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "coils",
+                "text": "The coils' table size, its addresses 0 to the size less one. Absent, the table reaches the end of its last point, and holds nothing without one.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65536
+                }
+              },
+              {
+                "key": "discrete_inputs",
+                "text": "The discrete inputs' table size, its addresses 0 to the size less one. Absent, the table reaches the end of its last point, and holds nothing without one.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65536
+                }
+              },
+              {
+                "key": "holding_registers",
+                "text": "The holding registers' table size, its addresses 0 to the size less one. Absent, the table reaches the end of its last point, and holds nothing without one.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65536
+                }
+              },
+              {
+                "key": "input_registers",
+                "text": "The input registers' table size, its addresses 0 to the size less one. Absent, the table reaches the end of its last point, and holds nothing without one.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65536
+                }
+              },
+              {
+                "key": "max_connections",
+                "text": "The most connections held at once; one more is accepted and closed at once. Absent, no limit of the bench's.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": null
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "points",
+                "text": "The points, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "address",
+                        "text": "The protocol's address, from 0: what a request's starting address carries (not the one-based numbering some manuals print).",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The name the bench's handle reads and sets it by.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "table",
+                        "text": "The table the point is in.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "coil",
+                            "discrete-input",
+                            "input-register",
+                            "holding-register"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "text": "What the point holds: `bool` in a coil or a discrete input; `u16`, `i16`, `u32`, `i32` or `f32` in a register table, the last three over two registers. Absent, `bool` in a bit table and `u16` in a register table.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "bool",
+                            "u16",
+                            "i16",
+                            "u32",
+                            "i32",
+                            "f32"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "value",
+                        "text": "The initial value as text, parsed per the type; empty, the type's zero.",
+                        "required": false,
+                        "default": "",
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "words",
+                        "text": "Which of a two-register point's registers holds the high word; a point of one register or a bit takes none.",
+                        "required": false,
+                        "default": "high-first",
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "high-first",
+                            "low-first"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "port",
+                "text": "The port: on Linux a port below 1024 needs a privilege, so a bench there names another; 0 lets the machine choose a free one.",
+                "required": false,
+                "default": 502,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              },
+              {
+                "key": "unit",
+                "text": "The unit identifier the device plays, a request to another unit answered with exception 0B as a gateway answers for a device that is not there. Absent, every unit is the device.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 255
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "opc",
+        "text": "The OPC UA servers.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "bind",
+                "text": "The address the server binds and advertises: a client matches the endpoint url the server advertises, so this is the reachable host, never `0.0.0.0`.",
+                "required": false,
+                "default": "127.0.0.1",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "max_nodes_per_read",
+                "text": "The most nodes one Read may carry; a call with more is refused whole. Absent, the stack's own limit.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": null
+                }
+              },
+              {
+                "key": "max_sessions",
+                "text": "The most sessions held at once, as a controller with few slots does. Absent, no limit of the bench's.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": null
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "port",
+                "text": "The port; 0 lets the machine choose a free one.",
+                "required": false,
+                "default": 4855,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              },
+              {
+                "key": "reactions",
+                "text": "What the plant does when a client writes a tag, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "equals",
+                        "text": "The value that fires the reaction, as text parsed per the watched tag's type, each time the tag becomes it. Absent, any change fires it.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "on_write",
+                        "text": "The tag watched.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "tag",
+                        "text": "The tag the steps set. Absent, the watched tag (`on_write`).",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "then",
+                        "text": "The steps, as inline tables, each at its delay from the moment the reaction fired (steps falling due in one tick land in the order of their delays).",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "list",
+                          "item": {
+                            "type": "table",
+                            "fields": [
+                              {
+                                "key": "after_ms",
+                                "text": "Milliseconds from the moment the reaction fired.",
+                                "required": false,
+                                "default": 0,
+                                "kind": {
+                                  "type": "integer",
+                                  "min": 0,
+                                  "max": null
+                                }
+                              },
+                              {
+                                "key": "set",
+                                "text": "The value set, as text parsed per the target tag's type.",
+                                "required": true,
+                                "default": null,
+                                "kind": {
+                                  "type": "text",
+                                  "choices": [],
+                                  "min_length": null,
+                                  "max_length": null,
+                                  "format": null
+                                }
+                              }
+                            ],
+                            "closed": true
+                          },
+                          "min_items": 1,
+                          "max_items": null,
+                          "unique": false
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "tags",
+                "text": "The tags, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "access",
+                        "text": "What a client may do with the tag.",
+                        "required": false,
+                        "default": "read",
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "read",
+                            "write",
+                            "read-write"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "id",
+                        "text": "The string identifier inside the bench's namespace; the node id is `ns=<index>;s=<id>`. Not empty, and no other tag's.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The browse and display name a client sees. Absent, the id.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "ramp",
+                        "text": "A value stepping through a range on an interval and wrapping, for plant motion (a place along a loop, a level filling); an int or a float, never with `randomize`. Absent, no ramp.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "table",
+                          "fields": [
+                            {
+                              "key": "decimals",
+                              "text": "A float's places, which a float ramp names and an int's takes none of: every step is counted in units of the last place, so the ramp reaches its high exactly, and `low`, `high` and `step` are whole numbers of those units, at most 2^51 of them. Absent, none (an int's).",
+                              "required": false,
+                              "default": null,
+                              "kind": {
+                                "type": "integer",
+                                "min": 0,
+                                "max": 15
+                              }
+                            },
+                            {
+                              "key": "high",
+                              "text": "The range's high end: finite and above `low`, the range's width finite.",
+                              "required": true,
+                              "default": null,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "interval_ms",
+                              "text": "Milliseconds between steps: at least the server's tick of 20 ms.",
+                              "required": false,
+                              "default": 1000,
+                              "kind": {
+                                "type": "integer",
+                                "min": 20,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "low",
+                              "text": "The range's low end: finite and below `high`, the tag's initial value inside the range.",
+                              "required": true,
+                              "default": null,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "step",
+                              "text": "Added at each step: above 0 and at most the range's width (with places, counted in their units); an int's range and step are whole numbers.",
+                              "required": false,
+                              "default": 1.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            }
+                          ],
+                          "closed": true
+                        }
+                      },
+                      {
+                        "key": "randomize",
+                        "text": "A fresh value within a range on an interval; a text tag takes none, and a tag takes a draw or a ramp, not both. Absent, no draw.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "table",
+                          "fields": [
+                            {
+                              "key": "decimals",
+                              "text": "A float's places; past 15, a draw keeps 15.",
+                              "required": false,
+                              "default": 0,
+                              "kind": {
+                                "type": "integer",
+                                "min": 0,
+                                "max": 255
+                              }
+                            },
+                            {
+                              "key": "high",
+                              "text": "The range's high end: finite, not below `low`.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "interval_ms",
+                              "text": "Milliseconds between draws: at least the server's tick of 20 ms.",
+                              "required": false,
+                              "default": 1000,
+                              "kind": {
+                                "type": "integer",
+                                "min": 20,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "low",
+                              "text": "The range's low end: finite, not above `high`.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            }
+                          ],
+                          "closed": true
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "text": "What the tag holds.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "int",
+                            "float",
+                            "bool",
+                            "text"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "value",
+                        "text": "The initial (and, without a draw or a ramp, permanent) value, as text parsed per the type; empty, the type's zero.",
+                        "required": false,
+                        "default": "",
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "user",
+                "text": "A user the server accepts by name and password. Absent, anonymous alone, which is always accepted.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "name",
+                      "text": "The user's name; not empty.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
+                      }
+                    },
+                    {
+                      "key": "password",
+                      "text": "The user's password.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "out_dir",
+        "text": "The folder the emitters write in, created when there is an emitter.",
+        "required": false,
+        "default": ".",
+        "kind": {
+          "type": "text",
+          "choices": [],
+          "min_length": null,
+          "max_length": null,
+          "format": null
+        }
+      },
+      {
+        "key": "profinet",
+        "text": "The PROFINET devices.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "alias",
+                "text": "Its alias name: a port name, a dot and a station name (`port-001.switch-1`). Absent, none.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "device_id",
+                "text": "Its device id.",
+                "required": false,
+                "default": 0,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              },
+              {
+                "key": "hello",
+                "text": "A Hello at start.",
+                "required": false,
+                "default": true,
+                "kind": {
+                  "type": "bool"
+                }
+              },
+              {
+                "key": "interface",
+                "text": "The network interface it answers on, by name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "ip",
+                "text": "Its IP suite, as an inline table. Absent, none and not set.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "address",
+                      "text": "The address, a dotted quad: 0.0.0.0 for none, whatever the mask and the gateway; otherwise in neither 0/8, 127/8, 224/4 nor 240/4, and below /31 neither its subnet's own address nor its broadcast.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": "ipv4"
+                      }
+                    },
+                    {
+                      "key": "gateway",
+                      "text": "The gateway, a dotted quad: 0.0.0.0, the address itself or another host of the subnet.",
+                      "required": false,
+                      "default": "0.0.0.0",
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": "ipv4"
+                      }
+                    },
+                    {
+                      "key": "mask",
+                      "text": "The mask, a dotted quad: not 0, its ones contiguous.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": "ipv4"
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              },
+              {
+                "key": "lldp_interval_ms",
+                "text": "Milliseconds between LLDP frames: 0 sends none, otherwise at least 10 (802.1AB's hour the most).",
+                "required": false,
+                "default": 5000,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 3600000
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "order_id",
+                "text": "Its I&M0 order id: 1 to 20 visible characters.",
+                "required": false,
+                "default": "veredas bench",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "port",
+                "text": "Its port's name: `port-xyz` or `port-xyz-abcde` (xyz 001 to 255, abcde five digits).",
+                "required": false,
+                "default": "port-001",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "seed",
+                "text": "The seed of its answers' spread over a response delay. Absent, the clock.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": null
+                }
+              },
+              {
+                "key": "serial_number",
+                "text": "Its I&M0 serial number: up to 16 visible characters; empty, its MAC's twelve hex digits.",
+                "required": false,
+                "default": "",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "station",
+                "text": "Its station name, by the standard's rule for one; empty for a device not yet named, which answers no Identify by name.",
+                "required": false,
+                "default": "",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "vendor",
+                "text": "The vendor's text for its type: 1 to 255 visible ASCII characters.",
+                "required": false,
+                "default": "veredas bench device",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "vendor_id",
+                "text": "Its vendor id.",
+                "required": false,
+                "default": 0,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 65535
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "reflexo",
+        "text": "The models behind the devices' points, a part's models moving one scene or none.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "actuator",
+                "text": "The actuators, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "extend",
+                        "text": "Read: a bool point, extend while 1, retract while 0.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "extended",
+                        "text": "The pose at the extended end.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "table",
+                          "fields": [
+                            {
+                              "key": "at",
+                              "text": "The centre, in metres: x, y and z.",
+                              "required": true,
+                              "default": null,
+                              "kind": {
+                                "type": "list",
+                                "item": {
+                                  "type": "float",
+                                  "min": null,
+                                  "max": null
+                                },
+                                "min_items": 3,
+                                "max_items": 3,
+                                "unique": false
+                              }
+                            },
+                            {
+                              "key": "pitch",
+                              "text": "About the y the yaw left, in degrees.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "roll",
+                              "text": "About the x the pitch left, in degrees.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "yaw",
+                              "text": "About z, in degrees.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            }
+                          ],
+                          "closed": true
+                        }
+                      },
+                      {
+                        "key": "extended_switch",
+                        "text": "Written: a bool point, 1 at the extended end. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "mover",
+                        "text": "The scene's mover.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "retracted",
+                        "text": "The pose at the retracted end.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "table",
+                          "fields": [
+                            {
+                              "key": "at",
+                              "text": "The centre, in metres: x, y and z.",
+                              "required": true,
+                              "default": null,
+                              "kind": {
+                                "type": "list",
+                                "item": {
+                                  "type": "float",
+                                  "min": null,
+                                  "max": null
+                                },
+                                "min_items": 3,
+                                "max_items": 3,
+                                "unique": false
+                              }
+                            },
+                            {
+                              "key": "pitch",
+                              "text": "About the y the yaw left, in degrees.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "roll",
+                              "text": "About the x the pitch left, in degrees.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            },
+                            {
+                              "key": "yaw",
+                              "text": "About z, in degrees.",
+                              "required": false,
+                              "default": 0.0,
+                              "kind": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              }
+                            }
+                          ],
+                          "closed": true
+                        }
+                      },
+                      {
+                        "key": "retracted_switch",
+                        "text": "Written: a bool point, 1 at the retracted end. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "stroke_ms",
+                        "text": "Milliseconds from one end to the other: the mover moves along the straight line between the poses at an even speed, its angles with it.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "integer",
+                          "min": 1,
+                          "max": 600000
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "conveyor",
+                "text": "The conveyors, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "accel",
+                        "text": "Units a second the speed gains away from 0: finite and over 0.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "at_speed",
+                        "text": "Written: a bool point, 1 while `run` is 1 and the speed is within the tolerance of the setpoint. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "belt",
+                        "text": "The scene's belt.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "decel",
+                        "text": "Units a second the speed loses toward 0 or a smaller setpoint: finite and over 0.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "metres_per_unit",
+                        "text": "The belt's surface speed in m/s for one unit of the drive's speed: finite and not 0; the belt's speed is held to the scene's 100 m/s.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "reverse",
+                        "text": "Read: a bool point, the setpoint negated while 1. Absent, never negated.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "run",
+                        "text": "Read: a bool point, run while 1.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "running",
+                        "text": "Written: a bool point, 1 while the speed is not 0. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "setpoint",
+                        "text": "Read: a number point, the speed wanted.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "speed",
+                        "text": "Written: a number point, the speed. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "tolerance",
+                        "text": "How near the setpoint the speed counts as at it: finite, 0 or more.",
+                        "required": false,
+                        "default": 0.0,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "drive",
+                "text": "The drives, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "accel",
+                        "text": "Units a second the speed gains away from 0: finite and over 0. Through 0 when the sign changes, in one ramp, the step that passes 0 carrying on at the acceleration.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "at_speed",
+                        "text": "Written: a bool point, 1 while `run` is 1 and the speed is within the tolerance of the setpoint (negated while reversed), a setpoint of 0 included. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "decel",
+                        "text": "Units a second the speed loses toward 0 or a smaller setpoint: finite and over 0.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "name",
+                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "reverse",
+                        "text": "Read: a bool point, the setpoint negated while 1. Absent, never negated.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "run",
+                        "text": "Read: a bool point, run while 1.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "running",
+                        "text": "Written: a bool point, 1 while the speed is not 0. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "setpoint",
+                        "text": "Read: a number point, the speed wanted.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "speed",
+                        "text": "Written: a number point, the speed. Absent, not written.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "tolerance",
+                        "text": "How near the setpoint the speed counts as at it: finite, 0 or more.",
+                        "required": false,
+                        "default": 0.0,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "name",
+                "text": "The part's name.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "scene",
+                "text": "The `[[fisica]]` part whose scene the models move, stepping before each step of the scene; conveyors, sensors and actuators need one. Absent, drives alone, every 4 ms.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "sensor",
+                "text": "The sensor models, as inline tables.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "name",
+                        "text": "The model's name: not empty nor padded, and no other model's of its part.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "normally_closed",
+                        "text": "The point 0 while something is inside, and 1 while the sensor is empty.",
+                        "required": false,
+                        "default": false,
+                        "kind": {
+                          "type": "bool"
+                        }
+                      },
+                      {
+                        "key": "off_delay_ms",
+                        "text": "Milliseconds the scene's sensor stays empty without a break before the point says so.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 600000
+                        }
+                      },
+                      {
+                        "key": "on_delay_ms",
+                        "text": "Milliseconds the scene's sensor stays occupied without a break before the point says so.",
+                        "required": false,
+                        "default": 0,
+                        "kind": {
+                          "type": "integer",
+                          "min": 0,
+                          "max": 600000
+                        }
+                      },
+                      {
+                        "key": "point",
+                        "text": "Written: a bool point, 1 while a body or a mover is inside.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "sensor",
+                        "text": "The scene's sensor.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "seed",
+        "text": "The seed of the emitters' and the channels' draws, for a run that repeats: an emitter without a seed of its own draws from this seed plus its index, a channel and its controller from this seed. Absent, an emitter and a channel take the clock, and a controller its rules file's `seed`, else the clock.",
+        "required": false,
+        "default": null,
+        "kind": {
+          "type": "integer",
+          "min": 0,
+          "max": null
+        }
+      },
+      {
+        "key": "version",
+        "text": "The format's version, which the header reader checks before the body is read.",
+        "required": true,
+        "default": 1,
+        "kind": {
+          "type": "integer",
+          "min": 1,
+          "max": 1
+        }
+      }
+    ],
+    "closed": true
+  }
+}

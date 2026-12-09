@@ -21,49 +21,63 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Local};
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use veredas_core::rng::Pcg32;
 
-/// One emitter, as the bench file declares it.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// An emitter: a log a plant would write, line by line into rotating files in the bench's
+/// `out_dir`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EmitterConfig {
+    /// The part's name: exact, with no surrounding whitespace, no dot and no control character,
+    /// and no other part's.
     pub name: String,
-    /// The line: `{ts}` the timestamp, `{name}` a value; anything else verbatim.
+    /// The line: `{ts}` the timestamp, `{name}` a value's placeholder; anything else verbatim.
     pub template: String,
-    /// The chrono format `{ts}` renders with.
+    /// The chrono format `{ts}` renders with (`%Y-%m-%d %H:%M:%S`).
     pub ts_format: String,
-    /// The values drawn fresh for every line.
+    /// The values drawn fresh for every line, as inline tables.
     #[serde(default)]
     pub values: Vec<ValueField>,
-    /// Milliseconds between lines; a zero writes as fast as it can.
+    /// Milliseconds between lines; 0 writes as fast as it can.
     pub interval_ms: u64,
-    /// Chrono specifiers plus `{n}` for the rotation index: `%d%m%Y_Trace{n}.txt`.
+    /// The file name: chrono specifiers, and `{n}` for the rotation index
+    /// (`%d%m%Y_Trace{n}.txt`); a name that is empty, holds a path separator or is reserved by
+    /// the platform is refused.
     pub file: String,
     /// Rotate to the next index after this many lines; 0 never rotates on count.
     #[serde(default)]
     pub max_lines: u64,
+    /// How the file is written.
     #[serde(default)]
     pub encoding: Encoding,
-    /// A fixed seed replays the same values; absent, the clock seeds the draws.
+    /// A fixed seed replays the same values at the emitter's place among the file's emitters.
+    /// Absent, the bench's `seed` plus the emitter's index, else the clock.
     #[serde(default)]
     pub seed: Option<u64>,
 }
 
-/// A value drawn within `[low, high]`, rendered to `decimals`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A value drawn fresh for every line within `[low, high]`, rendered to `decimals`.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValueField {
+    /// The placeholder's name: `{name}` in the template.
     pub name: String,
+    /// The range's low end: finite, not above `high`.
     pub low: f64,
+    /// The range's high end: finite, not below `low`.
     pub high: f64,
+    /// The places rendered.
     #[serde(default)]
+    #[schemars(range(max = 15))]
     pub decimals: u8,
 }
 
 /// How a file is written. Plants write both; a consumer must detect either.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub enum Encoding {
+    /// UTF-8.
     #[default]
     #[serde(rename = "utf-8")]
     Utf8,

@@ -431,8 +431,8 @@ interface, raw frames through aranha's link (Linux), each frame passed through t
 and sent back; functional, never exact in time.
 - `name` (required): the part's name.
 - `interface` (required): the network interface the master's frames arrive on, by name.
-- `devices` (none): the SubDevices in the order the frames pass them, as inline tables; a segment
-  holds at least one.
+- `devices` (required): the SubDevices in the order the frames pass them, as inline tables, at
+  least one.
 
 **A SubDevice** (an entry of `devices`): what its EEPROM says of it, and its process data.
 - `name` (required): the name the bench's handle reads and sets it by.
