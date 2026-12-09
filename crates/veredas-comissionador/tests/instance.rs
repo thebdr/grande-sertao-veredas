@@ -334,46 +334,58 @@ fn a_write_whose_answer_never_came_through_the_instance_is_kept_sent() {
 }
 
 #[test]
-fn under_join_edited_the_confirmation_is_the_project_file_s_as_the_run_read_it() {
+fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_both_arm_it() {
     // Round 1: joined to an edited project by choice, the confirmation followed the instance's own
-    // switch, not the file the run read. It is the file's: a file that arms the switch asks for
-    // none, and the instance, which does not arm it, refuses the run's write at its step, no hold
-    // placed; a file that does not arm it asks for one, though the instance's project arms it,
-    // and the confirmed run places its hold.
+    // switch, not the file the run read. Round 2: following the file alone, a file arming the
+    // switch over an instance whose project does not spared the confirmation, and the run's write
+    // reached the plant on another member's hold. The switch is the project's only where the file
+    // and the instance both arm it: otherwise the run is asked for its confirmation (before joining
+    // when the file does not arm it, after joining when the instance does not), whatever another
+    // member holds, and the confirmed run holds the switch itself.
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
-    let _bench = setup(dir.path());
+    let bench = setup(dir.path());
     let path = dir.path().join("project.toml");
     let off = std::fs::read_to_string(&path).unwrap();
     let on = off.replacen("writes_armed = false", "writes_armed = true", 1);
     assert_ne!(off, on);
     std::fs::write(dir.path().join("w1.test"), test_of("  step w write plc_main.run := 1\n")).unwrap();
-    // The instance of the project as it was, its switch off; the file then arming it.
+    // The instance of the project as it was, its switch off, another member holding it; the file
+    // then arming it.
     let other = Member::join(&path, &home, "oficina", false);
+    other.arm(true);
     std::fs::write(&path, &on).unwrap();
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w1.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
-    assert_eq!(code, 3, "{stdout:?} {stderr:?}");
-    assert!(!stdout.iter().any(|l| l.starts_with("portal's write switch is armed")), "{stdout:?}");
-    assert!(stdout[1].starts_with("w #1 error: plc_main.run := 1: "), "{stdout:?}");
-    let r = veredas_comissionador::record::read(&dir.path().join("runs/t/0001")).unwrap();
-    assert!(!r.writes[0].sent, "{:?}", r.writes[0]);
+    assert_eq!((code, stdout.len()), (4, 2), "{stdout:?} {stderr:?}");
+    assert!(stdout[0].contains("running the project as it was before its last edit") && stdout[1] == "portal's write switch is armed (held by `oficina`): left so", "{stdout:?}");
+    assert!(stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off:"), "{stderr:?}");
+    assert!(!dir.path().join("runs/t").exists(), "nothing kept");
+    assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
+    // Confirmed, the run holds the switch itself: the other's release mid-run leaves it armed.
+    std::fs::write(dir.path().join("held.test"), test_of(WRITES)).unwrap();
+    let (_, _, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
+    let fp = stderr[0].split('`').nth(1).unwrap().to_string();
+    let run = Running::start(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]);
+    assert!(wait(Duration::from_secs(20), || members(&other.instance()).1 == vec!["comissionador".to_string(), "oficina".to_string()]));
+    other.arm(false);
+    assert!(other.instance().writes_armed, "armed by the run's own hold");
+    let (code, stdout, stderr) = run.finish(Duration::from_secs(60));
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert_eq!(stdout[2], "w #1 pass: plc_main.run := 1: Good");
+    assert_eq!(members(&other.instance()).1, Vec::<String>::new());
     assert!(!other.instance().writes_armed);
     other.leave(&home);
-    // The instance of the project arming its switch; the file then not.
+    // The instance of the project arming its switch; the file then not: asked before joining, and
+    // the confirmed run holds beside the project's arming.
     std::fs::write(&path, &on).unwrap();
     let other = Member::join(&path, &home, "oficina", false);
     assert!(other.instance().base_armed);
     std::fs::write(&path, &off).unwrap();
-    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w1.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
     assert!(stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off:"), "{stderr:?}");
     let fp = stderr[0].split('`').nth(1).unwrap().to_string();
-    std::fs::write(dir.path().join("held.test"), test_of(WRITES)).unwrap();
-    let (code, _, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
-    assert_eq!(code, 4, "{stderr:?}");
-    let fp_held = stderr[0].split('`').nth(1).unwrap().to_string();
-    assert_ne!(fp, fp_held);
-    let run = Running::start(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp_held]);
+    let run = Running::start(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]);
     assert!(wait(Duration::from_secs(20), || members(&other.instance()).1 == vec!["comissionador".to_string()]));
     let (code, stdout, stderr) = run.finish(Duration::from_secs(60));
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");

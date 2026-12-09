@@ -646,12 +646,13 @@ impl Plant for InstancePlant {
         latest_in(&|q| self.page(table, q), column, at, stop)
     }
 
-    /// The switch as the project file the run read arms it: what a run must be confirmed for is
-    /// that file's and the test's alone, never another member's hold, which may go mid-run, nor an
-    /// edited project's instance's own position (joined so by choice, a write it does not arm for
-    /// is refused by the instance at its step).
+    /// The switch armed by the project: by the file the run read and by the project the instance
+    /// runs, both (one and the same unless the run joined an edited project by choice). What a run
+    /// must be confirmed for is the test's and the project's alone, never another member's hold,
+    /// which may go mid-run: a project's arming that the file and the instance do not share counts
+    /// for none, so the run is asked for its confirmation and holds the switch itself.
     fn armed(&self) -> bool {
-        self.file_armed
+        self.file_armed && self.joined.base_armed
     }
 
     fn can_arm(&self) -> bool {
