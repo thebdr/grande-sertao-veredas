@@ -197,7 +197,7 @@ fn l5_a_dependency_renamed_in_the_workspace_table_is_seen() {
 /// the walks hold `MAP` to `CLAUSE`, and
 /// `l5_the_clause_s_words_are_the_ones_the_copy_was_made_from` holds these words to the contract, so
 /// the description, the copy and the map move together or a test is red.
-const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture), a tool may depend on anything, and a crate that is not a member is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
+const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture), a tool may depend on anything, and a crate the workspace does not list as a member is not the map's business, whatever it reaches (docs/questions.md Q50). The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
 
 #[test]
 fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
@@ -218,6 +218,11 @@ fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
         format!("- **Description:** {DESCRIPTION}"),
         "C-005's description is no longer the one CLAUSE was copied from; bring DESCRIPTION, CLAUSE and MAP to it"
     );
+    // the description is that one line: the next line is the next field, so no line added under it
+    // (a continuation of the list item, indented or not) says more than the words held (C-005's
+    // sixth refute of 2026-12-09)
+    let next = clause.next().expect("a field follows the description");
+    assert!(next.starts_with("- **Verification:**"), "C-005's description runs on past its line: {next}");
     assert_eq!(clause.find(|l| l.starts_with("- **Description:**")), None, "and it has one description");
 }
 
@@ -367,6 +372,16 @@ fn l5_an_edge_counts_however_its_table_and_its_entry_are_written() {
         "L5 crates/veredas-maquinar: depends on veredas-portal in [build-dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"
             .to_string(),
     ];
+    // an entry that is a version alone, not a table: the key is the member's name, and cargo takes
+    // it to the member under a `[patch]` (every case wrote a table or a dotted key, so a law that
+    // skipped a plain string passed them and hid the edge in the real tree: C-005's sixth refute of
+    // 2026-12-09); and the entry as a table of its own
+    assert_eq!(of_a_bench_with("[dependencies]\nveredas-portal = \"2.0.0\"\n"), normal);
+    assert_eq!(of_a_bench_with("[build-dependencies]\nveredas-portal = \"2.0.0\"\n"), build);
+    assert_eq!(of_a_bench_with("[target.'cfg(unix)'.dependencies]\nveredas-portal = \"2.0.0\"\n"), normal);
+    assert_eq!(of_a_bench_with("[dev-dependencies]\nveredas-portal = \"2.0.0\"\n"), NONE);
+    assert_eq!(of_a_bench_with("[dependencies.veredas-portal]\npath = \"../veredas-portal\"\n"), normal);
+    assert_eq!(of_a_bench_with("[build-dependencies.gateway]\npackage = \"veredas-portal\"\npath = \"../veredas-portal\"\n"), build);
     // an optional entry is an edge, with the feature that turns it on or with none
     assert_eq!(
         of_a_bench_with("[dependencies]\nveredas-portal = { path = \"../veredas-portal\", optional = true }\n[features]\nvia = [\"dep:veredas-portal\"]\n"),
@@ -550,6 +565,28 @@ fn l5_a_name_that_extends_a_row_is_not_that_row() {
 }
 
 #[test]
+fn l5_a_crate_the_workspace_does_not_list_is_not_judged() {
+    // DECISION PENDING (docs/questions.md Q50). The law's members are the crates the workspace
+    // lists. A crate found in the repository that it does not list (here `shim`, outside both roots,
+    // which cargo would take into the workspace by itself once a member uses it by path) is not
+    // judged, and neither is what it reaches: the bench has portal through it and the law is silent.
+    // The clause says so ("whatever it reaches"); this case holds the limit as it is, so the ruling
+    // that closes it changes this test with the law.
+    let shim = "[package]\nname = \"shim\"\nversion = \"0.1.0\"\n\
+                [dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n";
+    let maquinar = "[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n\
+                    [dependencies]\nshim = { path = \"../../shim\" }\n";
+    let portal = pkg("veredas-portal", "2.0.0");
+    let s = suite(
+        &ws(&["crates/veredas-maquinar", "crates/veredas-portal"]),
+        &[("crates/veredas-maquinar", maquinar), ("crates/veredas-portal", &portal), ("shim", shim)],
+        &[],
+    );
+    assert_eq!(s.members.len(), 2, "the crate at `shim` is found and is no member");
+    assert_eq!(strings(leis::direction(&s)), NONE);
+}
+
+#[test]
 fn l5_an_external_crate_of_a_member_name_shape_is_not_an_edge() {
     let portal = with_deps("veredas-portal", &["veredas-core", "veredas-telemetry"]);
     let core = pkg("veredas-core", "2.0.0");
@@ -558,5 +595,5 @@ fn l5_an_external_crate_of_a_member_name_shape_is_not_an_edge() {
         &[("crates/veredas-core", &core), ("crates/veredas-portal", &portal)],
         &[],
     );
-    assert_eq!(strings(leis::direction(&s)), NONE, "a crate that is not a member is not the map's business");
+    assert_eq!(strings(leis::direction(&s)), NONE, "a crate the workspace does not list is not the map's business");
 }

@@ -615,6 +615,8 @@ pub fn direction(s: &Suite) -> Vec<Violation> {
     for m in s.components() {
         let allowed = allowed_for(&m.name);
         for d in m.deps.iter().filter(|d| d.table != DepTable::Dev) {
+            // DECISION PENDING (docs/questions.md Q50): a crate the workspace does not list is
+            // skipped here with whatever it reaches, a member included
             if d.name == m.name || !names.contains(d.name.as_str()) {
                 continue;
             }
