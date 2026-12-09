@@ -1,0 +1,27 @@
+{
+  "clause": "C-208",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test writes",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "--profile",
+    "no-browser",
+    "-p",
+    "veredas-comissionador",
+    "--test",
+    "writes"
+  ],
+  "exitCode": 0,
+  "outputSha": "2e6db0c03afce25357d4f35e2772db460f92c2137bc34f17809725e01fc64c84",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s\n────────────\n Nextest run ID 057ebe60-0487-4740-b9ed-2b8a3dd2007b with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   0.077s] (1/2) veredas-comissionador::writes problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   0.350s] (2/2) veredas-comissionador::writes a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   0.350s] 2 tests run: 2 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:01:00.693Z",
+  "headCommit": "1e309826a9b2cb716b5fd62a25f0fcb254496870",
+  "tests": [
+    {
+      "name": "crates/veredas-comissionador/tests/writes.rs",
+      "file": "crates/veredas-comissionador/tests/writes.rs",
+      "fileSha": "8130ee778090c44c665b54000b5b569477978f73d860a6323c794e782728d3ca"
+    }
+  ]
+}
