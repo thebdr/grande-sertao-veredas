@@ -13,10 +13,10 @@
     "writes"
   ],
   "exitCode": 0,
-  "outputSha": "aca75a68c90df79ae53bf44faa82ffbd525f6e2c5f37079f5fb17e290754a0ed",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s\n────────────\n Nextest run ID 63605584-2e63-43e0-b56a-b78cd24d8ca5 with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   0.084s] (1/2) veredas-comissionador::writes problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   0.374s] (2/2) veredas-comissionador::writes a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   0.374s] 2 tests run: 2 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:10:43.299Z",
-  "headCommit": "36a0b3e4a70311a2b2845840ddd19e0ff4dda0d0",
+  "outputSha": "c229331b0443f2d1feb3cf26969430127d437a6f9dcaf9b94459fcd0e7c59521",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 0c35d009-3c83-497b-9feb-8d2fa952228c with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   0.073s] (1/2) veredas-comissionador::writes problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   0.374s] (2/2) veredas-comissionador::writes a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   0.375s] 2 tests run: 2 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:16:21.732Z",
+  "headCommit": "1f41b96d4e04b50bb5d9eedbb26b7cfcecfd6aa8",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/writes.rs",

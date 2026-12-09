@@ -13,10 +13,10 @@
     "events"
   ],
   "exitCode": 0,
-  "outputSha": "c04894c065b6d9d5a4eb0d4f2a95f8851f934e5f0cd4d69d6b8f74eeb983c534",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 88b1de8e-043e-418f-ac6a-41f7a6f3da54 with nextest profile: no-browser\n    Starting 3 tests across 1 binary\n        PASS [   0.351s] (1/3) veredas-comissionador::events the_instance_s_refusals_by_their_kind\n        PASS [   1.609s] (2/3) veredas-comissionador::events a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [  12.136s] (3/3) veredas-comissionador::events a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  12.137s] 3 tests run: 3 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:10:10.807Z",
-  "headCommit": "36a0b3e4a70311a2b2845840ddd19e0ff4dda0d0",
+  "outputSha": "a2637dfb804e8c6336c9b7878a62558222cd63a04a44f81b8d2d93f08c68c48e",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n────────────\n Nextest run ID a7a9bfa3-e739-4498-b16c-dad6d9cbd8d9 with nextest profile: no-browser\n    Starting 3 tests across 1 binary\n        PASS [   0.348s] (1/3) veredas-comissionador::events the_instance_s_refusals_by_their_kind\n        PASS [   1.537s] (2/3) veredas-comissionador::events a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [  10.696s] (3/3) veredas-comissionador::events a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  10.697s] 3 tests run: 3 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:16:20.807Z",
+  "headCommit": "1f41b96d4e04b50bb5d9eedbb26b7cfcecfd6aa8",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/events.rs",
