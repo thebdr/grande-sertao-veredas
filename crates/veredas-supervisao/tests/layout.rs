@@ -2973,11 +2973,13 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // A marker slides to each new place over the time since its key's last new place came, at most
     // a second (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"), the first place and a wrap
     // around the path set at once. Each step read as the page takes it: its transform changed, the
-    // slide's length the page set, the transition the browser runs. The keyed marker's A1 by the
+    // slide's length the page set, the transition the browser runs; each timed as the page sets the
+    // place (the attribute's setter wrapped, so the step's time is the page's own and no observer's,
+    // which a long task of the page's delays: a slide read 39 ms off its gap so under load). The keyed marker's A1 by the
     // log's lines a second apart (another key's line between, a paint of A1 at its place that is no
     // step), 0.3 s apart and 2.5 s apart, wrapped, then 0.4 s after the wrap; the plant's parcel by
     // the bench, a second apart.
-    page.eval(r#"(() => { window.__steps = []; const watch = (el, key) => { let last = el.getAttribute("transform"); new MutationObserver(() => { const t = el.getAttribute("transform"); if (t === last) return; last = t; const runs = el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); window.__steps.push({ key, at: performance.now(), set: el.style.transitionDuration, jump: el.classList.contains("sv-jump"), runs }); }).observe(el, { attributes: true, attributeFilter: ["transform"] }); }; watch(document.querySelector('svg.plant [data-object="tracked"][data-key="A1"]'), "A1"); watch(document.getElementById("parcel-1"), "parcel"); return true; })()"#);
+    page.eval(r#"(() => { window.__steps = []; const watched = new Map([[document.querySelector('svg.plant [data-object="tracked"][data-key="A1"]'), "A1"], [document.getElementById("parcel-1"), "parcel"]]); const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? watched.get(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const runs = this.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); window.__steps.push({ key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs }); }; return true; })()"#);
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
