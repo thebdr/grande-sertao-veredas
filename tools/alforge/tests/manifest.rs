@@ -285,7 +285,7 @@ fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
         refusals,
         vec![
             format!("commit {c2} leaves `veredas-nada` out of a release, and it is no component there (`[workspace.metadata.veredas] left-out`)"),
-            format!("veredas-portal 2.0.3's build uses veredas-core (crates/veredas-core), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use"),
+            format!("veredas-portal 2.0.3's version names veredas-core (crates/veredas-core: a dependency, optional or not, or a file compiled by path), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components may build"),
         ]
     );
     // A list that is none: refused, by `check` too, said once.
@@ -315,7 +315,7 @@ fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
     manifest::released_at(q.path(), &qc, &mut refusals).unwrap().unwrap();
     assert_eq!(
         refusals,
-        vec![format!("veredas-abaco 2.0.0's build uses veredas-core (crates/veredas-core/src/schema.rs), which commit {qc} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use")]
+        vec![format!("veredas-abaco 2.0.0's version names veredas-core (crates/veredas-core/src/schema.rs: a dependency, optional or not, or a file compiled by path), which commit {qc} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components may build")]
     );
     // No key, as every commit before the ruling: none left out; the manifest's key read as none.
     let plain = suite();

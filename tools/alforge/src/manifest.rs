@@ -714,9 +714,10 @@ pub type Released = (BTreeMap<String, Held>, Vec<String>);
 /// ([`left_out_at`]): every component [`components_at`] holds but those. None when the commit's
 /// tree does not read (its refusal pushed). Pushed to `refusals` besides: a left-out list that
 /// does not read, a name in it twice or of no component at the commit, and a left-out component a
-/// listed one's build uses (an input of that one's, a folder or a file, under its folder: a file
-/// compiled by path, as ábaco compiles core's `schema.rs`, among them): a release lists what its
-/// components use.
+/// listed one's version names (an input of that one's, a folder or a file, under its folder: a
+/// dependency, optional or not, as C-290 charges it, or a file compiled by path, as ábaco compiles
+/// core's `schema.rs`): a release lists what its components may build, failing safe where cargo
+/// would build less (an optional dependency nothing turns on).
 pub fn released_at(root: &Path, commit: &str, refusals: &mut Vec<String>) -> Result<Option<Released>, CheckError> {
     let before = refusals.len();
     let mut held = components_at(root, commit, refusals)?;
@@ -746,7 +747,7 @@ pub fn released_at(root: &Path, commit: &str, refusals: &mut Vec<String>) -> Res
             let read: Vec<&str> = named.0.iter().filter(|(k, v)| k.starts_with(&under) && v.as_str() != inputs::LEFT_OUT).map(|(k, _)| if *k == under { l.dir.as_str() } else { k.as_str() }).collect();
             if !read.is_empty() {
                 refusals.push(format!(
-                    "{} {}'s build uses {} ({}), which commit {commit} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use",
+                    "{} {}'s version names {} ({}: a dependency, optional or not, or a file compiled by path), which commit {commit} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components may build",
                     h.name,
                     h.version,
                     l.name,

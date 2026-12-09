@@ -115,9 +115,12 @@ release leaves out is data at its commit, never a session's state:
   its component list (C-295) every component but those, and names them in the manifest's
   `left-out`. `alforge check` holds that key equal to the commit's list, and refuses a component
   neither listed nor left out, or both.
-- **What they use stays in:** a left-out component a listed one's build uses (its folder among that
-  one's inputs, as cargo resolves it) is refused, named with the edge: a release lists what its
-  components use. On 2026-12-09 the bench (maquinar) uses aranha, so aranha is in a release while
+- **What they use stays in:** a left-out component a listed one's version names is refused, named
+  with what names it: an input of that one's under its folder, a dependency as C-290 charges it
+  (optional or not: failing safe where cargo would build less, C-295's eleventh round) or a file it
+  compiles by path (ábaco compiles core's `schema.rs`, C-290's fortieth round). A release lists what
+  its components may build. Qt and KDDockWidgets are listed, and carried, only while a listed
+  component links Qt: a release leaving Oficina out carries none. On 2026-12-09 the bench (maquinar) uses aranha, so aranha is in a release while
   the bench is, at a version that names its inputs. So is a name that is no component at the
   commit.
 - **Coming back:** a component that resumes leaves the list, and comes back into the next release

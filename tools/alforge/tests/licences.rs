@@ -226,9 +226,14 @@ fn the_vendored_crates_licence_files_are_kept_and_nothing_else() {
 #[test]
 fn a_bundles_licences_name_every_entry_of_its_component_list_with_its_files() {
     // A suite of a component by path, a fork by path, a real crate (locked offline by the machine's
-    // own cargo), and the recipe naming Qt for Oficina's window.
+    // own cargo), the recipe naming Qt for Oficina's window, and a window component compiling the
+    // crates that link Qt (`cxx-qt-lib`), as Oficina's does: Qt is listed only then (C-295's
+    // eleventh round).
     let r = Repo::new();
-    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-portal\"]\nexclude = [\"forks/garfo\"]\n");
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-portal\", \"crates/veredas-janela\"]\nexclude = [\"forks/garfo\"]\n");
+    r.write("crates/veredas-janela/Cargo.toml", "[package]\nname = \"veredas-janela\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"GPL-3.0-or-later\"\n\n[dependencies]\ncxx-qt-lib = \"=0.10.0\"\n");
+    r.write("crates/veredas-janela/src/lib.rs", "\n");
+    r.write("crates/veredas-janela/COPYING", "the window's GPL text\n");
     r.write(
         "crates/veredas-portal/Cargo.toml",
         "[package]\nname = \"veredas-portal\"\nversion = \"2.0.3\"\nedition = \"2024\"\nlicense = \"MIT OR Apache-2.0\"\n\n[dependencies]\ngarfo = { path = \"../../forks/garfo\" }\nitoa = \"1\"\n",

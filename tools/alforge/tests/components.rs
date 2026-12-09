@@ -263,8 +263,52 @@ fn a_component_the_commit_leaves_out_is_not_listed() {
     let c2 = r.commit("core left out");
     assert_eq!(
         alforge::components::list(r.path(), &c2, None).unwrap_err().to_string(),
-        format!("veredas-outro 2.0.0's build uses veredas-core (crates/veredas-core), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components use")
+        format!("veredas-outro 2.0.0's version names veredas-core (crates/veredas-core: a dependency, optional or not, or a file compiled by path), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components may build")
     );
+    // Named only as an optional dependency nothing turns on: refused all the same, as C-290 charges
+    // it (failing safe: cargo would build less, C-295's eleventh round).
+    r.write("crates/veredas-outro/Cargo.toml", "[package]\nname = \"veredas-outro\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nveredas-core = { path = \"../veredas-core\", optional = true }\nitoa = \"=1.0.19\"\n");
+    let c3 = r.commit("core an optional dependency of outro");
+    assert_eq!(
+        alforge::components::list(r.path(), &c3, None).unwrap_err().to_string(),
+        format!("veredas-outro 2.0.0's version names veredas-core (crates/veredas-core: a dependency, optional or not, or a file compiled by path), which commit {c3} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components may build")
+    );
+}
+
+/// Qt and KDDockWidgets, which the recipe names for Oficina's window, are listed, and the release
+/// depends on them, only while a listed component compiles the crates that link Qt (C-295's
+/// eleventh round): with the window component left out of a release (docs/questions.md Q451),
+/// neither is, as the bundle carries no `lib/qt` then.
+#[test]
+fn qt_is_listed_only_while_a_listed_component_links_it() {
+    let cargo = || Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let r = Repo::new();
+    let workspace = |out: &str| format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.veredas]\nleft-out = [{out}]\n");
+    r.write("Cargo.toml", &workspace(""));
+    r.write("crates/veredas-core/Cargo.toml", "[package]\nname = \"veredas-core\"\nversion = \"2.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n");
+    r.write("crates/veredas-core/src/lib.rs", "\n");
+    r.write("crates/veredas-janela/Cargo.toml", "[package]\nname = \"veredas-janela\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"GPL-3.0-or-later\"\n\n[dependencies]\ncxx-qt-lib = \"=0.10.0\"\n");
+    r.write("crates/veredas-janela/src/lib.rs", "\n");
+    r.write("tools/alforge/maquina/maquina.toml", &std::fs::read_to_string(root.join("tools/alforge/maquina/maquina.toml")).unwrap());
+    let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let generic = |doc: &Value| -> Vec<String> { doc["components"].as_array().unwrap().iter().filter_map(|c| c["purl"].as_str().filter(|p| p.starts_with("pkg:generic/")).map(str::to_string)).collect() };
+    let release_depends = |doc: &Value, c: &str| doc["dependencies"].as_array().unwrap().iter().find(|d| d["ref"] == format!("veredas@{c}")).unwrap()["dependsOn"].clone();
+    // The window listed: Qt and KDDockWidgets at the recipe's versions, the release depending on them.
+    let c = r.commit("the window listed");
+    let doc: Value = serde_json::from_str(&alforge::components::list(r.path(), &c, None).unwrap()).unwrap();
+    let q = alforge::machine::Recipe::load_file(&root.join("tools/alforge/maquina/maquina.toml")).unwrap().builder.qt.unwrap();
+    let both = vec![format!("pkg:generic/kddockwidgets@{}", q.kddockwidgets), format!("pkg:generic/qt@{}", q.version)];
+    assert_eq!(generic(&doc), both);
+    assert_eq!(release_depends(&doc, &c), serde_json::json!(both));
+    // The window left out: neither, and no entry says the release depends on anything carried.
+    r.write("Cargo.toml", &workspace("\"veredas-janela\""));
+    let c2 = r.commit("the window left out");
+    let doc: Value = serde_json::from_str(&alforge::components::list(r.path(), &c2, None).unwrap()).unwrap();
+    assert_eq!(generic(&doc), Vec::<String>::new());
+    assert!(!doc["components"].as_array().unwrap().iter().any(|x| x["name"] == "cxx-qt-lib"));
+    assert!(!doc["dependencies"].as_array().unwrap().iter().any(|d| d["ref"] == format!("veredas@{c2}")), "the release depends on nothing carried");
 }
 
 #[test]

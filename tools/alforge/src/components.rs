@@ -486,9 +486,14 @@ pub fn list(root: &Path, commit: &str, release: Option<&str>) -> Result<String, 
     }
 
     // Qt and KDDockWidgets, which the bundle carries for Oficina's window (docs/questions.md Q446),
-    // at the versions the commit's recipe names: the release's own, not a crate's.
+    // at the versions the commit's recipe names: the release's own, not a crate's. Only when a
+    // listed component's build compiles the crates that link Qt (`cxx-qt`, `cxx-qt-lib`), as the
+    // builder stages `lib/qt` only for an executable loading it: a release leaving Oficina out
+    // carries no Qt (C-295's eleventh round).
+    let links_qt = entries.values().any(|e| ["cxx-qt", "cxx-qt-lib"].contains(&e.name.as_str()));
     let mut carried: Vec<String> = Vec::new();
-    if let Some(folder) = crate::folder_at(root, commit).map_err(|e| refused(e.to_string()))?
+    if links_qt
+        && let Some(folder) = crate::folder_at(root, commit).map_err(|e| refused(e.to_string()))?
         && let Some(text) = git::show(root, commit, &format!("{folder}/maquina/maquina.toml")).map_err(|e| refused(e.to_string()))?
         && let Some(q) = crate::machine::Recipe::load(&text).map_err(|e| refused(format!("commit {commit}: its recipe: {e}")))?.builder.qt
     {
