@@ -196,7 +196,9 @@ Rectangle {
             reuseItems: false
             // Scrolling away from the newest line stops following: once a person's drag or flick
             // has taken the view off the end (it starts at the end, so its start says nothing).
-            onContentYChanged: if (moving && trail.following && !atYEnd) trail.pause()
+            // While every row fits in the pane the newest is always in view, whatever a flick's
+            // bounce does: nothing to pause (C-255's twelfth refute round).
+            onContentYChanged: if (moving && trail.following && contentHeight > height && !atYEnd) trail.pause()
             delegate: Rectangle {
                 id: row
                 required property int index
@@ -217,6 +219,8 @@ Rectangle {
                 readonly property bool truncated: rowText.truncated
                 readonly property int drawnLines: rowText.lineCount
                 readonly property int rulesLines: rowRules.lineCount
+                readonly property int logLines: rowLog.lineCount
+                readonly property bool logTruncated: rowLog.truncated
                 readonly property real textShare: rowText.width / width
                 readonly property bool fits: [rowTime, rowLog, rowText, rowRules].every((t) => t.contentWidth <= t.width + 0.5 && t.x + t.width <= width + 0.5 && height + 0.5 >= t.contentHeight)
                 objectName: "trailRow" + index

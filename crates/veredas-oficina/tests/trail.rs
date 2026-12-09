@@ -219,7 +219,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     assert_eq!(shell.property("oficina/trailLogs", "enabled"), "false", "trailed once");
     let pid = t.instance_pid().expect("the instance's rendezvous");
     assert!(running(pid), "the instance runs");
-    assert!(std::fs::read_link(format!("/proc/{pid}/exe")).expect("its executable").ends_with("veredas-portal"), "{}", portal.display());
+    assert_eq!(std::fs::read_link(format!("/proc/{pid}/exe")).expect("its executable"), portal.canonicalize().expect("portal's path"), "portal's executable beside Oficina's own");
 
     // Lines as the logs get them: a reading the rule reads, a stamped line and a plain one no rule
     // reads, a line with a terminal's escapes (C0, and C1's 8-bit CSI), a line holding markup, a
@@ -582,6 +582,13 @@ fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
     let pid = t.instance_pid().expect("the instance's rendezvous");
     append(&plant, &["one", "two", "three"]);
     shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
+    // Every row in view, a flick toward the oldest bounces back: the newest still in view,
+    // still following.
+    shell.invoke("oficina/trailList", "flick", &[X::Double(0.0), X::Double(4000.0)]);
+    shell.wait_for("oficina/trailList", "moving", "false");
+    std::thread::sleep(Duration::from_millis(300));
+    shell.wait_for("oficina/trailList", "moving", "false");
+    assert_eq!(shell.property("oficina/followButton", "text"), "Pause", "still following");
     // Each log read from its stream's start.
     let until = Instant::now() + Duration::from_secs(20);
     while streams(&shell) != [("line".to_string(), "-".to_string()), ("plant".to_string(), "-".to_string())] {
@@ -786,8 +793,8 @@ fn a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room(
     let pid = t.instance_pid().expect("the instance's rendezvous");
     let long = format!("E42 {} END-OF-LINE", (0..30).map(|i| format!("word{i:02}x")).collect::<Vec<_>>().join(" ") + &"y".repeat(60));
     assert_eq!(long.chars().count(), 315);
-    append(&plant, &["E42 short line", &long]);
-    shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
+    append(&plant, &["E42 short line", &long, "a line no rule reads"]);
+    shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
     let rules = "conveyor_infeed_photo_eye_blocked, motor_overcurrent_warning_level, plc_heartbeat_late_or_missing, sorter_divert_confirmation_lost, emergency_stop_circuit_opened, barcode_reader_no_read_streak";
     // Each row's log, line and rules drawn whole within the row, each wrapped onto lines below as
     // it needs, the line given at least two fifths of the row.
@@ -802,6 +809,16 @@ fn a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room(
     }
     let lines: i64 = shell.property("oficina/trailRow1", "drawnLines").parse().expect("a count");
     assert!(lines > 1, "the long line over {lines} lines");
+    // The log's id wrapped onto a second line, not cut, on each row; on the row no rule reads, the
+    // row as tall as the log's lines.
+    for row in ["oficina/trailRow0", "oficina/trailRow1", "oficina/trailRow2"] {
+        let log_lines: i64 = shell.property(row, "logLines").parse().expect("a count");
+        assert!(log_lines > 1, "{row}: the log's id over {log_lines} lines");
+        assert_eq!(shell.property(row, "logTruncated"), "false", "{row}");
+    }
+    shell.wait_for("oficina/trailRow2", "drawnText", "a line no rule reads");
+    assert_eq!(shell.property("oficina/trailRow2", "drawnRules"), "");
+    assert_eq!(shell.property("oficina/trailRow2", "fits"), "true", "the row no rule reads as tall as its log's lines");
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }

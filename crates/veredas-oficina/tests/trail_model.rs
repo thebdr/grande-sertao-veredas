@@ -431,3 +431,32 @@ fn at_capacity_an_arrival_reads_no_held_line_again() {
     r.arrive([line("a", 3, 3, "ALARM M1", &["alarms"])]);
     assert_eq!(r.rules(), ["alarms"]);
 }
+
+#[test]
+fn a_line_fetched_below_a_hole_leaves_the_hole_a_gap() {
+    // Below a source's first line held, places missing between: a gap before that line.
+    let mut t = Trail::default();
+    t.arrive([line("s", 3, 100, "s3", &[]), line("s", 7, 200, "s7", &[])]);
+    t.fill([line("s", 0, 50, "s0", &[])]);
+    assert_eq!(texts(&t), ["s#0 s0", "s gap 1..2", "s#3 s3", "s gap 4..6", "s#7 s7"]);
+    assert_eq!(t.copy(&[0, 1, 2], false), "s0\n[s: lines 1 to 2 not received]\ns3\n");
+    // Its middle fetched: the gap splits around it.
+    t.fill([line("s", 1, 60, "s1", &[])]);
+    assert_eq!(texts(&t)[..4], ["s#0 s0", "s#1 s1", "s gap 2..2", "s#3 s3"]);
+    // Right below the first line held: no gap.
+    let mut n = Trail::default();
+    n.arrive([line("s", 3, 100, "s3", &[])]);
+    n.fill([line("s", 2, 50, "s2", &[])]);
+    assert_eq!(texts(&n), ["s#2 s2", "s#3 s3"]);
+    // Below a gap whose line has left for the capacity: the gap grows down to the line fetched.
+    let mut g = Trail::with_capacity(4);
+    g.arrive([line("x", 0, 1, "x0", &[]), line("s", 3, 2, "s3", &[])]);
+    g.arrive([line("x", 1, 3, "x1", &[])]);
+    g.arrive([line("s", 7, 4, "s7", &[])]);
+    g.arrive([line("x", 2, 5, "x2", &[])]);
+    g.arrive([line("x", 3, 6, "x3", &[])]);
+    assert_eq!(texts(&g), ["x#1 x1", "s gap 4..6", "s#7 s7", "x#2 x2", "x#3 x3"]);
+    g.pause();
+    g.fill([line("s", 1, 0, "s1", &[])]);
+    assert_eq!(texts(&g), ["s#1 s1", "x#1 x1", "s gap 2..6", "s#7 s7", "x#2 x2", "x#3 x3"]);
+}

@@ -439,9 +439,10 @@ impl Trail {
     }
 
     /// A line numbered at or below the newest held of its source: into its gap (which shrinks or
-    /// splits around it), or, older than what is held of its source (the holes between are gaps),
-    /// after the source's lower numbers and before its first higher one, among other sources by
-    /// arrival.
+    /// splits around it), or, older than what is held of its source, after the source's lower
+    /// numbers and before its first higher one, among other sources by arrival; the hole between it
+    /// and that higher one, if any, held as a gap (the one there grown down to it, or a new one
+    /// before that line: C-255's twelfth refute round).
     fn insert_older(&mut self, line: Line) {
         let in_gap = self.entries.iter().position(|e| matches!(e, Entry::Gap(g) if g.source == line.source && g.run == line.run && g.from <= line.seq && line.seq <= g.to));
         if let Some(i) = in_gap {
@@ -465,6 +466,16 @@ impl Trail {
         let first = self.entries.iter().position(higher).unwrap_or(self.entries.len());
         let k = (line.arrival_ms, line.source.as_str(), line.seq);
         let at = self.entries[..first].iter().position(|e| matches!(e, Entry::Line(l) if (l.arrival_ms, l.source.as_str(), l.seq) > k)).unwrap_or(first);
+        // The places between it and its source's first higher entry: a gap.
+        let hole = |to: u64| Gap { source: line.source.clone(), run: line.run, from: line.seq + 1, to };
+        let gap = match self.entries.get(first) {
+            Some(Entry::Gap(g)) if g.from > line.seq + 1 => Some((first..first + 1, hole(g.to))),
+            Some(Entry::Line(l)) if l.seq > line.seq + 1 => Some((first..first, hole(l.seq - 1))),
+            _ => None,
+        };
+        if let Some((there, gap)) = gap {
+            self.put(there, vec![Entry::Gap(gap)], false);
+        }
         self.put(at..at, vec![Entry::Line(line)], false);
     }
 
