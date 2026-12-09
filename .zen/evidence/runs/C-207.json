@@ -13,15 +13,15 @@
     "instance"
   ],
   "exitCode": 0,
-  "outputSha": "07dbd2af28f3143b28f3d1b48914735599544aed912bfc2d6d52f9ec33c728f2",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID 1c1370cd-c8c9-4561-822c-1c4f4743e7e5 with nextest profile: no-browser\n    Starting 7 tests across 1 binary\n        PASS [   5.822s] (1/7) veredas-comissionador::instance a_run_killed_mid_run_is_let_go_by_the_instance_its_hold_with_it\n        PASS [   6.161s] (2/7) veredas-comissionador::instance an_instance_of_an_edited_project_is_refused_by_name_and_joined_by_choice\n        PASS [   9.290s] (3/7) veredas-comissionador::instance a_switch_held_by_another_member_is_said_held_beside_the_run_s_own_and_left_as_found\n        PASS [   9.309s] (4/7) veredas-comissionador::instance a_run_is_a_member_beside_another_its_hold_seen_while_it_runs_and_gone_after\n        PASS [  16.134s] (5/7) veredas-comissionador::instance a_run_with_no_instance_running_starts_one_and_it_stops_after_its_grace\n        PASS [  16.361s] (6/7) veredas-comissionador::instance a_write_whose_answer_never_came_through_the_instance_is_kept_sent\n        PASS [  18.477s] (7/7) veredas-comissionador::instance under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_both_arm_it\n────────────\n     Summary [  18.478s] 7 tests run: 7 passed, 0 skipped",
-  "ranAt": "2026-12-09T16:33:15.603Z",
-  "headCommit": "f5bb8ab669c8bf68800ecb68b1c24039d2363a30",
+  "outputSha": "3d4de073614d23bcfa2a61c9450fc87a3ad5f821bbec83da64c78b1bf5cef32a",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 79ead97a-9e90-4735-83c2-d29dfdd96fc4 with nextest profile: no-browser\n    Starting 9 tests across 1 binary\n        PASS [   0.081s] (1/9) veredas-comissionador::instance a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept\n        PASS [   5.796s] (2/9) veredas-comissionador::instance a_run_killed_mid_run_is_let_go_by_the_instance_its_hold_with_it\n        PASS [   6.178s] (3/9) veredas-comissionador::instance an_instance_of_an_edited_project_is_refused_by_name_and_joined_by_choice\n        PASS [   9.318s] (4/9) veredas-comissionador::instance a_switch_held_by_another_member_is_said_held_beside_the_run_s_own_and_left_as_found\n        PASS [   9.329s] (5/9) veredas-comissionador::instance a_run_is_a_member_beside_another_its_hold_seen_while_it_runs_and_gone_after\n        PASS [  16.174s] (6/9) veredas-comissionador::instance a_run_with_no_instance_running_starts_one_and_it_stops_after_its_grace\n        PASS [  16.371s] (7/9) veredas-comissionador::instance a_write_whose_answer_never_came_through_the_instance_is_kept_sent\n        PASS [  19.598s] (8/9) veredas-comissionador::instance under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_both_arm_it\n        PASS [  30.038s] (9/9) veredas-comissionador::instance a_run_no_instance_answers_for_is_refused_at_portal_s_wait\n────────────\n     Summary [  30.039s] 9 tests run: 9 passed, 0 skipped",
+  "ranAt": "2026-12-09T16:48:52.570Z",
+  "headCommit": "f218570f2120506f7db8f62bb8818097228b29bd",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/instance.rs",
       "file": "crates/veredas-comissionador/tests/instance.rs",
-      "fileSha": "8004048dd6cbf131fd74b9b7efee3ec1b566367885527c325a98ee838c58f63e"
+      "fileSha": "ef460b84586a0a2241b80b014cfeac96c9e2db48975f8c36830a7fbb4e5fc73c"
     }
   ]
 }
