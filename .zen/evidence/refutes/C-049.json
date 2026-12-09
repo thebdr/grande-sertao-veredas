@@ -1,13 +1,15 @@
 {
   "clause": "C-049",
   "verdict": "holds",
-  "ranAt": "2026-11-24T19:51:40.284Z",
-  "headCommit": "28548a8b73563aedb2e0d627b2b67a2d41dd0e69",
+  "ranAt": "2026-12-09T05:56:56.808Z",
+  "headCommit": "70274367031036bf8d3097bf252ec0d9335a2af7",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/host.rs",
       "file": "crates/veredas-supervisao/tests/host.rs",
-      "symbolSha": "f96eebab7205b2213ef2b0245c1c1857f98e63cbc6f4aef8ee04c1e044bed259"
+      "symbolSha": "53037d5191fecf1576aed3fcb7050617b7768605b8bd5f22daea2d7ad8c7d285"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 22 and 23 (confirmation rounds after portal's instance) found gaps in the tests only, the code right; round 22's was answered by a test (ad549ee5), round 23's is left in .zen/residuals.md"
 }

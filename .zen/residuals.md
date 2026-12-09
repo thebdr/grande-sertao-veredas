@@ -46,3 +46,28 @@ from them (`.zen/evidence/C-073.md`, its last section). Left unattacked:
 - **The OPC UA server's form** (`opc-server` without the demo plant, controlador's), added to the
   clause and to `features.rs` with C-074 (fc6646d2, 2026-11-27), after round 27. The test holds the
   feature, its direct dependencies, its gate and its layer; no critic has tried those lines.
+
+## C-049, the host: verified 2026-12-09 by the stopping rule
+
+Rounds 22 and 23 (confirmation rounds after portal's shared instance) found gaps in the tests
+only, the code right; round 22's was answered by a test (ad549ee5). Left from round 23 (its account
+is the last round's section of `.zen/evidence/C-049.md`):
+
+- **A fallback on portal's router.** The routes' test forbids `route_service`, `nest_service`,
+  `merge` and `fallback_service` in the host's and portal's router sources, not `.fallback(`; and
+  portal's own router is compared with the nested one at declared routes alone. A fallback added
+  to `serve::router` (its M1, `.fallback(sql_query)`) leaves the host's answers unchanged (the
+  host's own 404 answers first) while portal's router served alone answers through it, so the
+  router is no longer served unchanged and no test sees it. The suggested holds: `.fallback(`
+  forbidden in `serve.rs` and exactly one (its own 404) in `host.rs`, or an undeclared path under
+  each session's `/portal` compared with portal's own router there.
+
+## C-052, the dashboards: verified 2026-12-09 by the stopping rule
+
+Rounds 25 and 26 found gaps in the tests only, the code right; both were answered by tests
+(21d29bcd, a208d289) before the rule. Nothing left.
+
+## C-054, writes gated: verified 2026-12-09 by the stopping rule
+
+Rounds 25 and 26 found gaps in the tests only, the code right; both were answered by tests
+(255bf55e, 86c40450) before the rule. Nothing left.
