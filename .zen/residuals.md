@@ -242,6 +242,15 @@ is in `.zen/evidence/C-200.md`):
   `project`, would hold it; or an executable test whose run over a project with no view is refused a
   table the project does not have.
 
+## C-205, the executable: verified again 2026-12-09 at round 20, after the live run's join
+
+Round 20 held the executable through the shared instance (C-207). Left, trivial:
+
+- **A live run's session of its own (Windows) is reached by no Linux test**, by design: the Windows
+  guest's run of the suite holds it.
+- **`out` sets apart a leading instance line**, so one a replay printed wrongly would be hidden; a
+  replay joining an instance would still fail the store-naming tests.
+
 ## C-205, the executable: verified again 2026-12-09 at round 19, after the suite's race
 
 Round 19 held the answer to a run refused in the whole suite (a store another run is still making
