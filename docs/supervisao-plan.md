@@ -297,8 +297,10 @@ The architect's decisions of 13 to 15 November 2026 that touch supervisão
 ## The member's tools (outside the repository)
 Kept in `~/.cache/veredas/supervisao-tools/`, where a reboot leaves them (the scratchpad is a tmpfs):
 - `push-round.sh <log>`: rebases onto `origin/main`, builds supervisão's and the laws' tests by
-  package (a first build of the engine behind its lock), runs them behind the suite lock, pushes,
-  and runs them again when `main` moved into what supervisão builds before the push.
+  package (a first build of the engine behind its lock), runs them by the gate in two passes
+  (`tools/gate.sh -p leis -p veredas-supervisao`, C-300: the browser tests behind the suite lock,
+  the rest free), pushes, and runs them again when `main` moved into what supervisão builds before
+  the push.
 - `push-records.sh`: pushes commits that hold no code (run records, evidence, residuals) without
   the suite, rebased onto `origin/main`; a rebase that meets a conflict is aborted and its files
   named, never left half done.
