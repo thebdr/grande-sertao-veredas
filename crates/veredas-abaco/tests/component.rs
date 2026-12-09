@@ -1503,6 +1503,37 @@ fn a_build_script_sets_no_cfg_links_no_library_and_compiles_its_crate_s_files_al
     }
 }
 
+/// Each path a build script of the three packages names to rerun it, by its package, from the output
+/// cargo keeps of the script's run, read from the package's folder as cargo reads it.
+fn rerun_paths() -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for (package, _, _, printed) in built().executed {
+        let home = root().join(SHIPPED.iter().find(|(n, _)| *n == package).unwrap().1);
+        for line in &printed {
+            if let Some(path) = line.strip_prefix("cargo::rerun-if-changed=").or_else(|| line.strip_prefix("cargo:rerun-if-changed=")) {
+                out.push((package.clone(), home.join(path)));
+            }
+        }
+    }
+    out
+}
+
+/// Every entry at and under `paths`, each path, file and folder below by its modification time: what
+/// cargo compares to decide that a build script runs again (a folder's time moves when a file comes
+/// or goes in it).
+fn entries_and_times(paths: &[PathBuf]) -> BTreeMap<PathBuf, std::time::SystemTime> {
+    let mut out = BTreeMap::new();
+    let mut stack = paths.to_vec();
+    while let Some(p) = stack.pop() {
+        let meta = std::fs::symlink_metadata(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        out.insert(p.clone(), meta.modified().unwrap());
+        if meta.is_dir() {
+            stack.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+        }
+    }
+    out
+}
+
 #[test]
 fn a_build_with_nothing_changed_compiles_nothing_again() {
     // the orchestrator's whole-suite tree, 2026-12-09: every build compiled the engine, Ábaco and
@@ -1511,27 +1542,19 @@ fn a_build_with_nothing_changed_compiles_nothing_again() {
     // run of the fork's suite, its crossword test writing a workbook in a folder xlsx's build script
     // watches (fork change 47). Every path a build script of the three packages names to rerun it is
     // there, and is no folder the fork's suite writes in: none holds one of its scratch workbooks,
-    // and none is a crate's own folder, beside which its tests write their `temp_file_*`
-    let built = built();
-    let mut watched = Vec::new();
-    for (package, _, _, printed) in &built.executed {
-        let home = root().join(SHIPPED.iter().find(|(n, _)| n == package).unwrap().1);
-        for line in printed {
-            let Some(path) = line.strip_prefix("cargo::rerun-if-changed=").or_else(|| line.strip_prefix("cargo:rerun-if-changed=")) else {
-                continue;
-            };
-            let path = home.join(path);
-            assert!(path.exists(), "{package}'s build script reruns on {}, which is not there: cargo runs it, and compiles the crate again, on every build", path.display());
-            for scratch in UPSTREAM_SCRATCH {
-                assert!(!root().join(scratch).starts_with(&path), "{package}'s build script reruns on {}, where the fork's suite writes {scratch}", path.display());
-            }
-            for (_, crate_folder) in SHIPPED {
-                assert!(!root().join(crate_folder).starts_with(&path), "{package}'s build script reruns on {}, which holds {crate_folder}, where the fork's suite writes", path.display());
-            }
-            watched.push(path);
+    // and none is a crate's own folder, beside which its tests write their `temp_file_*` (the fork's
+    // suite's run is checked to leave every one of them as it found it, beside that run)
+    let watched = rerun_paths();
+    for (package, path) in &watched {
+        assert!(path.exists(), "{package}'s build script reruns on {}, which is not there: cargo runs it, and compiles the crate again, on every build", path.display());
+        for scratch in UPSTREAM_SCRATCH {
+            assert!(!root().join(scratch).starts_with(path), "{package}'s build script reruns on {}, where the fork's suite writes {scratch}", path.display());
+        }
+        for (_, crate_folder) in SHIPPED {
+            assert!(!root().join(crate_folder).starts_with(path), "{package}'s build script reruns on {}, which holds {crate_folder}, where the fork's suite writes", path.display());
         }
     }
-    assert!(watched.iter().any(|p| p.ends_with("tests/templates")), "xlsx's build script's paths read: {watched:?}");
+    assert!(watched.iter().any(|(_, p)| p.ends_with("tests/templates")), "xlsx's build script's paths read: {watched:?}");
     // and the library built twice, nothing changed between, the second build compiles nothing
     let _lock = build_lock();
     cargo(&LIBRARY_BUILD);
@@ -2792,6 +2815,12 @@ fn the_fork_s_own_suite_passes_on_the_versions_abaco_builds() {
         let features = line.split(' ').nth(2).unwrap_or("");
         assert!(features.split(',').any(|f| f == "std"), "{what}: {line}");
     }
+    // and the run writes nothing where a build script of the three packages looks to run again
+    // (fork change 47: a copy written in `xlsx/tests/templates` had cargo compile the file layer and
+    // all above it again at the next build): every entry there as it was before the run
+    let watched: Vec<PathBuf> = rerun_paths().into_iter().map(|(_, p)| p).collect();
+    assert!(!watched.is_empty());
+    let before = entries_and_times(&watched);
     // upstream's tests and the changes', in the fork's own workspace, its lock as committed, into a
     // target folder of its own beside the suite's
     let target = root().join("target/ironcalc");
@@ -2805,6 +2834,9 @@ fn the_fork_s_own_suite_passes_on_the_versions_abaco_builds() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "the fork's suite failed:\n{stdout}\n{stderr}");
+    let after = entries_and_times(&watched);
+    let moved: Vec<&PathBuf> = before.keys().chain(after.keys()).filter(|p| before.get(*p) != after.get(*p)).collect();
+    assert!(moved.is_empty(), "the fork's suite wrote where a build script looks to run again: {moved:?}");
     let (mut passed, mut failed, mut ignored, mut filtered) = (0usize, 0usize, 0usize, 0usize);
     for line in stdout.lines().filter(|l| l.starts_with("test result:")) {
         let words: Vec<&str> = line.split_whitespace().collect();
