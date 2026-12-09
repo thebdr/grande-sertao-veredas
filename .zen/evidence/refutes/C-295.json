@@ -1,18 +1,18 @@
 {
   "clause": "C-295",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T00:59:29.088Z",
-  "headCommit": "882192938c482690d39c9c197f7bd97bc75d8c69",
+  "ranAt": "2026-12-09T20:21:26.633Z",
+  "headCommit": "4af7b39dbce14ed702aeae7950acb6eaa899b67d",
   "tests": [
     {
       "name": "tools/alforge/tests/components.rs",
       "file": "tools/alforge/tests/components.rs",
-      "symbolSha": "8403e297ed47d53b5a2e34436f182c76b8b8532ee0b36bd1a1aabedd514bb9f3"
+      "symbolSha": "3f12b68be9984fe3e4b678eff6424f6cfa6b7943fa8cb592a9fb05d6dd0bdfcb"
     },
     {
       "name": "tools/alforge/tests/bundle.rs",
       "file": "tools/alforge/tests/bundle.rs",
-      "symbolSha": "bc408248753bfd0af9ef3f874f3982beda6e7672c7fdc35ff5da031e286141d4"
+      "symbolSha": "7d2bc870bdc237f832519543d9ad02b82e5567865c285c4e049c5caea0c5ce25"
     }
   ]
 }
