@@ -819,6 +819,14 @@ fn what_needs_no_session_is_refused_before_one_starts() {
         (code, stderr),
         (4, vec!["the run is refused: the project arms portal's write switch at its start (its `[session]` table), so a replay's session would answer the plant: replay over a project whose switch is off".to_string()])
     );
+    // Refute round 17: a mode the test does not run in and a test written for another session, both
+    // refused before the session starts, so neither makes the store.
+    std::fs::write(dir.path().join("live.test"), test_of("  modes live\n  step s stop pass\n")).unwrap();
+    std::fs::write(dir.path().join("other.test"), test_of("  portal another hall\n  step s stop pass\n")).unwrap();
+    let (code, _, stderr) = out(&exe(dir.path(), &["replay", "live.test", "--project", "off.toml", "--from", &to, "--to", &from]));
+    assert_eq!((code, stderr.as_slice(), dir.path().join("one.duckdb").exists()), (4, ["the run is refused: the test runs live, not replay".to_string()].as_slice(), false));
+    let (code, _, stderr) = out(&exe(dir.path(), &["run", "other.test", "--project", "off.toml"]));
+    assert_eq!((code, stderr.as_slice(), dir.path().join("one.duckdb").exists()), (4, ["the run is refused: the test is written for the portal session `another hall`, and this one is `the press hall`".to_string()].as_slice(), false));
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "w.test", "--project", "off.toml", "--arm", &fp]));
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");
 }

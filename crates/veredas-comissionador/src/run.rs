@@ -400,15 +400,7 @@ pub struct Bound {
 pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&str>) -> Result<Bound, Refused> {
     let mut problems = Vec::new();
     let t = &c.test;
-    if let Some(p) = t.portal()
-        && p != plant.name()
-    {
-        problems.push(format!("the test is written for the portal session `{p}`, and this one is `{}`", plant.name()));
-    }
-    if !t.modes().contains(&mode.mode()) {
-        problems.push(format!("the test runs {}, not {}", t.modes().iter().map(|m| m.to_string()).collect::<Vec<_>>().join(" and "), mode.mode()));
-    }
-    problems.extend(window_refusal(mode));
+    problems.extend(settings_refusal(c, mode, &plant.name()));
     // A window the store does not hold yet: its end past the store's present.
     if let RunMode::Replay { to_ms, .. } = mode
         && *to_ms > plant.now_ms()
@@ -421,19 +413,16 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     };
     let mut refs: Vec<(String, String, Span)> = Vec::new();
     let mut await_tables: Vec<String> = Vec::new();
-    let mut writes = 0;
     for step in &t.steps {
         for a in &step.actions {
             match &a.kind {
                 ActionKind::Write { target, value } => {
-                    writes += 1;
                     plant_refs(value, &mut refs);
                     if !plant.writable(&target.table.value, &target.column.value) {
                         problems.push(format!("`{}.{}` is not an OPC UA tag the session marks writable", target.table.value, target.column.value));
                     }
                 }
                 ActionKind::Send { channel, message, fields } => {
-                    writes += 1;
                     fields.iter().for_each(|f| plant_refs(&f.value, &mut refs));
                     if !plant.sendable(&channel.value, &message.value) {
                         problems.push(format!("`{}.{}` is no channel and message of the session", channel.value, message.value));
@@ -573,8 +562,26 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     if problems.is_empty() { Ok(Bound { tables, read, arm }) } else { Err(Refused(problems)) }
 }
 
-/// A replay's window that ends before it starts, refused: what the run's settings alone decide, so
-/// an embedder may refuse it before it starts a session (C-205's refute round 16).
+/// What the run's settings alone refuse, in the order `bind` names them: a test written for another
+/// portal session than `session`, a mode the test does not run in, a replay's window that ends
+/// before it starts; so an embedder may refuse them before it starts a session (C-205's refute
+/// rounds 16 and 17).
+pub fn settings_refusal(c: &Checked, mode: &RunMode, session: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let t = &c.test;
+    if let Some(p) = t.portal()
+        && p != session
+    {
+        problems.push(format!("the test is written for the portal session `{p}`, and this one is `{session}`"));
+    }
+    if !t.modes().contains(&mode.mode()) {
+        problems.push(format!("the test runs {}, not {}", t.modes().iter().map(|m| m.to_string()).collect::<Vec<_>>().join(" and "), mode.mode()));
+    }
+    problems.extend(window_refusal(mode));
+    problems
+}
+
+/// A replay's window that ends before it starts, refused.
 pub fn window_refusal(mode: &RunMode) -> Option<String> {
     match mode {
         RunMode::Replay { from_ms, to_ms } if to_ms < from_ms => Some("the window ends before it starts".to_string()),

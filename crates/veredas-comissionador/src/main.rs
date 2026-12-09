@@ -28,7 +28,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use veredas_comissionador::plant::{LivePlant, Plant};
-use veredas_comissionador::run::{Arming, Event, Refused, RunMode, RunOptions, RunVerdict, arming_refusal, gated_writes, run, window_refusal};
+use veredas_comissionador::run::{Arming, Event, Refused, RunMode, RunOptions, RunVerdict, arming_refusal, gated_writes, run, settings_refusal};
 use veredas_comissionador::{Checked, Problem, load_functions, load_test, record};
 use veredas_portal::project::LogKind;
 use veredas_portal::session::{HealthState, Session};
@@ -296,10 +296,11 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
         .collect();
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
     // What needs no session is refused before one starts, so a refused run makes no store on the
-    // drive and lets nothing reach the plant (C-205's refute round 16): a replay's window that ends
-    // before it starts, and the confirmation a live run of a test that writes asks for, from the
-    // project's switch as it is written and its replies.
-    let early: Vec<String> = window_refusal(&mode.mode)
+    // drive and lets nothing reach the plant (C-205's refute rounds 16 and 17): a test written for
+    // another session than the project's, a mode the test does not run in, a replay's window that
+    // ends before it starts, and the confirmation a live run of a test that writes asks for, from
+    // the project's switch as it is written and its replies.
+    let early: Vec<String> = settings_refusal(c, &mode.mode, &loaded.name)
         .into_iter()
         .chain(match arming_refusal(c, &mode.mode, mode.confirmed.as_deref(), loaded.writes_armed(), true, &replies) {
             Arming::Refused(p) => Some(p),
