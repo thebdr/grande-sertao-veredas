@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use leis::Suite;
 
-/// The eight components, the language and the tooling, wired as the plan draws them.
+/// The nine components, the language and the tooling, wired as the plan draws them.
 fn planned() -> Suite {
     let core = pkg("veredas-core", "2.0.0");
     let portal = with_deps("veredas-portal", &["veredas-core"]);
@@ -15,13 +15,14 @@ fn planned() -> Suite {
     let comissionador = with_deps("veredas-comissionador", &["veredas-core", "veredas-portal"]);
     let abaco = with_deps("veredas-abaco", &["veredas-core", "veredas-portal"]);
     let supervisao = with_deps("veredas-supervisao", &["veredas-core", "veredas-portal"]);
+    let oficina = with_deps("veredas-oficina", &["veredas-core", "veredas-portal"]);
     let wms = with_deps("veredas-wms", &["veredas-core", "veredas-portal"]);
     let orcl_std = pkg("orcl-std", "2.0.0");
     let orcl_runtime = with_deps("orcl-runtime", &["orcl-std"]);
     let dirs = [
         "crates/veredas-core", "crates/veredas-portal", "crates/veredas-controlador", "crates/veredas-maquinar",
         "crates/veredas-aranha", "crates/veredas-comissionador", "crates/veredas-abaco", "crates/veredas-supervisao",
-        "crates/veredas-wms", "crates/orcl-std", "crates/orcl-runtime", "tools/leis",
+        "crates/veredas-oficina", "crates/veredas-wms", "crates/orcl-std", "crates/orcl-runtime", "tools/leis",
     ];
     let plan = "# a plan\n";
     suite(
@@ -30,13 +31,13 @@ fn planned() -> Suite {
             ("crates/veredas-core", &core), ("crates/veredas-portal", &portal), ("crates/veredas-controlador", &controlador),
             ("crates/veredas-maquinar", &maquinar), ("crates/veredas-aranha", &aranha),
             ("crates/veredas-comissionador", &comissionador), ("crates/veredas-abaco", &abaco),
-            ("crates/veredas-supervisao", &supervisao), ("crates/veredas-wms", &wms),
+            ("crates/veredas-supervisao", &supervisao), ("crates/veredas-oficina", &oficina), ("crates/veredas-wms", &wms),
             ("crates/orcl-std", &orcl_std), ("crates/orcl-runtime", &orcl_runtime), ("tools/leis", LEIS),
         ],
         &[
             ("docs/core-plan.md", plan), ("docs/portal-plan.md", plan), ("docs/controlador-plan.md", plan),
             ("docs/maquinar-plan.md", plan), ("docs/aranha-plan.md", plan), ("docs/comissionador-plan.md", plan),
-            ("docs/abaco-plan.md", plan), ("docs/supervisao-plan.md", plan), ("docs/wms-plan.md", plan),
+            ("docs/abaco-plan.md", plan), ("docs/supervisao-plan.md", plan), ("docs/oficina-plan.md", plan), ("docs/wms-plan.md", plan),
             ("docs/orcl/README.md", plan),
         ],
     )
@@ -45,7 +46,7 @@ fn planned() -> Suite {
 #[test]
 fn l5_the_planned_suite_breaks_no_law() {
     let s = planned();
-    assert_eq!(s.members.len(), 12);
+    assert_eq!(s.members.len(), 13);
     assert_eq!(strings(leis::all(&s)), NONE);
 }
 
@@ -184,6 +185,7 @@ const CLAUSE: &[(&str, &[&str])] = &[
     ("veredas-comissionador", &["veredas-portal"]),
     ("veredas-supervisao", &["veredas-portal"]),
     ("veredas-abaco", &["veredas-portal"]),
+    ("veredas-oficina", &["veredas-portal"]),
     ("veredas-wms", &["veredas-portal"]),
     ("orcl-std", &["orcl-*"]),
     ("orcl-runtime", &["orcl-*"]),
@@ -235,7 +237,7 @@ fn l5_every_row_of_the_clause_is_pinned() {
             pairs += 1;
         }
     }
-    assert_eq!(pairs, 132);
+    assert_eq!(pairs, 156);
 }
 
 #[test]

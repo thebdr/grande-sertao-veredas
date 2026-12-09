@@ -66,6 +66,7 @@ pub const MAP: &[(&str, &[&str])] = &[
     ("veredas-comissionador", &["veredas-portal"]),
     ("veredas-supervisao", &["veredas-portal"]),
     ("veredas-abaco", &["veredas-portal"]),
+    ("veredas-oficina", &["veredas-portal"]),
     ("veredas-wms", &["veredas-portal"]),
     ("orcl-*", &["orcl-*"]),
 ];
