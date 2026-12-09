@@ -4839,6 +4839,7 @@ dependencies = [
  "icu_normalizer",
  "proc-macro2",
  "roxmltree",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",

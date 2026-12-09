@@ -1,0 +1,1523 @@
+{
+  "form": 1,
+  "format": "veredas-binding",
+  "version": 1,
+  "text": "A binding file: the objects a session shows, each bound to a series its portal project carries, its layout drawing, its headline and its dashboards.",
+  "body": {
+    "fields": [
+      {
+        "key": "dashboard",
+        "text": "The dashboards, each a grid of panels.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "columns",
+                "text": "The grid's columns.",
+                "required": false,
+                "default": 4,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": 12
+                }
+              },
+              {
+                "key": "name",
+                "text": "The dashboard's name on the screen, unique in the file.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "panel",
+                "text": "The panels, in order.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "one_of",
+                    "options": [
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: a value tile.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "value"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "minutes",
+                            "text": "The sparkline's window, in minutes.",
+                            "required": false,
+                            "default": 30,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "object",
+                            "text": "The object shown, by its id.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "target",
+                            "text": "A target the tile says the value's distance from, in percent. Absent, the tile says nothing.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "float",
+                              "min": null,
+                              "max": null
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title. Absent, the object's label.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: a trend.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "trend"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "limit",
+                            "text": "The limit drawn, exactly one of above or below. Absent, no line.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "table",
+                              "fields": [
+                                {
+                                  "key": "above",
+                                  "text": "A point above this is a breach.",
+                                  "required": false,
+                                  "default": null,
+                                  "kind": {
+                                    "type": "float",
+                                    "min": null,
+                                    "max": null
+                                  }
+                                },
+                                {
+                                  "key": "below",
+                                  "text": "A point below this is a breach.",
+                                  "required": false,
+                                  "default": null,
+                                  "kind": {
+                                    "type": "float",
+                                    "min": null,
+                                    "max": null
+                                  }
+                                }
+                              ],
+                              "closed": true
+                            }
+                          },
+                          {
+                            "key": "minutes",
+                            "text": "The window, in minutes up to now.",
+                            "required": false,
+                            "default": 60,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "object",
+                            "text": "The object charted, by its id; its series numeric.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title. Absent, the object's label.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "aggregate",
+                            "text": "How a bucket's samples make its bar.",
+                            "required": false,
+                            "default": "mean",
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "mean",
+                                "sum",
+                                "count",
+                                "min",
+                                "max",
+                                "last"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "bucket_minutes",
+                            "text": "A bucket's width, in minutes.",
+                            "required": false,
+                            "default": 5,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: bars.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "bars"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "minutes",
+                            "text": "The window, in minutes up to now.",
+                            "required": false,
+                            "default": 60,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "object",
+                            "text": "The object charted, by its id; its series numeric.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "target",
+                            "text": "A target drawn dashed across the bars. Absent, none.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "float",
+                              "min": null,
+                              "max": null
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title. Absent, the object's label.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: a timeline.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "timeline"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "minutes",
+                            "text": "The window, in minutes up to now.",
+                            "required": false,
+                            "default": 60,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "objects",
+                            "text": "The objects, by their ids, numeric, their rules reading their own series; an entry ending in `*` names every object whose id starts with what precedes it.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "list",
+                              "item": {
+                                "type": "text",
+                                "choices": [],
+                                "min_length": null,
+                                "max_length": null,
+                                "format": null
+                              },
+                              "min_items": 1,
+                              "max_items": null,
+                              "unique": false
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title.",
+                            "required": false,
+                            "default": "State over time",
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: a grid.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "grid"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "objects",
+                            "text": "The objects, by their ids; an entry ending in `*` names every object whose id starts with what precedes it.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "list",
+                              "item": {
+                                "type": "text",
+                                "choices": [],
+                                "min_length": null,
+                                "max_length": null,
+                                "format": null
+                              },
+                              "min_items": 1,
+                              "max_items": null,
+                              "unique": false
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title.",
+                            "required": false,
+                            "default": "States",
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: levels.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "levels"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "objects",
+                            "text": "The objects, by their ids, numeric; an entry ending in `*` names every object whose id starts with what precedes it.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "list",
+                              "item": {
+                                "type": "text",
+                                "choices": [],
+                                "min_length": null,
+                                "max_length": null,
+                                "format": null
+                              },
+                              "min_items": 1,
+                              "max_items": null,
+                              "unique": false
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "ticks",
+                            "text": "The ticks drawn, values in the objects' units.",
+                            "required": false,
+                            "default": [],
+                            "kind": {
+                              "type": "list",
+                              "item": {
+                                "type": "float",
+                                "min": null,
+                                "max": null
+                              },
+                              "min_items": null,
+                              "max_items": null,
+                              "unique": false
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title.",
+                            "required": false,
+                            "default": "Levels",
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "columns",
+                            "text": "The columns shown. None listed, every column.",
+                            "required": false,
+                            "default": [],
+                            "kind": {
+                              "type": "list",
+                              "item": {
+                                "type": "table",
+                                "fields": [
+                                  {
+                                    "key": "bar",
+                                    "text": "Draws the value's magnitude as a bar against the column's largest in the page.",
+                                    "required": false,
+                                    "default": false,
+                                    "kind": {
+                                      "type": "bool"
+                                    }
+                                  },
+                                  {
+                                    "key": "decimals",
+                                    "text": "The places a number is shown with. Absent, as it reads.",
+                                    "required": false,
+                                    "default": null,
+                                    "kind": {
+                                      "type": "integer",
+                                      "min": 0,
+                                      "max": 6
+                                    }
+                                  },
+                                  {
+                                    "key": "label",
+                                    "text": "The column's heading. Absent, its name.",
+                                    "required": false,
+                                    "default": null,
+                                    "kind": {
+                                      "type": "text",
+                                      "choices": [],
+                                      "min_length": null,
+                                      "max_length": null,
+                                      "format": null
+                                    }
+                                  },
+                                  {
+                                    "key": "name",
+                                    "text": "The table's column shown.",
+                                    "required": true,
+                                    "default": null,
+                                    "kind": {
+                                      "type": "text",
+                                      "choices": [],
+                                      "min_length": null,
+                                      "max_length": null,
+                                      "format": null
+                                    }
+                                  },
+                                  {
+                                    "key": "states",
+                                    "text": "State rules over the column's own value, as an object's (naming no other series).",
+                                    "required": false,
+                                    "default": [],
+                                    "kind": {
+                                      "type": "list",
+                                      "item": {
+                                        "type": "table",
+                                        "fields": [
+                                          {
+                                            "key": "above",
+                                            "text": "Holds when the value is above this.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "float",
+                                              "min": null,
+                                              "max": null
+                                            }
+                                          },
+                                          {
+                                            "key": "at_least",
+                                            "text": "Holds when the value is at least this.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "float",
+                                              "min": null,
+                                              "max": null
+                                            }
+                                          },
+                                          {
+                                            "key": "at_most",
+                                            "text": "Holds when the value is at most this.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "float",
+                                              "min": null,
+                                              "max": null
+                                            }
+                                          },
+                                          {
+                                            "key": "below",
+                                            "text": "Holds when the value is below this.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "float",
+                                              "min": null,
+                                              "max": null
+                                            }
+                                          },
+                                          {
+                                            "key": "equals",
+                                            "text": "Holds when the value equals this: a number compared as a number, a text exactly.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "one_of",
+                                              "options": [
+                                                {
+                                                  "type": "integer",
+                                                  "min": null,
+                                                  "max": null
+                                                },
+                                                {
+                                                  "type": "float",
+                                                  "min": null,
+                                                  "max": null
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "choices": [],
+                                                  "min_length": null,
+                                                  "max_length": null,
+                                                  "format": null
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          {
+                                            "key": "key",
+                                            "text": "The key of the series compared. Absent, the object's own.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "text",
+                                              "choices": [],
+                                              "min_length": null,
+                                              "max_length": null,
+                                              "format": null
+                                            }
+                                          },
+                                          {
+                                            "key": "series",
+                                            "text": "Another series the rule compares. Absent, the object's own.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "text",
+                                              "choices": [],
+                                              "min_length": null,
+                                              "max_length": null,
+                                              "format": null
+                                            }
+                                          },
+                                          {
+                                            "key": "source",
+                                            "text": "Another source whose series the rule compares. Absent, the object's own.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "text",
+                                              "choices": [],
+                                              "min_length": null,
+                                              "max_length": null,
+                                              "format": null
+                                            }
+                                          },
+                                          {
+                                            "key": "state",
+                                            "text": "The state the rule names.",
+                                            "required": true,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "text",
+                                              "choices": [
+                                                "near",
+                                                "warn",
+                                                "alarm",
+                                                "disabled"
+                                              ],
+                                              "min_length": null,
+                                              "max_length": null,
+                                              "format": null
+                                            }
+                                          },
+                                          {
+                                            "key": "word",
+                                            "text": "The word shown with the state's mark. Absent, the state's name.",
+                                            "required": false,
+                                            "default": null,
+                                            "kind": {
+                                              "type": "text",
+                                              "choices": [],
+                                              "min_length": null,
+                                              "max_length": null,
+                                              "format": null
+                                            }
+                                          }
+                                        ],
+                                        "closed": true
+                                      },
+                                      "min_items": null,
+                                      "max_items": null,
+                                      "unique": false
+                                    }
+                                  }
+                                ],
+                                "closed": true
+                              },
+                              "min_items": null,
+                              "max_items": null,
+                              "unique": false
+                            }
+                          },
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: a table.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "table"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "limit",
+                            "text": "The rows shown at most.",
+                            "required": false,
+                            "default": 50,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 1000
+                            }
+                          },
+                          {
+                            "key": "sort",
+                            "text": "The order of the rows shown. Absent, the store's order.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "table",
+                              "fields": [
+                                {
+                                  "key": "column",
+                                  "text": "The column sorted on: one of the panel's, or of the table's when the panel names none.",
+                                  "required": true,
+                                  "default": null,
+                                  "kind": {
+                                    "type": "text",
+                                    "choices": [],
+                                    "min_length": null,
+                                    "max_length": null,
+                                    "format": null
+                                  }
+                                },
+                                {
+                                  "key": "descending",
+                                  "text": "Sorts from the largest down.",
+                                  "required": false,
+                                  "default": false,
+                                  "kind": {
+                                    "type": "bool"
+                                  }
+                                }
+                              ],
+                              "closed": true
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "table",
+                            "text": "The table: a capture rule, an OPC rule, a channel message or a view of the project.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title. Absent, the table's name.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      },
+                      {
+                        "type": "table",
+                        "fields": [
+                          {
+                            "key": "bucket_minutes",
+                            "text": "A sparkline bucket's width, in minutes.",
+                            "required": false,
+                            "default": 5,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "key",
+                            "text": "The column whose values make the rows.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "kind",
+                            "text": "The panel's kind: cells.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [
+                                "cells"
+                              ],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "minutes",
+                            "text": "The window, in minutes up to now.",
+                            "required": false,
+                            "default": 60,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "span",
+                            "text": "The columns the panel takes, up to the dashboard's.",
+                            "required": false,
+                            "default": 1,
+                            "kind": {
+                              "type": "integer",
+                              "min": 1,
+                              "max": 4294967295
+                            }
+                          },
+                          {
+                            "key": "spread",
+                            "text": "The distribution's half width around the median, above 0.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "float",
+                              "min": null,
+                              "max": null
+                            }
+                          },
+                          {
+                            "key": "table",
+                            "text": "The table read; a view carries `index_ms`, `source` and `seq`.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "title",
+                            "text": "The panel's title. Absent, the table's name.",
+                            "required": false,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          },
+                          {
+                            "key": "value",
+                            "text": "The numeric column charted.",
+                            "required": true,
+                            "default": null,
+                            "kind": {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          }
+                        ],
+                        "closed": true
+                      }
+                    ]
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "format",
+        "text": "The format's name, which the header reader checks before the body is read.",
+        "required": true,
+        "default": "veredas-binding",
+        "kind": {
+          "type": "text",
+          "choices": [
+            "veredas-binding"
+          ],
+          "min_length": null,
+          "max_length": null,
+          "format": null
+        }
+      },
+      {
+        "key": "headline",
+        "text": "The objects shown in the top bar, by their id, in order.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "text",
+            "choices": [],
+            "min_length": null,
+            "max_length": null,
+            "format": null
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "layout",
+        "text": "The path of the SVG layout, drawn in Inkscape, against this file's folder. Absent, the session has dashboards and no layout view.",
+        "required": false,
+        "default": null,
+        "kind": {
+          "type": "text",
+          "choices": [],
+          "min_length": null,
+          "max_length": null,
+          "format": null
+        }
+      },
+      {
+        "key": "object",
+        "text": "The objects: things on the plant with a value.",
+        "required": false,
+        "default": [],
+        "kind": {
+          "type": "list",
+          "item": {
+            "type": "table",
+            "fields": [
+              {
+                "key": "actions",
+                "text": "The writes the object offers in its side panel, gated by the session's switch.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "label",
+                        "text": "The button's text.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "source",
+                        "text": "An OPC source of the project.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "tag",
+                        "text": "The tag's node id, as the project's OPC rule writes it, a tag the rule marks writable.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "value",
+                        "text": "The value written, as text, coerced by portal to the tag's type.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "decimals",
+                "text": "The places a number is shown with. Absent, as it reads, at most three places, trailing zeros dropped.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 0,
+                  "max": 6
+                }
+              },
+              {
+                "key": "id",
+                "text": "The object's id, and the id of the layout's element that shows it: an ASCII letter, then letters, digits, `-`, `_` and `.`; unique whatever the case; never `app` nor beginning `sv-`.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": 1,
+                  "max_length": 64,
+                  "format": null
+                }
+              },
+              {
+                "key": "label",
+                "text": "The object's name on the screen. Absent, its id.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "normal",
+                "text": "The word of the normal state.",
+                "required": false,
+                "default": "ok",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "path",
+                "text": "The id of the layout element a marker follows. Needed for `move`, refused otherwise.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "range",
+                "text": "The low and the high of a level or a marker, low below high.",
+                "required": false,
+                "default": [
+                  0.0,
+                  100.0
+                ],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "float",
+                    "min": null,
+                    "max": null
+                  },
+                  "min_items": 2,
+                  "max_items": 2,
+                  "unique": false
+                }
+              },
+              {
+                "key": "show",
+                "text": "How the layout shows the object: its state, a level filling its element, its value written over it, or a marker moving along a path. A level and a marker need a numeric series.",
+                "required": false,
+                "default": "state",
+                "kind": {
+                  "type": "text",
+                  "choices": [
+                    "state",
+                    "level",
+                    "value",
+                    "move"
+                  ],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "stale_after_ms",
+                "text": "The object is stale when no sample arrived within this many milliseconds. Absent, it is stale only while its source is away; a marker's key goes after 10000 ms.",
+                "required": false,
+                "default": null,
+                "kind": {
+                  "type": "integer",
+                  "min": 1,
+                  "max": null
+                }
+              },
+              {
+                "key": "states",
+                "text": "The state rules, in order: the first that holds names the state; none holding, it is normal.",
+                "required": false,
+                "default": [],
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "table",
+                    "fields": [
+                      {
+                        "key": "above",
+                        "text": "Holds when the value is above this.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "at_least",
+                        "text": "Holds when the value is at least this.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "at_most",
+                        "text": "Holds when the value is at most this.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "below",
+                        "text": "Holds when the value is below this.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "float",
+                          "min": null,
+                          "max": null
+                        }
+                      },
+                      {
+                        "key": "equals",
+                        "text": "Holds when the value equals this: a number compared as a number, a text exactly.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "one_of",
+                          "options": [
+                            {
+                              "type": "integer",
+                              "min": null,
+                              "max": null
+                            },
+                            {
+                              "type": "float",
+                              "min": null,
+                              "max": null
+                            },
+                            {
+                              "type": "text",
+                              "choices": [],
+                              "min_length": null,
+                              "max_length": null,
+                              "format": null
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "key": "key",
+                        "text": "The key of the series compared. Absent, the object's own.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "series",
+                        "text": "Another series the rule compares. Absent, the object's own.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "source",
+                        "text": "Another source whose series the rule compares. Absent, the object's own.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "state",
+                        "text": "The state the rule names.",
+                        "required": true,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [
+                            "near",
+                            "warn",
+                            "alarm",
+                            "disabled"
+                          ],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      },
+                      {
+                        "key": "word",
+                        "text": "The word shown with the state's mark. Absent, the state's name.",
+                        "required": false,
+                        "default": null,
+                        "kind": {
+                          "type": "text",
+                          "choices": [],
+                          "min_length": null,
+                          "max_length": null,
+                          "format": null
+                        }
+                      }
+                    ],
+                    "closed": true
+                  },
+                  "min_items": null,
+                  "max_items": null,
+                  "unique": false
+                }
+              },
+              {
+                "key": "unit",
+                "text": "The unit shown after the value.",
+                "required": false,
+                "default": "",
+                "kind": {
+                  "type": "text",
+                  "choices": [],
+                  "min_length": null,
+                  "max_length": null,
+                  "format": null
+                }
+              },
+              {
+                "key": "value",
+                "text": "The series the object reads.",
+                "required": true,
+                "default": null,
+                "kind": {
+                  "type": "table",
+                  "fields": [
+                    {
+                      "key": "key",
+                      "text": "The one key read, for a numeric series whose samples carry keys. Absent, the latest sample whatever its key, or, for a marker, one marker per key.",
+                      "required": false,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": 1,
+                        "max_length": null,
+                        "format": null
+                      }
+                    },
+                    {
+                      "key": "series",
+                      "text": "A series the source carries: a capture rule's group, an OPC tag's or bit's series, or a message's field.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
+                      }
+                    },
+                    {
+                      "key": "source",
+                      "text": "A source of the project: a log, an OPC source or a channel.",
+                      "required": true,
+                      "default": null,
+                      "kind": {
+                        "type": "text",
+                        "choices": [],
+                        "min_length": null,
+                        "max_length": null,
+                        "format": null
+                      }
+                    }
+                  ],
+                  "closed": true
+                }
+              }
+            ],
+            "closed": true
+          },
+          "min_items": null,
+          "max_items": null,
+          "unique": false
+        }
+      },
+      {
+        "key": "title",
+        "text": "The session's name on the screen. Absent, the project's name.",
+        "required": false,
+        "default": null,
+        "kind": {
+          "type": "text",
+          "choices": [],
+          "min_length": null,
+          "max_length": null,
+          "format": null
+        }
+      },
+      {
+        "key": "version",
+        "text": "The format's version, which the header reader checks before the body is read.",
+        "required": true,
+        "default": 1,
+        "kind": {
+          "type": "integer",
+          "min": 1,
+          "max": 1
+        }
+      }
+    ],
+    "closed": true
+  }
+}

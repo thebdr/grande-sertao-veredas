@@ -83,6 +83,9 @@ fn with_aux(mut ex: Example, bench: &Bench) -> Example {
 const ALLOWED: &[&str] = &[
     "veredas_core::SeriesType", "veredas_core::SeriesRef", "veredas_core::SourceError", "veredas_core::SourceId", "veredas_core::now_unix_ms",
     "veredas_core::schema::check", "veredas_core::schema::HeaderError",
+    // The two files' descriptions (C-055): core's reading of a reader's own types into a form's
+    // description, which writes nothing (the description test writes the files).
+    "veredas_core::describe::of", "veredas_core::describe::Error", "veredas_core::form::Description",
     "veredas_portal::CaptureRule", "veredas_portal::project", "veredas_portal::project::Project", "veredas_portal::project::load_file",
     "veredas_portal::opc::parse_type", "veredas_portal::opc::compile", "veredas_portal::opc::table_of", "veredas_portal::channel::check",
     "veredas_portal::session::HealthState", "veredas_portal::session::Live", "veredas_portal::session::Session",
@@ -116,8 +119,9 @@ const JUDGED_ROOTS: &[&str] = &["std", "tokio", "veredas_core", "veredas_portal"
 
 /// The crate roots supervisão's sources may name without a path being judged, each reviewed: the
 /// server (`axum`, `tokio_stream`: it serves, it dials nothing), data (`serde`, `serde_json`,
-/// `toml`, `chrono`, `roxmltree`, `thiserror`: no file, no socket, no program), and Rust's `core`.
-const REVIEWED_ROOTS: &[&str] = &["axum", "chrono", "core", "roxmltree", "serde", "serde_json", "thiserror", "tokio_stream", "toml"];
+/// `toml`, `chrono`, `roxmltree`, `thiserror`, and `schemars`, whose derive describes the two
+/// files' types for their forms, C-055: no file, no socket, no program), and Rust's `core`.
+const REVIEWED_ROOTS: &[&str] = &["axum", "chrono", "core", "roxmltree", "schemars", "serde", "serde_json", "thiserror", "tokio_stream", "toml"];
 
 /// Rust's keywords, strict and reserved, every edition's (the Reference's list): none is a path's
 /// segment but `crate`, `self`, `Self` and `super`, so `if ::std::fs::write(..)` names `std::fs::write`.

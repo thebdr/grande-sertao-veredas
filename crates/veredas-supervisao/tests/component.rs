@@ -41,7 +41,7 @@ fn supervisao_is_one_library_and_one_executable_named_for_it() {
     let non_test: Vec<&(String, Vec<String>)> = targets.iter().filter(|(_, k)| k != &vec!["test".to_string()]).collect();
     assert_eq!(non_test, [&("veredas-supervisao".to_string(), vec!["bin".to_string()]), &("veredas_supervisao".to_string(), vec!["lib".to_string()])]);
     let tests: Vec<&str> = targets.iter().filter(|(_, k)| k == &vec!["test".to_string()]).map(|(n, _)| n.as_str()).collect();
-    assert_eq!(tests, ["component", "dashboards", "feed", "files", "host", "layout", "tables", "writes"], "one test file per clause");
+    assert_eq!(tests, ["component", "dashboards", "description", "feed", "files", "host", "layout", "tables", "writes"], "one test file per clause");
     assert!(!crate_dir().join("build.rs").exists());
 }
 
@@ -88,7 +88,7 @@ fn its_own_dependencies_are_core_portal_and_the_servers_crates() {
     let meta = metadata();
     let p = package(&meta);
     let normal: BTreeSet<&str> = p["dependencies"].as_array().unwrap().iter().filter(|d| d["kind"].is_null()).map(|d| d["name"].as_str().unwrap()).collect();
-    assert_eq!(normal, ["axum", "chrono", "roxmltree", "serde", "serde_json", "thiserror", "tokio", "tokio-stream", "toml", "veredas-core", "veredas-portal"].into_iter().collect::<BTreeSet<_>>());
+    assert_eq!(normal, ["axum", "chrono", "roxmltree", "schemars", "serde", "serde_json", "thiserror", "tokio", "tokio-stream", "toml", "veredas-core", "veredas-portal"].into_iter().collect::<BTreeSet<_>>());
     assert!(normal.iter().all(|n| !BANNED_DIRECT.contains(n)));
     let build: Vec<&Value> = p["dependencies"].as_array().unwrap().iter().filter(|d| d["kind"] == "build").collect();
     assert!(build.is_empty());

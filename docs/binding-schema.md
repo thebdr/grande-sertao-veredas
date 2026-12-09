@@ -328,9 +328,9 @@ A path is relative to the binding file's folder.
     for a log the rule reads, an OPC tag's or bit's series for an OPC source, a message's field for
     a channel; typed as portal types it (a type's word in any case), and, where several rules or
     messages carry it, numeric only where every one of them types it so.
-  - `key` (none): the one key read, for a numeric series whose samples carry keys (a text or a
-    time series has no value per key to read); absent, the latest sample whatever its key, or, for
-    a marker, one marker per key.
+  - `key` (none): the one key read, not empty, for a numeric series whose samples carry keys (a
+    text or a time series has no value per key to read); absent, the latest sample whatever its key,
+    or, for a marker, one marker per key.
 - `unit` (`""`): shown after the value.
 - `decimals` (none): the places a number is shown with, 0 to 6; absent, as it reads, at most three
   places, trailing zeros dropped.
@@ -360,7 +360,8 @@ A path is relative to the binding file's folder.
   colour, included), is a body: its inside takes the state's colour. A group's shapes each go by
   their own fill; a text is a body whatever its fill. An outline meant to be painted as a body needs
   a fill in Inkscape (Fill and Stroke, a flat colour).
-- `range` (`[0, 100]`): the low and the high of a level or a marker, low below high, both finite.
+- `range` (`[0, 100]`): exactly two numbers, the low and the high of a level or a marker, low below
+  high, both finite.
 - `path` (required for `move`, refused otherwise): the `id` of the layout element the marker
   follows, a `path`, `line`, `polyline`, `polygon`, `rect`, `circle` or `ellipse`.
 - `states` (none): the rules, in order; the first that holds names the state; none holding, the
@@ -481,7 +482,8 @@ for a project); an object ID of another shape or twice whatever the case; a sour
 lacks; a series its source does not carry (with the series it does carry); a level or a marker on
 a series that is not numeric; places past 6; a freshness bound of 0; a `path` on an object that
 does not move, a marker without one, or one naming no element of the layout or an element no
-marker can follow; a `range` empty or not finite; a rule with no comparison or two, a state outside
+marker can follow; a `range` of other than two numbers, empty or not finite; an empty `key`; a rule
+with no comparison or two, a state outside
 the four, a comparison that is not a finite number; an action whose source is no OPC source of the
 project or whose tag no rule marks writable, or whose label is empty; a headline or panel naming no
 object, an `objects` pattern matching none; an empty dashboard name, or one twice; columns outside 1
@@ -490,7 +492,8 @@ past the columns; `minutes` or `bucket_minutes` of 0; a target, a limit or a tic
 finite number, a limit naming both sides, an unknown aggregate; a trend, bars, a timeline or levels
 over a series that is not numeric; a timeline over an object with a rule over another series; a
 table the project lacks; a table panel's limit outside 1 to
-1000, a column with an empty name, places past 6 or a rule over another series, a sort column the
+1000, a column with an empty name, places past 6 or a rule naming a `source`, a `series` or a `key`
+(a column's rule compares its own value), a sort column the
 panel or its table lacks; a column, key or value the table lacks where the project states its
 columns, a value that is not numeric; a `spread` not above 0; a layout that cannot be read, is not
 an SVG document (its root an `svg` in the SVG namespace), or holds (outside Inkscape's own elements, dropped unread) a script, a `<style>` sheet, an animation (`animate`, `animateColor`, `animateMotion`,

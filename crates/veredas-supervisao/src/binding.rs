@@ -11,7 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use veredas_core::SeriesType;
 use veredas_portal::CaptureRule;
@@ -372,210 +373,429 @@ impl Binding {
 }
 
 // ---- the file as written -------------------------------------------------------------------------
+// Each type's and field's doc comment is the text a form shows for it (core's C-075); a note for
+// developers goes in a plain comment.
 
-#[derive(Deserialize)]
+/// A binding file: the objects a session shows, each bound to a series its portal project carries,
+/// its layout drawing, its headline and its dashboards.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawBinding {
+    /// The file's format: `veredas-binding`.
     #[allow(dead_code)]
+    #[schemars(with = "String")]
     format: toml::Value,
+    /// The format's version this file is written in.
     #[allow(dead_code)]
+    #[schemars(with = "u32")]
     version: toml::Value,
+    /// The session's name on the screen. Absent, the project's name.
     title: Option<String>,
+    /// The path of the SVG layout, drawn in Inkscape, against this file's folder. Absent, the session
+    /// has dashboards and no layout view.
     layout: Option<String>,
+    /// The objects shown in the top bar, by their id, in order.
     #[serde(default)]
     headline: Vec<String>,
+    /// The objects: things on the plant with a value.
     #[serde(default)]
     object: Vec<RawObject>,
+    /// The dashboards, each a grid of panels.
     #[serde(default)]
     dashboard: Vec<RawDashboard>,
 }
 
-#[derive(Deserialize)]
+/// A series of the session's project: a source and a series it carries.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawSeries {
+    /// A source of the project: a log, an OPC source or a channel.
     source: String,
+    /// A series the source carries: a capture rule's group, an OPC tag's or bit's series, or a
+    /// message's field.
     series: String,
+    /// The one key read, for a numeric series whose samples carry keys. Absent, the latest sample
+    /// whatever its key, or, for a marker, one marker per key.
+    #[schemars(length(min = 1))]
     key: Option<String>,
 }
 
-#[derive(Deserialize)]
+/// An object: something on the plant with a value, shown on the layout by the element of its id.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawObject {
+    /// The object's id, and the id of the layout's element that shows it: an ASCII letter, then
+    /// letters, digits, `-`, `_` and `.`; unique whatever the case; never `app` nor beginning `sv-`.
+    #[schemars(length(min = 1, max = 64))]
     id: String,
+    /// The object's name on the screen. Absent, its id.
     label: Option<String>,
+    /// The series the object reads.
     value: RawSeries,
+    /// The unit shown after the value.
     #[serde(default)]
     unit: String,
+    /// The places a number is shown with. Absent, as it reads, at most three places, trailing zeros
+    /// dropped.
+    #[schemars(range(max = 6))]
     decimals: Option<u8>,
+    /// How the layout shows the object: its state, a level filling its element, its value written
+    /// over it, or a marker moving along a path. A level and a marker need a numeric series.
+    #[schemars(extend("default" = "state", "enum" = ["state", "level", "value", "move"]))]
     show: Option<String>,
+    /// The low and the high of a level or a marker, low below high.
+    #[schemars(length(equal = 2), extend("default" = [0.0, 100.0]))]
     range: Option<Vec<f64>>,
+    /// The id of the layout element a marker follows. Needed for `move`, refused otherwise.
     path: Option<String>,
+    /// The state rules, in order: the first that holds names the state; none holding, it is normal.
     #[serde(default)]
     states: Vec<RawRule>,
+    /// The word of the normal state.
+    #[schemars(extend("default" = "ok"))]
     normal: Option<String>,
+    /// The object is stale when no sample arrived within this many milliseconds. Absent, it is stale
+    /// only while its source is away; a marker's key goes after 10000 ms.
+    #[schemars(range(min = 1))]
     stale_after_ms: Option<u64>,
+    /// The writes the object offers in its side panel, gated by the session's switch.
     #[serde(default)]
     actions: Vec<RawAction>,
 }
 
-#[derive(Deserialize)]
+/// A value a rule compares for equality: a number, or a text compared exactly.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum Equals {
+    /// A whole number.
+    Int(i64),
+    /// A number.
+    Float(f64),
+    /// A text, compared exactly.
+    Text(String),
+}
+
+/// A state rule: exactly one comparison, the state it names and its word.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawRule {
+    /// Holds when the value equals this: a number compared as a number, a text exactly.
+    #[schemars(with = "Option<Equals>")]
     equals: Option<toml::Value>,
+    /// Holds when the value is above this.
     above: Option<f64>,
+    /// Holds when the value is below this.
     below: Option<f64>,
+    /// Holds when the value is at least this.
     at_least: Option<f64>,
+    /// Holds when the value is at most this.
     at_most: Option<f64>,
+    /// The state the rule names.
+    #[schemars(extend("enum" = ["near", "warn", "alarm", "disabled"]))]
     state: String,
+    /// The word shown with the state's mark. Absent, the state's name.
     word: Option<String>,
+    /// Another source whose series the rule compares. Absent, the object's own.
     source: Option<String>,
+    /// Another series the rule compares. Absent, the object's own.
     series: Option<String>,
+    /// The key of the series compared. Absent, the object's own.
     key: Option<String>,
 }
 
-#[derive(Deserialize)]
+/// A write the object's side panel offers, posted to portal's write route and refused while the
+/// session's switch is off.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawAction {
+    /// The button's text.
     label: String,
+    /// An OPC source of the project.
     source: String,
+    /// The tag's node id, as the project's OPC rule writes it, a tag the rule marks writable.
     tag: String,
+    /// The value written, as text, coerced by portal to the tag's type.
     value: String,
 }
 
-#[derive(Deserialize)]
+/// A dashboard: a grid of panels, laid out in order.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawDashboard {
+    /// The dashboard's name on the screen, unique in the file.
     name: String,
+    /// The grid's columns.
+    #[schemars(range(min = 1, max = 12), extend("default" = 4))]
     columns: Option<u32>,
+    /// The panels, in order.
     #[serde(default)]
+    #[schemars(with = "Vec<PanelShape>")]
     panel: Vec<toml::Table>,
 }
 
-#[derive(Deserialize)]
+/// A panel: one of eight kinds, each a table of its own, told apart by its `kind`. (The reader takes
+/// a panel by hand on its `kind`; this shape states it for the form, and the description test holds
+/// its kinds and the reader's equal.)
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum PanelShape {
+    /// A value tile.
+    Value(PValue),
+    /// A trend.
+    Trend(PTrend),
+    /// Bars.
+    Bars(PBars),
+    /// A timeline of states.
+    Timeline(PObjects),
+    /// A grid of states.
+    Grid(PGrid),
+    /// Levels.
+    Levels(PLevels),
+    /// A table's rows.
+    Table(PTable),
+    /// Charts in cells.
+    Cells(PCells),
+}
+
+/// A value tile: the object's value, unit, state and a sparkline.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PValue {
+    /// The panel's kind: a value tile.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "value"))]
     kind: String,
+    /// The panel's title. Absent, the object's label.
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The object shown, by its id.
     object: String,
+    /// The sparkline's window, in minutes.
+    #[schemars(range(min = 1), extend("default" = 30))]
     minutes: Option<u32>,
+    /// A target the tile says the value's distance from, in percent. Absent, the tile says nothing.
     target: Option<f64>,
 }
 
-#[derive(Deserialize)]
+/// A trend's limit: above a value, or below it.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawLimit {
+    /// A point above this is a breach.
     above: Option<f64>,
+    /// A point below this is a breach.
     below: Option<f64>,
 }
 
-#[derive(Deserialize)]
+/// A trend: the object's series over a window, with a dashed limit and its breaches marked.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PTrend {
+    /// The panel's kind: a trend.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "trend"))]
     kind: String,
+    /// The panel's title. Absent, the object's label.
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The object charted, by its id; its series numeric.
     object: String,
+    /// The window, in minutes up to now.
+    #[schemars(range(min = 1), extend("default" = 60))]
     minutes: Option<u32>,
+    /// The limit drawn, exactly one of above or below. Absent, no line.
     limit: Option<RawLimit>,
 }
 
-#[derive(Deserialize)]
+/// Bars: the object's series in buckets aligned on the clock, against a dashed target.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PBars {
+    /// The panel's kind: bars.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "bars"))]
     kind: String,
+    /// The panel's title. Absent, the object's label.
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The object charted, by its id; its series numeric.
     object: String,
+    /// The window, in minutes up to now.
+    #[schemars(range(min = 1), extend("default" = 60))]
     minutes: Option<u32>,
+    /// A bucket's width, in minutes.
+    #[schemars(range(min = 1), extend("default" = 5))]
     bucket_minutes: Option<u32>,
+    /// How a bucket's samples make its bar.
+    #[schemars(extend("default" = "mean", "enum" = ["mean", "sum", "count", "min", "max", "last"]))]
     aggregate: Option<String>,
+    /// A target drawn dashed across the bars. Absent, none.
     target: Option<f64>,
 }
 
-#[derive(Deserialize)]
+/// A timeline: per object one bar of its state over the window.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PObjects {
+    /// The panel's kind: a timeline.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "timeline"))]
     kind: String,
+    /// The panel's title.
+    #[schemars(extend("default" = "State over time"))]
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The objects, by their ids, numeric, their rules reading their own series; an entry ending in
+    /// `*` names every object whose id starts with what precedes it.
+    #[schemars(length(min = 1))]
     objects: Vec<String>,
+    /// The window, in minutes up to now.
+    #[schemars(range(min = 1), extend("default" = 60))]
     minutes: Option<u32>,
 }
 
-#[derive(Deserialize)]
+/// A grid: one small cell per object with its value and state.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PGrid {
+    /// The panel's kind: a grid.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "grid"))]
     kind: String,
+    /// The panel's title.
+    #[schemars(extend("default" = "States"))]
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The objects, by their ids; an entry ending in `*` names every object whose id starts with what
+    /// precedes it.
+    #[schemars(length(min = 1))]
     objects: Vec<String>,
 }
 
-#[derive(Deserialize)]
+/// Levels: one bar per object, its value's place in the object's range.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PLevels {
+    /// The panel's kind: levels.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "levels"))]
     kind: String,
+    /// The panel's title.
+    #[schemars(extend("default" = "Levels"))]
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The objects, by their ids, numeric; an entry ending in `*` names every object whose id starts
+    /// with what precedes it.
+    #[schemars(length(min = 1))]
     objects: Vec<String>,
+    /// The ticks drawn, values in the objects' units.
     #[serde(default)]
     ticks: Vec<f64>,
 }
 
-#[derive(Deserialize)]
+/// A column of a table panel.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawColumn {
+    /// The table's column shown.
     name: String,
+    /// The column's heading. Absent, its name.
     label: Option<String>,
+    /// Draws the value's magnitude as a bar against the column's largest in the page.
     #[serde(default)]
     bar: bool,
+    /// The places a number is shown with. Absent, as it reads.
+    #[schemars(range(max = 6))]
     decimals: Option<u8>,
+    /// State rules over the column's own value, as an object's (naming no other series).
     #[serde(default)]
     states: Vec<RawRule>,
 }
 
-#[derive(Deserialize)]
+/// The order of a table panel's rows.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawSort {
+    /// The column sorted on: one of the panel's, or of the table's when the panel names none.
     column: String,
+    /// Sorts from the largest down.
     #[serde(default)]
     descending: bool,
 }
 
-#[derive(Deserialize)]
+/// A table: rows of a table of the session, newest first.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PTable {
+    /// The panel's kind: a table.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "table"))]
     kind: String,
+    /// The panel's title. Absent, the table's name.
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The table: a capture rule, an OPC rule, a channel message or a view of the project.
     table: String,
+    /// The columns shown. None listed, every column.
     #[serde(default)]
     columns: Vec<RawColumn>,
+    /// The order of the rows shown. Absent, the store's order.
     sort: Option<RawSort>,
+    /// The rows shown at most.
+    #[schemars(range(min = 1, max = 1000), extend("default" = 50))]
     limit: Option<usize>,
 }
 
-#[derive(Deserialize)]
+/// Cells: one row per value of a key column, its value's median, sparkline and distribution.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PCells {
+    /// The panel's kind: cells.
     #[allow(dead_code)]
+    #[schemars(extend("const" = "cells"))]
     kind: String,
+    /// The panel's title. Absent, the table's name.
     title: Option<String>,
+    /// The columns the panel takes, up to the dashboard's.
+    #[schemars(range(min = 1), extend("default" = 1))]
     span: Option<u32>,
+    /// The table read; a view carries `index_ms`, `source` and `seq`.
     table: String,
+    /// The column whose values make the rows.
     key: String,
+    /// The numeric column charted.
     value: String,
+    /// The window, in minutes up to now.
+    #[schemars(range(min = 1), extend("default" = 60))]
     minutes: Option<u32>,
+    /// A sparkline bucket's width, in minutes.
+    #[schemars(range(min = 1), extend("default" = 5))]
     bucket_minutes: Option<u32>,
+    /// The distribution's half width around the median, above 0.
     spread: f64,
+}
+
+/// This format's description, read from its reader's own types (core's C-075): the form a tool such
+/// as Oficina builds for the file. What it cannot say (the rules a reader checks after reading, and
+/// the references to the project, the layout and other entries) the reader's own refusal judges.
+pub fn describe() -> Result<veredas_core::form::Description, veredas_core::describe::Error> {
+    veredas_core::describe::of::<RawBinding>(FORMAT, VERSION)
 }
 
 // ---- reading and checking ------------------------------------------------------------------------

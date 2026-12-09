@@ -140,6 +140,45 @@ the gateway, the desktop, the supervision app) each did.
 - **One test file per capability** under `tests/`, so each clause links one file.
 - **Typed errors in library code**, no `unwrap`/`expect` on an I/O path; tests may unwrap.
 
+## Forms: the two files' descriptions (C-055)
+Oficina shows the supervisão file and the binding file as forms built from their descriptions
+(its C-258), which supervisão generates from its readers' own types by core's mechanism (C-075) and
+keeps in `schemas/` (`veredas-supervisao.v1.json`, `veredas-binding.v1.json`), regenerated and
+compared by `tests/description.rs`. A type's or a field's doc comment is the form's text for the
+person who edits the file; a developer's note goes in a plain comment. A change to a raw type is a
+change to its file: `VEREDAS_FORMS_WRITE=1 cargo nextest run -p veredas-supervisao --test
+description` writes it again, committed with the type.
+- **The panels, by shape (a)** (decided 2026-12-09, by the long-term effect): the reader keeps
+  taking a panel by hand on its `kind`, its refusals naming the dashboard and the panel (C-048); a
+  schema-only `PanelShape` states the shape for the form, one of eight closed tables each with its
+  one word, and the description test holds its words and the reader's equal both ways (the
+  reader's own refusal of an unknown kind lists its kinds). Reading the panels as a serde enum
+  tagged by `kind` would make one source of the two, at the price of those refusals and of a change
+  to core's mechanism; not taken.
+- **`session` without its default** (decided 2026-12-09): the form says what the reader takes, the
+  sessions required, at least one; a file with no `session` is refused by the TOML reader as the
+  key it misses, an empty list still by the reader's own words.
+- **What a description cannot say**, the list Oficina's form points to (its reader's refusal the
+  judge, C-048):
+  - The supervisão file: `bind` parses as an address and a port; a session's name is a lowercase
+    letter or digit, then lowercase letters, digits or `-`, and unique; `project` and `binding` are
+    not blank and are paths against the file's folder, the project loaded by portal's reader and the
+    binding against that project; no two sessions open one database or record file, nor one the
+    engine keeps beside them; a path the engine may read otherwise is refused by name.
+  - The binding file, rules after reading: an object's id is an ASCII letter, then letters, digits,
+    `-`, `_` or `.`, not `app` nor `sv-*`, unique whatever the case; `level` and `move` need a
+    numeric series, `move` a `path` and a layout; a `range` is finite, low below high; a rule holds
+    exactly one comparison, its numbers finite; a `key` only on a numeric series; an action's label
+    and a dashboard's name are not blank, a dashboard's name unique; a span within the dashboard's
+    columns; a trend's limit exactly one of above or below; a trend's, bars', a timeline's and
+    levels' objects numeric, a timeline's with no rule over another series; cells' spread above 0;
+    a column's rule naming no `source`, `series` or `key`; a sort column among the listed columns;
+    words read trimmed (`show`, `state`) wider than the description's one form.
+  - The binding file, references: to the project, through the session (sources and their series,
+    tables and their columns, an action's OPC source and its writable tag); to the layout, an SVG
+    (object ids and `path` as element ids, with the element rules); to the file's own entries
+    (`headline`, a panel's `object` and `objects`, with `prefix*`, name objects).
+
 ## What it absorbs from Veredas 1
 Read for this plan (read only): Veredas 1's `crates/veredas-supervisao` (server, proxy, project,
 wizard, the model compiler), `supervisao/` (the TypeScript frontend), `dashboard/` (the gateway's

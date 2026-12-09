@@ -29,6 +29,9 @@ thiserror = { workspace = true }
 chrono = { workspace = true }
 # The SVG layout read as XML.
 roxmltree = { workspace = true }
+# The two files' descriptions, derived on their readers' own types (core's C-075): the derive names
+# `::schemars`, and the workspace's exact pin keeps its trait the one core's `describe::of` asks.
+schemars = { workspace = true }
 
 [dev-dependencies]
 # The bench plays the plant: its OPC UA server and its log emitters feed the sessions.

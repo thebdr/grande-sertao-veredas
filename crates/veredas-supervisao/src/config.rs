@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use veredas_core::schema::HeaderError;
 use veredas_portal::project::{self, Project};
@@ -39,24 +40,49 @@ pub enum ConfigError {
     Binding { session: String, path: PathBuf, reason: String },
 }
 
-#[derive(Deserialize)]
+/// A supervisão file: the address its host serves and the sessions it runs, each a plant's portal
+/// project shown through its binding file.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawFile {
+    /// The file's format: `veredas-supervisao`.
     #[allow(dead_code)]
+    #[schemars(with = "String")]
     format: toml::Value,
+    /// The format's version this file is written in.
     #[allow(dead_code)]
+    #[schemars(with = "u32")]
     version: toml::Value,
+    /// The address and port the host serves its page on. The loopback by default: only this machine
+    /// reaches it.
+    #[schemars(extend("default" = "127.0.0.1:8902"))]
     bind: Option<String>,
-    #[serde(default)]
+    /// The sessions the host runs, each a plant's project and its binding, at least one. (Its absence is
+    /// refused as a missing field; an empty list by the reader's own words.)
+    #[schemars(length(min = 1))]
     session: Vec<RawSession>,
 }
 
-#[derive(Deserialize)]
+/// A session: a plant's portal project, shown through a binding file, under a name of its own.
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawSession {
+    /// The session's name in the page's addresses (`/s/<name>/`): a lowercase letter or a digit, then
+    /// lowercase letters, digits and `-`, at most 32, no two sessions alike.
+    #[schemars(length(min = 1, max = 32))]
     name: String,
+    /// The path of the session's portal project file, against this file's folder.
     project: String,
+    /// The path of the session's binding file, against this file's folder: the objects it shows, its
+    /// layout and its dashboards.
     binding: String,
+}
+
+/// This format's description, read from its reader's own types (core's C-075): the form a tool such
+/// as Oficina builds for the file. What it cannot say (a session's name's shape, unique names, the
+/// paths' files and their databases) the reader's own refusal judges.
+pub fn describe() -> Result<veredas_core::form::Description, veredas_core::describe::Error> {
+    veredas_core::describe::of::<RawFile>(FORMAT, VERSION)
 }
 
 /// One session as loaded: its name, its project and its binding.
