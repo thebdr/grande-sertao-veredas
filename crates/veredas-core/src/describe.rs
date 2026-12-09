@@ -247,21 +247,40 @@ fn place(at: &str) -> &str {
 /// A doc comment's text as a description keeps it: a heading (schemars' `title`) before its body,
 /// each paragraph's lines joined, the paragraphs kept apart by a blank line.
 fn joined(heading: Option<&str>, body: Option<&str>) -> Option<String> {
-    let raw = match (heading, body) {
-        (Some(h), Some(b)) => format!("{h}\n\n{b}"),
-        (Some(h), None) => h.to_string(),
-        (None, Some(b)) => b.to_string(),
-        (None, None) => return None,
-    };
-    let paragraphs: Vec<String> = raw
-        .split("\n\n")
-        .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|p| !p.is_empty())
-        .collect();
+    let mut paragraphs = Vec::new();
+    for text in [heading, body].into_iter().flatten() {
+        paragraphs.extend(paragraphs_of(text));
+    }
     if paragraphs.is_empty() {
         return None;
     }
     Some(paragraphs.join("\n\n"))
+}
+
+/// A doc comment's paragraphs as rustdoc shows them: a line blank but for spaces ends one, and a
+/// block comment's decoration (every line that is not blank starting with `*`) is taken off.
+fn paragraphs_of(text: &str) -> Vec<String> {
+    let mut lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let mut written = lines.iter().filter(|l| !l.is_empty()).peekable();
+    if written.peek().is_some() && written.all(|l| l.starts_with('*')) {
+        lines = lines
+            .into_iter()
+            .map(|l| l.strip_prefix('*').unwrap_or(l).trim())
+            .collect();
+    }
+    let mut paragraphs = Vec::new();
+    let mut words: Vec<&str> = Vec::new();
+    for line in lines.into_iter().chain([""]) {
+        if line.is_empty() {
+            if !words.is_empty() {
+                paragraphs.push(words.join(" "));
+                words.clear();
+            }
+        } else {
+            words.extend(line.split_whitespace());
+        }
+    }
+    paragraphs
 }
 
 /// The text of a schema object: its own, or the one of the type it refers to.
@@ -376,7 +395,13 @@ impl<'a> Reader<'a> {
             None => None,
         };
         let (kind, nullable) = self.kind(property, at)?;
-        if !required && !nullable && default.is_none() {
+        // A field whose own schema says nothing of its value takes any value, none among them, so
+        // it may be left out like an `Option`. Any value reached through a reference or as one of a
+        // choice's options does not count: a default schemars dropped there stays refused.
+        let says_nothing = !["$ref", "type", "anyOf", "oneOf", "enum", "const"]
+            .iter()
+            .any(|word| property.contains_key(*word));
+        if !required && !nullable && !says_nothing && default.is_none() {
             return Err(Error::NoDefault { at: at.to_string() });
         }
         Ok(Field {
@@ -460,9 +485,8 @@ impl<'a> Reader<'a> {
                 .ok_or_else(|| not_describable(place(at), "a constant that is not text"))?;
             return Ok((text_kind(schema, vec![word.to_string()]), false));
         }
-        // Any value includes none: a field of any value may be left out like an `Option`.
         let Some(one) = one else {
-            return Ok((Kind::Any, true));
+            return Ok((Kind::Any, false));
         };
         let kind = match one {
             "boolean" => Kind::Bool,
@@ -538,10 +562,15 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| not_describable(place(at), "a choice that is not a list"))?;
         let mut nullable = false;
         let mut kinds = Vec::new();
+        // `true` is schemars' schema of a value it knows nothing of: any value.
+        let any = Map::new();
         for option in options {
-            let option = option
-                .as_object()
-                .ok_or_else(|| not_describable(place(at), "a choice that is not an object"))?;
+            let option = match option {
+                Value::Bool(true) => &any,
+                other => other
+                    .as_object()
+                    .ok_or_else(|| not_describable(place(at), "a choice that is not an object"))?,
+            };
             if option.get("type") == Some(&Value::String("null".to_string())) {
                 nullable = true;
                 continue;

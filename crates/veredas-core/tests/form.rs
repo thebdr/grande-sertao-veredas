@@ -824,6 +824,61 @@ fn what_no_kind_holds_is_refused_by_name_where_it_is() {
         )
     );
 
+    // Any value reached through a reference or as one of a choice's options leaves a default
+    // dropped for want of `Serialize` refused, as any other type does.
+    /// Settings beyond the file's own.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Extra(serde_json::Value);
+    impl Default for Extra {
+        fn default() -> Self {
+            Extra(serde_json::json!({ "retries": 3 }))
+        }
+    }
+    /// A number, or anything.
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(untagged)]
+    #[allow(dead_code)]
+    enum Setting {
+        Number(u64),
+        Free(serde_json::Value),
+    }
+    impl Default for Setting {
+        fn default() -> Self {
+            Setting::Number(5)
+        }
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct DroppedAny {
+        format: String,
+        version: u32,
+        /// More settings, three retries when absent.
+        #[serde(default)]
+        extra: Extra,
+    }
+    assert_eq!(
+        generate::of::<DroppedAny>("veredas-x", 1),
+        Err(Error::NoDefault { at: "extra".into() })
+    );
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct DroppedChoice {
+        format: String,
+        version: u32,
+        /// A setting, five when absent.
+        #[serde(default)]
+        setting: Setting,
+    }
+    assert_eq!(
+        generate::of::<DroppedChoice>("veredas-x", 1),
+        Err(Error::NoDefault {
+            at: "setting".into()
+        })
+    );
+
     /// Stamped.
     #[derive(Deserialize, JsonSchema)]
     #[allow(dead_code)]
@@ -1006,5 +1061,59 @@ fn what_no_kind_holds_is_refused_by_name_where_it_is() {
     assert_eq!(
         generate::of::<NoVersion>("veredas-x", 1),
         Err(Error::NoStamp("version"))
+    );
+}
+
+/// A text is the doc comment's paragraphs as rustdoc shows them: a line blank but for spaces ends a
+/// paragraph, and a block comment's `*` decoration is taken off.
+#[test]
+fn a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them() {
+    /**
+     * A block doc comment.
+     *
+     * Its second paragraph,
+     * on two lines.
+     */
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Block {
+        format: String,
+        version: u32,
+        #[doc = "First paragraph."]
+        #[doc = "    "]
+        #[doc = "Second paragraph, after a line of spaces."]
+        spaced: u8,
+    }
+    let d = generate::of::<Block>("veredas-x", 1).unwrap();
+    // A choice's option of any value (`true`, a variant without a text) is any value.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[serde(untagged)]
+    #[allow(dead_code)]
+    enum Loose {
+        Number(u64),
+        Free(serde_json::Value),
+    }
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Choice {
+        format: String,
+        version: u32,
+        /// A number or anything.
+        loose: Loose,
+    }
+    assert_eq!(
+        at(&generate::of::<Choice>("veredas-x", 1).unwrap(), "loose").kind,
+        Kind::OneOf {
+            options: vec![integer(Some(0), None), Kind::Any]
+        }
+    );
+    assert_eq!(
+        d.text,
+        "A block doc comment.\n\nIts second paragraph, on two lines."
+    );
+    assert_eq!(
+        at(&d, "spaced").text,
+        "First paragraph.\n\nSecond paragraph, after a line of spaces."
     );
 }
