@@ -386,8 +386,9 @@ writes the file again; a change to the types and the file go in one commit.
   `extend("default" = ...)`, `BenchField`'s `with`; no schemars attribute off its line's start, behind
   `cfg_attr` or written over lines, no validation attribute, no schema written by hand, and every
   file of `src/` that names schemars a scanned one (C-117's rounds 2 and 3). Schemars' own copies of
-  serde's words (`rename`, `skip`) and its formats are refused, so the description reads the
-  reader's serde attributes alone.
+  serde's words (`rename`, `skip`) and its formats are refused, and every `#[serde(...)]` is a form
+  schemars reads as serde does, no `Deserialize` written by hand (round 4), so the description reads
+  the reader's serde attributes alone.
 - **A bench channel's fields (decided 2026-12-09).** `FieldSpec` is shared with the controller's
   file and holds three sources a bench channel always refuses (`from`, `register`, `decide`). The
   description shows `channel::BenchField`, a schema-only copy without the three
@@ -415,7 +416,7 @@ writes the file again; a change to the types and the file go in one commit.
   is listed below; so is a text that is blank but not empty, and a number's finiteness.
 - **What the description cannot say.** Oficina's form points here, and the reader's refusal
   judges, with the place named (`docs/bench-schema.md`, the closing paragraph):
-  - Names: a part's name, a point's, a tag's id, a device's, a model's and a field's are not
+  - Names: a part's name, a value's, a point's, a tag's id, a device's, a model's and a field's are not
     whitespace alone (empty is their least length, shown), not padded where the reader says so,
     a part's name without a dot or a control character; a part's name is no other part's of any
     kind, and a point's, a device's, a model's and a tag's are unique where they live. A bind, a

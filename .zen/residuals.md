@@ -241,6 +241,23 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
 
+## C-117, the bench file's description: verified 2026-12-09 by the stopping rule
+
+Rounds 1 and 2 found the code wrong (bounds and lengths the reader checks, left unstated) and were
+answered in the code; rounds 3 and 4 found it right, each a gap of the test and a line of the
+plan's list, both answered (the rounds' accounts are in `.zen/evidence/C-117.md`; the critic's
+probes, mutants and logs in `~/.cache/veredas/maquinar/critic-c117-work/`). Left:
+
+- **A counter without `last` "never wraps"**: at `u64::MAX` it wraps to 0 (`wrapping_add`), an
+  edge no run reaches. The field's text could say so; it is `Counter`'s, shared with the
+  controller's file.
+- **The texts are not held to the reader word for word.** Each comes from the reference's key
+  statements, which C-033's test holds to the reader, and four critics read them against the
+  reader and found none false; no test reads a text.
+- **A float's least and most bound against the reader's own when both are exclusive** (a drive's
+  rates over 0, a ramp's step over 0, a ratio not 0): listed, not stated, as core's kinds carry
+  inclusive bounds alone.
+
 ## C-254, session control and health: refute rounds under way
 
 - **The cadence** (round 1's T11): the pane reads every second while joined, looks every second

@@ -1006,3 +1006,99 @@ mod round_3 {
         assert!(opc.contains("over 0") || opc.contains("above 0"), "the plan's OPC UA line names no step over 0:{opc}");
     }
 }
+
+/// C-117's fourth refute round (2026-12-09): the code right for the second round in a row. The
+/// plan's Names line names a value's name, which the reader refuses whitespace alone; and every
+/// `#[serde(...)]` of the sources is a form schemars reads as the reader does, no `Deserialize`
+/// written by hand, so the description cannot drift from the reader on the serde side either.
+mod round_4 {
+    use super::*;
+
+    /// R4-P1 (the plan list's: one name missing from its Names line; the code is right). The
+    /// reader refuses an emitter's value named by whitespace alone at load (`bench::load`: "the
+    /// value has no name"); the description shows its least length, 1, which whitespace passes.
+    /// The plan's Names line, which Oficina's form points to for "not whitespace alone", names a
+    /// part's, a point's, a tag's id, a device's, a model's and a field's name, a bind, a host,
+    /// an interface and a user's name, and not a value's. Fails at de0ba3cc.
+    #[test]
+    fn a_value_s_name_not_whitespace_alone_is_in_the_plan_s_list() {
+        let d = bench::describe().unwrap();
+        let dir = folder("round4-value");
+        let emitter = |name: &str| format!("[[emitter]]\nname = \"e\"\ntemplate = \"{{ts}}\"\nts_format = \"%H\"\ninterval_ms = 1000\nfile = \"e.log\"\nvalues = [ {{ name = \"{name}\", low = 0, high = 1 }} ]\n");
+        if let Err(e) = load(&emitter("v"), &dir) {
+            panic!("a value named `v` refused: {e}");
+        }
+        let e = load(&emitter("   "), &dir).err().unwrap_or_else(|| panic!("a value named by whitespace taken"));
+        assert!(e.contains("the value has no name"), "{e}");
+        assert!(matches!(at(&d, "emitter.values.name").kind, Kind::Text { min_length: Some(1), max_length: None, .. }));
+        let plan = doc("maquinar-plan.md");
+        let list = plan.split("- **What the description cannot say.**").nth(1).and_then(|r| r.split("- **Limits**").next()).unwrap();
+        let names = list.split("  - Names:").nth(1).and_then(|r| r.split("\n  - ").next()).unwrap();
+        assert!(names.contains("value"), "the plan's Names line names no value:{names}");
+    }
+
+    /// R4-P2 (the test's). The scans read every `#[schemars(...)]`; what changes the reader alone
+    /// goes unread. A `#[serde(deserialize_with = "...")]`, `with`, `from`, `try_from`, `other`,
+    /// `flatten`, `remote` or `transparent`, or a `Deserialize` written by hand, makes the reader
+    /// take what the derive's schema does not say (schemars describes the field's declared type):
+    /// mutant r4M1 reads `modbus.port` through a function that takes text too, the description
+    /// still says an integer, the kept file is unchanged, and the suite stays green while the
+    /// reader takes `port = "1502"`. So every `#[serde(...)]` of the sources is one of the forms
+    /// schemars reads as serde does: `default`, `default = "f"`, `deny_unknown_fields`, `rename`,
+    /// `rename_all`, and `untagged` on `Literal` alone; and no `Deserialize` is written by hand.
+    /// Passes at de0ba3cc; fails on r4M1.
+    #[test]
+    fn every_serde_attribute_is_one_schemars_reads_as_the_reader_does() {
+        fn top_level(list: &str) -> Vec<String> {
+            let (mut out, mut part, mut depth, mut quoted) = (Vec::new(), String::new(), 0i32, false);
+            for c in list.chars() {
+                match c {
+                    '"' => quoted = !quoted,
+                    '(' | '[' | '{' if !quoted => depth += 1,
+                    ')' | ']' | '}' if !quoted => depth -= 1,
+                    ',' if !quoted && depth == 0 => {
+                        out.push(std::mem::take(&mut part));
+                        continue;
+                    }
+                    _ => {}
+                }
+                part.push(c);
+            }
+            if !part.is_empty() {
+                out.push(part);
+            }
+            out
+        }
+        let mut problems = Vec::new();
+        let mut untagged = 0;
+        for (i, source) in SOURCES.iter().enumerate() {
+            let whole: String = source.chars().filter(|c| !c.is_whitespace()).collect();
+            if whole.contains("Deserialize<'de>for") {
+                problems.push(format!("SOURCES[{i}]: a `Deserialize` written by hand"));
+            }
+            assert_eq!(whole.matches("serde(").count(), whole.matches("#[serde(").count(), "SOURCES[{i}]: a `serde(` that opens no attribute");
+            for line in source.lines() {
+                let bare: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+                if bare.contains("#[serde") && !bare.starts_with("#[serde(") {
+                    problems.push(format!("SOURCES[{i}]: a serde attribute off its line's start: {line}"));
+                    continue;
+                }
+                let Some(inside) = bare.strip_prefix("#[serde(").and_then(|r| r.strip_suffix(")]")) else { continue };
+                for item in top_level(inside) {
+                    let fine = item == "default"
+                        || item == "deny_unknown_fields"
+                        || ["default=\"", "rename=\"", "rename_all=\""].iter().any(|k| item.starts_with(k) && item.ends_with('"'));
+                    if item == "untagged" {
+                        untagged += 1;
+                    } else if !fine {
+                        problems.push(format!("SOURCES[{i}]: `{item}` in {bare}, which the reader reads and the schema may not"));
+                    }
+                }
+            }
+        }
+        if untagged != 1 {
+            problems.push(format!("{untagged} `untagged`: one beside `Literal`'s"));
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+}
