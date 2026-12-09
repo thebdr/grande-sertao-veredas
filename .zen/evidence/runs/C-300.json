@@ -1,0 +1,24 @@
+{
+  "clause": "C-300",
+  "command": "cargo test -p leis --test gate",
+  "commandArgv": [
+    "cargo",
+    "test",
+    "-p",
+    "leis",
+    "--test",
+    "gate"
+  ],
+  "exitCode": 0,
+  "outputSha": "0986a34c629d427fa71cfa9f2ffb2f28c4f82f57d6c6cb592483dc44833cd30c",
+  "outputTail": "\nrunning 7 tests\ntest every_test_given_every_thread_of_its_run_is_in_the_timed_group_and_no_other_is ... ok\ntest a_runner_s_file_that_would_let_a_timed_test_out_of_the_lock_is_named ... ok\ntest the_build_then_the_ungrouped_tests_with_no_lock_then_the_grouped_tests_behind_it ... ok\ntest with_no_argument_the_selection_is_the_runner_s_default ... ok\ntest a_build_that_fails_ends_the_run_with_its_code_and_no_test_runs ... ok\ntest both_passes_always_run_and_the_run_ends_with_the_first_failing_pass_s_code ... ok\ntest whatever_is_no_selection_is_refused_before_anything_runs ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s\n     Running tests/gate.rs (target/debug/build/leis/4558e43adbf493f3/out/gate-4558e43adbf493f3)",
+  "ranAt": "2026-12-09T08:37:47.989Z",
+  "headCommit": "e23a9e01bf7b70cd6981760f9eaea519f64849b6",
+  "tests": [
+    {
+      "name": "tools/leis/tests/gate.rs",
+      "file": "tools/leis/tests/gate.rs",
+      "fileSha": "d3b0731e3e372c0c81870d49ad94fa34fbef3befc986f11ea09264b6e0bdf413"
+    }
+  ]
+}
