@@ -524,10 +524,14 @@ fn l5_every_refused_edge_of_a_member_is_named() {
 fn l5_a_component_depending_on_a_tool_is_named() {
     // A tool may depend on anything, so a component that used one would reach through it what its own
     // row refuses: a tool is a member, the map has no row with it, and the edge is named.
-    let shim = "[package]\nname = \"shim\"\nversion = \"0.1.0\"\n\
+    // The tool's package is `ponte` in the folder `tools/shim`: a member is known by its package's
+    // name, not its folder's (with every tool named after its folder, a law that took the members'
+    // names from their folders passed, and hid this edge in the real tree: C-005's eighth refute of
+    // 2026-12-09).
+    let shim = "[package]\nname = \"ponte\"\nversion = \"0.1.0\"\n\
                 [dependencies]\nveredas-portal = { path = \"../../crates/veredas-portal\" }\n";
     let maquinar = "[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n\
-                    [dependencies]\nshim = { path = \"../../tools/shim\" }\n";
+                    [dependencies]\nponte = { path = \"../../tools/shim\" }\n";
     let portal = pkg("veredas-portal", "2.0.0");
     let s = suite(
         &ws(&["crates/veredas-maquinar", "crates/veredas-portal", "tools/shim"]),
@@ -536,7 +540,64 @@ fn l5_a_component_depending_on_a_tool_is_named() {
     );
     assert_eq!(
         strings(leis::direction(&s)),
-        vec!["L5 crates/veredas-maquinar: depends on shim in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+        vec!["L5 crates/veredas-maquinar: depends on ponte in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+    );
+}
+
+/// What the law says of `component` using a tool whose package is named `tool`, in `tools/shim`.
+fn of_a_component_using_the_tool(component: &str, tool: &str) -> Vec<String> {
+    let shim = pkg(tool, "0.1.0");
+    let user = format!("[package]\nname = \"{component}\"\nversion = \"2.0.0\"\n[dependencies]\n{tool} = {{ path = \"../../tools/shim\" }}\n");
+    let dir = format!("crates/{component}");
+    let s = suite(&ws(&[dir.as_str(), "tools/shim"]), &[(dir.as_str(), &user), ("tools/shim", &shim)], &[]);
+    strings(leis::direction(&s))
+}
+
+#[test]
+fn l5_a_name_is_a_member_s_letter_for_letter() {
+    // Cargo matches a dependency's name exactly, and a tool may carry a name that differs from a
+    // member's in its capitals alone. It is another member, off every row: not portal to an app, not
+    // a language crate to controlador, not portal itself to portal (a law that compared names
+    // without their case passed every test, each name in them being lowercase: C-005's eighth refute
+    // of 2026-12-09).
+    assert_eq!(
+        of_a_component_using_the_tool("veredas-supervisao", "Veredas-Portal"),
+        vec!["L5 crates/veredas-supervisao: depends on Veredas-Portal in [dependencies]; the map allows veredas-supervisao → veredas-core, veredas-portal"]
+    );
+    assert_eq!(
+        of_a_component_using_the_tool("veredas-controlador", "ORCL-Shim"),
+        vec!["L5 crates/veredas-controlador: depends on ORCL-Shim in [dependencies]; the map allows veredas-controlador → veredas-core, veredas-portal, veredas-aranha, orcl-*"]
+    );
+    assert_eq!(
+        of_a_component_using_the_tool("veredas-portal", "Veredas-Portal"),
+        vec!["L5 crates/veredas-portal: depends on Veredas-Portal in [dependencies]; the map allows veredas-portal → veredas-core"]
+    );
+    assert_eq!(
+        of_a_component_using_the_tool("veredas-supervisao", "Veredas-Core"),
+        vec!["L5 crates/veredas-supervisao: depends on Veredas-Core in [dependencies]; the map allows veredas-supervisao → veredas-core, veredas-portal"]
+    );
+}
+
+#[test]
+fn l5_a_rename_names_whichever_member_it_is() {
+    // every rename above is of portal; the package named is the edge whatever its name begins with
+    // (the eighth refute: `package` read for `veredas-` names alone passed)
+    let maquinar = "[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n\
+                    [dependencies]\nlang = { package = \"orcl-std\", path = \"../orcl-std\" }\n\
+                    [build-dependencies]\nmeter = { package = \"abaco-oracle\", path = \"../../tools/abaco-oracle\" }\n";
+    let orcl_std = pkg("orcl-std", "2.0.0");
+    let oracle = pkg("abaco-oracle", "0.1.0");
+    let s = suite(
+        &ws(&["crates/veredas-maquinar", "crates/orcl-std", "tools/abaco-oracle"]),
+        &[("crates/veredas-maquinar", maquinar), ("crates/orcl-std", &orcl_std), ("tools/abaco-oracle", &oracle)],
+        &[],
+    );
+    assert_eq!(
+        strings(leis::direction(&s)),
+        vec![
+            "L5 crates/veredas-maquinar: depends on orcl-std in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha",
+            "L5 crates/veredas-maquinar: depends on abaco-oracle in [build-dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha",
+        ]
     );
 }
 
@@ -605,7 +666,9 @@ fn l5_a_crate_the_workspace_does_not_list_is_not_judged() {
 
 #[test]
 fn l5_an_external_crate_of_a_member_name_shape_is_not_an_edge() {
-    let portal = with_deps("veredas-portal", &["veredas-core", "veredas-telemetry"]);
+    // of the suite's name shape or of the language's: neither is a member (the eighth refute: a
+    // law that judged every `orcl-` name, listed or not, refused too much and no test said so)
+    let portal = with_deps("veredas-portal", &["veredas-core", "veredas-telemetry", "orcl-telemetry"]);
     let core = pkg("veredas-core", "2.0.0");
     let s = suite(
         &ws(&["crates/veredas-core", "crates/veredas-portal"]),
