@@ -236,7 +236,7 @@ Round 22 held on the guarded read (ab7f9e83). Left, trivial or out of this machi
   waiting, and a path such as `\\.\pipe\x` is judged by Rust's `is_file` alone. Whether it is
   refused without waiting needs the Windows guest.
 
-## C-209, a run's events for a program: verified 2026-12-09 at its tenth round
+## C-209, a run's events for a program: verified 2026-12-09 at its tenth round, held again at its thirteenth
 
 Round 10 held. Rounds 4 to 9 found the limits' words false or not whole (portal's reads of a file
 that is a pipe), each answered in the clause in full; the limits now state a rule by the process
@@ -257,6 +257,17 @@ that reads. Left, the tests alone (the code right on each, probed or read):
 - **C-204's words, trivial:** `not_kept`'s reason reads "the evidence of ``" when the store's
   catalog does not answer as a run is kept (`record::keep` gives its error no table there); the
   reason still says why.
+
+Rounds 11 to 13 (2026-12-10), over the kind `edited_hold` (C-207's repair of the hold over an edited
+instance): round 11 found the reverse window a fault of the code (answered under C-207), round 12 one
+sentence of the reference; round 13 held. Left, the tests alone (the code right, probed):
+
+- **The reverse window for a program:** C-207's pipe test asserts the person's line there (the
+  instance joined, `(running)`); no test asserts the `instance` line's `"edited": false` for a
+  program.
+- **The two-read window**, both directions (the run's own read and its digest served different
+  files): stated in C-207's limit, probed (refused `edited` over an instance running the files the
+  run loaded; joined, not refused, over one running the files its digest read), not tested.
 
 ## C-210, note and sign from the command line: verified 2026-12-09 at its fourth round
 
