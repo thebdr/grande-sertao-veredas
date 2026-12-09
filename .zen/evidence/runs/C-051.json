@@ -10,15 +10,15 @@
     "layout"
   ],
   "exitCode": 0,
-  "outputSha": "83dd3c84f36e0d54bd4e13e4f064646a771a4c16c60a3af8f67284a2e226f670",
-  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 55.55s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/4d558dde19fc22e0/out/layout-4d558dde19fc22e0)",
-  "ranAt": "2026-12-09T12:31:11.048Z",
-  "headCommit": "d63fb0ea7f18deb4cbeac92bf703ba768dd9ecce",
+  "outputSha": "56adf15e895ab4feb4266ff18df1a645ca3ea44cd2fde52b960fc6bc224c3c12",
+  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 59.62s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/4d558dde19fc22e0/out/layout-4d558dde19fc22e0)",
+  "ranAt": "2026-12-09T13:09:26.863Z",
+  "headCommit": "48e9489aa69d1e97f871856573809ffeb0ba2405",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/layout.rs",
       "file": "crates/veredas-supervisao/tests/layout.rs",
-      "fileSha": "7d95a7d185be93fac3d85909e4835b3157bec72622fb9f187546bd01fd41e2ab"
+      "fileSha": "0341df508c10152cc6c67a4ff19be7dc28abffe463706c097e6125aa63986683"
     }
   ]
 }
