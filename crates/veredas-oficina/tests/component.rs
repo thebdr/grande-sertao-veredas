@@ -284,15 +284,17 @@ fn its_own_graph_holds_no_engine_and_the_model_no_plant_stack() {
     for crate_ in PLANT {
         assert!(!model.contains(crate_), "{crate_} in the model's graph: {model:?}");
     }
-    // The window, and with the driver: portal's client, never the engine or portal's server.
+    // The window, and with the driver: portal's client, never the engine or portal's server. The
+    // driver's window is read as the tests build it, its dev edges with it (a dev-dependency's
+    // features join the build of the window the tests start).
     const ENGINE: [&str; 4] = ["duckdb", "libduckdb-sys", "axum", "tokio-stream"];
-    for features in [&[][..], &["--features", "driver"][..]] {
-        let mut args = vec!["-p", "veredas-oficina", "-e", "normal,build"];
+    for (features, edges) in [(&[][..], "normal,build"), (&["--features", "driver"][..], "normal,build"), (&["--features", "driver"][..], "normal,build,dev")] {
+        let mut args = vec!["-p", "veredas-oficina", "-e", edges];
         args.extend_from_slice(features);
         let graph = tree(&args);
         assert!(graph.contains("veredas-core") && graph.contains("veredas-portal"), "{graph:?}");
         for crate_ in ENGINE {
-            assert!(!graph.contains(crate_), "{crate_} in Oficina's graph with {features:?}: {graph:?}");
+            assert!(!graph.contains(crate_), "{crate_} in Oficina's graph with {features:?}, {edges}: {graph:?}");
         }
     }
 }
