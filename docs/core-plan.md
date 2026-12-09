@@ -253,7 +253,8 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   the same serde attributes) into a description, fixes the top table's `format` and `version` to
   the stamp, and refuses by name what a form could not show truly: a field without a text (its doc
   comment), a field that may be left out with no default written whose own schema takes no none
-  (schemars drops a default whose type lacks `Serialize`: measured, 2026-12-08; read from the
+  (schemars writes none when the type lacks `Serialize`, measured 2026-12-08, or when
+  `skip_serializing_if` skips it, C-075 round 5; read from the
   field's own schema since C-075's round 4, so a default dropped behind a reference or on a list is
   caught), a default written as null on a kind that takes no none (a float's NaN, which JSON
   writes as null), a top table without the stamp, and, since round 1
@@ -288,7 +289,10 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   has a kind for a table a field refers to by name. Refused too, with no text as the reason since no
   doc comment reaches them: an internally tagged enum's tag key, an enum-keyed map's keys and
   `Duration`'s fields; and `#[deprecated]` or `skip_serializing` on a field (schemars' `deprecated`,
-  `writeOnly`), words the description does not read (C-075 round 2, 2026-12-09).
+  `writeOnly`), words the description does not read (C-075 round 2, 2026-12-09). A block doc comment
+  is read as rustdoc shows it only with its opener bare (`/**` alone on its line): with text on
+  the opener it is the same text, after schemars, as a `///` comment with indented `*` lines, and
+  keeps its stars.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);

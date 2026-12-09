@@ -492,8 +492,9 @@ fn what_a_form_could_not_show_truly_is_refused_by_name() {
     );
     assert_eq!(
         Error::NoDefault { at: "inner".into() }.to_string(),
-        "inner: neither required nor nullable, and no default: derive `Serialize` on its type so \
-         the default shows, or state it beside the field"
+        "inner: it may be left out, but no default is written: schemars writes none when the \
+         field's type lacks `Serialize` or its `skip_serializing_if` skips the default; derive \
+         `Serialize`, or state the default beside the field"
     );
 }
 
@@ -1097,6 +1098,13 @@ fn a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them() {
         order: String,
         /// *Required* when the link is on.
         peer: String,
+        /// The byte order:
+        ///  * `little`: the least significant byte first
+        ///  * `big`: the most significant byte first
+        indented: String,
+        /// A note:
+        ///   *only* when the envelope has one.
+        emphasis: String,
     }
     let lists = generate::of::<Lists>("veredas-x", 1).unwrap();
     assert_eq!(
@@ -1104,6 +1112,31 @@ fn a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them() {
         "* `little`: the least significant byte first * `big`: the most significant byte first"
     );
     assert_eq!(at(&lists, "peer").text, "*Required* when the link is on.");
+    // A `///` comment whose later lines are indented before a `*` is no block comment.
+    assert_eq!(
+        at(&lists, "indented").text,
+        "The byte order: * `little`: the least significant byte first * `big`: the most \
+         significant byte first"
+    );
+    assert_eq!(
+        at(&lists, "emphasis").text,
+        "A note: *only* when the envelope has one."
+    );
+    // A block comment's `#` with no space after it is no heading.
+    /**
+     * #5 is the default
+     * when unset.
+     */
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct NoHeading {
+        format: String,
+        version: u32,
+    }
+    assert_eq!(
+        generate::of::<NoHeading>("veredas-x", 1).unwrap().text,
+        "#5 is the default when unset."
+    );
     // A block comment's heading, which schemars does not see, is its own paragraph.
     /**
      * # A block heading
@@ -1258,5 +1291,21 @@ fn a_default_is_what_schemars_wrote_and_a_dropped_one_is_refused_wherever_it_hid
         Err(Error::NoDefault {
             at: "messages".into()
         })
+    );
+
+    // A default serde's `skip_serializing_if` skips is not written either.
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Skipped {
+        format: String,
+        version: u32,
+        /// The tail's bytes, none when absent.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tail: Vec<u8>,
+    }
+    assert_eq!(
+        generate::of::<Skipped>("veredas-x", 1),
+        Err(Error::NoDefault { at: "tail".into() })
     );
 }

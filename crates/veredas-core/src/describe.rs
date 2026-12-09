@@ -32,8 +32,9 @@ pub enum Error {
     #[error("{at}: no text; give the field, or its type, a doc comment")]
     NoText { at: String },
     #[error(
-        "{at}: neither required nor nullable, and no default: derive `Serialize` on its type so \
-         the default shows, or state it beside the field"
+        "{at}: it may be left out, but no default is written: schemars writes none when the \
+         field's type lacks `Serialize` or its `skip_serializing_if` skips the default; derive \
+         `Serialize`, or state the default beside the field"
     )]
     NoDefault { at: String },
     #[error("{at}: {what} has no kind in a description")]
@@ -266,15 +267,18 @@ fn joined(heading: Option<&str>, body: Option<&str>) -> Option<String> {
 /// block comment's decoration (every line that is not blank starting with `*`) is taken off.
 fn paragraphs_of(text: &str) -> Vec<String> {
     let raw: Vec<&str> = text.lines().collect();
-    // A block comment's decoration, as rustc takes it off. Schemars keeps a block comment's lines as
-    // written (the whole text trimmed), so each line after the first is spaces and a `*`; a `///`
-    // comment's lines each lose their one space, so a list's `* ` items start at the line's start
-    // and are kept. The first line is decorated too when it starts with `*`.
+    // A block comment's decoration, as rustc takes it off, in the block comment's usual shape: its
+    // opening line bare, so every line starts with a `*`, each after the first indented before it.
+    // Schemars keeps a block comment's lines as written (the whole text trimmed), and takes one
+    // space off each `///` line, so a `///` list's `* ` items start at the line's start and are
+    // kept. A block comment with text on its opening line is the same text as a `///` comment
+    // whose later lines are indented before a `*`, and is read as the `///` one: its decoration
+    // stays (a limit of the clause).
     let decorated = |l: &&str| {
         let t = l.trim_start();
         t.starts_with('*') && t.len() < l.len()
     };
-    let block = raw.len() > 1 && raw[1..].iter().all(decorated);
+    let block = raw.len() > 1 && raw[0].starts_with('*') && raw[1..].iter().all(decorated);
     let mut lines: Vec<&str> = raw
         .iter()
         .map(|l| {
