@@ -368,6 +368,18 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     assert_eq!(shell.property("oficina/trailPane", "anchorRow"), "-1", "gone for good");
+    // Two lines selected under a filter, the filter lifted: lines come to show between them, and
+    // the selection goes rather than take them in.
+    shell.set_property("oficina/filterText", "text", "temp");
+    shell.wait_for("oficina/counts", "text", "9 lines, 6 hidden");
+    shell.invoke("oficina/trailPane", "select", &[X::Int(0), X::Int(1)]);
+    shell.wait_for("oficina/trailPane", "currentRow", "1");
+    shell.click("oficina/copyButton");
+    shell.wait_for("oficina/trailPane", "lastCopied", "2026-12-09 10:00:00 temp=21.5 item=A\ntemp\u{a0}21.5\n");
+    shell.set_property("oficina/filterText", "text", "");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
+    shell.wait_for("oficina/trailPane", "anchorRow", "-1");
+    assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
 
     // Following, the newest line stays in view as more arrive than the pane shows.
     let fill: Vec<String> = (0..40).map(|i| format!("fill {i}")).collect();
@@ -610,7 +622,7 @@ fn a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma() {
     append(&press, &["pressed"]);
     shell.wait_for("oficina/counts", "text", "1 lines, 0 hidden");
     let long = format!("{} END-OF-LINE", (0..30).map(|i| format!("word{i:02}x")).collect::<Vec<_>>().join(" ") + &"y".repeat(60));
-    assert!(long.chars().count() > 300, "{}", long.len());
+    assert_eq!(long.chars().count(), 311);
     append(&plant, &[&long]);
     shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
     // The log filter offers each log by its whole id, and picks it.

@@ -299,6 +299,42 @@ fn a_filter_with_case_set_aside_shows_every_line_the_same_filter_with_case_shows
     assert_eq!(shown(&mut t, "stop", false), ["a#6 ſtop"]);
     assert_eq!(shown(&mut t, "Θ", false), ["a#8 θ ϑ Σ ς σ"]);
     assert_eq!(folded("ΟΔΟΣ Σ ς ϑ ſ ǅ"), "οδοσ σ σ θ s ǆ");
+    // Each other form of a letter is that letter, as Unicode's simple case folding has it.
+    let forms = [
+        ('ς', 'σ'),
+        ('ſ', 's'),
+        ('ϐ', 'β'),
+        ('ϑ', 'θ'),
+        ('ϕ', 'φ'),
+        ('ϖ', 'π'),
+        ('ϰ', 'κ'),
+        ('ϱ', 'ρ'),
+        ('ϵ', 'ε'),
+        ('ẛ', 'ṡ'),
+        ('\u{345}', 'ι'),
+        ('\u{1fbe}', 'ι'),
+        ('µ', 'μ'),
+        ('\u{1c80}', 'в'),
+        ('\u{1c81}', 'д'),
+        ('\u{1c82}', 'о'),
+        ('\u{1c83}', 'с'),
+        ('\u{1c84}', 'т'),
+        ('\u{1c85}', 'т'),
+        ('\u{1c86}', 'ъ'),
+        ('\u{1c87}', 'ѣ'),
+        ('\u{1c88}', 'ꙋ'),
+    ];
+    for (form, letter) in forms {
+        assert_eq!(folded(&form.to_string()), letter.to_string(), "{form:?} (U+{:04X})", form as u32);
+    }
+    // A micro sign (what a Rust duration's debug form, Go and a keyboard's AltGr+m write) is the
+    // Greek mu, both ways and in capitals.
+    let mut m = Trail::default();
+    m.arrive([line("a", 0, 0, "cycle 250 µs", &[]), line("a", 1, 1, "cycle 300 μs", &[])]);
+    assert_eq!(shown(&mut m, "μs", false), ["a#0 cycle 250 µs", "a#1 cycle 300 μs"]);
+    assert_eq!(shown(&mut m, "ΜS", false), ["a#0 cycle 250 µs", "a#1 cycle 300 μs"]);
+    assert_eq!(shown(&mut m, "µs", false), ["a#0 cycle 250 µs", "a#1 cycle 300 μs"]);
+    assert_eq!(shown(&mut m, "µs", true), ["a#0 cycle 250 µs"]);
 }
 
 #[test]

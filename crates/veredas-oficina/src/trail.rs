@@ -85,7 +85,8 @@ pub struct Filter {
 
 /// Text with its case set aside: each character by itself as Unicode lowers it, and a letter's
 /// other forms as that letter (a final sigma as a sigma, the long s as an s, the Greek symbol forms
-/// as their letters). Character by character, so a text holding another holds it folded too: a
+/// and the micro sign as their letters, the old Cyrillic forms as theirs): Unicode's simple case
+/// folding, character for character. Character by character, so a text holding another holds it folded too: a
 /// filter with case set aside shows every line the same filter with its case shows (a whole
 /// string's lower case would write a sigma ending a word as final, and miss `ΟΔΟΣ` in `ΟΔΟΣΚ`).
 pub fn folded(text: &str) -> String {
@@ -103,6 +104,15 @@ pub fn folded(text: &str) -> String {
             'ϵ' => 'ε',
             'ẛ' => 'ṡ',
             '\u{345}' | '\u{1fbe}' => 'ι',
+            'µ' => 'μ',
+            '\u{1c80}' => 'в',
+            '\u{1c81}' => 'д',
+            '\u{1c82}' => 'о',
+            '\u{1c83}' => 'с',
+            '\u{1c84}' | '\u{1c85}' => 'т',
+            '\u{1c86}' => 'ъ',
+            '\u{1c87}' => 'ѣ',
+            '\u{1c88}' => 'ꙋ',
             c => c,
         })
         .collect()
