@@ -1,0 +1,32 @@
+{
+  "clause": "C-255",
+  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver -E binary(trail) | binary(trail_model)",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-oficina",
+    "--features",
+    "veredas-oficina/driver",
+    "-E",
+    "binary(trail) | binary(trail_model)"
+  ],
+  "exitCode": 0,
+  "outputSha": "aa9e83ac16eddd1c39c02ff37cb8c2381a3ed126166857b6176b7e38b1aacc11",
+  "outputTail": "────────────\n Nextest run ID a222f57f-bd8e-468b-8e64-d5a12f4b3e1d with nextest profile: default\n    Starting 10 tests across 2 binaries (8 binaries skipped)\n        PASS [   0.013s] ( 1/10) veredas-oficina::trail_model paused_lines_are_counted_and_resume_goes_to_the_newest\n        PASS [   0.013s] ( 2/10) veredas-oficina::trail_model times_are_written_in_utc_to_the_millisecond\n        PASS [   0.013s] ( 3/10) veredas-oficina::trail_model a_late_batch_of_one_source_goes_in_its_place\n        PASS [   0.013s] ( 4/10) veredas-oficina::trail_model the_oldest_lines_leave_at_capacity_and_wait_while_paused\n        PASS [   0.013s] ( 5/10) veredas-oficina::trail_model a_line_is_drawn_as_its_characters_escapes_shown_not_acted_on\n        PASS [   0.013s] ( 6/10) veredas-oficina::trail_model a_filter_hides_and_never_drops\n        PASS [   0.018s] ( 7/10) veredas-oficina::trail_model missing_numbers_are_a_gap_until_their_lines_fill_it\n        PASS [   0.018s] ( 8/10) veredas-oficina::trail_model copy_gives_the_text_exactly_or_with_its_time_and_source\n        PASS [   0.018s] ( 9/10) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   6.262s] (10/10) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n────────────\n     Summary [   6.262s] 10 tests run: 10 passed, 0 skipped",
+  "ranAt": "2026-12-09T01:37:34.457Z",
+  "headCommit": "bc908f0fe16fb22a84c2f64000ef9fec33af7489",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/trail.rs",
+      "file": "crates/veredas-oficina/tests/trail.rs",
+      "fileSha": "c12a9d7090d420a9bc916b304a3eb48b0932a1fac96b7ada9940257e38e6eacd"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/trail_model.rs",
+      "file": "crates/veredas-oficina/tests/trail_model.rs",
+      "fileSha": "d39553013c744f669b4534b0b2066cb1ff1e22f70dcacdb3efed2c6f7758ebf1"
+    }
+  ]
+}
