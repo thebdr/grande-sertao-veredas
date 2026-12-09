@@ -70,8 +70,10 @@ project's shared instance (C-207) says first which it joined:
 {"event": "instance", "process": 4242, "started_here": true, "edited": false, "armed_by_project": false, "held_by": []}
 ```
 
-`process` the instance's, `started_here` whether this run started it, `edited` whether it runs the
-project as it was before an edit (joined with `--join-edited`, by a run that holds no switch), `armed_by_project` whether the
+`process` the instance's, `started_here` whether this run started it, `edited` whether it runs other files
+than the run read (the project as it was before an edit, or edited since: joined with
+`--join-edited`, by a run that holds no switch; an instance that runs the files the run read is
+`false`, saved since or not), `armed_by_project` whether the
 project it runs arms its switch, `held_by` the members holding the switch as the run joined. Then the
 library's events (C-202), as the run makes them; moments are the store's axis, `YYYY-MM-DD
 HH:MM:SS.mmm`:

@@ -550,10 +550,11 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
         }
     };
     // The files as the run read them, by the digest an instance is known by (portal's
-    // `project_digest`), taken at once so both see one version of them: a live run through an
-    // instance compares it with what the instance runs, so files edited while the run joins (an
-    // instance it starts loads them seconds later) count as an edit (C-207); `None` when they no
-    // longer read.
+    // `project_digest`), taken right after the run read them, by a second read of its own (an edit
+    // landing between the two reads is judged by the digest, a limit C-207 states): a live run
+    // through an instance compares it with what the instance runs, so files edited while the run
+    // joins (an instance it starts loads them seconds later) count as an edit (C-207); `None` when
+    // they no longer read.
     let read_digest = (cfg!(target_os = "linux") && matches!(what, What::Run(_)) && mode.mode == RunMode::Live)
         .then(|| veredas_portal::shared::read_project(project).ok().map(|(_, _, digest)| digest))
         .flatten();
