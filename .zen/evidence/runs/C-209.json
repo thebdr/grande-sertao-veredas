@@ -13,15 +13,15 @@
     "events"
   ],
   "exitCode": 0,
-  "outputSha": "69e4ca2dbdbcd2ce984191cfbda8b146a8814234fac21a6ce3cf65b5635d9d68",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s\n────────────\n Nextest run ID 620f0a6c-03d7-4936-bab3-3b4ff593220f with nextest profile: no-browser\n    Starting 3 tests across 1 binary\n        PASS [   0.354s] (1/3) veredas-comissionador::events the_instance_s_refusals_by_their_kind\n        PASS [   1.623s] (2/3) veredas-comissionador::events a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [  16.881s] (3/3) veredas-comissionador::events a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  16.881s] 3 tests run: 3 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:27:11.747Z",
-  "headCommit": "00a32bf7409f02a60f6ce4d78b70135618131c6a",
+  "outputSha": "f0fc48a97f9b82c63911a19d446cc7ea44bc4d253cc477f7a372ee4dd3db014f",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s\n────────────\n Nextest run ID 7a432f21-6e2d-4325-b981-f7949b06669a with nextest profile: no-browser\n    Starting 3 tests across 1 binary\n        PASS [   0.348s] (1/3) veredas-comissionador::events the_instance_s_refusals_by_their_kind\n        PASS [   1.576s] (2/3) veredas-comissionador::events a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [  13.267s] (3/3) veredas-comissionador::events a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  13.267s] 3 tests run: 3 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:55:08.522Z",
+  "headCommit": "239020b9914232b6b99470f536f6b9dd3257cc17",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/events.rs",
       "file": "crates/veredas-comissionador/tests/events.rs",
-      "fileSha": "74b6f723f7615e0663fa6ea381daee2a43276a90adb869655cf013c87ba61cee"
+      "fileSha": "0826dd0fb6a3561e94294f6aa37aa2cb743d58046a5c2003f7d7351cde39f3d4"
     }
   ]
 }
