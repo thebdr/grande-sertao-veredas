@@ -318,11 +318,39 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.key("oficina/filterText", 0x56, CONTROL);
     shell.wait_for("oficina/filterText", "text", "temp\u{a0}21.5\n");
     shell.set_property("oficina/filterText", "text", "");
+    // The pasted text as a filter hid every line and so the selection: the row selected again.
+    shell.wait_for("oficina/trailPane", "anchorRow", "-1");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
+    shell.click("oficina/trailRow5");
+    shell.wait_for("oficina/trailPane", "anchorRow", "5");
     shell.click("oficina/copyContextButton");
     let copied = shell.wait_until("oficina/trailPane", "lastCopied", Duration::from_secs(10), |c| c.starts_with("20"), "the copy with times");
     let (time, rest) = copied.trim_end_matches('\n').split_once(' ').expect("a time");
     assert!(time.len() == 24 && time.ends_with('Z') && time.as_bytes()[10] == b'T', "{copied:?}");
     assert_eq!(rest, "plant temp\u{a0}21.5");
+    // On the clipboard too, pasted back.
+    shell.click("oficina/filterText");
+    shell.wait_for("oficina/filterText", "activeFocus", "true");
+    shell.key("oficina/filterText", KEY_A, CONTROL);
+    shell.key("oficina/filterText", 0x56, CONTROL);
+    shell.wait_for("oficina/filterText", "text", &copied);
+    shell.set_property("oficina/filterText", "text", "");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
+    // The selection is its lines, not row numbers: rows going away before it leave it on its line;
+    // its line hidden, it goes.
+    shell.click("oficina/trailRow2");
+    shell.wait_for("oficina/trailPane", "anchorRow", "2");
+    shell.set_property("oficina/filterText", "text", "heartbeat");
+    shell.wait_for("oficina/trailPane", "anchorRow", "0");
+    shell.click("oficina/copyButton");
+    shell.wait_for("oficina/trailPane", "lastCopied", "heartbeat\n");
+    shell.set_property("oficina/filterText", "text", "");
+    shell.wait_for("oficina/trailPane", "anchorRow", "2");
+    shell.set_property("oficina/filterText", "text", "conveyor");
+    shell.wait_for("oficina/trailPane", "anchorRow", "-1");
+    assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
+    shell.set_property("oficina/filterText", "text", "");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
 
     // Following, the newest line stays in view as more arrive than the pane shows.
     let fill: Vec<String> = (0..40).map(|i| format!("fill {i}")).collect();

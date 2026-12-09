@@ -111,6 +111,20 @@ fn a_clock_stepped_back_keeps_each_log_in_its_order() {
     b.arrive([line("plant", 0, 1_000, "first", &[]), line("plant", 1, 1_010, "second", &[])]);
     b.arrive([Line { run: 1, ..line("plant", 0, 990, "third", &[]) }]);
     assert_eq!(texts(&b), ["plant#0 first", "plant#1 second", "plant#0 third"]);
+    // A stepped clock, a run started again and another log's line between, together: the line
+    // just read goes last.
+    let mut e = Trail::default();
+    e.arrive([line("plant", 0, 1_000, "first", &[])]);
+    e.arrive([line("line", 0, 1_005, "other", &[])]);
+    e.arrive([Line { run: 1, ..line("plant", 0, 990, "again", &[]) }]);
+    assert_eq!(texts(&e), ["plant#0 first", "line#0 other", "plant#0 again"]);
+    // A late batch whose lines share a stamp (portal stamps the lines it reads together alike) is
+    // no clock stepped back: it goes in its place, in its order.
+    let mut d = Trail::default();
+    d.arrive([line("a", 0, 50, "a0", &[])]);
+    d.arrive([line("b", 0, 101, "b0", &[])]);
+    d.arrive([line("a", 1, 100, "a1", &[]), line("a", 2, 100, "a2", &[])]);
+    assert_eq!(texts(&d), ["a#0 a0", "a#1 a1", "a#2 a2", "b#0 b0"]);
     // A late batch of one log, its stamps rising, still goes in its place among another's.
     let mut c = Trail::default();
     c.arrive([line("a", 0, 100, "a0", &[]), line("a", 1, 300, "a1", &[])]);

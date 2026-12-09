@@ -22,8 +22,10 @@ Rectangle {
     // The rows as drawn, for a test to read: set by `describe`.
     property string rowsJson: ""
     // The row a selection began at and ends at; -1 for none.
-    property int anchorRow: -1
-    property int currentRow: -1
+    // The selection, kept by the trail on its lines as rows come and go: its first and last rows
+    // now, -1 for none.
+    readonly property int anchorRow: trail.anchorRow
+    readonly property int currentRow: trail.currentRow
 
     function describe() {
         const out = [];
@@ -37,8 +39,7 @@ Rectangle {
 
     // What a click and a shift-click select: the rows from `first` to `last`.
     function select(first, last) {
-        anchorRow = first;
-        currentRow = last;
+        trail.select(first, last);
     }
 
     // Every row of the model in order, drawn or not (the view draws those in sight): log, text,
@@ -61,7 +62,7 @@ Rectangle {
     function copyRows(context) {
         if (anchorRow < 0)
             return;
-        lastCopied = trail.copy(anchorRow, currentRow < 0 ? anchorRow : currentRow, context);
+        lastCopied = trail.copy(context);
     }
 
     function followEnd() {

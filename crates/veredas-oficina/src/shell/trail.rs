@@ -46,6 +46,8 @@ pub mod qobject {
         #[qproperty(i32, hidden)]
         #[qproperty(i32, left)]
         #[qproperty(i32, capacity)]
+        #[qproperty(i32, anchor_row, cxx_name = "anchorRow")]
+        #[qproperty(i32, current_row, cxx_name = "currentRow")]
         type LogTrail = super::LogTrailRust;
 
         #[cxx_override]
@@ -92,10 +94,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut LogTrail>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString);
-        /// The shown rows `first` to `last` put on the clipboard, exactly or with each line's
-        /// arrival (UTC) and source before it; the text put there.
+        /// Select the shown rows `first` to `last`: the selection is their lines, kept on them as
+        /// rows come and go, and dropped when one of them no longer shows.
         #[qinvokable]
-        fn copy(self: &LogTrail, first: i32, last: i32, context: bool) -> QString;
+        fn select(self: Pin<&mut LogTrail>, first: i32, last: i32);
+        /// The selected lines put on the clipboard, exactly or with each line's arrival (UTC) and
+        /// source before it; the text put there.
+        #[qinvokable]
+        fn copy(self: &LogTrail, context: bool) -> QString;
     }
 
     impl cxx_qt::Threading for LogTrail {}
@@ -193,6 +199,10 @@ pub struct LogTrailRust {
     left: i32,
     /// How many lines the trail holds at most.
     capacity: i32,
+    /// The selection's first and last lines, by key; and the rows they are on now (-1 for none).
+    selected: Option<(Key, Key)>,
+    anchor_row: i32,
+    current_row: i32,
 }
 
 impl Default for LogTrailRust {
@@ -215,6 +225,9 @@ impl Default for LogTrailRust {
             hidden: 0,
             left: 0,
             capacity,
+            selected: None,
+            anchor_row: -1,
+            current_row: -1,
         }
     }
 }
@@ -310,6 +323,7 @@ impl qobject::LogTrail {
         self.as_mut().set_held(count(held));
         self.as_mut().set_hidden(count(hidden));
         self.as_mut().set_left(count(left));
+        self.follow_selection();
     }
 
     /// Lines from the feed.
@@ -365,8 +379,26 @@ impl qobject::LogTrail {
         self.show();
     }
 
-    fn copy(&self, first: i32, last: i32, context: bool) -> QString {
-        let (Ok(a), Ok(b)) = (usize::try_from(first.min(last)), usize::try_from(first.max(last))) else { return QString::default() };
+    /// The selection's rows from where its lines are now; none if a line of it no longer shows.
+    fn follow_selection(mut self: Pin<&mut Self>) {
+        let rows = self.selected.as_ref().and_then(|(a, b)| Some((*self.place.get(a)?, *self.place.get(b)?)));
+        if rows.is_none() {
+            self.as_mut().rust_mut().selected = None;
+        }
+        let (anchor, current) = rows.map_or((-1, -1), |(a, b)| (count(a), count(b)));
+        self.as_mut().set_anchor_row(anchor);
+        self.as_mut().set_current_row(current);
+    }
+
+    fn select(mut self: Pin<&mut Self>, first: i32, last: i32) {
+        let key = |r: i32| usize::try_from(r).ok().and_then(|r| self.rows.get(r)).cloned();
+        let selected = key(first).zip(key(last));
+        self.as_mut().rust_mut().selected = selected;
+        self.follow_selection();
+    }
+
+    fn copy(&self, context: bool) -> QString {
+        let (Ok(a), Ok(b)) = (usize::try_from(self.anchor_row.min(self.current_row)), usize::try_from(self.anchor_row.max(self.current_row))) else { return QString::default() };
         let rows: Vec<usize> = (a..=b).collect();
         let text = qs(&self.trail.copy(&rows, context));
         qobject::oficina_set_clipboard(&text);
