@@ -1,24 +1,31 @@
 {
   "clause": "C-300",
-  "command": "cargo test -p leis --test gate",
+  "command": "cargo test -p leis --test gate --test gate_names",
   "commandArgv": [
     "cargo",
     "test",
     "-p",
     "leis",
     "--test",
-    "gate"
+    "gate",
+    "--test",
+    "gate_names"
   ],
   "exitCode": 0,
-  "outputSha": "6b080be8fc3c84baea196b969f766d1cd3a733e8cea0f950b8c0c7438e254b87",
-  "outputTail": "\nrunning 8 tests\ntest the_arguments_the_script_takes_are_these_and_no_other ... ok\ntest every_test_given_every_thread_of_its_run_is_in_the_timed_group_and_no_other_is ... ok\ntest a_runner_s_file_that_would_let_a_timed_test_out_of_the_lock_is_named ... ok\ntest the_build_then_the_ungrouped_tests_with_no_lock_then_the_grouped_tests_behind_it ... ok\ntest with_no_argument_the_selection_is_the_runner_s_default ... ok\ntest a_build_that_fails_ends_the_run_with_its_code_and_no_test_runs ... ok\ntest both_passes_always_run_and_the_run_ends_with_the_first_failing_pass_s_code ... ok\ntest whatever_is_no_selection_is_refused_before_anything_runs ... ok\n\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s\n     Running tests/gate.rs (target/debug/build/leis/4558e43adbf493f3/out/gate-4558e43adbf493f3)",
-  "ranAt": "2026-12-09T08:42:35.072Z",
-  "headCommit": "91aa0022c3c2d4002a19cb1d09cf3a76e4b1ee25",
+  "outputSha": "5bfc2d793362bad9c918861f1edc5a2d6994c56b44bf7dfb16c2be0e38d4e8e0",
+  "outputTail": "test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s\n\n\nrunning 5 tests\ntest a_source_file_that_is_not_read_is_named_and_its_tests_are_not_taken_as_missing_in_silence ... ok\ntest a_name_that_is_in_the_tree_is_found_wherever_its_test_is_written ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.93s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s\n     Running tests/gate.rs (target/debug/build/leis/f2e0edf56fe521fa/out/gate-f2e0edf56fe521fa)\n     Running tests/gate_names.rs (target/debug/build/leis/cdef513688e053fe/out/gate_names-cdef513688e053fe)",
+  "ranAt": "2026-12-09T14:58:37.509Z",
+  "headCommit": "1ac971d04ccddf976415a72b522b08e9b34af60c",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
       "file": "tools/leis/tests/gate.rs",
-      "fileSha": "690aa94ddeb3357ede802e66eb7e05661dd7af7b202c93f65cbd5daa9212a8d2"
+      "fileSha": "a03db2e54553b194634a213ee9c32b9bb6c060e85b6a752c04717435720c3d1c"
+    },
+    {
+      "name": "tools/leis/tests/gate_names.rs",
+      "file": "tools/leis/tests/gate_names.rs",
+      "fileSha": "f172ccda4cb1cc1de08e27945f868b49c6f603456e62234eac61d0553ab4082e"
     }
   ]
 }
