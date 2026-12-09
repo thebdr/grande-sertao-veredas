@@ -410,6 +410,28 @@ as the component's own edge against its row of the map (C-005). Both routes Q50 
 by it: an excluded crate and a crate cargo takes into the workspace by itself give a component
 nothing its row refuses. Such a crate is not judged itself, so Oficina's spike stands as it is.
 
+2026-12-09, the SSD's writes (the architect): "the sessions have written 900GiB to the ssd in the
+last few hours, I suppose this behavior can be optimized, and even if each session keeps its own
+build cache only i can not justify all this data transit. the 30GB cahe limit is translated to
+recompiling often and it is also slowing down the development and testing I guess." Measured the
+same night from each session's process counters: the release member 280 GiB, Oficina 195, the
+orchestrator 110, core 106, comissionador 86, portal 68, ábaco 42, supervisão 40. A test
+executable is about 240 MB (the bundled engine is linked into each), a workspace test build links
+190 of them (14.5 GB), and the pre-push run built all of them to run a few. Answered and done:
+1. The pre-push run goes by package (`CLAUDE.md`, b6608a2c); a mutant's run names its test files;
+   no copy of the seed per refute round; no build folder is reset for its size (the limit of 30 GB
+   is lifted, a sweep of stale units replaces it).
+2. On the release member's 280 GiB: "in the development phase, is it really necessary to update
+   this part every change? the app has never seen a real environment or user yet". As the
+   orchestrator reads it (its reading, not the architect's words): a cut in the builder machine
+   and a record on a real machine are made for a package handed to people, not at each change or
+   refute round; between packages the release tool's own tests run without a machine, and a clause
+   the machine proves waits for the next package's record.
+3. On linking the engine as one shared library in development builds: "yes". Portal designs it; a
+   release cut stays as it is.
+4. On dropping line tables for third-party crates in development builds (`docs/questions.md` Q47,
+   in part): "maybe it's worth dropping it, and re enabling in particular cases only".
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.

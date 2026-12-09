@@ -4037,6 +4037,15 @@ halve the build folders (Q47)?", "Yes, line tables", (b). The workspace manifest
 1549cb9 no longer need their own lines, and the engine keeps its own setting (optimised, no debug
 information). Every build folder rebuilds once.
 
+**Revisited in part** 2026-12-09, by the architect, after 900 GiB were written to the SSD in five
+hours. Told "Drop line tables for third-party crates in dev builds. Debug sections are 95 of the 240
+MB. This changes your Q47 ruling in part: backtrace frames inside third-party code would lose file
+and line.", the answer: "maybe it's worth dropping it, and re enabling in particular cases only".
+The orchestrator measures the effect on one build first; then the workspace manifest sets `debug =
+false` for every crate that is not the suite's, the suite's own keep their line tables, and a crate
+gets its line tables back for the case at hand by one `--config` on the command line, which the
+manifest's comment shows.
+
 ## Q130 - A time of day in nanoseconds on a page: a panic, a refusal by name, or read?
 
 **Raised** 2026-11-23, by portal, answering the orchestrator after 98acf3b1 turned supervisão's
