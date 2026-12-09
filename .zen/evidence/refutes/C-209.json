@@ -1,0 +1,13 @@
+{
+  "clause": "C-209",
+  "verdict": "refuted",
+  "ranAt": "2026-12-09T18:24:58.177Z",
+  "headCommit": "4e9a870e04930a3828d9d8e34c92894f12872e7f",
+  "tests": [
+    {
+      "name": "crates/veredas-comissionador/tests/events.rs",
+      "file": "crates/veredas-comissionador/tests/events.rs",
+      "symbolSha": "a65572b4eee8a53d27c3e3599b22415c49e191fb30d1bb18ec7dfe6dcca15626"
+    }
+  ]
+}
