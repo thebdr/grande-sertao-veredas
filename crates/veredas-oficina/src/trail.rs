@@ -201,6 +201,12 @@ impl Trail {
         self.set_shown();
     }
 
+    /// The highest place held or known missing of each log in `run`: where a stream of that run,
+    /// opened again, reads on from.
+    pub fn lasts(&self, run: u32) -> BTreeMap<String, u64> {
+        self.last.iter().filter(|((_, r), _)| *r == run).map(|((source, _), seq)| (source.clone(), *seq)).collect()
+    }
+
     pub fn filter(&self) -> &Filter {
         &self.filter
     }

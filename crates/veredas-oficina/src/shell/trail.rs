@@ -121,6 +121,14 @@ fn keys(trail: &Trail) -> Vec<Key> {
         .collect()
 }
 
+/// The instance a trail joined, and the run its lines are.
+#[derive(Clone, Debug)]
+struct Joined {
+    pid: u32,
+    started_ms: i64,
+    run: u32,
+}
+
 /// One change of the rows the view knows: `n` rows removed at a row, or rows inserted at one.
 #[derive(Debug, PartialEq)]
 enum Step {
@@ -169,8 +177,10 @@ pub struct LogTrailRust {
     /// Where each key sits among the rows shown now: a row's data, while the view is told the
     /// changes one by one (a row about to go has none).
     place: HashMap<Key, usize>,
-    /// The instances joined so far: a line's run.
-    run: u32,
+    /// The instance last joined (its process and its start) and the run its lines came in: an
+    /// instance joined again is the same run, read on after the last line held; another is the
+    /// next run, its lines numbered from 0 again.
+    joined: Option<Joined>,
     status: QString,
     sources: QString,
     rules: QString,
@@ -193,7 +203,7 @@ impl Default for LogTrailRust {
             trail,
             rows: Vec::new(),
             place: HashMap::new(),
-            run: 0,
+            joined: None,
             status: QString::default(),
             sources: QString::default(),
             rules: QString::default(),
@@ -311,9 +321,11 @@ impl qobject::LogTrail {
         if self.trailing {
             return true;
         }
-        // A join after an instance ended is another run: its lines number from 0 again.
-        let run = self.run;
-        self.as_mut().rust_mut().run = run + 1;
+        // What the trail holds of the instance last joined: the feed tells it from the next.
+        let before = self.joined.clone().map(|j| {
+            let lasts = self.trail.lasts(j.run);
+            (j, lasts)
+        });
         let project = match project_in(Path::new(&folder.to_string())) {
             Ok(p) => p,
             Err(why) => {
@@ -324,7 +336,7 @@ impl qobject::LogTrail {
         self.as_mut().set_trailing(true);
         self.as_mut().set_status(qs(&format!("joining the portal instance of {}", project.display())));
         let thread = self.qt_thread();
-        std::thread::spawn(move || feed(thread, project, run));
+        std::thread::spawn(move || feed(thread, project, before));
         true
     }
 
@@ -388,7 +400,7 @@ fn line_of(source: &str, run: u32, l: PeerLine) -> Line {
 
 /// The feed: join the instance, then read each log's line stream, opening it again after its
 /// last place when it ends, until the instance goes.
-fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, run: u32) {
+fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before: Option<(Joined, std::collections::BTreeMap<String, u64>)>) {
     let say = {
         let thread = thread.clone();
         move |status: String, trailing: bool| {
@@ -407,6 +419,15 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, run: u
             Ok(j) => j,
             Err(e) => return say(format!("cannot join the portal instance: {e}"), false),
         };
+        // The instance joined before (stalled, and its end said too soon) is the same run, each
+        // log read on after its last line held; any other is the next run.
+        let (pid, started_ms) = (joined.instance.pid, joined.instance.started_ms);
+        let (run, lasts) = match before {
+            Some((j, lasts)) if j.pid == pid && j.started_ms == started_ms => (j.run, lasts),
+            Some((j, _)) => (j.run + 1, Default::default()),
+            None => (0, Default::default()),
+        };
+        let _ = thread.queue(move |mut t| t.as_mut().rust_mut().joined = Some(Joined { pid, started_ms, run }));
         let logs: Vec<String> = match joined.client.snapshot().await {
             Ok(s) => s.sources.into_iter().filter(|s| s.kind == "log").map(|s| s.id).collect(),
             Err(e) => return say(format!("cannot read the instance's sources: {e}"), false),
@@ -415,12 +436,13 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, run: u
             let ids = logs.join(",");
             let _ = thread.queue(move |mut t| t.as_mut().set_sources(qs(&ids)));
         }
-        say(format!("trailing {} ({}) of {} ({})", plural(logs.len()), logs.join(", "), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
+        let named = if logs.is_empty() { String::new() } else { format!(" ({})", logs.join(", ")) };
+        say(format!("trailing {}{named} of {} ({})", plural(logs.len()), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
         for log in logs {
             let client = joined.client.clone();
             let thread = thread.clone();
+            let mut after: Option<u64> = lasts.get(&log).copied();
             tokio::spawn(async move {
-                let mut after: Option<u64> = None;
                 loop {
                     if let Ok(mut stream) = client.log_stream(&log, after).await {
                         while let Ok(event) = stream.next_lines().await {
@@ -443,5 +465,9 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, run: u
 }
 
 fn plural(n: usize) -> String {
-    if n == 1 { "1 log".to_string() } else { format!("{n} logs") }
+    match n {
+        0 => "no logs".to_string(),
+        1 => "1 log".to_string(),
+        n => format!("{n} logs"),
+    }
 }

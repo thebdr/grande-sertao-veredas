@@ -168,6 +168,10 @@ fn a_run_joined_again_numbers_its_lines_anew_and_every_one_is_held() {
     // Each run's numbers are its own: a jump in the second leaves a gap of the second's.
     t.arrive([again(7)]);
     assert_eq!(t.entries()[8], Entry::Gap(Gap { source: "plant".into(), run: 1, from: 5, to: 6 }));
+    // Where each run's streams read on from: its highest place held or known missing.
+    assert_eq!(t.lasts(0), std::collections::BTreeMap::from([("plant".to_string(), 2)]));
+    assert_eq!(t.lasts(1), std::collections::BTreeMap::from([("plant".to_string(), 7)]));
+    assert_eq!(t.lasts(2), std::collections::BTreeMap::new());
 }
 
 #[test]

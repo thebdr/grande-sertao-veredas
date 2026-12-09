@@ -19,6 +19,14 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::{CONTROL, KEY_A, Shell, X};
+use veredas_oficina::trail::utc;
+
+/// Now, as the rows write an arrival (UTC to the millisecond): strings of one length, so their
+/// order is time's.
+fn now() -> String {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("after 1970").as_millis();
+    utc(i64::try_from(ms).expect("a time"))
+}
 
 /// Two logs and two rules: `readings` reads the plant's readings, `alarms` its alarms.
 const PROJECT: &str = "\
@@ -187,6 +195,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     // Lines as the logs get them: a reading the rule reads, a stamped line and a plain one no rule
     // reads, a line with a terminal's escapes (C0, and C1's 8-bit CSI), a line holding markup, a
     // no-break space; and another log's line.
+    let written_from = now();
     append(&plant, &["2026-12-09 10:00:00 temp=21.5 item=A", "2026-12-09 10:00:01 conveyor started", "heartbeat", "\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi", "<b>bold</b>", "temp\u{a0}21.5"]);
     wait_rows(
         &shell,
@@ -201,11 +210,14 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     );
     append(&line, &["LINE ok"]);
     shell.wait_for("oficina/counts", "text", "7 lines, 0 hidden");
+    let shown_by = now();
     // Each row with its arrival (UTC to the millisecond) and drawn as plain text, markup included.
     // And drawn so: its time of day to the millisecond, its log and its rules.
     for r in full_rows(&shell) {
         let arrival = &r[4];
         assert!(arrival.len() == 24 && arrival.ends_with('Z') && arrival.as_bytes()[10] == b'T', "{r:?}");
+        // When the line arrived, not its own stamp: between the first write and the last row shown.
+        assert!(written_from.as_str() <= arrival.as_str() && arrival.as_str() <= shown_by.as_str(), "{r:?} not within {written_from} to {shown_by}");
         assert_eq!(r[5], PLAIN, "{r:?}");
         assert_eq!((r[6].as_str(), r[7].as_str(), r[8].as_str()), (&arrival[11..23], r[1].as_str(), r[3].as_str()), "{r:?}");
     }
@@ -223,6 +235,19 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/caseBox", "checked", "false");
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "7 lines, 0 hidden");
+    // The filter lifted, every row back in the trail's order.
+    wait_rows(
+        &shell,
+        &[
+            ["line", "plant", "2026-12-09 10:00:00 temp=21.5 item=A", "readings"],
+            ["line", "plant", "2026-12-09 10:00:01 conveyor started", ""],
+            ["line", "plant", "heartbeat", ""],
+            ["line", "plant", "\u{241b}[31mred\u{241b}[0m \u{27e8}U+009B\u{27e9}31mcsi", ""],
+            ["line", "plant", "<b>bold</b>", ""],
+            ["line", "plant", "temp\u{a0}21.5", ""],
+            ["line", "line", "LINE ok", ""],
+        ],
+    );
     pick(&shell, "sourceBox", 2);
     shell.wait_for("oficina/sourceBox", "currentText", "line");
     wait_rows(&shell, &[["line", "line", "LINE ok", ""]]);
@@ -252,6 +277,8 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.invoke("oficina/trailPane", "select", &[X::Int(2), X::Int(3)]);
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "heartbeat\n\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n");
+    // The row clicked is the one copied: what the sixth row draws.
+    assert_eq!(full_rows(&shell)[5][2], "temp\u{a0}21.5");
     shell.click("oficina/trailRow5");
     shell.wait_for("oficina/trailPane", "anchorRow", "5");
     shell.click("oficina/copyButton");
@@ -300,6 +327,23 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(shell.property("oficina/trailList", "contentY"), "200", "the view where the person left it, pair {i}");
     }
+    // Every pair's lines in the trail's order: each log's in the order it wrote them, the arrivals
+    // never going back.
+    shell.invoke("oficina/trailPane", "describeAll", &[]);
+    let shown: Vec<Vec<String>> = serde_json::from_str(&shell.property("oficina/trailPane", "allRowsJson")).expect("every row");
+    assert_eq!(shown.len(), held, "every row");
+    for log in ["plant", "line"] {
+        let texts: Vec<&str> = shown.iter().filter(|r| r[0] == log && (r[1].starts_with("pair ") || r[1].starts_with("paused "))).map(|r| r[1].as_str()).collect();
+        let mut expected = Vec::new();
+        for (kind, n) in [("pair", 6), ("paused", 12)] {
+            for i in 0..n {
+                let plant_first = i % 2 == 0;
+                expected.push(format!("{kind} {i} {}", if (log == "plant") == plant_first { "a" } else { "b" }));
+            }
+        }
+        assert_eq!(texts, expected, "{log}'s lines in its order");
+    }
+    assert!(shown.windows(2).all(|w| w[0][2] <= w[1][2]), "arrivals in order: {:?}", shown.iter().map(|r| &r[2]).collect::<Vec<_>>());
     // Followed again: the count goes and the newest line is in view.
     shell.click("oficina/followButton");
     shell.wait_for("oficina/followButton", "text", "Pause");
@@ -385,4 +429,43 @@ fn a_folder_with_no_project_file_says_so_and_trails_nothing() {
     shell.wait_for("oficina/trailStatus", "text", &format!("no project file (a TOML file stamped veredas-project) in {}", dir.path().display()));
     assert_eq!(shell.property("oficina/trailLogs", "enabled"), "true", "nothing trailed");
     assert!(!home.path().join(".local/state/veredas/portal").exists(), "no instance started");
+}
+
+#[test]
+fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
+    portal();
+    let t = Trail::new("project.toml");
+    let plant = t.log("plant.log");
+    let shell = t.start();
+    trail(&shell);
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    append(&plant, &["one", "two", "three"]);
+    shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
+    // The instance stalls (a process stopped, swapped out, held by a debugger) past its members'
+    // silence: the window says it ended; it goes on.
+    let _ = Command::new("kill").args(["-STOP", &pid.to_string()]).status();
+    shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(40), |s| s == "the portal instance ended", "the instance taken for ended");
+    let _ = Command::new("kill").args(["-CONT", &pid.to_string()]).status();
+    // Trailed again at once: the same instance, joined, its lines already held not held twice.
+    let status = trail(&shell);
+    assert!(status.ends_with("(joined)"), "{status}");
+    assert_eq!(t.instance_pid(), Some(pid));
+    append(&plant, &["four"]);
+    shell.wait_for("oficina/counts", "text", "4 lines, 0 hidden");
+    wait_rows(&shell, &[["line", "plant", "one", ""], ["line", "plant", "two", ""], ["line", "plant", "three", ""], ["line", "plant", "four", ""]]);
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
+}
+
+#[test]
+fn of_two_project_files_the_first_by_name_is_trailed() {
+    portal();
+    let t = Trail::new("bb-project.toml");
+    std::fs::write(t.dir.path().join("aa-project.toml"), PROJECT).expect("a second project file");
+    let shell = t.start();
+    let status = trail(&shell);
+    assert!(status.ends_with(&format!("of {} (started here)", t.dir.path().join("aa-project.toml").display())), "{status}");
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
 }

@@ -41,6 +41,18 @@ Rectangle {
         currentRow = last;
     }
 
+    // Every row of the model in order, drawn or not (the view draws those in sight): log, text,
+    // arrival, for a test to read.
+    property string allRowsJson: ""
+    function describeAll() {
+        const out = [];
+        for (let i = 0; i < trail.rowCount(); i++) {
+            const ix = trail.index(i, 0);
+            out.push([trail.data(ix, 257), trail.data(ix, 261), trail.data(ix, 259)]);
+        }
+        allRowsJson = JSON.stringify(out);
+    }
+
     function applyFilter() {
         trail.setFilter(filterText.text, caseBox.checked, matchedChoice, sourceChoice);
     }
