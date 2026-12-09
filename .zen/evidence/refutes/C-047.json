@@ -1,18 +1,19 @@
 {
   "clause": "C-047",
   "verdict": "holds",
-  "ranAt": "2026-12-09T08:26:11.154Z",
-  "headCommit": "c27dcf6a6d3612198f3063f4baa0035b162a5c5f",
+  "ranAt": "2026-12-09T16:17:48.686Z",
+  "headCommit": "528c3ea7a70f37c7101eda05764e58e98dc67991",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "symbolSha": "5a714dec08d19f9fdfd1c9e571b02dc2f4135d5bf42651312f848120de1d0fdc"
+      "symbolSha": "26a561675d2b4af4a7134c282a8b97c73f34ae9bad3ea0f5b0ffb03cf5d82b5c"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
       "file": "tools/leis/tests/real_tree.rs",
       "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
-  ]
+  ],
+  "clearedBy": "the critic's holds; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: the pinned normal dependencies gain schemars and the list of test files gains description"
 }

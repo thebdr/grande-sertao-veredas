@@ -1,0 +1,25 @@
+{
+  "clause": "C-055",
+  "command": "cargo nextest run -p veredas-supervisao --test description",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-supervisao",
+    "--test",
+    "description"
+  ],
+  "exitCode": 0,
+  "outputSha": "b4e4f6b1c5e244ffd124b55520444e0dd2ce03984a13e9e54b389542972b2206",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n   Compiling veredas-supervisao v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/supervisao-e707e3/crates/veredas-supervisao)\n   Compiling veredas-maquinar v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/supervisao-e707e3/crates/veredas-maquinar)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.00s\n────────────\n Nextest run ID 8177d8e8-74f9-4aa3-b9dd-3bd1a057a197 with nextest profile: default\n    Starting 3 tests across 1 binary\n        PASS [   0.015s] (1/3) veredas-supervisao::description the_supervisao_description_is_kept_as_its_reader_gives_it\n        PASS [   0.033s] (2/3) veredas-supervisao::description the_binding_description_is_kept_as_its_reader_gives_it\n        PASS [   0.143s] (3/3) veredas-supervisao::description the_panels_kinds_the_form_states_are_the_readers\n────────────\n     Summary [   0.145s] 3 tests run: 3 passed, 0 skipped",
+  "ranAt": "2026-12-09T16:16:10.495Z",
+  "headCommit": "528c3ea7a70f37c7101eda05764e58e98dc67991",
+  "tests": [
+    {
+      "name": "crates/veredas-supervisao/tests/description.rs",
+      "file": "crates/veredas-supervisao/tests/description.rs",
+      "fileSha": "bf88070cd366483915f2255ae70dc3dfee34da8d9e4604f0287abd6d25bd86b4"
+    }
+  ]
+}

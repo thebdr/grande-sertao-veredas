@@ -1,20 +1,20 @@
 {
   "clause": "C-054",
   "verdict": "holds",
-  "ranAt": "2026-12-09T08:21:48.525Z",
-  "headCommit": "c119f699926762e54b3a47fbe1d7313d30331f70",
+  "ranAt": "2026-12-09T16:17:48.962Z",
+  "headCommit": "528c3ea7a70f37c7101eda05764e58e98dc67991",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/writes.rs",
       "file": "crates/veredas-supervisao/tests/writes.rs",
-      "symbolSha": "6db571d98fedf0b862735270569683350f4a0aeeb751f054262dafd8d2c6ba40"
+      "symbolSha": "99d08f1d34a150fb70de9b2fbbe63589de6ff4dbc00066aad67d2c1b76520e84"
     },
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "symbolSha": "5a714dec08d19f9fdfd1c9e571b02dc2f4135d5bf42651312f848120de1d0fdc"
+      "symbolSha": "26a561675d2b4af4a7134c282a8b97c73f34ae9bad3ea0f5b0ffb03cf5d82b5c"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right, both answered by tests (255bf55e, 86c40450) before the rule, nothing left in .zen/residuals.md; recorded again after the shared component test changed in C-047's parts alone (supervis\u00e3o's version pin, aaf60ac6; the reviewed list held both ways and a cargo configuration's reading, c119f699)"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right, both answered by tests (255bf55e, 86c40450) before the rule, nothing left in .zen/residuals.md; recorded again after the shared component test changed in C-047's parts alone (supervisão's version pin, aaf60ac6; the reviewed list held both ways and a cargo configuration's reading, c119f699); recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: schemars reviewed among the crate roots and core's describe allowed among the paths, and the component test's pinned lists"
 }
