@@ -767,6 +767,79 @@ fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_ru
     assert!(stderr[0].starts_with("fixed.toml: the session did not start: the store: open ") && stderr[0].ends_with(": a database already stands there; a session store is fresh, move it or snapshot elsewhere"), "{stderr:?}");
 }
 
+/// A library loaded into a run alone (`LD_PRELOAD`): a `.duckdb` file the run makes, opened with
+/// `O_CREAT` where none stood, is handed back only after 200 ms. The engine makes a missing database
+/// file, then locks it (libduckdb-sys 1.10504.0: `storage/storage_manager.cpp` line 404,
+/// `storage/single_file_block_manager.cpp` lines 459-470, `common/local_file_system.cpp` lines 342
+/// and 408): this widens that window from a few microseconds to 200 ms.
+#[cfg(target_os = "linux")]
+const SLOWCREATE: &str = r#"#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <string.h>
+#include <unistd.h>
+typedef int (*open_fn)(const char *, int, ...);
+typedef int (*openat_fn)(int, const char *, int, ...);
+static int fresh(const char *p, int flags) {
+    size_t n = p ? strlen(p) : 0;
+    return (flags & O_CREAT) && n > 7 && strcmp(p + n - 7, ".duckdb") == 0 && access(p, F_OK) != 0;
+}
+#define MODE va_list a; va_start(a, flags); mode_t mode = (flags & (O_CREAT | O_TMPFILE)) ? (mode_t)va_arg(a, int) : 0; va_end(a)
+#define OPEN(name) int name(const char *path, int flags, ...) { static open_fn real = 0; if (!real) real = (open_fn)dlsym(RTLD_NEXT, #name); MODE; int f = fresh(path, flags); int fd = real(path, flags, mode); if (fd >= 0 && f) usleep(200000); return fd; }
+#define OPENAT(name) int name(int dirfd, const char *path, int flags, ...) { static openat_fn real = 0; if (!real) real = (openat_fn)dlsym(RTLD_NEXT, #name); MODE; int f = fresh(path, flags); int fd = real(dirfd, path, flags, mode); if (fd >= 0 && f) usleep(200000); return fd; }
+OPEN(open)
+OPEN(open64)
+OPENAT(openat)
+OPENAT(openat64)
+"#;
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_store_another_run_is_still_making_is_a_name_taken() {
+    // The suite on main at f263af4c: of four runs started at once, one opened its second's store
+    // after another run's engine had made the file and before it had locked it, and the engine's
+    // refusal of a file that is not yet a database ("not a valid DuckDB database file") was told
+    // (4), not read as a name taken. That window is a few microseconds; a library loaded into the
+    // runs alone holds it open, so every run started beside another meets it. Each now takes the
+    // next second's name: eight runs, four at once twice, all pass, one store each and no other file.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("slowcreate.c"), SLOWCREATE).unwrap();
+    let shim = dir.path().join("slowcreate.so");
+    let built = Command::new("cc").args(["-shared", "-fPIC", "-O2", "-o"]).arg(&shim).arg(dir.path().join("slowcreate.c")).arg("-ldl").output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 1_000, "10.0")).unwrap();
+    let base = log_project("file = \"plant.log\"").replacen("start = { last_hours = 2 }\n", "", 1);
+    std::fs::write(dir.path().join("per.toml"), base.replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1)).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step a stop pass\n")).unwrap();
+    for _ in 0..2 {
+        let together: Vec<_> = (0..4)
+            .map(|_| {
+                Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
+                    .current_dir(dir.path())
+                    .env("LD_PRELOAD", &shim)
+                    .args(["run", "t.test", "--project", "per.toml"])
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for child in together {
+            let (code, stdout, stderr) = out(&child.wait_with_output().unwrap());
+            assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+        }
+    }
+    assert!((1..=8).all(|n| dir.path().join(format!("runs/t/{n:04}/report.toml")).exists()));
+    let mut stores: Vec<(String, u64)> = std::fs::read_dir(dir.path().join("stores"))
+        .unwrap()
+        .map(|e| e.unwrap())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.metadata().unwrap().len()))
+        .collect();
+    stores.sort();
+    assert!(stores.len() == 8 && stores.iter().all(|(name, len)| name.ends_with(".duckdb") && *len > 0), "{stores:?}");
+}
+
 #[test]
 #[cfg(unix)]
 fn a_store_the_drive_refuses_is_told_at_once_by_its_own_cause() {
