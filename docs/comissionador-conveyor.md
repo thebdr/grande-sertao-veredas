@@ -78,9 +78,11 @@ veredas-maquinar bench.toml
 ```
 
 It writes its logs under `logs/` beside its own file, where the project below reads them, beside
-its own; port 4856 must be free (a part that cannot start ends the bench). The run does not tell
-the plant missing: with no bench, it waits 30 s for the controller and then lists its writes for
-confirmation all the same, so start the bench first. On the tester machine the conveyor already
+its own; port 4856 must be free (a part that cannot start ends the bench). Start the bench first:
+with no bench, the first run is refused at once all the same, its writes listed for confirmation
+(that is decided before anything starts), and the confirmed run waits 30 s for the controller, then
+is aborted at `start`, its write refused as not connected to the server, and kept. On the tester
+machine the conveyor already
 runs on that port, with a project of its own beside it: there the tester uses that project and
 leaves this stand-in aside.
 

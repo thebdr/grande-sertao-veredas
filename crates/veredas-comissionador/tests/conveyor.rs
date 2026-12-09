@@ -17,6 +17,13 @@ fn exe(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).env("HOME", dir).args(args).output().unwrap()
 }
 
+/// No portal instance of `dir`'s home runs any longer (its rendezvous gone).
+fn settled(dir: &Path) {
+    let folder = dir.join(".local/state/veredas/portal");
+    let none = || std::fs::read_dir(&folder).map(|d| d.filter_map(Result::ok).all(|e| e.path().extension().is_none_or(|x| x != "toml"))).unwrap_or(true);
+    assert!(wait(std::time::Duration::from_secs(15), none), "an instance of {} still runs", dir.display());
+}
+
 fn out(o: &Output) -> (i32, Vec<String>, Vec<String>) {
     let lines = |b: &[u8]| String::from_utf8_lossy(b).lines().map(str::to_string).collect::<Vec<_>>();
     (o.status.code().unwrap_or(-1), lines(&o.stdout), lines(&o.stderr))
@@ -63,16 +70,29 @@ fn the_tester_s_conveyor_runs_as_its_page_says() {
     );
     assert_eq!(spec.emitters.iter().map(|e| (e.name.as_str(), e.interval_ms)).collect::<Vec<_>>(), [("scanner", 200), ("outfeed", 200)], "both logs a line every 200 ms");
     std::fs::write(dir.path().join("bench.toml"), &bench_text).unwrap();
+    std::fs::write(dir.path().join("project.toml"), &project).unwrap();
+    std::fs::write(dir.path().join("conveyor.test"), &test).unwrap();
+    std::fs::create_dir(dir.path().join("functions")).unwrap();
+    std::fs::write(dir.path().join("functions/conveyor.fn"), &function).unwrap();
+    // Refute round 4: with no bench, the first run is refused at once all the same, and the
+    // confirmed run waits for the controller, then is aborted at `start`, not connected, and kept.
+    let begun = std::time::Instant::now();
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "conveyor.test", "--project", "project.toml", "--runs", "nobench"]));
+    assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(20), "refused at once, not after the wait for the controller");
+    let fp = stderr[0].split('`').nth(1).unwrap().to_string();
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "conveyor.test", "--project", "project.toml", "--runs", "nobench", "--arm", &fp]));
+    assert_eq!((code, stdout.len()), (3, 4), "{stdout:?} {stderr:?}");
+    assert!(stdout[1].starts_with("start #1 error: transporte.cmd := 1: ") && stdout[1].contains("not connected"), "{stdout:?}");
+    assert!(stdout[2].starts_with("aborted at start: "), "{stdout:?}");
+    assert_eq!(stdout[3], format!("kept: {}", Path::new("nobench/cnv-001/0001").display()));
+    settled(dir.path());
     let bench = veredas_maquinar::bench::Bench::start(veredas_maquinar::bench::load_file(&dir.path().join("bench.toml")).unwrap()).unwrap();
     // The page's node ids are the bench's own.
     let transporte = bench.server("transporte").unwrap();
     for id in ["cmd", "state", "t1_running", "t2_running", "t3_running", "pe_scan"] {
         assert!(project.contains(&format!("node_id = \"{}\"", transporte.node_id_str(id))), "{id}: {}", transporte.node_id_str(id));
     }
-    std::fs::write(dir.path().join("project.toml"), &project).unwrap();
-    std::fs::write(dir.path().join("conveyor.test"), &test).unwrap();
-    std::fs::create_dir(dir.path().join("functions")).unwrap();
-    std::fs::write(dir.path().join("functions/conveyor.fn"), &function).unwrap();
     // Refused, nothing sent: the three writes of the command listed with their fingerprint.
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "conveyor.test", "--project", "project.toml"]));
     assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
