@@ -125,11 +125,13 @@ the last section of `.zen/evidence/C-203.md`):
   so a green run does not show the wait is there. A wrapping plant recording the store's present at
   its first reading, at least the window's end and the settle, would hold it.
 
-## C-300, a gate in two passes: verified 2026-12-09 after three rounds
+## C-300, a gate in two passes: verified 2026-12-09 after five rounds
 
 Round 1 found the script wrong (a caller's filter behind another short flag), rounds 2 and 3 the
-script and the runner's file right and gaps in the test only. Left from round 3 (its account is
-the last section of `.zen/evidence/C-300.md`; the mutants are in the critic's replay folder):
+script and the runner's file right and gaps in the test only. Both gaps were closed and the
+clause gained the names of the runner's file; round 4 found that new reader wrong in two places,
+round 5 nothing (`.zen/evidence/C-300.md` has each round's account; the mutants are in the
+critic's replay folder). What is left:
 
 - Closed on 2026-12-09 (`the_script_is_its_header_comment_and_this_body_and_nothing_else`): the
   script's list of what it takes was read arm by arm. Its whole body below the header comment is

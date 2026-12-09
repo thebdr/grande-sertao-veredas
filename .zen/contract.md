@@ -1051,7 +1051,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** `tools/gate.sh <selection>` builds the selection's test executables, runs every test `.config/nextest.toml` puts in no test group with no lock, then every grouped test behind `/tmp/veredas-suite.lock`, and ends with the build's code if the build failed, else the first failing pass's, else 0. It takes a selection and nothing else, and the runner's file gives a test every thread of its run exactly when it names the group `timed`, so a run started through the script holds every test that needs the machine to itself behind the lock. Every package, test binary and test an override of that file names is one the tree's sources hold, so a test renamed or removed cannot leave its group unnoticed. Distinct from every component's clause (it holds how tests are run, not what one proves; C-114 and C-255 own tests the groups hold; C-046 leaves the runner's file unstamped); the full statement, its limits among it, is in the evidence file.
 - **Verification:** automated → tools/leis/tests/gate.rs, tools/leis/tests/gate_names.rs
 - **Evidence:** .zen/evidence/C-300.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-117: The bench file's description: generated from the reader's own types and kept as `schemas/veredas-bench.v1.json`
 - **Date:** 2026-12-09
