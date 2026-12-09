@@ -403,7 +403,7 @@ impl Lexer<'_> {
                     // names one (C-201's refute round 16).
                     if self.peek() == Some('\\') {
                         self.skip_string();
-                        return Tok::Bad("a `{` expression `}` in a string holds no `\\`: a string in it is a constant's (`let`)".to_string());
+                        return Tok::Bad("a `{` expression `}` in a string holds no `\\`: a string in it is a name's (a `let` constant in a test, a name assigned in a function or a script box)".to_string());
                     }
                     if self.peek() != Some('}') {
                         self.skip_string();

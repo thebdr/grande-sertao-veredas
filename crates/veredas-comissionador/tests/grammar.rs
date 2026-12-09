@@ -414,7 +414,7 @@ fn literals_read_as_the_reference_says() {
     assert_eq!(one("report \"a } b\""), ["6:17: a `}` alone in a string (written `\\}`)"]);
     // Refute round 16: a `\"` inside a string's braces was read as the string's end and named a `{`
     // not closed; an expression in a string holds no `\` (the reference says so).
-    assert_eq!(one("report \"a {n == \\\"b\\\"} c\""), ["6:17: a `{` expression `}` in a string holds no `\\`: a string in it is a constant's (`let`)"]);
+    assert_eq!(one("report \"a {n == \\\"b\\\"} c\""), ["6:17: a `{` expression `}` in a string holds no `\\`: a string in it is a name's (a `let` constant in a test, a name assigned in a function or a script box)"]);
     // Refute round 15: a check's label is plain text, as the test's title is (the reference says so).
     assert_eq!(one("check 1 == 1 as \"{x}\""), ["6:27: a check's label (a string) is plain text: no `{` expression `}` in it"]);
     assert_eq!(one("report \"a {b\""), ["6:17: a `{` in a string not closed by `}` (a `{` alone is written `\\{`)"]);
@@ -1214,16 +1214,22 @@ fn a_long_call_chain_and_a_long_cycle_are_checked_at_once() {
     };
     // Refute round 16: functions sharing one line, each description found without a scan back along
     // it.
+    // Refute round 17: as many comment lines above that line as functions on it, the block the
+    // first function's description alone.
     let one_line = |n: usize| {
         let mut f = String::from(FHEAD);
-        f.push_str("# described\n");
+        for _ in 0..n {
+            f.push_str("# described\n");
+        }
         for i in 0..n {
             f.push_str(&format!("function L{i}() {{ }} "));
         }
         f.push('\n');
         let mut got = None;
         let took = on_cpu(|| got = Some(check_functions(&f, "f.fn").unwrap()));
-        assert_eq!(got.map(|g| g.functions.len()), Some(n));
+        let got = got.unwrap();
+        assert_eq!(got.functions.len(), n);
+        assert_eq!((got.functions[0].description.lines().count(), got.functions[1].description.as_str()), (n, ""));
         took
     };
     linear(&[("a chain of calls", 1_000, &calls), ("a problem a function", 2_000, &ghosts), ("functions on one line", 10_000, &one_line)]);
@@ -2114,8 +2120,9 @@ and a line whose first symbol is `->` continues the line before it.
 `5s`, `2min`, `1h`, read exactly, so `1.001s` is 1001 ms) and a string in double quotes. In a string, `\"`, `\\`, `\n`, `\t`, `\{` and
 `\}` are the character, and `{` an expression `}` is the expression's value as text
 (`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`, and an expression in a string
-holds no `\`, so no string of its own (a constant names one). The test's title and a check's label
-are plain text: no expression in them.
+holds no `\`, so no string of its own (a name holds one: a `let` constant in a test, a name assigned
+in a function or a script box). The test's title and a check's label are plain text: no expression
+in them.
 
 ## The test file
 

@@ -185,6 +185,9 @@ struct Parser<'a> {
     /// The start of every line of the source, found once when a description is first asked for,
     /// so each function's description costs its own comment lines however many share a line.
     line_starts: std::cell::OnceCell<Vec<usize>>,
+    /// The line of the last function given the comment block above it: the next function on that
+    /// line is given none.
+    described_line: Option<usize>,
 }
 
 /// How deep blocks and expressions (parentheses, calls, `not`, `-`) may nest, counted together,
@@ -197,7 +200,7 @@ type R<T> = Result<T, Problem>;
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str, file: &'a str, toks: Vec<Token>) -> Parser<'a> {
-        Parser { src, file, toks, i: 0, paren: 0, nest: 0, ops: 0, exprs: 0, blocks: 0, inner: false, line_starts: std::cell::OnceCell::new() }
+        Parser { src, file, toks, i: 0, paren: 0, nest: 0, ops: 0, exprs: 0, blocks: 0, inner: false, line_starts: std::cell::OnceCell::new(), described_line: None }
     }
 
     // ---- tokens --------------------------------------------------------------------------------
@@ -916,7 +919,13 @@ impl<'a> Parser<'a> {
 
     fn function(&mut self) -> R<Function> {
         let head = self.expect_word("function")?;
-        let description = description_above(self.src, self.line_starts.get_or_init(|| line_starts(self.src)), head.span.start);
+        let starts = self.line_starts.get_or_init(|| line_starts(self.src));
+        let line = starts.partition_point(|&s| s <= head.span.start).saturating_sub(1);
+        // The comment block above a line is the description of its first function alone: nothing
+        // stands right above the others' `function`, and each copy would cost the block again
+        // (C-201's refute round 17).
+        let description = if self.described_line == Some(line) { String::new() } else { description_above(self.src, starts, line) };
+        self.described_line = Some(line);
         let name = self.name("a function's name")?;
         if is_builtin(&name.value) {
             return Err(self.problem(name.span.start, format!("`{}` is a built-in call, not a function's name", name.value)));
@@ -1427,11 +1436,10 @@ fn line_starts(src: &str) -> Vec<usize> {
     std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1)).collect()
 }
 
-/// The comment lines right above the line holding `at`, found by the lines' starts (`starts`, every
+/// The comment lines right above line `line` (from 0), found by the lines' starts (`starts`, every
 /// one of `src`'s): no scan back along a line, however many functions share it (C-201's refute
 /// round 16).
-fn description_above(src: &str, starts: &[usize], at: usize) -> String {
-    let mut line = starts.partition_point(|&s| s <= at).saturating_sub(1);
+fn description_above(src: &str, starts: &[usize], mut line: usize) -> String {
     let mut lines: Vec<&str> = Vec::new();
     while line > 0 {
         let text = src[starts[line - 1]..starts[line] - 1].trim_end_matches('\r').trim();

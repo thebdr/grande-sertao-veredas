@@ -140,8 +140,9 @@ and a line whose first symbol is `->` continues the line before it.
 `5s`, `2min`, `1h`, read exactly, so `1.001s` is 1001 ms) and a string in double quotes. In a string, `\"`, `\\`, `\n`, `\t`, `\{` and
 `\}` are the character, and `{` an expression `}` is the expression's value as text
 (`"rerouted {rerouted}/{items}"`); a `}` alone is written `\}`, and an expression in a string
-holds no `\`, so no string of its own (a constant names one). The test's title and a check's label
-are plain text: no expression in them.
+holds no `\`, so no string of its own (a name holds one: a `let` constant in a test, a name assigned
+in a function or a script box). The test's title and a check's label are plain text: no expression
+in them.
 
 ## The test file
 
