@@ -12,15 +12,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "afab573fa3f774e8d45f7314a34c495433045f92bd12f27e699ecbff135cace6",
-  "outputTail": "test l5_the_bench_never_pulls_portal ... ok\ntest l5_the_planned_suite_breaks_no_law ... ok\ntest l5_every_row_of_the_clause_is_pinned ... ok\n\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s\n\n\nrunning 1 test\ntest the_real_tree_obeys_every_law ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s\n     Running tests/l5_direction.rs (target/debug/build/leis/148aa572f19deac4/out/l5_direction-148aa572f19deac4)\n     Running tests/real_tree.rs (target/debug/build/leis/b62f6211544f3443/out/real_tree-b62f6211544f3443)",
-  "ranAt": "2026-12-09T01:16:45.512Z",
-  "headCommit": "01f599274b2f361071b401e92518361d0feea649",
+  "outputSha": "ba80b88af5b25043097693f033e1294093fd057960e9339b66d2af97f1154c8e",
+  "outputTail": "test l5_the_bench_never_pulls_portal ... ok\ntest l5_the_planned_suite_breaks_no_law ... ok\ntest l5_every_row_of_the_clause_is_pinned ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s\n\n\nrunning 1 test\ntest the_real_tree_obeys_every_law ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s\n     Running tests/l5_direction.rs (target/debug/build/leis/148aa572f19deac4/out/l5_direction-148aa572f19deac4)\n     Running tests/real_tree.rs (target/debug/build/leis/b62f6211544f3443/out/real_tree-b62f6211544f3443)",
+  "ranAt": "2026-12-09T01:20:16.027Z",
+  "headCommit": "6272c54d2255499bcd5deb3bbf98fc3465f92591",
   "tests": [
     {
       "name": "tools/leis/tests/l5_direction.rs",
       "file": "tools/leis/tests/l5_direction.rs",
-      "fileSha": "599a41a3b97f25059ca037b482f1d92f0c320d2681c269428f2f708a86747f5c"
+      "fileSha": "b9e2577c649ca9fb9a570cba98b37c741f2e09d4db8c35e4bc670abc20f3a4f1"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
