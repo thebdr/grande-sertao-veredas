@@ -23,7 +23,9 @@
 //!   L5 DIRECTION   every member→member edge (normal and build dependencies) is in [`MAP`]: anything
 //!                  may use core, the apps use portal, the bench and the scanner never pull portal,
 //!                  controlador embeds portal and aranha and runs ORCL. A dev-dependency is free (a
-//!                  bench is a fixture); a tool may depend on anything.
+//!                  bench is a fixture); a tool may depend on anything. A member a component reaches
+//!                  through crates of the repository the workspace does not list counts as its own
+//!                  edge ([`direction`]).
 //!   L6 PLAN        a component has its `docs/<nome>-plan.md`, not blank, and so does every commit
 //!                  reachable from HEAD that holds a component folder under `crates/`, present at
 //!                  HEAD or not ([`history`], over git's trees); the language's crates share
@@ -55,8 +57,8 @@ pub const SUITE_PLAN: &str = "docs/veredas-plan.md";
 pub const FIRST_MAJOR: u64 = 2;
 
 /// L5's map: for each component (or family, `orcl-*`), the members it may depend on besides
-/// core. A component absent from the map may depend on core alone; adding it here is a contract
-/// change, never a fix.
+/// core, directly or through crates of the repository the workspace does not list. A component
+/// absent from the map may depend on core alone; adding it here is a contract change, never a fix.
 pub const MAP: &[(&str, &[&str])] = &[
     ("veredas-core", &[]),
     ("veredas-portal", &[]),
@@ -135,8 +137,11 @@ pub struct Suite {
     pub found: Vec<String>,
     /// The listed members whose manifest was found, in listed order.
     pub members: Vec<Member>,
-    /// Every crate found under a root that is not a member (excluded, or stray), parsed like a
-    /// member so a law can read its name, in found order.
+    /// Every crate found that the workspace does not list (excluded, or stray, under a root or
+    /// anywhere else; a virtual workspace root has the empty name), parsed like a member so a law
+    /// can read its name and follow its dependencies, in found order. An entry inherited with
+    /// `workspace = true` is read from the `[workspace.dependencies]` of the nearest found manifest
+    /// with a `[workspace]` table, at the crate's folder or above it, else from this workspace's.
     pub others: Vec<Member>,
     /// `docs/*-plan.md` (the suite's own plan left out) and `docs/orcl/README.md`, path to content.
     pub plans: BTreeMap<String, String>,
@@ -315,11 +320,24 @@ impl Suite {
                 members.push(Member::parse(dir, text, &ws.workspace.dependencies)?);
             }
         }
+        // the folders whose manifest is a workspace root of its own (a fork, a spike), with the
+        // table their crates inherit from: such a crate belongs to that workspace, not to this one
+        let mut roots_of_their_own: BTreeMap<String, toml::Table> = BTreeMap::new();
+        for (dir, text) in crates {
+            let dir = normalize(dir);
+            let table: toml::Table = toml::from_str(text)
+                .map_err(|source| Error::Manifest { path: format!("{dir}/Cargo.toml"), source })?;
+            if let Some(root) = table.get("workspace").and_then(toml::Value::as_table) {
+                let deps = root.get("dependencies").and_then(toml::Value::as_table).cloned().unwrap_or_default();
+                roots_of_their_own.insert(dir, deps);
+            }
+        }
         let mut others = Vec::new();
         for (dir, text) in crates {
             let dir = normalize(dir);
             if !listed.contains(&dir) {
-                others.push(Member::parse(&dir, text, &ws.workspace.dependencies)?);
+                let inherited = workspace_of(&dir, &roots_of_their_own).unwrap_or(&ws.workspace.dependencies);
+                others.push(Member::parse(&dir, text, inherited)?);
             }
         }
         Ok(Suite {
@@ -430,8 +448,51 @@ impl Suite {
         self.members.iter().map(|m| m.name.as_str()).collect()
     }
 
+    /// The members a crate the workspace does not list reaches, by its package's name: through its
+    /// normal and build dependencies (a dependency's dev-dependencies are never built for its
+    /// dependents) and through further unlisted crates by name, however many, each walked once so
+    /// a cycle among them ends. Every crate of that name is followed; a name no crate of the
+    /// repository carries (a registry crate) reaches nothing. Sorted, each once.
+    fn reached_through<'a>(&'a self, first: &'a str) -> BTreeSet<&'a str> {
+        let names = self.names();
+        let mut reached = BTreeSet::new();
+        let mut walked: BTreeSet<&str> = BTreeSet::new();
+        let mut next = vec![first];
+        while let Some(name) = next.pop() {
+            if !walked.insert(name) {
+                continue;
+            }
+            for o in self.others.iter().filter(|o| o.name == name) {
+                for d in o.deps.iter().filter(|d| d.table != DepTable::Dev) {
+                    if names.contains(d.name.as_str()) {
+                        reached.insert(d.name.as_str());
+                    } else {
+                        next.push(d.name.as_str());
+                    }
+                }
+            }
+        }
+        reached
+    }
+
     fn is_excluded(&self, dir: &str) -> bool {
         self.excluded.iter().any(|e| dir == e || dir.starts_with(&format!("{e}/")))
+    }
+}
+
+/// The `[workspace.dependencies]` an unlisted crate at `dir` inherits from: the nearest workspace
+/// root of its own among `roots` (folder to table), at `dir` or at a folder above it, the
+/// repository's root left out (that is this workspace). `None`: the crate is this workspace's.
+fn workspace_of<'a>(dir: &str, roots: &'a BTreeMap<String, toml::Table>) -> Option<&'a toml::Table> {
+    let mut at = dir;
+    loop {
+        if at.is_empty() {
+            return None;
+        }
+        if let Some(table) = roots.get(at) {
+            return Some(table);
+        }
+        at = at.rsplit_once('/').map_or("", |(parent, _)| parent);
     }
 }
 
@@ -608,24 +669,47 @@ pub fn core(s: &Suite) -> Vec<Violation> {
     out
 }
 
-/// L5: every component's normal and build edges to other members are in the map.
+/// L5: every component's normal and build edges to other members are in the map, and so is every
+/// member it reaches through crates of the repository the workspace does not list (docs/questions.md
+/// Q50): such a crate is not judged itself, it may use anything while no component uses it, but it
+/// gives a component nothing the component's row refuses. What lies outside the repository is not
+/// the map's business.
 pub fn direction(s: &Suite) -> Vec<Violation> {
     let names = s.names();
     let mut out = Vec::new();
     for m in s.components() {
         let allowed = allowed_for(&m.name);
+        let refused = |name: &str| !allowed.iter().any(|p| matches(p, name));
         for d in m.deps.iter().filter(|d| d.table != DepTable::Dev) {
-            // DECISION PENDING (docs/questions.md Q50): a crate the workspace does not list is
-            // skipped here with whatever it reaches, a member included
-            if d.name == m.name || !names.contains(d.name.as_str()) {
+            if d.name == m.name {
                 continue;
             }
-            if !allowed.iter().any(|p| matches(p, &d.name)) {
-                out.push(Violation::new(
-                    "L5",
-                    &m.dir,
-                    format!("depends on {} in [{}]; the map allows {} → {}", d.name, d.table, m.name, allowed.join(", ")),
-                ));
+            if names.contains(d.name.as_str()) {
+                if refused(&d.name) {
+                    out.push(Violation::new(
+                        "L5",
+                        &m.dir,
+                        format!("depends on {} in [{}]; the map allows {} → {}", d.name, d.table, m.name, allowed.join(", ")),
+                    ));
+                }
+                continue;
+            }
+            // an unlisted crate: the members it reaches are the component's own edges, named
+            // through the crate the component's manifest names, in that entry's table
+            for reached in s.reached_through(&d.name) {
+                if reached != m.name && refused(reached) {
+                    out.push(Violation::new(
+                        "L5",
+                        &m.dir,
+                        format!(
+                            "depends on {reached} through {} in [{}]; the map allows {} → {}",
+                            d.name,
+                            d.table,
+                            m.name,
+                            allowed.join(", ")
+                        ),
+                    ));
+                }
             }
         }
     }

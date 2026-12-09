@@ -402,6 +402,14 @@ packages for testing, so let's pause some of the packages and focus on the ones 
 2. "log trailing is a priority": of Oficina's surfaces it is not one to leave out of a delivery,
    and portal serves a log's lines for it next after the shared instance.
 
+2026-12-09, the crates the workspace does not list (the architect, `docs/questions.md` Q50): asked
+"Q50: should L5 follow a component's dependencies through crates the workspace does not list?",
+"Yes, L5 follows them". Law L5 follows a component's dependencies through the crates of the
+repository that the workspace does not list, however many, and judges a member reached that way
+as the component's own edge against its row of the map (C-005). Both routes Q50 named are closed
+by it: an excluded crate and a crate cargo takes into the workspace by itself give a component
+nothing its row refuses. Such a crate is not judged itself, so Oficina's spike stands as it is.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.

@@ -197,7 +197,7 @@ fn l5_a_dependency_renamed_in_the_workspace_table_is_seen() {
 /// the walks hold `MAP` to `CLAUSE`, and
 /// `l5_the_clause_s_words_are_the_ones_the_copy_was_made_from` holds these words to the contract, so
 /// the description, the copy and the map move together or a test is red.
-const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture), a tool may depend on anything, and a crate the workspace does not list as a member is not the map's business, whatever it reaches (docs/questions.md Q50). The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
+const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture) and a tool may depend on anything. A crate of the repository that the workspace does not list is not judged itself, and gives a component nothing its row refuses: a member a component reaches through such crates, however many of them, by their normal or build dependencies, counts as the component's own edge (docs/questions.md Q50); a crate outside the repository is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
 
 #[test]
 fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
@@ -642,26 +642,276 @@ fn l5_a_name_that_extends_a_row_is_not_that_row() {
     );
 }
 
+/// The workspace of the bench's cases: core, portal, aranha, the bench and a tool `meter` listed,
+/// then `extra` (a `[workspace.dependencies]`).
+fn bench_workspace(extra: &str) -> String {
+    let list = ws(&["crates/veredas-core", "crates/veredas-portal", "crates/veredas-aranha", "crates/veredas-maquinar", "tools/meter"]);
+    format!("{list}{extra}")
+}
+
+/// The same workspace excluding `forks/x`, as this one excludes Ábaco's fork.
+fn bench_workspace_excluding_x(extra: &str) -> String {
+    bench_workspace(extra).replace("[workspace.package]", "exclude = [\"forks/x\"]\n[workspace.package]")
+}
+
+/// What the law says of the bench whose manifest adds `edge`, in `workspace`, with the crates the
+/// workspace does not list `unlisted` (folder, manifest) found in the repository.
+fn of_a_bench_reaching(workspace: &str, edge: &str, unlisted: &[(&str, &str)]) -> Vec<String> {
+    let core = pkg("veredas-core", "2.0.0");
+    let portal = with_deps("veredas-portal", &["veredas-core"]);
+    let aranha = with_deps("veredas-aranha", &["veredas-core"]);
+    let maquinar = format!("[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n{edge}");
+    let meter = pkg("meter", "0.1.0");
+    let mut crates: Vec<(&str, &str)> = vec![
+        ("crates/veredas-core", &core), ("crates/veredas-portal", &portal), ("crates/veredas-aranha", &aranha),
+        ("crates/veredas-maquinar", &maquinar), ("tools/meter", &meter),
+    ];
+    crates.extend_from_slice(unlisted);
+    let s = suite(workspace, &crates, &[]);
+    assert_eq!(s.members.len(), 5, "the unlisted crates are found and are no members");
+    strings(leis::direction(&s))
+}
+
+/// The same, in the workspace that lists the five and says nothing more.
+fn of_a_bench_through(edge: &str, unlisted: &[(&str, &str)]) -> Vec<String> {
+    of_a_bench_reaching(&bench_workspace(""), edge, unlisted)
+}
+
+/// A crate the workspace does not list: its package's name, then its manifest's tables.
+fn unlisted(name: &str, tables: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n{tables}")
+}
+
+/// The bench's violation for `member` reached through `via`, the bench's own entry in `table`.
+fn through(member: &str, via: &str, table: &str) -> String {
+    format!(
+        "L5 crates/veredas-maquinar: depends on {member} through {via} in [{table}]; the map allows veredas-maquinar → veredas-core, veredas-aranha"
+    )
+}
+
+const USES_SHIM: &str = "[dependencies]\nshim = { path = \"../../shim\" }\n";
+const BUILDS_WITH_SHIM: &str = "[build-dependencies]\nshim = { path = \"../../shim\" }\n";
+const PORTAL_ENTRY: &str = "veredas-portal = { path = \"../crates/veredas-portal\" }\n";
+const SHIM_USES_PORTAL: &str = "[dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n";
+
 #[test]
-fn l5_a_crate_the_workspace_does_not_list_is_not_judged() {
-    // DECISION PENDING (docs/questions.md Q50). The law's members are the crates the workspace
-    // lists. A crate found in the repository that it does not list (here `shim`, outside both roots,
-    // which cargo would take into the workspace by itself once a member uses it by path) is not
-    // judged, and neither is what it reaches: the bench has portal through it and the law is silent.
-    // The clause says so ("whatever it reaches"); this case holds the limit as it is, so the ruling
-    // that closes it changes this test with the law.
-    let shim = "[package]\nname = \"shim\"\nversion = \"0.1.0\"\n\
-                [dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n";
-    let maquinar = "[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n\
-                    [dependencies]\nshim = { path = \"../../shim\" }\n";
+fn l5_a_member_reached_through_an_unlisted_crate_is_the_component_s_edge() {
+    // docs/questions.md Q50, ruled 2026-12-09: a crate of the repository the workspace does not list
+    // (here `shim`, outside both roots, which cargo takes into the workspace by itself once a member
+    // uses it by path) gives the bench nothing its row refuses. Portal reached through it is the
+    // bench's own edge, named through the crate the bench names, in the table of the bench's entry.
+    let shim = unlisted("shim", SHIM_USES_PORTAL);
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim)]), vec![through("veredas-portal", "shim", "dependencies")]);
+    assert_eq!(
+        of_a_bench_through(BUILDS_WITH_SHIM, &[("shim", &shim)]),
+        vec![through("veredas-portal", "shim", "build-dependencies")]
+    );
+}
+
+#[test]
+fn l5_an_unlisted_crate_is_followed_by_its_normal_and_build_edges() {
+    // the bench's own dev-dependency is free, whatever it reaches
+    let shim = unlisted("shim", SHIM_USES_PORTAL);
+    assert_eq!(of_a_bench_through("[dev-dependencies]\nshim = { path = \"../../shim\" }\n", &[("shim", &shim)]), NONE);
+    // the shim's dev-dependencies are never built for the bench: not followed
+    let shim_dev = unlisted("shim", "[dev-dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim_dev)]), NONE);
+    let shim_target_dev =
+        unlisted("shim", "[target.'cfg(unix)'.dev-dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim_target_dev)]), NONE);
+    // its build and target tables are; the table named is the bench's entry's, not the shim's
+    let shim_build = unlisted("shim", "[build-dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim_build)]), vec![through("veredas-portal", "shim", "dependencies")]);
+    assert_eq!(
+        of_a_bench_through(BUILDS_WITH_SHIM, &[("shim", &shim)]),
+        vec![through("veredas-portal", "shim", "build-dependencies")]
+    );
+    let shim_target = unlisted("shim", "[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../crates/veredas-portal\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim_target)]), vec![through("veredas-portal", "shim", "dependencies")]);
+}
+
+#[test]
+fn l5_unlisted_crates_are_followed_however_many() {
+    // two hops and three: named through the first, the crate the bench's manifest names
+    let shim = unlisted("shim", "[dependencies]\nshim2 = { path = \"../shim2\" }\n");
+    let shim2 = unlisted("shim2", SHIM_USES_PORTAL);
+    assert_eq!(
+        of_a_bench_through(USES_SHIM, &[("shim", &shim), ("shim2", &shim2)]),
+        vec![through("veredas-portal", "shim", "dependencies")]
+    );
+    let shim2_on = unlisted("shim2", "[build-dependencies]\nshim3 = { path = \"../shim3\" }\n");
+    let shim3 = unlisted("shim3", SHIM_USES_PORTAL);
+    assert_eq!(
+        of_a_bench_through(USES_SHIM, &[("shim", &shim), ("shim2", &shim2_on), ("shim3", &shim3)]),
+        vec![through("veredas-portal", "shim", "dependencies")]
+    );
+    // a cycle between two unlisted crates ends: with no member reached, nothing; with portal
+    // reached from both of them, named once
+    let back = unlisted("shim2", "[dependencies]\nshim = { path = \"../shim\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim), ("shim2", &back)]), NONE);
+    let shim_both = unlisted("shim", &format!("[dependencies]\nshim2 = {{ path = \"../shim2\" }}\n{PORTAL_ENTRY}"));
+    let back_both = unlisted("shim2", &format!("[dependencies]\nshim = {{ path = \"../shim\" }}\n{PORTAL_ENTRY}"));
+    assert_eq!(
+        of_a_bench_through(USES_SHIM, &[("shim", &shim_both), ("shim2", &back_both)]),
+        vec![through("veredas-portal", "shim", "dependencies")]
+    );
+}
+
+#[test]
+fn l5_through_an_unlisted_crate_the_component_s_own_row_judges() {
+    // the members the bench's row allows, reached that way, are fine: aranha, core, and the bench
+    // itself (judged by its own edges, not as an edge of its own)
+    let fine = unlisted(
+        "shim",
+        "[dependencies]\nveredas-aranha = { path = \"../crates/veredas-aranha\" }\nveredas-core = { path = \"../crates/veredas-core\" }\n\
+         veredas-maquinar = { path = \"../crates/veredas-maquinar\" }\n",
+    );
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &fine)]), NONE);
+    // one allowed and one refused: the refused one alone
+    let mixed = unlisted(
+        "shim",
+        "[dependencies]\nveredas-aranha = { path = \"../crates/veredas-aranha\" }\nveredas-portal = { path = \"../crates/veredas-portal\" }\n",
+    );
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &mixed)]), vec![through("veredas-portal", "shim", "dependencies")]);
+    // two refused, each named, in the order of their names and not of the shim's keys (portal's key
+    // `a-gateway` comes first, `meter` first by name)
+    let two = unlisted(
+        "shim",
+        "[dependencies]\na-gateway = { package = \"veredas-portal\", path = \"../crates/veredas-portal\" }\nmeter = { path = \"../tools/meter\" }\n",
+    );
+    assert_eq!(
+        of_a_bench_through(USES_SHIM, &[("shim", &two)]),
+        vec![through("meter", "shim", "dependencies"), through("veredas-portal", "shim", "dependencies")]
+    );
+    // and the row is the component's, not the crate's (a crate off the map may use core alone): an
+    // app reaching portal through the same crate is fine and controlador reaching aranha too, while
+    // the app reaching aranha is named
+    let shim = unlisted(
+        "shim",
+        "[dependencies]\nveredas-aranha = { path = \"../crates/veredas-aranha\" }\nveredas-portal = { path = \"../crates/veredas-portal\" }\n",
+    );
+    let app = "[package]\nname = \"veredas-supervisao\"\nversion = \"2.0.0\"\n[dependencies]\nshim = { path = \"../../shim\" }\n";
+    let controlador = "[package]\nname = \"veredas-controlador\"\nversion = \"2.0.0\"\n[dependencies]\nshim = { path = \"../../shim\" }\n";
     let portal = pkg("veredas-portal", "2.0.0");
+    let aranha = pkg("veredas-aranha", "2.0.0");
     let s = suite(
-        &ws(&["crates/veredas-maquinar", "crates/veredas-portal"]),
-        &[("crates/veredas-maquinar", maquinar), ("crates/veredas-portal", &portal), ("shim", shim)],
+        &ws(&["crates/veredas-portal", "crates/veredas-aranha", "crates/veredas-supervisao", "crates/veredas-controlador"]),
+        &[
+            ("crates/veredas-portal", &portal), ("crates/veredas-aranha", &aranha), ("crates/veredas-supervisao", app),
+            ("crates/veredas-controlador", controlador), ("shim", &shim),
+        ],
         &[],
     );
-    assert_eq!(s.members.len(), 2, "the crate at `shim` is found and is no member");
-    assert_eq!(strings(leis::direction(&s)), NONE);
+    assert_eq!(
+        strings(leis::direction(&s)),
+        vec!["L5 crates/veredas-supervisao: depends on veredas-aranha through shim in [dependencies]; the map allows veredas-supervisao → veredas-core, veredas-portal"]
+    );
+}
+
+#[test]
+fn l5_an_excluded_crate_is_followed_like_a_stray_one() {
+    // the first route of Q50: a crate the workspace excludes, as it does Ábaco's fork
+    let x = unlisted("x", "[dependencies]\nveredas-portal = { path = \"../../crates/veredas-portal\" }\n");
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(""), "[dependencies]\nx = { path = \"../../forks/x\" }\n", &[("forks/x", &x)]),
+        vec![through("veredas-portal", "x", "dependencies")]
+    );
+}
+
+#[test]
+fn l5_a_tool_reached_through_an_unlisted_crate_is_named() {
+    // a tool is on no row: reached through a crate, as when used directly
+    let shim = unlisted("shim", "[dependencies]\nmeter = { path = \"../tools/meter\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim)]), vec![through("meter", "shim", "dependencies")]);
+}
+
+#[test]
+fn l5_an_unlisted_crate_is_known_by_its_package_s_name() {
+    // the crate in the folder `shim` is the package `ponte`: the bench names the package, under its
+    // key or a rename, and the violation names it so
+    let ponte = unlisted("ponte", SHIM_USES_PORTAL);
+    let want = vec![through("veredas-portal", "ponte", "dependencies")];
+    assert_eq!(of_a_bench_through("[dependencies]\nponte = { path = \"../../shim\" }\n", &[("shim", &ponte)]), want);
+    assert_eq!(
+        of_a_bench_through("[dependencies]\nbridge = { package = \"ponte\", path = \"../../shim\" }\n", &[("shim", &ponte)]),
+        want
+    );
+    // a name no crate of the repository carries is outside it, whatever folder shares it
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &ponte)]), NONE);
+}
+
+#[test]
+fn l5_an_unlisted_crate_no_component_uses_may_use_anything() {
+    // Oficina's spike: a workspace of its own whose crates use core, the bench and portal, taken by
+    // no component. The crate itself is not judged, and with no component reaching through it
+    // nothing is named.
+    let spike = "[workspace]\nmembers = [\"model\", \"shell\"]\n";
+    let model = unlisted("model", "[dependencies]\nveredas-core = { path = \"../../../crates/veredas-core\" }\n");
+    let shell = unlisted(
+        "shell",
+        "[dependencies]\nveredas-maquinar = { path = \"../../../crates/veredas-maquinar\" }\nveredas-portal = { path = \"../../../crates/veredas-portal\" }\n",
+    );
+    assert_eq!(of_a_bench_through("", &[("spikes/x", spike), ("spikes/x/model", &model), ("spikes/x/shell", &shell)]), NONE);
+}
+
+#[test]
+fn l5_an_unlisted_crate_s_edge_counts_however_declared() {
+    let named = vec![through("veredas-portal", "shim", "dependencies")];
+    // a rename with a version alone, which cargo takes to the member under a `[patch]`
+    let renamed = unlisted("shim", "[dependencies]\ngateway = { package = \"veredas-portal\", version = \"2.0.0\" }\n");
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &renamed)]), named);
+    // inherited by a stray crate, which has no workspace of its own: from this workspace's table
+    let this_core = "[workspace.dependencies]\ngateway = { package = \"veredas-core\", path = \"crates/veredas-core\" }\n";
+    let this_portal = "[workspace.dependencies]\ngateway = { package = \"veredas-portal\", path = \"crates/veredas-portal\" }\n";
+    let inheriting = unlisted("shim", "[dependencies]\ngateway.workspace = true\n");
+    assert_eq!(of_a_bench_reaching(&bench_workspace(this_portal), USES_SHIM, &[("shim", &inheriting)]), named);
+    assert_eq!(of_a_bench_reaching(&bench_workspace(this_core), USES_SHIM, &[("shim", &inheriting)]), NONE);
+    // inherited by a crate of a workspace of its own (`forks/x`, excluded from this one, as Ábaco's
+    // fork is): from that workspace's table
+    let own_root = |package: &str| {
+        format!("[workspace]\nmembers = [\"base\"]\n[workspace.dependencies]\ngateway = {{ package = \"{package}\", version = \"2.0.0\" }}\n")
+    };
+    let root_portal = own_root("veredas-portal");
+    let root_core = own_root("veredas-core");
+    let base = unlisted("base", "[dependencies]\ngateway = { workspace = true }\n");
+    let uses_base = "[dependencies]\nbase = { path = \"../../forks/x/base\" }\n";
+    let via_base = vec![through("veredas-portal", "base", "dependencies")];
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(""), uses_base, &[("forks/x", &root_portal), ("forks/x/base", &base)]),
+        via_base
+    );
+    // the two tables disagree: the crate's own workspace is read, whichever way
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(this_core), uses_base, &[("forks/x", &root_portal), ("forks/x/base", &base)]),
+        via_base
+    );
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(this_portal), uses_base, &[("forks/x", &root_core), ("forks/x/base", &base)]),
+        NONE
+    );
+    // a workspace of its own elsewhere is not a stray crate's: this workspace's table is read for it
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(this_portal), USES_SHIM, &[("forks/x", &root_core), ("shim", &inheriting)]),
+        named
+    );
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(this_core), USES_SHIM, &[("forks/x", &root_portal), ("shim", &inheriting)]),
+        NONE
+    );
+    // a crate that is its own workspace's root, a package and a `[workspace]` in one manifest,
+    // inherits from its own table
+    let root_and_package = format!(
+        "{inheriting}[workspace]\n[workspace.dependencies]\ngateway = {{ package = \"veredas-portal\", version = \"2.0.0\" }}\n"
+    );
+    assert_eq!(of_a_bench_reaching(&bench_workspace(this_core), USES_SHIM, &[("shim", &root_and_package)]), named);
+    // and the nearest root is read when there are two above a crate, the outer one disagreeing
+    let base_root = format!(
+        "{base}[workspace]\n[workspace.dependencies]\ngateway = {{ package = \"veredas-portal\", version = \"2.0.0\" }}\n"
+    );
+    assert_eq!(
+        of_a_bench_reaching(&bench_workspace_excluding_x(this_core), uses_base, &[("forks/x", &root_core), ("forks/x/base", &base_root)]),
+        via_base
+    );
 }
 
 #[test]
@@ -675,5 +925,5 @@ fn l5_an_external_crate_of_a_member_name_shape_is_not_an_edge() {
         &[("crates/veredas-core", &core), ("crates/veredas-portal", &portal)],
         &[],
     );
-    assert_eq!(strings(leis::direction(&s)), NONE, "a crate the workspace does not list is not the map's business");
+    assert_eq!(strings(leis::direction(&s)), NONE, "a crate outside the repository is not the map's business");
 }
