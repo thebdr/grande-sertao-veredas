@@ -30,8 +30,17 @@ Rectangle {
     // The file read again from the disk, this document's changes dropped, and the text view shown
     // the document's text whatever it held.
     function reopen() {
-        doc.reload();
+        if (doc.reload())
+            showDocument();
+    }
+
+    // The text view's text set to the document's, Qt's own characters with it: set through an
+    // empty text, as a text the view reads the same (a space where Qt holds a no-break space) is
+    // otherwise no change to Qt, which would keep its old characters (C-253's eighth refute
+    // round); and no step of before is left to undo.
+    function showDocument() {
         textView.syncing = true;
+        textView.text = "";
         textView.text = doc.text;
         textView.syncing = false;
         doc.forgetSteps(textView);
@@ -51,6 +60,12 @@ Rectangle {
         return doc.compose(textView, text);
     }
 
+    // What an input method does as a person's composition is done: `text` committed at the caret.
+    // For a test.
+    function commit(text) {
+        return doc.commit(textView, text);
+    }
+
     // True while the text view hands its text to the document, so the document's answer is not
     // written back over what is being typed.
     property bool fromText: false
@@ -63,14 +78,9 @@ Rectangle {
     Connections {
         target: doc
         function onTextChanged() {
-            if (!pane.fromText) {
-                textView.syncing = true;
-                textView.text = doc.text;
-                textView.syncing = false;
-                // The view's text is the document's anew (a form edit, a file read): no step of
-                // before is the view's to undo, even where Qt kept its stack for the same text.
-                doc.forgetSteps(textView);
-            }
+            // The view's text is the document's anew (a form edit, a file read).
+            if (!pane.fromText)
+                pane.showDocument();
         }
     }
 

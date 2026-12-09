@@ -38,6 +38,8 @@ pub mod qobject {
         /// An input method's composition shown at the caret of the QML text edit at `edit`, then
         /// dropped.
         unsafe fn oficina_compose(edit: *mut QtObject, text: &QString) -> bool;
+        /// An input method's commit of `text` at the caret of the QML text edit at `edit`.
+        unsafe fn oficina_commit(edit: *mut QtObject, text: &QString) -> bool;
     }
 
     unsafe extern "RustQt" {
@@ -109,6 +111,10 @@ pub mod qobject {
         /// then dropped, nothing written: what a person's input method does, for a test to send.
         #[qinvokable]
         unsafe fn compose(self: &EditorDocument, edit: *mut QtObject, text: &QString) -> bool;
+        /// An input method's commit of `text` at the caret of the text view `edit`, written as
+        /// typed: what a person's input method does as their composition is done, for a test.
+        #[qinvokable]
+        unsafe fn commit(self: &EditorDocument, edit: *mut QtObject, text: &QString) -> bool;
         /// Have the text view `edit` (a QML `TextEdit` declaring `editAt`, `editRemoved` and
         /// `editAdded`) say where each change of its text is made, as its text document reports
         /// it, before its `textChanged`. False if it holds no text document.
@@ -339,6 +345,13 @@ impl qobject::EditorDocument {
     unsafe fn compose(&self, edit: *mut qobject::QtObject, text: &QString) -> bool {
         // SAFETY: as for `watch`.
         unsafe { qobject::oficina_compose(edit, text) }
+    }
+
+    /// # Safety
+    /// `edit` is a live QObject, or null: QML passes the text view it names.
+    unsafe fn commit(&self, edit: *mut qobject::QtObject, text: &QString) -> bool {
+        // SAFETY: as for `watch`.
+        unsafe { qobject::oficina_commit(edit, text) }
     }
 
     fn save(self: Pin<&mut Self>) -> bool {

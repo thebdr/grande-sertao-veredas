@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <string>
 #include <vector>
@@ -121,7 +122,6 @@ bool oficina_watch_edits(QObject *edit)
         }
         edit->setProperty("editKind", kind);
         edit->setProperty("editStep", step);
-        const auto same = [recorded](QChar a, QChar b) { return a == b && !(recorded && a == QChar::ParagraphSeparator); };
         const int oldLen = int(held->size());
         const int newLen = doc->characterCount() - 1;
         // The range within the text: past its end is the last block's end, no character.
@@ -137,12 +137,28 @@ bool oficina_watch_edits(QObject *edit)
         }
         const QString before = held->mid(from, oldTo - from);
         const QString after = heldText(doc, from, newTo);
-        int p = 0;
-        while (p < before.size() && p < after.size() && same(before[p], after[p]))
-            ++p;
-        int s = 0;
-        while (s < before.size() - p && s < after.size() - p && same(before[before.size() - 1 - s], after[after.size() - 1 - s]))
-            ++s;
+        // The narrowed change: from the first character that differs to the last, a block's end
+        // taken as unchanged only where `endsAlike`.
+        const auto narrow = [&before, &after](bool endsAlike) {
+            const auto same = [endsAlike](QChar a, QChar b) { return a == b && (endsAlike || a != QChar::ParagraphSeparator); };
+            int p = 0;
+            while (p < before.size() && p < after.size() && same(before[p], after[p]))
+                ++p;
+            int s = 0;
+            while (s < before.size() - p && s < after.size() - p && same(before[before.size() - 1 - s], after[after.size() - 1 - s]))
+                ++s;
+            return std::pair<int, int>(p, s);
+        };
+        // A report over whole lines of the text as it was, from a line's start to its end, is the
+        // layout's: an input method's composition or commit makes Qt report the caret's whole
+        // line, its end with it. Its line ends are taken as unchanged where they are alike, so a
+        // letter committed leaves its line's ending; but not where nothing else changed, so a line
+        // break typed over an empty line's is the one typed (C-253's eighth refute round). Any
+        // other report Qt records keeps its block ends as typed.
+        const bool wholeLines = !before.isEmpty() && before.back() == QChar::ParagraphSeparator && (from == 0 || held->at(from - 1) == QChar::ParagraphSeparator);
+        auto [p, s] = narrow(!recorded || wholeLines);
+        if (recorded && wholeLines && p + s == before.size() && p + s == after.size())
+            std::tie(p, s) = narrow(false);
         // A character of two UTF-16 units is never split.
         if (p > 0 && before[p - 1].isHighSurrogate())
             --p;
@@ -171,6 +187,16 @@ bool oficina_compose(QObject *edit, const QString &text)
     // Dropped: nothing written.
     QInputMethodEvent dropped;
     QCoreApplication::sendEvent(edit, &dropped);
+    return true;
+}
+
+bool oficina_commit(QObject *edit, const QString &text)
+{
+    if (!edit)
+        return false;
+    QInputMethodEvent committing;
+    committing.setCommitString(text);
+    QCoreApplication::sendEvent(edit, &committing);
     return true;
 }
 

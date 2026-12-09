@@ -13,7 +13,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{CONTROL, KEY_A, KEY_BACKSPACE, KEY_RETURN, KEY_Z, Shell, X};
+use common::{CONTROL, KEY_A, KEY_BACKSPACE, KEY_RETURN, KEY_Z, SHIFT, Shell, X};
 
 const SAMPLE: &str = "\
 # A channel to the sorter.
@@ -778,5 +778,104 @@ fn an_undo_gives_back_what_qt_holds_and_a_text_set_anew_leaves_no_step_to_undo()
     shell.wait_for(&ed(3, "field2"), "text", "a b");
     shell.wait_for(&ed(3, "textView"), "canUndo", "false");
     shell.click(&ed(3, "reopen"));
+    shell.wait_for(&ed(3, "save"), "enabled", "false");
+}
+
+/// Select the UTF-16 units `from..to` of the editor's text view (a line break among them, which its
+/// selected text does not read back as one), and wait until the view says so.
+fn select_range(shell: &Shell, n: usize, from: i64, to: i64) {
+    shell.invoke(&ed(n, "textView"), "select", &[X::Int(from), X::Int(to)]);
+    shell.wait_for(&ed(n, "textView"), "selectionStart", &from.to_string());
+    shell.wait_for(&ed(n, "textView"), "selectionEnd", &to.to_string());
+}
+
+/// Close an editor's dock by its title bar's button, and wait until it is closed.
+fn close_editor(shell: &Shell, name: &str) {
+    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str(name.into())]), X::Bool(true), "{name}: closable");
+    shell.invoke("oficina/area", "pressClose", &[X::Str(name.into())]);
+    let until = Instant::now() + Duration::from_secs(20);
+    while !docks(shell).contains(&format!("[\"{name}\",false,")) {
+        assert!(Instant::now() < until, "{name} never closed: {}", docks(shell));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_keeps_its_line_s_end() {
+    let form = "format = \"veredas-channel\"\nversion = 1\ns = \"a\u{a0}b\"\r\nt = 1\nu = 2\n";
+    let dir = project(&[("f.toml", form.as_bytes()), ("p.txt", b"p\r\nq\nr\n"), ("lf.txt", b"ab\r\ncd\nef\n"), ("steps.txt", b"a\r\nb\nc\n")]);
+    let file = dir.path().join("f.toml");
+    let shell = start(dir.path());
+    let shown = "format = \"veredas-channel\"\nversion = 1\ns = \"a b\"\nt = 1\nu = 2\n";
+    let typed_over = shown.replacen("a b\"\nt", "X", 1);
+    // A form edit the view reads as the same text (a no-break space set to a space), saved; then a
+    // letter typed over that line's end, and Ctrl+Z: nothing to save.
+    pick(&shell, "f.toml");
+    wait_viewed(&shell, 0, &form.replace("\r\n", "\n"));
+    retype(&shell, &ed(0, "field2"), "a b");
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
+    shell.click(&ed(0, "save"));
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(fs::read_to_string(&file).expect("read"), form.replace('\u{a0}', " "));
+    select_in_text(&shell, 0, shown, "a b\"\nt");
+    shell.type_text(&ed(0, "textView"), "X");
+    shell.wait_for(&ed(0, "textView"), "text", &typed_over);
+    shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(0, "textView"), "text", shown);
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(dock_title(&shell, "editor0"), X::Str("f.toml".into()));
+    // Closed, written by another program (a no-break space again), picked again: the same.
+    close_editor(&shell, "editor0");
+    fs::write(&file, form).expect("theirs");
+    pick(&shell, "f.toml");
+    wait_viewed(&shell, 0, &form.replace("\r\n", "\n"));
+    select_in_text(&shell, 0, shown, "a b\"\nt");
+    shell.type_text(&ed(0, "textView"), "X");
+    shell.wait_for(&ed(0, "textView"), "text", &typed_over);
+    shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(0, "textView"), "text", shown);
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    // A line separator typed over a CR LF's line break (Shift+Return), then Reopen from disk:
+    // a letter typed over that line's end and Ctrl+Z leave nothing to save.
+    pick(&shell, "p.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "p\nq\nr\n");
+    select_in_text(&shell, 1, "p\nq\nr\n", "q");
+    select_range(&shell, 1, 1, 2);
+    shell.key(&ed(1, "textView"), KEY_RETURN, SHIFT);
+    shell.wait_for(&ed(1, "save"), "enabled", "true");
+    shell.click(&ed(1, "reopen"));
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    select_in_text(&shell, 1, "p\nq\nr\n", "p\nq");
+    shell.type_text(&ed(1, "textView"), "X");
+    shell.wait_for(&ed(1, "textView"), "text", "X\nr\n");
+    shell.key(&ed(1, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(1, "textView"), "text", "p\nq\nr\n");
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    // A letter an input method commits keeps its line's ending, though most lines end otherwise.
+    pick(&shell, "lf.txt");
+    shell.wait_for(&ed(2, "textView"), "text", "ab\ncd\nef\n");
+    select_in_text(&shell, 2, "ab\ncd\nef\n", "b");
+    shell.invoke(&ed(2, "textView"), "select", &[X::Int(1), X::Int(1)]);
+    assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("é".into())]), X::Bool(true));
+    shell.wait_for(&ed(2, "textView"), "text", "aéb\ncd\nef\n");
+    shell.click(&ed(2, "save"));
+    shell.wait_for(&ed(2, "save"), "enabled", "false");
+    assert_eq!(fs::read_to_string(dir.path().join("lf.txt")).expect("read"), "aéb\r\ncd\nef\n");
+    // A line break typed over a CR LF's, then Reopen from disk, then a join and Ctrl+Z: the join's
+    // step numbered anew, its CR LF given back, nothing to save.
+    pick(&shell, "steps.txt");
+    shell.wait_for(&ed(3, "textView"), "text", "a\nb\nc\n");
+    select_in_text(&shell, 3, "a\nb\nc\n", "b");
+    select_range(&shell, 3, 1, 2);
+    shell.key(&ed(3, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(3, "save"), "enabled", "true");
+    shell.click(&ed(3, "reopen"));
+    shell.wait_for(&ed(3, "save"), "enabled", "false");
+    select_in_text(&shell, 3, "a\nb\nc\n", "b");
+    select_range(&shell, 3, 2, 2);
+    shell.key(&ed(3, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(3, "textView"), "text", "ab\nc\n");
+    shell.key(&ed(3, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(3, "textView"), "text", "a\nb\nc\n");
     shell.wait_for(&ed(3, "save"), "enabled", "false");
 }

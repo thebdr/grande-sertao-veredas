@@ -35,3 +35,7 @@ bool oficina_forget_steps(QObject *edit);
 // change of the caret's block (C-253's third refute round); a test sends it, so that the window's
 // tests depend on no input method of the machine's.
 bool oficina_compose(QObject *edit, const QString &text);
+
+// What an input method does when a person's composition is done (a dead key's letter, a word of an
+// engine's): `text` committed at the caret of the QML text edit `edit`, written as typed. For a test.
+bool oficina_commit(QObject *edit, const QString &text);
