@@ -650,6 +650,29 @@ fn a_window_past_the_store_s_present_is_refused_and_a_second_of_60_is_no_moment(
 }
 
 #[test]
+fn a_replay_over_a_store_that_keeps_a_window_is_refused() {
+    // Refute round 10: a store that keeps only its last seconds dropped the history the start read
+    // while the replay read it: an await over a line the store had dropped timed out, kept as
+    // passed, where the same project without the window failed. Refused before the session starts,
+    // nothing kept; the same window replays to its verdict over a store that keeps every row.
+    let dir = tempfile::tempdir().unwrap();
+    let t = veredas_portal::serve::store_now_ms() - 120_000;
+    std::fs::write(dir.path().join("plant.log"), format!("{}{}", stamped(t, "20.0"), stamped(t + 1_000, "99.0"))).unwrap();
+    let ram = log_project("file = \"plant.log\"");
+    let window = ram.replacen("start = { last_hours = 2 }\n", "start = { last_hours = 2 }\nstore = { window_s = 2 }\n", 1);
+    assert_ne!(ram, window);
+    std::fs::write(dir.path().join("ram.toml"), &ram).unwrap();
+    std::fs::write(dir.path().join("window.toml"), &window).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step h await readings where r.temp > 50.0 timeout 1min -> r\n    on timeout -> stop pass\n  step f report r.temp\n    stop fail\n")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(t - 1_000), veredas_comissionador::eval::time_text(t + 30_000));
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "window.toml", "--from", &from, "--to", &to]));
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    assert_eq!(stderr, ["the run is refused: the project's store keeps only its last 2 s (`[session] store`), so a replay would read rows it drops: replay over a project whose store keeps every row"]);
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "ram.toml", "--from", &from, "--to", &to]));
+    assert_eq!(code, 1, "{stdout:?} {stderr:?}");
+}
+
+#[test]
 fn the_folders_made_for_a_refused_run_are_removed_and_no_other() {
     let dir = tempfile::tempdir().unwrap();
     // A run folder that cannot be made, part of the way made: the part made removed.

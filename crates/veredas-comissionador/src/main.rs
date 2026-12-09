@@ -281,6 +281,16 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
     // The session's start on the store's axis.
     let begun_at = chrono::Local::now().naive_local();
     let config = loaded.session_config(begun_at);
+    let replaying = matches!(mode.mode, RunMode::Replay { .. });
+    // A store that keeps only a window drops rows a while after they came, the history the start
+    // read among them, while a replay reads them: refused before the session starts.
+    if let (true, Some(w)) = (replaying, config.store_window) {
+        tell!(
+            "the run is refused: the project's store keeps only its last {} s (`[session] store`), so a replay would read rows it drops: replay over a project whose store keeps every row",
+            w.as_secs()
+        );
+        return 4;
+    }
     // A session's store is fresh, so it holds each table's rows whole from the point its sources
     // give them from, as portal reads them: with the project's start in the past, a file read from
     // its first line whole, and a family's backfill from the first row it stored of the table (the
@@ -377,8 +387,16 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
         let s = session.clone();
         Box::new(move |on| s.set_writes_armed(on))
     };
-    let bases: std::collections::BTreeSet<String> =
-        live.store.list_tables().unwrap_or_default().into_iter().filter(|t| t.kind == TableKind::Base).map(|t| t.name.to_ascii_lowercase()).collect();
+    // A replay's tables read from the store, which refuses the replay when it cannot be read, never
+    // loosening it; a live run judges no window.
+    let bases: std::collections::BTreeSet<String> = match live.store.list_tables() {
+        Ok(t) => t.into_iter().filter(|t| t.kind == TableKind::Base).map(|t| t.name.to_ascii_lowercase()).collect(),
+        Err(e) if replaying => {
+            tell!("the store could not be read for the replay: {e}");
+            return 4;
+        }
+        Err(_) => Default::default(),
+    };
     let plant = match LivePlant::with_arming(live, arming, replies) {
         Ok(p) => p,
         Err(e) => {
@@ -392,8 +410,18 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
     // A replay's alone; a store that cannot be read for it refuses the replay, never loosening it.
     let mut rows_from: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
     let mut values_from: std::collections::BTreeMap<(String, String), i64> = std::collections::BTreeMap::new();
-    let replaying = matches!(mode.mode, RunMode::Replay { .. });
-    for table in if replaying { plant.tables().unwrap_or_default() } else { Vec::new() } {
+    let tables = if replaying {
+        match plant.tables() {
+            Ok(t) => t,
+            Err(e) => {
+                tell!("the store could not be read for the replay: {e}");
+                return 4;
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    for table in tables {
         let name = table.name.to_ascii_lowercase();
         if !bases.contains(&name) {
             continue;
