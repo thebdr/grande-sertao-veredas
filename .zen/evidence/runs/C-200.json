@@ -17,15 +17,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "a4f229f34d8ddb42907d5a49c9e2f69040b6bc26080658705ee4b31c8d0881d1",
-  "outputTail": "        PASS [   0.005s] ( 3/15) veredas-comissionador::component the_plant_s_arming_is_named_where_the_run_arms_and_disarms_alone\n        PASS [   0.007s] ( 4/15) veredas-comissionador::component the_executable_hands_the_run_its_arming_as_given\n        PASS [   0.019s] ( 5/15) veredas-comissionador::component comissionador_is_one_library_and_one_executable_named_for_it\n        PASS [   0.019s] ( 6/15) veredas-comissionador::component its_members_are_core_and_portal_at_most\n        PASS [   0.019s] ( 7/15) veredas-comissionador::component its_library_and_executable_are_built_from_its_src_folder_alone\n        PASS [   0.024s] ( 8/15) veredas-comissionador::component the_reading_finds_every_refused_form\n        PASS [   0.028s] ( 9/15) veredas-comissionador::component its_normal_dependencies_are_the_reviewed_ones\n        PASS [   0.028s] (10/15) veredas-comissionador::component the_executable_starts_its_session_from_the_project_as_it_read_it\n        PASS [   0.046s] (11/15) veredas-comissionador::component portal_is_reached_through_what_the_engine_takes_from_it_alone\n        PASS [   0.046s] (12/15) veredas-comissionador::component the_executable_alone_reads_a_project_and_starts_a_session\n        PASS [   0.049s] (13/15) veredas-comissionador::component files_are_reached_where_the_engine_keeps_its_own\n        PASS [   0.215s] (14/15) veredas-comissionador::component its_sources_reach_the_plant_through_portal_alone_and_arm_the_switch_in_one_place\n        PASS [   0.349s] (15/15) leis::real_tree the_real_tree_obeys_every_law\n────────────\n     Summary [   0.350s] 15 tests run: 15 passed, 0 skipped",
-  "ranAt": "2026-12-09T15:06:52.228Z",
-  "headCommit": "565373206777080228ee1f3b1a2e01ac51c18211",
+  "outputSha": "f02b603661f3c6fdcc3b9c60db687a6bf0456f4ac56a989c10743c2d95c6d714",
+  "outputTail": "        PASS [   0.016s] ( 6/18) veredas-comissionador::component the_reading_finds_every_refused_form\n        PASS [   0.007s] ( 7/18) veredas-comissionador::component the_session_s_store_is_reached_by_its_readers_alone\n        PASS [   0.008s] ( 8/18) veredas-comissionador::component the_plant_s_arming_is_named_where_the_run_arms_and_disarms_alone\n        PASS [   0.012s] ( 9/18) veredas-comissionador::component the_executable_hands_the_run_its_arming_as_given\n        PASS [   0.042s] (10/18) veredas-comissionador::component its_normal_dependencies_are_the_reviewed_ones\n        PASS [   0.043s] (11/18) veredas-comissionador::component its_library_and_executable_are_built_from_its_src_folder_alone\n        PASS [   0.036s] (12/18) veredas-comissionador::component its_members_are_core_and_portal_at_most\n        PASS [   0.046s] (13/18) veredas-comissionador::component comissionador_is_one_library_and_one_executable_named_for_it\n        PASS [   0.078s] (14/18) veredas-comissionador::component files_are_reached_where_the_engine_keeps_its_own\n        PASS [   0.083s] (15/18) veredas-comissionador::component portal_is_reached_through_what_the_engine_takes_from_it_alone\n        PASS [   0.110s] (16/18) veredas-comissionador::component the_executable_alone_reads_a_project_and_starts_a_session\n        PASS [   0.402s] (17/18) leis::real_tree the_real_tree_obeys_every_law\n        PASS [   0.567s] (18/18) veredas-comissionador::component its_sources_reach_the_plant_through_portal_alone_and_arm_the_switch_in_one_place\n────────────\n     Summary [   0.569s] 18 tests run: 18 passed, 0 skipped",
+  "ranAt": "2026-12-09T16:00:01.205Z",
+  "headCommit": "f43d416cfd82fa8827f6050b93f1b1e63c28e3df",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/component.rs",
       "file": "crates/veredas-comissionador/tests/component.rs",
-      "fileSha": "ac6d13865f95f58270ac72942ddb1f0519ec0eaf1d2f1ccba999dca34e1a8bc3"
+      "fileSha": "c30c2891d73abe2f00c9030371a50945a04bf4638036e790586381fc5ccc183a"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
