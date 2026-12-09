@@ -1,0 +1,25 @@
+{
+  "clause": "C-117",
+  "command": "cargo nextest run -p veredas-maquinar --test description",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-maquinar",
+    "--test",
+    "description"
+  ],
+  "exitCode": 0,
+  "outputSha": "38a0e4621e09dbfe5ba23b956c508a0abbcf0d6460af800d71cab44f31984b30",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s\n────────────\n Nextest run ID b8dd09eb-aa6c-4b45-b757-d95c933d79d1 with nextest profile: default\n    Starting 5 tests across 1 binary\n        PASS [   0.009s] (1/5) veredas-maquinar::description every_default_stated_beside_the_types_is_the_one_the_reader_applies\n        PASS [   0.011s] (2/5) veredas-maquinar::description a_segment_s_devices_are_required_and_at_least_one\n        PASS [   0.018s] (3/5) veredas-maquinar::description the_bench_file_s_description_is_kept_as_the_reader_s_types_give_it\n        PASS [   0.054s] (4/5) veredas-maquinar::description a_bench_channel_s_fields_are_the_controller_s_but_the_three_sources_it_refuses\n        PASS [   0.058s] (5/5) veredas-maquinar::description every_bound_the_description_states_is_the_reader_s_refusal\n────────────\n     Summary [   0.058s] 5 tests run: 5 passed, 0 skipped",
+  "ranAt": "2026-12-09T15:12:19.975Z",
+  "headCommit": "6c732882abe8c9810cf0fd212edf193185309ada",
+  "tests": [
+    {
+      "name": "crates/veredas-maquinar/tests/description.rs",
+      "file": "crates/veredas-maquinar/tests/description.rs",
+      "fileSha": "3169b5846d745643bcda966564e816287a42c6b63a9c6af83aa9280d2315083f"
+    }
+  ]
+}
