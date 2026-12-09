@@ -1,13 +1,13 @@
 {
   "clause": "C-005",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T01:16:06.850Z",
-  "headCommit": "23609eb180d38414dad35ec113100c4cd5b999bf",
+  "ranAt": "2026-12-09T01:19:52.402Z",
+  "headCommit": "d12533acbbabbad9f6570afa66c8628b4af1bbd4",
   "tests": [
     {
       "name": "tools/leis/tests/l5_direction.rs",
       "file": "tools/leis/tests/l5_direction.rs",
-      "symbolSha": "bc78fe91792ec3d620e4efd1ea4d9888834a94139254fddc436d5deddcac697f"
+      "symbolSha": "599a41a3b97f25059ca037b482f1d92f0c320d2681c269428f2f708a86747f5c"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",

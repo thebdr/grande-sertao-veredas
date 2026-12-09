@@ -269,6 +269,21 @@ fn l5_every_row_of_the_clause_is_pinned() {
 }
 
 #[test]
+fn l5_the_map_has_the_clause_s_rows_and_no_other() {
+    // The walks above try names made from the clause's own. A row of MAP under a key none of them
+    // makes (a component the clause never names, a starred family of its own) was matched by no name
+    // they tried, so it could give portal to a `veredas-hmi` with no clause and no contract change
+    // (C-005's second refute of 2026-12-09). So the keys themselves are compared: the clause's
+    // components and the one family, each once.
+    let mut keys: Vec<&str> = leis::MAP.iter().map(|(k, _)| *k).collect();
+    keys.sort_unstable();
+    let mut want: Vec<&str> = CLAUSE.iter().map(|(n, _)| *n).filter(|n| !n.starts_with("orcl-")).collect();
+    want.push("orcl-*");
+    want.sort_unstable();
+    assert_eq!(keys, want, "MAP's keys are the clause's components and the orcl-* family, each once");
+}
+
+#[test]
 fn l5_a_name_that_extends_a_row_is_not_that_row() {
     // the map matches a name exactly unless the row says `*`: veredas-abaco2 is not abaco, and
     // veredas-portal2 is not portal (refute round 2: a prefix match survived the other tests)
