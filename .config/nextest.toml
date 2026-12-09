@@ -78,6 +78,17 @@ filter = 'package(veredas-oficina) & (test(at_capacity_the_newest_line_still_sho
 threads-required = 'num-cpus'
 test-group = 'timed'
 
+# Supervisão's page left open (C-056; docs/supervisao-plan.md) holds the page's and the host's memory
+# to a slope over its whole length and drives a browser: thirty minutes as recorded, the length its
+# `VEREDAS_LONG_RUN_MIN` gives. It is ignored, so no gate runs it; run on demand through the runner
+# (`--run-ignored`) it has the machine to itself and forty-five minutes, and a run of hours goes by
+# `cargo test` behind the machine's lock, where the runner's limit does not apply.
+[[profile.default.overrides]]
+filter = 'package(veredas-supervisao) & binary(long_run)'
+threads-required = 'num-cpus'
+test-group = 'timed'
+slow-timeout = { period = "300s", terminate-after = 9 }
+
 # The tests that measure time, as one group. `tools/gate.sh` runs every test this file puts in a
 # test group behind the machine's lock and the others with none (contract C-300), so every
 # override above that gives a test every thread of its run also names this group. Of the whole
