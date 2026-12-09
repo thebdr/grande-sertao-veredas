@@ -1766,6 +1766,8 @@ fn a_used_file_that_reads_without_end_or_is_swapped_for_a_pipe_ends_the_check() 
     let fifo = dir.path().join("pipe");
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     std::fs::write(dir.path().join("real.fn"), blocks("function").remove(0)).unwrap();
+    // `x.fn` there before the swapper starts, so no load finds it missing: a rename replaces it whole.
+    std::fs::copy(dir.path().join("real.fn"), dir.path().join("x.fn")).unwrap();
     let file = dir.path().join("x.test");
     std::fs::write(&file, test_of("  use x.fn\n  step a stop pass\n")).unwrap();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
