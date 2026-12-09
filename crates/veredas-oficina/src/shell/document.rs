@@ -35,6 +35,9 @@ pub mod qobject {
         unsafe fn oficina_watch_edits(edit: *mut QtObject) -> bool;
         /// Empty the undo stack of the QML text edit at `edit`.
         unsafe fn oficina_forget_steps(edit: *mut QtObject) -> bool;
+        /// An input method's composition shown at the caret of the QML text edit at `edit`, then
+        /// dropped.
+        unsafe fn oficina_compose(edit: *mut QtObject, text: &QString) -> bool;
     }
 
     unsafe extern "RustQt" {
@@ -102,6 +105,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "forgetSteps"]
         unsafe fn forget_steps(self: Pin<&mut EditorDocument>, edit: *mut QtObject) -> bool;
+        /// An input method's composition of `text` shown at the caret of the text view `edit`,
+        /// then dropped, nothing written: what a person's input method does, for a test to send.
+        #[qinvokable]
+        unsafe fn compose(self: &EditorDocument, edit: *mut QtObject, text: &QString) -> bool;
         /// Have the text view `edit` (a QML `TextEdit` declaring `editAt`, `editRemoved` and
         /// `editAdded`) say where each change of its text is made, as its text document reports
         /// it, before its `textChanged`. False if it holds no text document.
@@ -325,6 +332,13 @@ impl qobject::EditorDocument {
         // SAFETY: QML hands over the text view itself, alive for the call; the C++ side checks
         // null and that it holds a text document.
         unsafe { qobject::oficina_forget_steps(edit) }
+    }
+
+    /// # Safety
+    /// `edit` is a live QObject, or null: QML passes the text view it names.
+    unsafe fn compose(&self, edit: *mut qobject::QtObject, text: &QString) -> bool {
+        // SAFETY: as for `watch`.
+        unsafe { qobject::oficina_compose(edit, text) }
     }
 
     fn save(self: Pin<&mut Self>) -> bool {

@@ -44,6 +44,13 @@ Rectangle {
         return JSON.stringify([r.x, r.y]);
     }
 
+    // What an input method does at the caret as a person begins an accented letter: `text` shown as
+    // a composition, then dropped, nothing written. For a test: the window's tests depend on no
+    // input method of the machine's.
+    function compose(text) {
+        return doc.compose(textView, text);
+    }
+
     // True while the text view hands its text to the document, so the document's answer is not
     // written back over what is being typed.
     property bool fromText: false

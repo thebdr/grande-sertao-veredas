@@ -153,6 +153,20 @@ fn full_rows(shell: &Shell) -> Vec<Vec<String>> {
     v.into_iter().map(|r| r.into_iter().map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).collect()).collect()
 }
 
+/// The rows the pane draws, once it draws at least `n`: the view lays its rows out at its next
+/// frame, after the counts have changed, and later on a busy machine.
+fn wait_full_rows(shell: &Shell, n: usize) -> Vec<Vec<String>> {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        let rows = full_rows(shell);
+        if rows.len() >= n {
+            return rows;
+        }
+        assert!(Instant::now() < until, "the pane drew {} rows, waited for {n}: {rows:?}", rows.len());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The rows the pane draws: kind, log, the text its row draws, rules (the arrival and format
 /// checked apart).
 fn rows(shell: &Shell) -> Vec<[String; 4]> {
@@ -228,7 +242,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     let shown_by = now();
     // Each row with its arrival (UTC to the millisecond) and drawn as plain text, markup included.
     // And drawn so: its time of day to the millisecond, its log and its rules.
-    for r in full_rows(&shell) {
+    for r in wait_full_rows(&shell, 7) {
         let arrival = &r[4];
         assert!(arrival.len() == 24 && arrival.ends_with('Z') && arrival.as_bytes()[10] == b'T', "{r:?}");
         // When the line arrived, not its own stamp: between the first write and the last row shown.
@@ -323,7 +337,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     // The row clicked is the one copied: what the sixth row draws.
-    assert_eq!(full_rows(&shell)[5][9], "temp\u{a0}21.5");
+    assert_eq!(wait_full_rows(&shell, 9)[5][9], "temp\u{a0}21.5");
     shell.click("oficina/trailRow5");
     shell.wait_for("oficina/trailPane", "anchorRow", "5");
     shell.click("oficina/copyButton");

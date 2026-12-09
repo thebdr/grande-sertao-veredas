@@ -29,3 +29,9 @@ bool oficina_watch_edits(QObject *edit);
 // round: a text set equal to the view's leaves Qt's stack as it was). False if it holds no text
 // document.
 bool oficina_forget_steps(QObject *edit);
+
+// What an input method does at the caret of the QML text edit `edit` as a person begins an
+// accented letter: `text` shown as a composition, then dropped, nothing written. Qt reports it as a
+// change of the caret's block (C-253's third refute round); a test sends it, so that the window's
+// tests depend on no input method of the machine's.
+bool oficina_compose(QObject *edit, const QString &text);

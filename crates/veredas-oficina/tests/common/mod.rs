@@ -191,6 +191,13 @@ impl Shell {
             .stdin(Stdio::null())
             .stdout(out.try_clone().expect("the log"))
             .stderr(out);
+        // The person's input method (IBus, here) is not the test window's: every key the driver
+        // sends would go through it, and its engine and its daemon's pace would decide what is
+        // typed (typed capitals arrived as small letters once, under the machine's full load).
+        // A test that needs an input method's report sends one itself (`compose`).
+        for k in ["QT_IM_MODULE", "QT_IM_MODULES", "XMODIFIERS"] {
+            cmd.env_remove(k);
+        }
         for (k, v) in envs {
             cmd.env(k, v);
         }

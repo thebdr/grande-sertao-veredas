@@ -9,7 +9,9 @@
 #include <QClipboard>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QInputMethodEvent>
 #include <QMetaObject>
+#include <QTextCharFormat>
 #include <QPoint>
 #include <QQmlApplicationEngine>
 #include <QQuickTextDocument>
@@ -154,6 +156,21 @@ bool oficina_watch_edits(QObject *edit)
         edit->setProperty("editRemoved", int(before.size()) - p - s);
         edit->setProperty("editAdded", int(after.size()) - p - s);
     });
+    return true;
+}
+
+bool oficina_compose(QObject *edit, const QString &text)
+{
+    if (!edit)
+        return false;
+    QTextCharFormat underlined;
+    underlined.setFontUnderline(true);
+    const QList<QInputMethodEvent::Attribute> shown{QInputMethodEvent::Attribute(QInputMethodEvent::TextFormat, 0, int(text.size()), underlined)};
+    QInputMethodEvent composing(text, shown);
+    QCoreApplication::sendEvent(edit, &composing);
+    // Dropped: nothing written.
+    QInputMethodEvent dropped;
+    QCoreApplication::sendEvent(edit, &dropped);
     return true;
 }
 

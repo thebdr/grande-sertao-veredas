@@ -78,18 +78,19 @@ fn ed(n: usize, item: &str) -> String {
 /// Click `path` until it has the focus, as a person clicks again: an editor just docked may still
 /// be moving into place when the first click lands.
 fn focus(shell: &Shell, path: &str) {
-    let until = Instant::now() + Duration::from_secs(10);
-    loop {
+    // One click, waited for: a click is a posted event a busy machine delivers late, and a second
+    // one sent meanwhile would land after what the test does next.
+    for _ in 0..2 {
         shell.click(path);
-        let tried = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < tried {
+        let until = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < until {
             if shell.property(path, "activeFocus") == "true" {
                 return;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(Instant::now() < until, "{path} never took the focus\nthe shell's log:\n{}", shell.log_text());
     }
+    panic!("{path} never took the focus\nthe shell's log:\n{}", shell.log_text());
 }
 
 /// Replace a field's whole text as a person does: click it, select all, type, Return.
@@ -134,24 +135,11 @@ fn select_in_text(shell: &Shell, n: usize, text: &str, what: &str) {
     let at = text.find(what).unwrap_or_else(|| panic!("no {what:?} in the text"));
     let start = text[..at].encode_utf16().count() as i64;
     let end = start + what.encode_utf16().count() as i64;
-    // Clicked where a person sees it, unless the caret is already there: the text view grows with
-    // its text, so its own centre can lie below the part shown; and a click lands after Spix
-    // answers, so one sent while the text has the focus could land after the selection below and
-    // undo it.
+    // The focus given, not clicked: a click is a posted event a busy machine delivers late, after
+    // the selection below, which it would undo.
     if shell.property(&ed(n, "textView"), "activeFocus") != "true" {
-        let until = Instant::now() + Duration::from_secs(10);
-        loop {
-            shell.click(&ed(n, "textScroll"));
-            let tried = Instant::now() + Duration::from_secs(1);
-            while Instant::now() < tried && shell.property(&ed(n, "textView"), "activeFocus") != "true" {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            if shell.property(&ed(n, "textView"), "activeFocus") == "true" {
-                break;
-            }
-            assert!(Instant::now() < until, "the text view never took the focus");
-        }
-        std::thread::sleep(Duration::from_millis(200));
+        shell.invoke(&ed(n, "textView"), "forceActiveFocus", &[]);
+        shell.wait_for(&ed(n, "textView"), "activeFocus", "true");
     }
     shell.invoke(&ed(n, "textView"), "select", &[X::Int(start), X::Int(end)]);
     shell.wait_for(&ed(n, "textView"), "selectedText", what);
@@ -562,8 +550,7 @@ fn a_click_into_the_text_changes_nothing() {
     let lone: String = (0..60).map(|i| format!("a{i}\u{2028}b\r")).collect::<String>() + "end\r";
     let toml: String = (0..60).map(|i| format!("k{i} = \"x\u{a0}y\"\n")).collect::<String>() + "end = 1\n";
     // Lines ended by a CR LF, each with a no-break space, where most lines end by a LF: the
-    // clicked line keeps its characters and its ending. First: Qt's input method reports a change
-    // on the first click into the window's first text view.
+    // clicked line keeps its characters and its ending.
     let mixed: String = (0..60).map(|i| format!("m{i}\u{a0}v\r\n")).collect::<String>() + &(0..70).map(|i| format!("n{i}\n")).collect::<String>() + "end\n";
     let dir = project(&[("many.txt", nbsp.as_bytes()), ("lone.txt", lone.as_bytes()), ("values.toml", toml.as_bytes()), ("mixed.txt", mixed.as_bytes())]);
     let shell = start(dir.path());
@@ -571,16 +558,15 @@ fn a_click_into_the_text_changes_nothing() {
         pick(&shell, name);
         let shown = text.replace("\r\n", "\n").replace(['\r', '\u{2028}'], "\n");
         wait_viewed(&shell, n, &shown);
-        // Clicked into the text, on a line of it: nothing typed, nothing changed.
-        let until = Instant::now() + Duration::from_secs(10);
-        while shell.property(&ed(n, "textView"), "activeFocus") != "true" {
-            shell.click(&ed(n, "textScroll"));
-            std::thread::sleep(Duration::from_millis(300));
-            assert!(Instant::now() < until, "{name}: the text never took the focus");
-        }
-        std::thread::sleep(Duration::from_millis(300));
+        // Clicked into the text once, on a line of it, and an input method's composition shown at
+        // the caret and dropped there (what a person's input method does as they begin an
+        // accented letter; Qt reports it as a change of the caret's whole line): nothing typed,
+        // nothing changed.
+        shell.click(&ed(n, "textScroll"));
+        shell.wait_until(&ed(n, "textView"), "activeFocus", Duration::from_secs(30), |f| f == "true", "the focus");
         let at: i64 = shell.property(&ed(n, "textView"), "cursorPosition").parse().expect("a place");
         assert!(at > 0 && (at as usize) < shown.encode_utf16().count() - 4, "{name}: the click on a line of the text, at {at}");
+        assert_eq!(shell.invoke(&format!("oficina/editor{n}"), "compose", &[X::Str("é".into())]), X::Bool(true), "{name}: a composition");
         assert_eq!(shell.property(&ed(n, "save"), "enabled"), "false", "{name}: nothing to save");
         assert_eq!(dock_title(&shell, &format!("editor{n}")), X::Str(name.into()), "{name}: no mark");
         // Typed at its end and saved: every other character as the file has it.
@@ -589,6 +575,7 @@ fn a_click_into_the_text_changes_nothing() {
         shell.invoke(&ed(n, "textView"), "select", &[X::Int(start16), X::Int(start16 + 3)]);
         shell.wait_for(&ed(n, "textView"), "selectedText", "end");
         shell.type_text(&ed(n, "textView"), "END");
+        wait_viewed(&shell, n, &format!("{}END{}", &shown[..end], &shown[end + 3..]));
         shell.wait_for(&ed(n, "save"), "enabled", "true");
         shell.click(&ed(n, "save"));
         shell.wait_for(&ed(n, "save"), "enabled", "false");
