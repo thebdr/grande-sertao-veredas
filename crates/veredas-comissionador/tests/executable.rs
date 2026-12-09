@@ -744,11 +744,40 @@ fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_ru
     let kept: Vec<String> = (1..=7).map(|n| format!("runs/t/{n:04}/report.toml")).collect();
     assert!(kept.iter().all(|k| dir.path().join(k).exists()), "{kept:?}");
     assert_eq!(std::fs::read_dir(dir.path().join("stores")).unwrap().count(), 7);
+    // Refute round 13: a record on the drive is named by the second too, and the runs go beside the
+    // test, wherever the run is started from.
+    std::fs::write(dir.path().join("rec.toml"), base.replacen("[session]\n", "[session]\nrecord = { dir = \"records\", max_mb = 64, every_s = 1 }\n", 1)).unwrap();
+    std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
+    for _ in 0..2 {
+        let (code, stdout, stderr) = out(&exe(&dir.path().join("elsewhere"), &["run", "../t.test", "--project", "../rec.toml"]));
+        assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    }
+    let together: Vec<_> = (0..3).map(|_| Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir.path()).args(["run", "t.test", "--project", "rec.toml"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
+    for child in together {
+        let (code, stdout, stderr) = out(&child.wait_with_output().unwrap());
+        assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    }
+    let records = std::fs::read_dir(dir.path().join("records")).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "duckdb")).count();
+    assert_eq!(records, 5);
+    assert!(dir.path().join("runs/t/0012/report.toml").exists() && !dir.path().join("elsewhere/runs").exists(), "the runs beside the test");
     let (code, _, _) = out(&exe(dir.path(), &["run", "t.test", "--project", "fixed.toml"]));
     assert_eq!(code, 0);
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "fixed.toml"]));
     assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
     assert!(stderr[0].starts_with("fixed.toml: the session did not start: the store: open ") && stderr[0].ends_with(": a database already stands there; a session store is fresh, move it or snapshot elsewhere"), "{stderr:?}");
+}
+
+#[test]
+fn check_prints_every_function_s_signature() {
+    // Refute round 13: a function file of several functions, each signature printed in its order.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("two.fn"),
+        "format = \"veredas-functions\"\nversion = 1\n\nfunction A(x: int) -> (y: int) {\n  y = x\n}\n\nfunction B(s: text, n: float) -> (a: int, b: text) {\n  a = 1\n  b = s\n}\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["check", "two.fn"]));
+    assert_eq!((code, stdout), (0, vec!["two.fn: 2 functions: A(x: int) -> (y: int); B(s: text, n: float) -> (a: int, b: text)".to_string()]), "{stderr:?}");
 }
 
 #[test]

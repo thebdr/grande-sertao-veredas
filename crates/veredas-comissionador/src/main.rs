@@ -282,10 +282,12 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
         .collect();
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
     // A store or a record on the drive is named by its session's start, to the second, and portal
-    // refuses a name already taken (docs/questions.md Q16): a run started in the second another run
-    // of the project started, or beside it, takes the next second's name, for as long as the name
-    // refused moves with the second, ten seconds at most (a store the project names outright stays
-    // refused). The name is read in portal's refusal, its own words (C-205's refute round 12).
+    // refuses a name already taken (docs/questions.md Q16), or the engine refuses the second of two
+    // sessions opening it at once, in the words of its system: a run started in the second another
+    // run of the project started, or beside it, takes the next second's name while portal's store
+    // refusal (`the store: `, the file's name in it) moves with the second, ten seconds at most; a
+    // store the project names outright gives the same refusal again and stays refused (C-205's
+    // refute rounds 12 and 13).
     let mut refused_before: Option<String> = None;
     let mut tries = 0;
     let (begun_at, begun_ms, ruled, start_ms, session) = loop {
@@ -339,9 +341,9 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
             Ok(s) => break (begun_at, begun_ms, ruled, start_ms, std::rc::Rc::new(s)),
             Err(e) => {
                 let text = e.to_string();
-                let taken = text.contains("a database already stands there") || text.contains("Conflicting lock");
+                let refused_by_name = text.starts_with("the store: ");
                 tries += 1;
-                if taken && tries < 10 && refused_before.as_deref() != Some(text.as_str()) {
+                if refused_by_name && tries < 10 && refused_before.as_deref() != Some(text.as_str()) {
                     refused_before = Some(text);
                     // The next second's name.
                     let now = chrono::Local::now().naive_local();
