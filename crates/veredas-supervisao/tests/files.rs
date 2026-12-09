@@ -173,7 +173,7 @@ fn the_executable_checks_the_example_and_prints_its_plan() {
     for args in [vec![], vec!["--check"], vec!["a.toml", "b.toml"], vec!["a.toml", "--chek"]] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).args(&args).output().unwrap();
         assert_eq!(out.status.code(), Some(64), "{args:?}");
-        assert_eq!(String::from_utf8_lossy(&out.stderr).trim_end(), "usage: veredas-supervisao <supervisao.toml> [--check]");
+        assert_eq!(String::from_utf8_lossy(&out.stderr).trim_end(), "usage: veredas-supervisao <supervisao.toml> [--check | --ready json]");
     }
 }
 

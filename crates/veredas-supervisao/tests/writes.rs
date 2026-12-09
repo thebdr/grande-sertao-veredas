@@ -440,9 +440,9 @@ fn holds(toks: &[Tok], word: &str) -> bool {
 /// the files a session would open (C-048), a session config's `residency` and a project's or a
 /// session config's `recording`, and calls std's `path::absolute`, a name portal declares too.
 const PORTAL_MEMBERS: &[&str] = &[
-    "as_str", "bytes", "channels", "check", "columns", "compile", "count", "data_type", "dir", "absolute", "downsample", "end", "error", "errors", "events", "extract", "feed", "file", "file_name", "files", "format", "fresh", "from",
+    "as_str", "bytes", "channels", "check", "columns", "compile", "count", "data_type", "dir", "absolute", "address", "downsample", "end", "error", "errors", "events", "extract", "feed", "file", "file_name", "files", "format", "fresh", "from",
     "from_ms", "get", "health", "id", "idx", "index_ms", "key", "keyed", "keys", "kind", "last_index_ms", "last_value", "len", "limit", "line", "list", "live", "load", "load_file",
-    "logs", "matches", "message", "name", "names", "new", "of", "offset", "opc", "parse_type", "path", "pattern", "points", "query_numeric", "query_rows", "recording", "remove", "residency", "router", "rows", "rules",
+    "logs", "matches", "message", "mode", "name", "names", "new", "of", "offset", "opc", "parse_type", "path", "pattern", "points", "query_numeric", "query_rows", "recording", "remove", "residency", "router", "rows", "rules",
     "samples", "scope", "send", "series", "serve", "server", "session_config", "snapshot", "source", "source_id", "sources", "spawn", "spec", "start", "state", "status", "stop",
     "stopped", "store", "store_now_ms", "subscribe", "table", "table_of", "tables", "tag", "tags", "text", "to", "to_ms", "toml", "total", "ty", "types", "value", "values",
     "width", "writable", "writes_armed", "y",

@@ -55,6 +55,43 @@ pub struct Host {
     sessions: Vec<(String, Session)>,
     /// Each session's feed snapshot, by name, as the routes read it.
     snapshots: Vec<(String, Arc<std::sync::RwLock<crate::feed::Snapshot>>)>,
+    /// Each session's name and title, in the file's order, as the ready line lists them.
+    listed: Vec<(String, String)>,
+}
+
+/// The format a program reads to learn where the host serves (`--ready json`, C-057), and the
+/// version this host writes: a reader refuses a format or a version it does not know.
+pub const READY_FORMAT: &str = "veredas-supervisao-ready";
+pub const READY_VERSION: u32 = 1;
+
+/// The ready line's object, its keys in this order.
+#[derive(serde::Serialize)]
+struct Ready<'a> {
+    format: &'static str,
+    version: u32,
+    address: String,
+    sessions: Vec<ReadySession<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct ReadySession<'a> {
+    name: &'a str,
+    title: &'a str,
+    path: String,
+}
+
+/// The ready line for a host serving `addr` with these sessions (name and title, in the file's
+/// order): one JSON object on one line, no line break of its own (`docs/supervisao-plan.md`, "The
+/// ready line for a program"). A title's line break or quote is escaped, so the line stays one.
+pub fn ready_line(addr: SocketAddr, sessions: &[(String, String)]) -> String {
+    let ready = Ready {
+        format: READY_FORMAT,
+        version: READY_VERSION,
+        address: format!("http://{addr}/"),
+        sessions: sessions.iter().map(|(name, title)| ReadySession { name, title, path: format!("/s/{name}/") }).collect(),
+    };
+    // A struct of strings and a number: serde_json writes it whatever they hold.
+    serde_json::to_string(&ready).unwrap_or_default()
 }
 
 impl Host {
@@ -95,12 +132,18 @@ impl Host {
         let server = runtime.spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        Ok(Host { addr, runtime: Some(runtime), tasks, server: Some(server), sessions, snapshots })
+        let listed = cfg.sessions.iter().map(|s| (s.name.clone(), s.binding.title.clone())).collect();
+        Ok(Host { addr, runtime: Some(runtime), tasks, server: Some(server), sessions, snapshots, listed })
     }
 
     /// The address bound (a port of 0 resolved).
     pub fn addr(&self) -> SocketAddr {
         self.addr
+    }
+
+    /// The ready line of this host: its address and its sessions, the address already answering.
+    pub fn ready_line(&self) -> String {
+        ready_line(self.addr, &self.listed)
     }
 
     /// A running session by name, for a shell (and a test) acting in process.

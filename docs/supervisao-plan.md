@@ -296,6 +296,36 @@ Routes (all under one address; `<name>` a session):
 Each phase ends with `cargo nextest run --workspace` green bare, `cargo test -p leis` green, and
 its clauses recorded, refuted and verified. Push at the end of a phase green end to end.
 
+## The ready line for a program (C-057)
+Oficina opens supervisão's pages as its tabs (its C-256). It starts the host for a project, a
+supervisão file it writes, and needs to know where the host serves, in a form a program reads
+rather than the lines a person reads. With `--ready json` (before or after the file), standard
+output holds one line and nothing else, printed once the address is held and every session has
+started, so a request to it is answered. The line is one JSON object, its keys in this order. For
+the file `bind = "127.0.0.1:8902"` with the worked example's one session:
+
+```json
+{"format":"veredas-supervisao-ready","version":1,"address":"http://127.0.0.1:8902/","sessions":[{"name":"loop","title":"The loop","path":"/s/loop/"}]}
+```
+
+- `format` is always `"veredas-supervisao-ready"` and `version` is `1`. A reader refuses a format
+  or a version it does not know, and a later version of the line changes `version`.
+- `address` is where the host serves, `http://<address>:<port>/`: the port the system chose when
+  the file says `0`, and an IPv6 address in brackets.
+- `sessions` lists each session in the file's order: its `name`, its binding's `title` (a quote or
+  a line break in it escaped, so the line stays one), and its `path`, `/s/<name>/`. It is the same
+  list `/api/sessions` serves.
+- A host that does not start writes nothing on standard output: its reason goes to standard error,
+  with exit status 2, as without the flag. A `--ready` with any other word, or beside `--check`, is
+  a usage error (exit 64).
+- Without the flag, the lines a person reads are unchanged. Either way the host serves until its
+  standard input closes.
+
+Each view's address is served already, so Oficina builds to one page per session. The session's
+page is the address followed by its `path`, and its views are its `#layout`, `#dashboards/<n>`,
+`#tables`, `#series` and `#alarms`. The pages refuse a frame (`frame-ancestors 'none'`), so Oficina
+opens them as top-level pages.
+
 ## A page left open (C-056)
 A tester leaves the page open through a commissioning shift. What holds over hours is measured by
 one test, `tests/long_run.rs`. It is ignored by default and run on demand: its length is set by

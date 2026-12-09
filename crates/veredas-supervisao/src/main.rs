@@ -1,5 +1,7 @@
-//! `veredas-supervisao <supervisao.toml> [--check]`: run a supervisão file's sessions and serve
-//! them until stdin closes, or read and check it and print the plan without starting anything.
+//! `veredas-supervisao <supervisao.toml> [--check | --ready json]`: run a supervisão file's sessions
+//! and serve them until stdin closes, or read and check it and print the plan without starting
+//! anything. With `--ready json`, standard output holds one line a program reads, once the host
+//! answers: where it serves (C-057).
 
 // The compiler refuses any foreign function, so none reaches a file, a program or a socket (C-054).
 #![forbid(unsafe_code)]
@@ -9,16 +11,26 @@ use std::path::PathBuf;
 
 use veredas_supervisao::{Host, config};
 
-const USAGE: &str = "usage: veredas-supervisao <supervisao.toml> [--check]";
+const USAGE: &str = "usage: veredas-supervisao <supervisao.toml> [--check | --ready json]";
+
+/// What the executable was asked for.
+enum Mode {
+    Serve,
+    Check,
+    /// Serve, saying where in the ready line alone.
+    Ready,
+}
 
 fn main() {
     // Read as the system hands them, so a path that is no UTF-8 is read as it stands.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let flag = |a: &std::ffi::OsString| a.to_str().is_some_and(|s| s.starts_with("--"));
-    let (path, check) = match args.as_slice() {
-        [p] if !flag(p) => (PathBuf::from(p), false),
-        [p, c] if c == "--check" && !flag(p) => (PathBuf::from(p), true),
-        [c, p] if c == "--check" && !flag(p) => (PathBuf::from(p), true),
+    let (path, mode) = match args.as_slice() {
+        [p] if !flag(p) => (PathBuf::from(p), Mode::Serve),
+        [p, c] if c == "--check" && !flag(p) => (PathBuf::from(p), Mode::Check),
+        [c, p] if c == "--check" && !flag(p) => (PathBuf::from(p), Mode::Check),
+        [p, r, j] if r == "--ready" && j == "json" && !flag(p) => (PathBuf::from(p), Mode::Ready),
+        [r, j, p] if r == "--ready" && j == "json" && !flag(p) => (PathBuf::from(p), Mode::Ready),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(64);
@@ -31,7 +43,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if check {
+    if let Mode::Check = mode {
         print!("{}", config::plan(&cfg));
         return;
     }
@@ -43,11 +55,16 @@ fn main() {
             std::process::exit(2);
         }
     };
-    println!("serving on http://{}/", host.addr());
-    for n in &names {
-        println!("session `{n}` at http://{}/s/{n}/", host.addr());
+    if let Mode::Ready = mode {
+        // Standard output writes a line whole: the program reads it at once.
+        println!("{}", host.ready_line());
+    } else {
+        println!("serving on http://{}/", host.addr());
+        for n in &names {
+            println!("session `{n}` at http://{}/s/{n}/", host.addr());
+        }
+        println!("running; close stdin to stop");
     }
-    println!("running; close stdin to stop");
     // Read as bytes: a line in any encoding is no close, only the end of stdin is (or a read that
     // fails other than by an interruption, which no later read would mend).
     let stdin = std::io::stdin();
