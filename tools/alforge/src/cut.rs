@@ -260,7 +260,9 @@ pub fn differs_from(root: &Path, commit: &str) -> Result<Option<String>, git::Gi
 /// for a `links` override: what a build script would link, given instead, as portal's engine is in
 /// development builds, docs/portal-plan.md C-104), a `[patch]` naming a crate or a non-empty
 /// `paths` (a crate's source in place of the one the lock names), or a `[source]` replacing one
-/// (`replace-with`). A file that does not read is named too. Empty when none does.
+/// (`replace-with`) or stating a place of crates.io's own (`[source.crates-io]` with a `registry`,
+/// `local-registry`, `directory` or `git`). A file that does not read is named too. Empty when
+/// none does.
 pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
     cargo_overrides_of(root, cargo_home, true)
 }
@@ -313,15 +315,18 @@ pub fn cargo_overrides_of(root: &Path, cargo_home: Option<&Path>, links: bool) -
             }
         }
         // Each where it puts something in place: a `[patch]` naming a crate, `paths` naming a folder,
-        // a `[source]` replacing one (`replace-with`); a table or a list that names nothing, or a
-        // source only defined, puts nothing anywhere.
+        // a `[source]` replacing one (`replace-with`) or giving crates.io a place of its own (cargo
+        // knows `crates-io` by that name before it reads a configuration, so a location stated
+        // under it moves crates.io); a table or a list that names nothing, or a source of another
+        // name only defined, puts nothing anywhere.
         if table.get("patch").is_some_and(|p| p.as_table().is_none_or(|t| t.values().any(|v| v.as_table().is_none_or(|c| !c.is_empty())))) {
             out.push(format!("{shown}: `[patch]` puts other sources in place of crates the lock names"));
         }
         if table.get("paths").is_some_and(|p| p.as_array().is_none_or(|a| !a.is_empty())) {
             out.push(format!("{shown}: `paths` puts local folders in place of crates the lock names"));
         }
-        if table.get("source").is_some_and(|s| s.as_table().is_none_or(|t| t.values().any(|v| v.as_table().is_none_or(|v| v.contains_key("replace-with"))))) {
+        let moves_crates_io = |t: &toml::Table| t.get("crates-io").and_then(toml::Value::as_table).is_some_and(|c| ["registry", "local-registry", "directory", "git"].iter().any(|k| c.contains_key(*k)));
+        if table.get("source").is_some_and(|s| s.as_table().is_none_or(|t| moves_crates_io(t) || t.values().any(|v| v.as_table().is_none_or(|v| v.contains_key("replace-with"))))) {
             out.push(format!("{shown}: `[source]` puts other sources in place of where crates come from"));
         }
         // An included file is read as the including one is, its path relative to that one's folder
