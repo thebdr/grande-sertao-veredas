@@ -3,7 +3,7 @@
 //! through it; a format or version not known refused; an event not known skipped; a run's lines
 //! folded into the rows a person follows.
 
-use veredas_oficina::run::{Change, Problem, Refusal, Row, Run, Writes, read_change, read_writes};
+use veredas_oficina::run::{Change, Problem, Refusal, Row, Run, Writes, read_change, read_report, read_writes};
 
 /// The JSON blocks of the reference's section headed `heading`, in order.
 fn blocks(heading: &str) -> Vec<String> {
@@ -164,4 +164,47 @@ fn an_event_out_of_the_reference_s_shape_stops_the_reading_there() {
         run.take(&b[8]);
         assert_eq!(run.kept, None, "not read past it: {bad}");
     }
+}
+
+#[test]
+fn a_kept_report_s_standing_is_its_own_by_the_report_s_rule() {
+    let report = |sign: &str, signatures: &str| format!("format = \"veredas-report\"\nversion = 1\nnote = \"n\"\n\n[test]\nid = \"T\"\ntitle = \"t\"\nfile = \"test.test\"\n{sign}\n[run]\nnumber = 1\n{signatures}");
+    let standing = |sign: &str, signatures: &str| match read_report("runs/T/0001", &report(sign, signatures)).expect("read") {
+        Change::Changed { standing, awaiting, .. } => (standing, awaiting),
+        other => panic!("{other:?}"),
+    };
+    let tester = "\n[[signature]]\nrole = \"tester\"\nname = \"Ana Lima\"\nat = \"2026-12-09 19:40:12.004\"\n";
+    let witness = "\n[[signature]]\nrole = \"witness\"\nname = \"Rui\"\nat = \"2026-12-09 19:41:00.000\"\n";
+    let named = "sign = [\"tester\", \"witness\"]\n";
+    assert_eq!(standing(named, ""), ("awaiting tester, witness".to_string(), vec!["tester".to_string(), "witness".to_string()]));
+    assert_eq!(standing(named, tester), ("awaiting witness".to_string(), vec!["witness".to_string()]));
+    assert_eq!(standing(named, &format!("{tester}{witness}")).0, "signed");
+    assert_eq!(standing("", "").0, "unsigned");
+    // At the top, as comissionador's writer puts an inline list: empty when none signed.
+    let top = |line: &str| match read_report("f", &report(named, "").replacen("note = \"n\"\n", &format!("note = \"n\"\n{line}"), 1)).expect("read") {
+        Change::Changed { standing, .. } => standing,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(top("signature = []\n"), "awaiting tester, witness", "an empty list, as comissionador writes none");
+    assert_eq!(top("signature = [ { role = \"tester\", name = \"A\", at = \"2026-12-09 19:40:12.004\" } ]\n"), "awaiting witness");
+    assert_eq!(standing("", tester).0, "signed");
+    match read_report("f", &report(named, tester)).expect("read") {
+        Change::Changed { note, signatures, folder, .. } => {
+            assert_eq!((note.as_str(), folder.as_str()), ("n", "f"));
+            assert_eq!(signatures, [("tester".to_string(), "Ana Lima".to_string(), "2026-12-09 19:40:12.004".to_string())]);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(read_report("f", &report(named, "").replace("version = 1", "version = 2")).is_err());
+    // Written otherwise than comissionador keeps it: refused, never shown.
+    for (sign, signatures, why) in [
+        ("sign = [\"tester\"]\n", format!("{tester}{witness}"), "a signature as `witness`, a role its test does not name"),
+        (named, format!("{tester}{tester}"), "two signatures as `tester`"),
+        ("", format!("{tester}{witness}"), "a second signature where its test names no role"),
+        ("sign = [\"boss\"]\n", String::new(), "`boss` is no role a report knows (tester, witness)"),
+        ("sign = \"tester\"\n", String::new(), "the report's `test.sign` is no list"),
+    ] {
+        assert_eq!(read_report("f", &report(sign, &signatures)), Err(why.to_string()));
+    }
+    assert_eq!(read_report("f", &report(named, "").replace("note = \"n\"", "note = 3")), Err("the report's `note` is no text".to_string()));
 }

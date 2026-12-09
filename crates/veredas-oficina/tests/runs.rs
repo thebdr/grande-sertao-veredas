@@ -95,7 +95,7 @@ impl Plant {
         std::fs::write(dir.path().join("project.toml"), project(&bench.endpoint)).expect("the project");
         std::fs::write(dir.path().join("w.test"), test_of("W", WRITES)).expect("the writing test");
         std::fs::write(dir.path().join("bad.test"), test_of("B", "  step x check plc_main.level <\n")).expect("a test with a problem");
-        std::fs::write(dir.path().join("none.test"), test_of("N", "  step r report plc_main.level\n")).expect("a test writing nothing");
+        std::fs::write(dir.path().join("none.test"), test_of("N", "  sign tester, witness\n  step r report plc_main.level\n")).expect("a test writing nothing, naming its signers");
         std::fs::write(dir.path().join("gone.test"), test_of("G", "  step w write plc_main.nothere := 1\n")).expect("a test writing a tag the session lacks");
         std::fs::write(dir.path().join("long.test"), test_of("L", "  step hold wait plc_main.level > 5 timeout 60s\n")).expect("a test that waits");
         // Listed by path from the project's folder; an unstamped `.test`, a run's kept copy and a
@@ -132,6 +132,18 @@ impl Plant {
 struct Other {
     joined: Option<veredas_portal::shared::Joined>,
     rt: tokio::runtime::Runtime,
+}
+
+impl Other {
+    /// Hold the instance's switch armed, as a member may.
+    fn arm(&self) {
+        let j = self.joined.as_ref().expect("joined");
+        assert!(self.rt.block_on(j.client.arm(j.membership.id(), true)).expect("armed").armed);
+    }
+
+    fn pid(&self) -> u32 {
+        self.joined.as_ref().expect("joined").instance.pid
+    }
 }
 
 impl Drop for Other {
@@ -242,7 +254,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "confirm", Duration::from_secs(30));
     let limit = shell.property(&item("confirmLimit"), "text");
     assert!(limit.ends_with("the project's instance runs now; its members: supervisao"), "{limit}");
-    drop(other);
     // Then the test edited: the run refuses the confirmation and lists them again.
     let before = shell.property(&item("confirmFingerprint"), "text");
     std::fs::write(t.dir.path().join("w.test"), test_of("W", &format!("{WRITES}  step again write plc_main.run := 1\n"))).expect("edited");
@@ -262,7 +273,10 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     let refusals = shell.property(&item("runRefusals"), "text");
     assert!(refusals.starts_with("binding: "), "{refusals}");
     assert!(!shell.visible(&item("record")), "nothing kept");
-    // A test writing nothing: no confirmation, a plain run.
+    // A test writing nothing, run beside the other member holding the switch armed: no
+    // confirmation, a plain run, the instance joined and its holder named; its record awaits the
+    // signers the test names.
+    other.arm();
     check(&shell, "none.test");
     phase(&shell, "ready", Duration::from_secs(30));
     assert!(!shell.visible(&item("confirmRun")) && !shell.visible(&item("confirmLimit")));
@@ -270,6 +284,14 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(90));
     assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"));
+    assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {}, joined, its switch held by supervisao", other.pid()));
+    shell.wait_for(&item("recordStanding"), "text", "awaiting tester, witness");
+    // Noted: the standing as comissionador's own command then prints it, the same.
+    reveal(&shell, "record");
+    shell.set_property(&item("recordNote"), "text", "Beside another member.");
+    shell.click(&item("setNote"));
+    shell.wait_for(&item("recordNoteShown"), "text", "Beside another member.");
+    assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting tester, witness");
     // A wait stopped: the step under way while it waits, then stopped, what the run made kept.
     check(&shell, "long.test");
     phase(&shell, "ready", Duration::from_secs(30));
@@ -289,6 +311,27 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "ended", Duration::from_secs(60));
     let r = rows(&shell);
     assert_eq!((r[0][1].as_str(), r[0][4].as_str()), ("hold", "stopped"), "{r:?}");
+    let status = shell.property(&item("runStatus"), "text");
+    assert!(status.starts_with("the run stopped before its end (exit "), "{status}");
+    // The project edited while its instance runs: the run refused `edited`, then run on the
+    // instance as it runs, by the person's choice.
+    let mut f = std::fs::OpenOptions::new().append(true).open(t.dir.path().join("project.toml")).expect("the project");
+    std::io::Write::write_all(&mut f, b"# edited while its instance runs\n").expect("an edit");
+    check(&shell, "none.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "edited", Duration::from_secs(60));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends");
+    assert!(shell.property(&item("runRefusals"), "text").starts_with("edited: "));
+    reveal(&shell, "runAsItRuns");
+    shell.click(&item("runAsItRuns"));
+    phase(&shell, "ended", Duration::from_secs(90));
+    assert_eq!(
+        shell.property(&item("runInstance"), "text"),
+        format!("instance process {}, joined, running an earlier version of the project's files, its switch held by supervisao", other.pid())
+    );
+    drop(other);
 }
 
 /// The TOML blocks of a reference in `docs/`, in order.
@@ -336,6 +379,10 @@ case "$1" in
   run)
     case "$2" in
       v2.test) echo '{"format": "veredas-run-events", "version": 2, "event": "run", "file": "v2.test", "project": "project.toml", "mode": "live"}'; sleep 1 ;;
+      mid.test)
+        echo '{"format": "veredas-run-events", "version": 1, "event": "run", "file": "mid.test", "project": "project.toml", "mode": "live"}'
+        echo '{"event": "step_ended", "step": "s", "attempt": 1, "outcome": "pass", "detail": "d", "from": "x"}'
+        echo '{"event": "kept", "folder": "runs/T/0001"}' ;;
       lost.test)
         echo '{"format": "veredas-run-events", "version": 1, "event": "run", "file": "lost.test", "project": "project.toml", "mode": "live"}'
         echo '{"event": "ended", "verdict": "passed", "decided_at": null, "reason": "nothing to do"}'
@@ -349,14 +396,14 @@ esac
     std::process::Command::new("chmod").arg("755").arg(&exe).status().expect("made executable");
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
     std::fs::write(dir.path().join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"p\"\n").expect("a project");
-    for t in ["v2.test", "lost.test"] {
+    for t in ["v2.test", "mid.test", "lost.test"] {
         std::fs::write(dir.path().join(t), test_of("T", "  step r report x\n")).expect("a test");
     }
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
     let home_s = home.path().display().to_string();
     let shell = Shell::start_exe(&window, &[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)], &[]);
     shell.invoke("oficina/area", "showRuns", &[]);
-    shell.wait_for(&item("runStatus"), "text", "2 test file(s)");
+    shell.wait_for(&item("runStatus"), "text", "3 test file(s)");
     // Another version of the run's format: refused, and said still once the run has ended.
     check(&shell, "v2.test");
     phase(&shell, "ready", Duration::from_secs(30));
@@ -367,6 +414,16 @@ esac
         shell.property(&item("runStatus"), "text"),
         "the run's output is not read past: `veredas-run-events` version 2 is not `veredas-run-events` version 1: this Oficina reads that one alone (exit 0)"
     );
+    // A line out of the reference's shape partway: the reading stops there, said after the end,
+    // the folder after it never taken.
+    check(&shell, "mid.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "unread", Duration::from_secs(30));
+    let status = shell.property(&item("runStatus"), "text");
+    assert!(status.starts_with("the run's output is not read past: no text `to` in ") && status.ends_with(" (exit 0)"), "{status}");
+    assert!(!shell.visible(&item("record")), "the folder after it not taken");
     // A record not kept: why, beside the verdict.
     check(&shell, "lost.test");
     phase(&shell, "ready", Duration::from_secs(30));

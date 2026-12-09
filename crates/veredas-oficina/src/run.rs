@@ -1,9 +1,10 @@
 //! A test run and its report (C-257), the model with no Qt: what comissionador's executable prints
-//! for a program (`docs/comissionador-output.md`), read as that reference states it. The gated
-//! writes a run asks the person to confirm (`veredas-gated-writes` 1), the run's events one line at
-//! a time (`veredas-run-events` 1) folded into the rows a person follows, and a record noted or
-//! signed (`veredas-record-change` 1). A format or version this reader does not know is refused;
-//! an event it does not know is skipped.
+//! for a program (`docs/comissionador-output.md`), read as that reference states it, and the report
+//! a run keeps (`veredas-report` 1, `docs/report-schema.md`), read to show it. The gated writes a
+//! run asks the person to confirm (`veredas-gated-writes` 1), the run's events one line at a time
+//! (`veredas-run-events` 1) folded into the rows a person follows, a record noted or signed
+//! (`veredas-record-change` 1), and a kept report's standing. A format or version this reader does
+//! not know is refused; an event it does not know is skipped.
 
 use serde_json::Value;
 
@@ -291,4 +292,77 @@ pub fn read_change(output: &str) -> Result<Change, String> {
     let list = v.get("signatures").and_then(Value::as_array).ok_or("no list `signatures`")?;
     let signatures = list.iter().map(|s| Ok((text(s, "role")?, text(s, "name")?, text(s, "at")?))).collect::<Result<Vec<_>, String>>()?;
     Ok(Change::Changed { folder: text(&v, "folder")?, note: text(&v, "note")?, signatures, awaiting: texts(&v, "awaiting")?, standing: text(&v, "standing")? })
+}
+
+/// A kept run's report (`report.toml`, `veredas-report` 1, `docs/report-schema.md`) as it stands:
+/// its note, its signatures, the roles its test names that have not signed, and its standing by the
+/// report's rule (`awaiting <roles>` while a named role has not signed, `signed` once each has, or
+/// once anyone has when none is named, `unsigned` before). Read only to show it: the record, its
+/// note and signature and the standing's rule are comissionador's (C-204), every change made by its
+/// commands (C-210). Its stamp is read by core's one header reader; another format or version, a
+/// key of another type, or signatures the report's rule does not allow (a role not named, one twice,
+/// a second when none is named) are refused, never shown.
+pub fn read_report(folder: &str, text: &str) -> Result<Change, String> {
+    let stamp = veredas_core::schema::stamp(text, "a report").map_err(|e| e.to_string())?;
+    if (stamp.format.as_str(), stamp.version) != ("veredas-report", 1) {
+        return Err(format!("`{}` version {} is not `veredas-report` version 1: this Oficina reads that one alone", stamp.format, stamp.version));
+    }
+    let doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("the report is no TOML: {e}"))?;
+    let note = match doc.get("note") {
+        None => String::new(),
+        Some(v) => v.as_str().ok_or("the report's `note` is no text")?.to_string(),
+    };
+    let role = |r: &str| -> Result<String, String> {
+        match r {
+            "tester" | "witness" => Ok(r.to_string()),
+            other => Err(format!("`{other}` is no role a report knows (tester, witness)")),
+        }
+    };
+    let mut named: Vec<String> = Vec::new();
+    if let Some(v) = doc.get("test").and_then(|t| t.get("sign")) {
+        for r in v.as_array().ok_or("the report's `test.sign` is no list")?.iter() {
+            let r = role(r.as_str().ok_or("a role of `test.sign` is no text")?)?;
+            if named.contains(&r) {
+                return Err(format!("`test.sign` names `{r}` twice"));
+            }
+            named.push(r);
+        }
+    }
+    let mut signatures: Vec<(String, String, String)> = Vec::new();
+    // The signatures as tables, written `[[signature]]` or inline (`signature = []` when none, as
+    // comissionador's writer leaves an empty list).
+    let tables: Vec<Box<dyn toml_edit::TableLike>> = match doc.get("signature") {
+        None => Vec::new(),
+        Some(toml_edit::Item::ArrayOfTables(a)) => a.iter().map(|t| Box::new(t.clone()) as Box<dyn toml_edit::TableLike>).collect(),
+        Some(toml_edit::Item::Value(toml_edit::Value::Array(a))) => a
+            .iter()
+            .map(|v| v.as_inline_table().map(|t| Box::new(t.clone()) as Box<dyn toml_edit::TableLike>).ok_or("a signature is no table"))
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err("the report's `signature` is no list of tables".to_string()),
+    };
+    if !tables.is_empty() || doc.get("signature").is_some() {
+        for t in &tables {
+            let field = |k: &str| t.get(k).and_then(|v| v.as_str()).map(str::to_string).ok_or_else(|| format!("a signature without its `{k}` as text"));
+            let r = role(&field("role")?)?;
+            if !named.is_empty() && !named.contains(&r) {
+                return Err(format!("a signature as `{r}`, a role its test does not name"));
+            }
+            if signatures.iter().any(|(s, _, _)| *s == r) {
+                return Err(format!("two signatures as `{r}`"));
+            }
+            if named.is_empty() && !signatures.is_empty() {
+                return Err("a second signature where its test names no role".to_string());
+            }
+            signatures.push((r, field("name")?, field("at")?));
+        }
+    }
+    let awaiting: Vec<String> = named.iter().filter(|r| !signatures.iter().any(|(s, _, _)| s == *r)).cloned().collect();
+    let standing = if !awaiting.is_empty() {
+        format!("awaiting {}", awaiting.join(", "))
+    } else if !signatures.is_empty() {
+        "signed".to_string()
+    } else {
+        "unsigned".to_string()
+    };
+    Ok(Change::Changed { folder: folder.to_string(), note, signatures, awaiting, standing })
 }

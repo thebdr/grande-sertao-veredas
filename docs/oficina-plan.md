@@ -438,8 +438,11 @@ points 2 and 4) rules:
 **A test run and its report: what the window does** (C-257, 2026-12-09). Built on comissionador's
 executable as a program drives it (`docs/comissionador-output.md`, C-208 to C-210; a live run joins
 the project's instance as the member `comissionador`, C-207), started from beside Oficina's own as a
-release ships them; Oficina links nothing of comissionador's (L5) and reads only what it prints,
-refusing a `format` or `version` it does not know, skipping an event it does not know.
+release ships them; Oficina links nothing of comissionador's (L5) and reads what it prints and the
+report a run keeps (`veredas-report` 1, against `docs/report-schema.md`), refusing a `format` or
+`version` it does not know, skipping an event it does not know. The record, its writing, its note
+and signature and the standing's rule are comissionador's (C-204, its commands C-210); reading the
+report, showing it and drawing it are Oficina's (C-257, C-259).
 - **The Runs pane**, a tab beside the logs and the session, lists the project's test files (the
   files under the project's folder stamped `veredas-test`, by path) and runs the one picked live.
 - **Before a run, its writes to confirm** (Q314, Q320, Q321): `writes <test> --project <project>

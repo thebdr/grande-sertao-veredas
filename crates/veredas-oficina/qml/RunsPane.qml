@@ -190,6 +190,14 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
+            // Refused for an instance running an earlier version of the project's files.
+            Button {
+                objectName: "runAsItRuns"
+                visible: runs.phase === "edited"
+                text: qsTr("Run on the instance as it runs")
+                onClicked: runs.runAsItRuns()
+            }
+
             Text {
                 objectName: "runInstance"
                 text: runs.instance

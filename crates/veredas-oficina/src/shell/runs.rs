@@ -16,7 +16,7 @@ use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QStri
 use serde_json::{Value, json};
 
 use super::link;
-use crate::run::{Change, Run, Writes, read_change, read_writes};
+use crate::run::{Change, Run, Writes, read_change, read_report, read_writes};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -87,6 +87,11 @@ pub mod qobject {
         /// Run the test checked: with its writes confirmed by their fingerprint when it asks.
         #[qinvokable]
         fn run(self: Pin<&mut TestRuns>);
+        /// Run the test again on the instance as it runs, its project's files edited since it
+        /// started: a person's explicit choice after a refusal of kind `edited`.
+        #[qinvokable]
+        #[cxx_name = "runAsItRuns"]
+        fn run_as_it_runs(self: Pin<&mut TestRuns>);
         /// Stop the run as a signal does: what it made so far is shown.
         #[qinvokable]
         fn stop(self: Pin<&mut TestRuns>);
@@ -118,6 +123,8 @@ pub struct TestRunsRust {
     run: Run,
     /// The run's process, while it runs.
     child: Arc<Mutex<Option<u32>>>,
+    /// The fingerprint the last run was confirmed with, for the same run on an edited instance.
+    armed: Option<String>,
     phase: QString,
     status: QString,
     project: QString,
@@ -148,6 +155,7 @@ impl Default for TestRunsRust {
             writes: None,
             run: Run::default(),
             child: Arc::default(),
+            armed: None,
             phase: qs("idle"),
             status: qs("no project open"),
             project: QString::default(),
@@ -368,15 +376,34 @@ impl qobject::TestRuns {
     }
 
     fn run(mut self: Pin<&mut Self>) {
-        let Some(folder) = self.folder.clone() else { return };
         let phase = self.phase.to_string();
         if phase != "confirm" && phase != "ready" {
             return;
         }
+        let armed = (phase == "confirm").then(|| self.fingerprint.to_string());
+        self.as_mut().rust_mut().armed = armed.clone();
+        self.start_run(armed, false);
+    }
+
+    fn run_as_it_runs(self: Pin<&mut Self>) {
+        if self.phase.to_string() != "edited" {
+            return;
+        }
+        let armed = self.armed.clone();
+        self.start_run(armed, true);
+    }
+
+    /// The run started: confirmed with `armed` when it asks, on an instance running an earlier
+    /// version of the project's files when `as_it_runs`.
+    fn start_run(mut self: Pin<&mut Self>, armed: Option<String>, as_it_runs: bool) {
+        let Some(folder) = self.folder.clone() else { return };
         let mut args = vec!["run".to_string(), self.test.to_string(), "--project".into(), self.project.to_string(), "--json".into()];
-        if phase == "confirm" {
+        if let Some(fp) = armed {
             args.push("--arm".into());
-            args.push(self.fingerprint.to_string());
+            args.push(fp);
+        }
+        if as_it_runs {
+            args.push("--join-edited".into());
         }
         self.as_mut().clear_run();
         self.as_mut().set_phase(qs("running"));
@@ -440,9 +467,14 @@ impl qobject::TestRuns {
             };
             self.as_mut().set_verdict(qs(&line));
         }
-        if let Some(k) = &run.kept {
+        if let Some(k) = &run.kept
+            && self.kept.to_string() != *k
+        {
             self.as_mut().set_kept(qs(k));
-            self.as_mut().set_standing(qs("unsigned"));
+            // The report as it stands: its signers are its test's, its standing the report's own.
+            let report = self.folder.as_ref().map(|f| f.join(k).join("report.toml"));
+            let read = report.ok_or_else(|| "no folder".to_string()).and_then(|p| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))).and_then(|t| read_report(k, &t));
+            self.as_mut().changed(read);
         }
         if let Some(n) = &run.not_kept {
             self.as_mut().set_not_kept(qs(n));
@@ -462,6 +494,13 @@ impl qobject::TestRuns {
         let run = self.run.clone();
         if let Some((reasons, confirm)) = &run.refused {
             self.as_mut().set_refusals_json(qs(&Value::from(reasons.iter().map(|r| json!([r.kind, r.text])).collect::<Vec<_>>()).to_string()));
+            // Refused for its instance running an earlier version of the project's files: run on it
+            // as it runs, as the person chooses, or not.
+            if reasons.iter().any(|r| r.kind == "edited") {
+                self.as_mut().set_phase(qs("edited"));
+                self.as_mut().set_status(qs("the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends"));
+                return;
+            }
             // Refused for its confirmation (the test edited since, among others): the writes as the
             // run lists them, to confirm again.
             if let Some(w) = confirm.clone() {
