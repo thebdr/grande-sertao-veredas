@@ -2,15 +2,22 @@
 
 mod common;
 
+use std::path::Path;
+
 use common::*;
 use leis::Suite;
 
 /// The nine components, the language and the tooling, wired as the plan draws them.
 fn planned() -> Suite {
+    planned_where_the_bench_uses(&["veredas-core", "veredas-aranha"])
+}
+
+/// The planned suite with the bench's edges as given: one edge added is one law broken.
+fn planned_where_the_bench_uses(bench: &[&str]) -> Suite {
     let core = pkg("veredas-core", "2.0.0");
     let portal = with_deps("veredas-portal", &["veredas-core"]);
     let controlador = with_deps("veredas-controlador", &["veredas-core", "veredas-portal", "veredas-aranha", "orcl-std", "orcl-runtime"]);
-    let maquinar = with_deps("veredas-maquinar", &["veredas-core", "veredas-aranha"]);
+    let maquinar = with_deps("veredas-maquinar", bench);
     let aranha = with_deps("veredas-aranha", &["veredas-core"]);
     let comissionador = with_deps("veredas-comissionador", &["veredas-core", "veredas-portal"]);
     let abaco = with_deps("veredas-abaco", &["veredas-core", "veredas-portal"]);
@@ -48,6 +55,18 @@ fn l5_the_planned_suite_breaks_no_law() {
     let s = planned();
     assert_eq!(s.members.len(), 13);
     assert_eq!(strings(leis::all(&s)), NONE);
+}
+
+#[test]
+fn l5_is_among_the_laws_the_real_tree_is_judged_by() {
+    // `real_tree` judges the repository by `leis::all`. The planned suite with portal added to the
+    // bench breaks this law and no other, and `all` says so: with L5 taken out of `all`, every test
+    // stayed green, the real tree's included (C-005's fourth refute of 2026-12-09).
+    let s = planned_where_the_bench_uses(&["veredas-core", "veredas-aranha", "veredas-portal"]);
+    assert_eq!(
+        strings(leis::all(&s)),
+        vec!["L5 crates/veredas-maquinar: depends on veredas-portal in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"]
+    );
 }
 
 #[test]
@@ -174,8 +193,30 @@ fn l5_a_dependency_renamed_in_the_workspace_table_is_seen() {
     );
 }
 
-/// The clause's own sentence, copied here on purpose and not read from `MAP`: what each component
-/// may use besides core. `orcl-*` is the family, as the clause says it.
+/// C-005's words for the map and its rules, as `.zen/contract.md` has them. `CLAUSE` below is
+/// these words as rows; the walks hold `MAP` to `CLAUSE`, and
+/// `l5_the_clause_s_words_are_the_ones_the_copy_was_made_from` holds these words to the contract, so
+/// the sentence, the copy and the map move together or a test is red.
+const SENTENCE: &str = "anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture), a tool may depend on anything, and a crate that is not a member is not the map's business.";
+
+#[test]
+fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
+    // The walks hold `MAP` to `CLAUSE`, a copy made by hand: nothing read the contract, so the
+    // clause's sentence could change (a row narrowed, a component added) and the copy stay as it was
+    // (C-005's fourth refute of 2026-12-09). The sentence is held here word for word: whoever changes
+    // it meets this test, and brings `SENTENCE`, `CLAUSE` and `MAP` to the new words together.
+    let contract = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.zen/contract.md"))
+        .expect("the contract reads");
+    let mut clause = contract.lines().skip_while(|l| !l.starts_with("## C-005:")).skip(1).take_while(|l| !l.starts_with("## "));
+    let description = clause.find(|l| l.starts_with("- **Description:**")).expect("C-005 has its description");
+    assert!(
+        description.contains(SENTENCE),
+        "C-005's sentence is no longer the one CLAUSE was copied from; bring SENTENCE, CLAUSE and MAP to it:\n{description}"
+    );
+}
+
+/// The clause's own sentence (`SENTENCE`), copied here as rows on purpose and not read from `MAP`:
+/// what each component may use besides core. `orcl-*` is the family, as the clause says it.
 const CLAUSE: &[(&str, &[&str])] = &[
     ("veredas-core", &[]),
     ("veredas-portal", &[]),
@@ -266,6 +307,30 @@ fn l5_every_row_of_the_clause_is_pinned() {
         }
     }
     assert_eq!(strangers, 130);
+    // And the other way round: a row's own component using a member whose name extends its own.
+    // The edge is to another member, off its row; a law that took every name beginning with the
+    // component's for the component itself let it through (C-005's fourth refute of 2026-12-09).
+    let mut longer_names = 0;
+    for (a, row) in CLAUSE.iter().filter(|(n, _)| !n.starts_with("orcl-")) {
+        let longer = format!("{a}x");
+        let mut crates: Vec<(String, String)> = names
+            .iter()
+            .map(|n| (format!("crates/{n}"), if n == a { with_deps(a, &[longer.as_str()]) } else { pkg(n, "2.0.0") }))
+            .collect();
+        crates.push((format!("crates/{longer}"), pkg(&longer, "2.0.0")));
+        let refs: Vec<(&str, &str)> = crates.iter().map(|(d, t)| (d.as_str(), t.as_str())).collect();
+        let dirs: Vec<&str> = crates.iter().map(|(d, _)| d.as_str()).collect();
+        let s = suite(&ws(&dirs), &refs, &[]);
+        let mut listed = vec!["veredas-core"];
+        listed.extend(row.iter().copied());
+        assert_eq!(
+            strings(leis::direction(&s)),
+            vec![format!("L5 crates/{a}: depends on {longer} in [dependencies]; the map allows {a} → {}", listed.join(", "))],
+            "{a} → {longer}: a member whose name extends the component's is another member"
+        );
+        longer_names += 1;
+    }
+    assert_eq!(longer_names, 10);
 }
 
 /// What the law says of a bench whose manifest declares portal as `edge` writes it: an edge its
@@ -313,6 +378,81 @@ fn l5_an_edge_counts_however_its_table_and_its_entry_are_written() {
     assert_eq!(of_a_bench_with("[dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), NONE);
     assert_eq!(of_a_bench_with("[dev_dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), NONE);
     assert_eq!(of_a_bench_with("[target.'cfg(unix)'.dev-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), NONE);
+}
+
+/// The same bench with its edge inherited: `root` is the entry of the workspace's own
+/// `[workspace.dependencies]`, `edge` what the bench's manifest writes.
+fn of_a_bench_inheriting(root: &str, edge: &str) -> Vec<String> {
+    let workspace = format!(
+        "{}[workspace.dependencies]\n{root}\n",
+        ws(&["crates/veredas-core", "crates/veredas-portal", "crates/veredas-maquinar"])
+    );
+    let maquinar = format!("[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n{edge}");
+    let core = pkg("veredas-core", "2.0.0");
+    let portal = with_deps("veredas-portal", &["veredas-core"]);
+    let s = suite(
+        &workspace,
+        &[("crates/veredas-core", &core), ("crates/veredas-portal", &portal), ("crates/veredas-maquinar", &maquinar)],
+        &[],
+    );
+    strings(leis::direction(&s))
+}
+
+#[test]
+fn l5_an_inherited_edge_counts_in_every_table_plain_or_renamed() {
+    // `workspace = true`: the root's entry names the dependency, by its `package` or else by its key.
+    // The one case of this file wrote it renamed and in `[dependencies]`; a plain inherited entry
+    // (the common way), one in a build or a target's table, and the member's own `package` beside
+    // `workspace = true` (which cargo ignores) were held by L4's file or by none (C-005's fourth
+    // refute of 2026-12-09).
+    let normal = vec![
+        "L5 crates/veredas-maquinar: depends on veredas-portal in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"
+            .to_string(),
+    ];
+    let build = vec![
+        "L5 crates/veredas-maquinar: depends on veredas-portal in [build-dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha"
+            .to_string(),
+    ];
+    // the root's entry under the member's own name: a path, or a version alone
+    let plain = "veredas-portal = { path = \"crates/veredas-portal\" }";
+    assert_eq!(of_a_bench_inheriting(plain, "[dependencies]\nveredas-portal = { workspace = true }\n"), normal);
+    assert_eq!(of_a_bench_inheriting(plain, "[dependencies]\nveredas-portal.workspace = true\n"), normal);
+    assert_eq!(of_a_bench_inheriting(plain, "[dependencies]\nveredas-portal = { workspace = true, optional = true }\n"), normal);
+    assert_eq!(of_a_bench_inheriting(plain, "[build-dependencies]\nveredas-portal = { workspace = true }\n"), build);
+    assert_eq!(of_a_bench_inheriting(plain, "[target.'cfg(unix)'.dependencies]\nveredas-portal = { workspace = true }\n"), normal);
+    assert_eq!(of_a_bench_inheriting("veredas-portal = \"2.0.0\"", "[dependencies]\nveredas-portal = { workspace = true }\n"), normal);
+    // the root's entry under another key, the package the member's
+    let renamed = "gateway = { package = \"veredas-portal\", path = \"crates/veredas-portal\" }";
+    assert_eq!(of_a_bench_inheriting(renamed, "[build-dependencies]\ngateway = { workspace = true }\n"), build);
+    assert_eq!(of_a_bench_inheriting(renamed, "[target.'cfg(unix)'.dependencies]\ngateway = { workspace = true }\n"), normal);
+    assert_eq!(of_a_bench_inheriting(renamed, "[target.'cfg(unix)'.build-dependencies]\ngateway = { workspace = true }\n"), build);
+    // beside `workspace = true` the member's own `package` names nothing: the root's entry does,
+    // whichever way the two disagree
+    assert_eq!(of_a_bench_inheriting(renamed, "[dependencies]\ngateway = { workspace = true, package = \"veredas-core\" }\n"), normal);
+    assert_eq!(
+        of_a_bench_inheriting(
+            "veredas-core = { path = \"crates/veredas-core\" }",
+            "[dependencies]\nveredas-core = { workspace = true, package = \"veredas-portal\" }\n"
+        ),
+        NONE
+    );
+    // and an inherited dev-dependency is free like any other
+    assert_eq!(of_a_bench_inheriting(renamed, "[dev-dependencies]\ngateway = { workspace = true }\n"), NONE);
+    assert_eq!(of_a_bench_inheriting(plain, "[target.'cfg(unix)'.dev-dependencies]\nveredas-portal = { workspace = true }\n"), NONE);
+}
+
+#[test]
+fn l5_every_refused_edge_of_a_member_is_named() {
+    // not the first alone: the same member twice, in the order of its tables
+    assert_eq!(
+        of_a_bench_with(
+            "[dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n[build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"
+        ),
+        vec![
+            "L5 crates/veredas-maquinar: depends on veredas-portal in [dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha",
+            "L5 crates/veredas-maquinar: depends on veredas-portal in [build-dependencies]; the map allows veredas-maquinar → veredas-core, veredas-aranha",
+        ]
+    );
 }
 
 #[test]
