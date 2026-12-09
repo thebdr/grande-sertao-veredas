@@ -415,8 +415,13 @@ mod linux {
         // compositor closed).
         reached_wayland_alone(&[], Some("Wayland"));
         reached_wayland_alone(&[], Some("wayland-egl"));
-        let (reached, log) = reach_in(KDE, &[], Some("wayland;xcb"));
-        assert!(reached.iter().any(Reached::is_wayland_request), "wayland;xcb: the compositor tried, reached {reached:?}\nthe window's log:\n{log}");
+        // The list in its order: the compositor first (Qt waits on it until it closes), then the
+        // X server; by the variable and on the command line alike.
+        for (args, platform) in [(&[][..], Some("wayland;xcb")), (&["-platform", "wayland;xcb"][..], None)] {
+            let (reached, log) = reach_in(KDE, args, platform);
+            let in_order = reached.first().is_some_and(Reached::is_wayland_request) && reached.len() >= 2 && reached.iter().skip(1).all(Reached::is_x11_setup);
+            assert!(in_order, "args {args:?}, QT_QPA_PLATFORM {platform:?}: the compositor first, then the X server, reached {reached:?}\nthe window's log:\n{log}");
+        }
         // And one that needs no display: nothing reached, the window up.
         let run = reach_for(KDE, &[], Some("minimal"), Duration::from_secs(4));
         assert!(run.reached.is_empty() && !run.ended, "minimal: nothing reached and the window up, reached {:?}, ended {}\nthe window's log:\n{}", run.reached, run.ended, run.log);
