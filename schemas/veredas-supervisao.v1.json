@@ -35,7 +35,7 @@
       },
       {
         "key": "session",
-        "text": "The sessions the host runs, each a plant's project and its binding, at least one. (Its absence is refused as a missing field; an empty list by the reader's own words.)",
+        "text": "The sessions the host runs, each a plant's project and its binding, at least one.",
         "required": true,
         "default": null,
         "kind": {

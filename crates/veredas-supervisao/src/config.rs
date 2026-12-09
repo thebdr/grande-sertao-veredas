@@ -57,8 +57,9 @@ struct RawFile {
     /// reaches it.
     #[schemars(extend("default" = "127.0.0.1:8902"))]
     bind: Option<String>,
-    /// The sessions the host runs, each a plant's project and its binding, at least one. (Its absence is
-    /// refused as a missing field; an empty list by the reader's own words.)
+    /// The sessions the host runs, each a plant's project and its binding, at least one.
+    // Its absence is refused as a missing field (no `#[serde(default)]`, so the form says it is
+    // required, C-055); an empty list by the reader's own words.
     #[schemars(length(min = 1))]
     session: Vec<RawSession>,
 }

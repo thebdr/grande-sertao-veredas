@@ -437,6 +437,3 @@ the critic's mutants and their exact edits are named there):
   stayed green, a grid's `minutes` then read though the described grid holds none. The suggested
   hold: a foreign key on the example's panel of each kind, serde's refusal listing the keys that
   arm's table reads, compared both ways with the option's described keys.
-- **A text for review:** the `session` field's text carries a developer's note ("its absence is
-  refused as a missing field; an empty list by the reader's own words"), which the clause would have
-  in a plain comment; the texts' audience is a review matter.
