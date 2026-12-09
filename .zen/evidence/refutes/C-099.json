@@ -1,0 +1,13 @@
+{
+  "clause": "C-099",
+  "verdict": "refuted",
+  "ranAt": "2026-12-09T00:45:20.867Z",
+  "headCommit": "d5fd7f12b25302f9ca88d0ad2fffb721ed1bf642",
+  "tests": [
+    {
+      "name": "crates/veredas-portal/tests/instance.rs",
+      "file": "crates/veredas-portal/tests/instance.rs",
+      "symbolSha": "37bd88948894e9f625496515c1537c92f179d795755e42c816b7c8a8af1ac0c4"
+    }
+  ]
+}

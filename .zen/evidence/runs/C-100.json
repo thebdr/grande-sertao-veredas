@@ -1,0 +1,24 @@
+{
+  "clause": "C-100",
+  "command": "cargo test -p veredas-portal --test sql",
+  "commandArgv": [
+    "cargo",
+    "test",
+    "-p",
+    "veredas-portal",
+    "--test",
+    "sql"
+  ],
+  "exitCode": 0,
+  "outputSha": "140fa0684817c939682b221b03330f9e6df76bc2e53f7996f71809fb01b28fe6",
+  "outputTail": "\nrunning 4 tests\ntest every_statement_but_one_select_is_refused_before_any_of_it_runs ... ok\ntest the_route_is_its_own_router_and_reads_its_body_bounded ... ok\ntest a_select_s_rows_are_paged_typed_and_read_where_the_driver_cannot ... ok\ntest a_query_past_its_time_is_stopped_and_holds_no_page_behind_it ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.45s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s\n     Running tests/sql.rs (target/debug/build/veredas-portal/744b1b8de8744b8f/out/sql-744b1b8de8744b8f)",
+  "ranAt": "2026-12-09T00:45:09.189Z",
+  "headCommit": "d5fd7f12b25302f9ca88d0ad2fffb721ed1bf642",
+  "tests": [
+    {
+      "name": "crates/veredas-portal/tests/sql.rs",
+      "file": "crates/veredas-portal/tests/sql.rs",
+      "fileSha": "0d0d17005e56a9bd8691ff3b8f763d30ea2c1144d3c0686fe181cfb071b3cf7a"
+    }
+  ]
+}

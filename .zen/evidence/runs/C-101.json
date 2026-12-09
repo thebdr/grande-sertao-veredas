@@ -1,0 +1,24 @@
+{
+  "clause": "C-101",
+  "command": "cargo test -p veredas-portal --test guard",
+  "commandArgv": [
+    "cargo",
+    "test",
+    "-p",
+    "veredas-portal",
+    "--test",
+    "guard"
+  ],
+  "exitCode": 0,
+  "outputSha": "4cb5b1d1286979e1cf81fb4a4324d7bfd8201edaef5fa38a56031a24b9bcfab6",
+  "outputTail": "\nrunning 2 tests\ntest the_token_is_asked_of_every_request_on_every_route ... ok\ntest a_host_not_its_loopback_or_a_page_s_origin_is_refused_with_the_token ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s\n     Running tests/guard.rs (target/debug/build/veredas-portal/cb834baa381d244d/out/guard-cb834baa381d244d)",
+  "ranAt": "2026-12-09T00:45:09.583Z",
+  "headCommit": "d5fd7f12b25302f9ca88d0ad2fffb721ed1bf642",
+  "tests": [
+    {
+      "name": "crates/veredas-portal/tests/guard.rs",
+      "file": "crates/veredas-portal/tests/guard.rs",
+      "fileSha": "25e4b0478d263e9d3aaf39e074c5136007fb1230f1564494363f0b9a809d56ac"
+    }
+  ]
+}
