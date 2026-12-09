@@ -432,6 +432,21 @@ executable is about 240 MB (the bundled engine is linked into each), a workspace
 4. On dropping line tables for third-party crates in development builds (`docs/questions.md` Q47,
    in part): "maybe it's worth dropping it, and re enabling in particular cases only".
 
+2026-12-09, later the same night (the architect), three answers that settle the entry above:
+1. On the orchestrator's reading of point 2 ("Machine images at every change: no, it is not
+   necessary"): "let me decide when it has to rebuild its output". The release member makes no cut
+   in the builder machine, no machine and no image until the architect says so, the package's own
+   included; the orchestrator asks at the cut-off. This replaces the orchestrator's reading above.
+2. Told that dropping third-party line tables costs every build folder one rebuild of about 10 GB
+   and pays back within a day by the orchestrator's estimate: "all decisions are long term focused,
+   unless stated otherwise." So the change is applied (the workspace manifest), and the sentence is
+   a standing rule for every later decision: the long-term effect decides unless the architect
+   states another horizon.
+3. sccache is in front of every compile on the development machine since 03:38 (the architect:
+   "sccache is installed but isn't set up in your Cargo config, so nothing is shared between
+   worktrees"), with the worktrees listed as its base directories so that they share the engine's
+   objects (a second build folder took 293 of 296 from the cache, 2m25 down to 47 s).
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.

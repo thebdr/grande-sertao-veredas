@@ -4046,6 +4046,14 @@ false` for every crate that is not the suite's, the suite's own keep their line 
 gets its line tables back for the case at hand by one `--config` on the command line, which the
 manifest's comment shows.
 
+**Applied** 2026-12-09: told that the change costs every build folder one rebuild of about 10 GB
+and, by the orchestrator's estimate, pays back within a day (measured on one build: every test
+executable of the workspace together 14.5 GB with line tables everywhere, 8.3 GB with third-party
+line tables dropped; portal's largest 240 MB down to 172), the architect: "all decisions are long
+term focused, unless stated otherwise." The workspace manifest sets `debug = false` for every crate
+that is not the suite's; its comment shows the one `--config` that gives a crate its line tables
+back for a case.
+
 ## Q130 - A time of day in nanoseconds on a page: a panic, a refusal by name, or read?
 
 **Raised** 2026-11-23, by portal, answering the orchestrator after 98acf3b1 turned supervisão's
