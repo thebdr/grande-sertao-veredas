@@ -598,3 +598,10 @@ own to close in a fork change of its own:
   removes it before making a new one, and the destination keeps its own permissions.
 - **Calamine 0.26 does not build with zip 2.6**: the lock holds zip 2.4.2, the version Veredas 1's
   lock had.
+- **A rebase brings another member's dependency change** (2026-11-23, maquinar's `libc`): C-220's
+  check of the workspace's build unifies features across every member, so another member's change
+  to `Cargo.lock` or to a manifest (a dependency added, a feature turned on) can change a crate
+  Ábaco shares, and a suite run made before the rebase does not see it (it stayed green that time,
+  checked only after the push). After a rebase whose `git diff --name-only ORIG_HEAD HEAD` lists
+  `Cargo.lock` or a `Cargo.toml`, rerun C-220's graph checks before the push:
+  `cargo nextest run --profile no-browser -p veredas-abaco --test component -E 'test(workspace_build) or test(no_plant_connection) or test(patched_or_replaced)'`.
