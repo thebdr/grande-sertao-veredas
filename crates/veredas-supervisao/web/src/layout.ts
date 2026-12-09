@@ -1053,7 +1053,13 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     drag.y = e.clientY;
     setVb();
   });
-  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12); }, { passive: false });
+  // The wheel turned toward the person zooms out, away from them in; a wheel turned sideways alone (a
+  // tilt wheel, a touchpad's sideways swipe) is no zoom, and is left to the browser.
+  svg.addEventListener("wheel", (e) => {
+    if (e.deltaY === 0) return;
+    e.preventDefault();
+    zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12);
+  }, { passive: false });
   // A click no element took (the browser sends it to what the press and the release share): it picks
   // what its press went down on (a marker slid from under a still pointer, a release a pixel past an
   // element's edge), and clears the selection only when the press went down on the background. A

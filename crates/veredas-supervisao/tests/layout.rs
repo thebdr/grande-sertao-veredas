@@ -2795,21 +2795,34 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         assert_controls_clear(&mut page, &format!("after {step}"));
         assert_eq!(zoom_said(&mut page), said, "the zoom said after {step}");
     }
-    // Far in, a factor from ten times on; far out, under 1 % said so; the readout clear of the
-    // drawing at both.
-    for _ in 0..11 {
-        button(&mut page, "Zoom in");
+    // A wheel turned sideways alone (a tilt wheel, a touchpad's sideways swipe), either way, is no
+    // zoom: the view as it stood, `Fit` still said.
+    let fitted = vb(&mut page);
+    for dx in [100.0, -100.0] {
+        let c = page.eval(r#"(() => { const r = document.querySelector("svg.plant").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"#);
+        let (x, y) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y }));
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": 0 }));
+        still(&mut page);
+        assert_eq!((vb(&mut page), zoom_said(&mut page)), (fitted.clone(), "Fit".to_string()), "a wheel turned sideways ({dx}) zooms nothing");
     }
-    still(&mut page);
-    assert_eq!(zoom_said(&mut page), "×12", "eleven zooms in, 1.25 to the eleventh");
-    assert_controls_clear(&mut page, "eleven zooms in");
-    button(&mut page, "Fit");
-    for _ in 0..24 {
-        button(&mut page, "Zoom out");
+    // Every step of the buttons from the fit, 1.25 each, said as the clause says it, read by the
+    // test's own rule: the scale in percent rounded to the percent, as a factor from ten times on,
+    // under 1 % once it rounds to 0 (so ten in, `931%`, eleven, `×12`; twenty-three out, `1%`,
+    // twenty-four, `<1%`); the readout clear of the drawing at the far ends.
+    let said_for = |r: f64| {
+        let pct = (r * 100.0).round();
+        if pct >= 1000.0 { format!("×{}", r.round()) } else if pct < 1.0 { "<1%".to_string() } else { format!("{pct}%") }
+    };
+    for (title, steps, factor) in [("Zoom in", 11, 1.25_f64), ("Zoom out", 24, 1.0 / 1.25)] {
+        button(&mut page, "Fit");
+        for n in 1..=steps {
+            button(&mut page, title);
+            still(&mut page);
+            assert_eq!(zoom_said(&mut page), said_for(factor.powi(n)), "{n} × {title}");
+        }
+        assert_controls_clear(&mut page, &format!("{steps} × {title}"));
     }
-    still(&mut page);
-    assert_eq!(zoom_said(&mut page), "<1%", "twenty-four zooms out");
-    assert_controls_clear(&mut page, "twenty-four zooms out");
     // The wheel's zoom, the person's until Fit, as the buttons' is: it narrows the view, which holds
     // across a change of the feed and of the window.
     button(&mut page, "Fit");
@@ -3000,7 +3013,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     // then a number again, set at once where it is. Every clone watched as it is made, and each step's mark and word:
     // a key's first place set at once (C3's), and the mark and word sliding with its marker, the
     // same length and the same transition.
-    page.eval(r#"(() => { window.__steps = []; window.__present = [...document.querySelectorAll('svg.plant [data-object="tracked"][data-key]')].map((c) => c.dataset.key); const keyOf = (el) => el.id === "parcel-1" ? "parcel" : window.__watchAll && el.id === "parcel-2" ? "parcel-2" : el.dataset && el.dataset.object === "tracked" && el.dataset.key !== undefined ? el.dataset.key : undefined; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? keyOf(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const running = (el) => el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); const step = { key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs: running(this), tag: null, mode: window.__mode || "step" }; window.__steps.push(step); queueMicrotask(() => { const plain = key === "parcel" || key === "parcel-2"; const tag = document.querySelector(`.sv-overlay .sv-tag[data-for="${key === "parcel" ? "parcel-1" : plain ? key : "tracked"}"][data-key="${plain ? "" : key}"]`); step.tag = tag ? { set: tag.style.transitionDuration, runs: running(tag), at: tag.getAttribute("transform") } : "none"; }); }; return true; })()"#);
+    page.eval(r#"(() => { window.__steps = []; window.__present = [...document.querySelectorAll('svg.plant [data-object="tracked"][data-key]')].map((c) => c.dataset.key); const keyOf = (el) => el.id === "parcel-1" ? "parcel" : window.__watchAll && el.id === "parcel-2" ? "parcel-2" : el.dataset && el.dataset.object === "tracked" && el.dataset.key !== undefined ? el.dataset.key : undefined; const set = Element.prototype.setAttribute; Element.prototype.setAttribute = function (name, value) { const key = name === "transform" ? keyOf(this) : undefined; if (key === undefined || this.getAttribute("transform") === value) return set.call(this, name, value); const at = performance.now(); set.call(this, name, value); const running = (el) => el.getAnimations().filter((a) => a.transitionProperty === "transform").map((a) => a.effect.getTiming().duration); const timing = (el) => { const c = getComputedStyle(el); return [c.transitionProperty, c.transitionTimingFunction, c.transitionDelay]; }; const step = { key, at, set: this.style.transitionDuration, jump: this.classList.contains("sv-jump"), runs: running(this), timing: timing(this), tag: null, mode: window.__mode || "step" }; window.__steps.push(step); queueMicrotask(() => { const plain = key === "parcel" || key === "parcel-2"; const tag = document.querySelector(`.sv-overlay .sv-tag[data-for="${key === "parcel" ? "parcel-1" : plain ? key : "tracked"}"][data-key="${plain ? "" : key}"]`); step.tag = tag ? { set: tag.style.transitionDuration, runs: running(tag), at: tag.getAttribute("transform"), timing: timing(tag) } : "none"; }); }; return true; })()"#);
     let sorts = dir.path().join("loop/sorts.log");
     let say = |line: &str| append(&sorts, &[format!("{} POS {line}", stamp(store_now()))]);
     let pause = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
@@ -3020,9 +3033,14 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     let steps = page.eval("window.__steps");
     let of = |key: &str| steps.as_array().unwrap().iter().filter(|s| s["key"] == json!(key)).cloned().collect::<Vec<Value>>();
     let ms = |s: &Value| s["set"].as_str().unwrap().strip_suffix("ms").or_else(|| s["set"].as_str().unwrap().strip_suffix('s').map(|_| "0")).unwrap().parse::<f64>().unwrap();
-    // Each step's mark and word slides with its marker: the length set alike, the same transition.
+    // Each step's mark and word slides with its marker: the length set alike, the same transition;
+    // and every slide runs steadily, the marker's and its mark and word's, on the transform alone,
+    // linear, at once (no delay).
     for s in steps.as_array().unwrap() {
         assert!(s["tag"].is_object() && s["tag"]["set"] == s["set"] && s["tag"]["runs"] == s["runs"], "a mark and word not sliding with its marker: {s}");
+        if s["jump"] == json!(false) && !s["runs"].as_array().unwrap().is_empty() {
+            assert!(s["timing"] == json!(["transform", "linear", "0s"]) && s["tag"]["timing"] == s["timing"], "a slide run steadily, its mark and word's alike: {s}");
+        }
     }
     // A key's first place, one not drawn when the watch began, set at once.
     let present: Vec<String> = page.eval("window.__present").as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
