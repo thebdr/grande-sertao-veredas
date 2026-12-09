@@ -2809,6 +2809,20 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         assert_eq!((vb(&mut page), zoom_said(&mut page)), (fitted.clone(), "Fit".to_string()), "a wheel turned sideways ({dx}) zooms nothing");
     }
     assert_eq!(page.eval("window.__wheels"), json!([[100, 0, false], [-100, 0, false]]), "a wheel with no vertical turn left to the browser, either way");
+    // Any vertical turn, however small (half a unit, a hundredth, with or without a sideways turn),
+    // zooms by its sign, its default prevented: toward the person out (89 %), away in (112 %).
+    for (dx, dy, said) in [(40.0, 0.5, "89%"), (-40.0, -0.5, "112%"), (40.0, 0.01, "89%"), (0.0, 0.5, "89%")] {
+        button(&mut page, "Fit");
+        still(&mut page);
+        let c = page.eval(r#"(() => { const r = document.querySelector("svg.plant").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"#);
+        let (x, y) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y }));
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy }));
+        still(&mut page);
+        assert_eq!((zoom_said(&mut page), page.eval("window.__wheels.at(-1)[2]")), (said.to_string(), json!(true)), "a wheel turned ({dx}, {dy}): zoomed by its sign, its default prevented");
+    }
+    button(&mut page, "Fit");
+    still(&mut page);
     // Every step of the buttons from the fit, 1.25 each, said as the clause says it, read by the
     // test's own rule: the scale in percent rounded to the percent, as a factor from ten times on,
     // under 1 % once it rounds to 0 (so ten in, `931%`, eleven, `×12`; twenty-three out, `1%`,
@@ -3067,6 +3081,44 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     gesture(&mut page, ground, (0.0, 0.0), 0);
     still(&mut page);
     assert_eq!(page.eval(SELECTED), json!([]), "a click on the background clears the selection");
+    // Which buttons a move holds, for every other button: with the primary held beside it, the pan
+    // goes on, the primary alone after; after the primary's release is lost, the other moving alone
+    // pans nothing (its moves carry no primary: the pan ended on the first).
+    for (other, mask) in [("middle", 4u32), ("right", 2), ("back", 8), ("forward", 16)] {
+        button(&mut page, "Fit");
+        still(&mut page);
+        mm(&mut page, ground.0, ground.1, 0);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0, "y": ground.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+        mm(&mut page, ground.0 - 20.0, ground.1 - 15.0, 1);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": other, "buttons": 1 | mask, "clickCount": 1 }));
+        still(&mut page);
+        let before = vb(&mut page);
+        for i in 1..=5 {
+            mm(&mut page, ground.0 - 20.0 - 4.0 * i as f64, ground.1 - 15.0 - 3.0 * i as f64, 1 | mask);
+        }
+        still(&mut page);
+        let both = vb(&mut page);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 40.0, "y": ground.1 - 30.0, "button": other, "buttons": 1, "clickCount": 1 }));
+        mm(&mut page, ground.0 - 50.0, ground.1 - 37.0, 1);
+        still(&mut page);
+        let alone = vb(&mut page);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 50.0, "y": ground.1 - 37.0, "button": "left", "buttons": 0, "clickCount": 1 }));
+        assert!(panned_between(&before, &both) && panned_between(&both, &alone), "moves with the primary and the {other} button held pan on, and the primary alone after: {before} {both} {alone}");
+        button(&mut page, "Fit");
+        still(&mut page);
+        mm(&mut page, ground.0, ground.1, 0);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0, "y": ground.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+        mm(&mut page, ground.0 - 20.0, ground.1 - 15.0, 1);
+        still(&mut page);
+        let held = vb(&mut page);
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": ground.0 - 20.0, "y": ground.1 - 15.0, "button": other, "buttons": mask, "clickCount": 1 }));
+        for i in 1..=5 {
+            mm(&mut page, ground.0 - 20.0 - 6.0 * i as f64, ground.1 - 15.0 - 4.0 * i as f64, mask);
+        }
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0 - 50.0, "y": ground.1 - 35.0, "button": other, "buttons": 0, "clickCount": 1 }));
+        still(&mut page);
+        assert_eq!(vb(&mut page), held, "the primary's release lost, the {other} button moving alone: no pan");
+    }
     // The slop counted wherever the pointer is: a press that goes past it off the drawing alone and
     // comes back to where it went down is a pan, its release there picking nothing (a press on outlet
     // 3, out to the side panel and back) and clearing nothing (a press on the background 2 px inside
