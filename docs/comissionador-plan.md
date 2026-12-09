@@ -214,8 +214,9 @@ hold is then certain, and portal is asked not to join an edited instance), after
 leaving when the file arms the switch and the instance's project does not (the hold shows once the
 instance's switch is read). The person restarts the instance on the saved files, or runs without
 a hold; a run that holds nothing (a test with no gated write, or a switch both the file and the
-instance's project arm) joins as before. Files that no longer read once a run joined by choice
-count as edited. The finer answer, the confirmation listing the replies the instance runs so the
+instance's project arm) joins as before. The instance is held to the files as the run read them,
+by their digest taken as it reads them: files edited while it joins (an instance it starts loads
+them seconds later) count as an edit, and so do files that no longer read. The finer answer, the confirmation listing the replies the instance runs so the
 join is allowed where they agree, needs the instance to serve its reply rules or their digest:
 asked of portal (below). The run checks its test
 against the instance's catalog; which tags are writable and which messages a channel sends it

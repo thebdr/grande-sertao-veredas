@@ -525,11 +525,13 @@ fn instance_error(e: PeerError, what: &str) -> PlantError {
 impl InstancePlant {
     /// Join `project_file`'s shared instance as [`MEMBER`], or start it with `portal_exe` (portal's
     /// executable of this release) and join it. `project` is the project as the run read it: the
-    /// tags it marks writable and its channels' messages, which the instance does not serve. Refused
+    /// tags it marks writable and its channels' messages, which the instance does not serve; `read`
+    /// the digest of its files as the run read them (`None` when they no longer read), the instance
+    /// edited when it runs another or that is unknown. Refused
     /// in portal's words: an instance of another release, one running the project as it was before
     /// an edit unless `join_edited`, one that could not start, none answering, a host with none
     /// (Windows, portal's P-024).
-    pub fn join(project_file: &Path, project: &Project, portal_exe: &Path, join_edited: bool, also: Vec<String>) -> Result<InstancePlant, JoinRefused> {
+    pub fn join(project_file: &Path, project: &Project, read: Option<&str>, portal_exe: &Path, join_edited: bool, also: Vec<String>) -> Result<InstancePlant, JoinRefused> {
         let refused = |text: String| JoinRefused { edited: false, text };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
@@ -543,10 +545,7 @@ impl InstancePlant {
             .block_on(veredas_portal::shared::open(project_file, portal_exe, &opts))
             .map_err(|e| JoinRefused { edited: matches!(e, SharedError::Edited { .. }), text: e.to_string() })?;
         let name = runtime.block_on(joined.client.snapshot()).map_err(|e| refused(e.to_string()))?.session_name;
-        // Edited when the files read now differ from what the instance runs; files that no longer
-        // read count as edited when portal was let join an edited instance, which it then did not
-        // rule out.
-        let edited = veredas_portal::shared::read_project(project_file).map(|(_, _, digest)| digest != joined.instance.digest).unwrap_or(join_edited);
+        let edited = read.is_none_or(|digest| digest != joined.instance.digest);
         let mut tags = BTreeMap::new();
         for source in &project.opc {
             for rule in &source.rules {

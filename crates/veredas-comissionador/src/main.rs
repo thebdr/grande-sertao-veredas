@@ -549,6 +549,14 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             };
         }
     };
+    // The files as the run read them, by the digest an instance is known by (portal's
+    // `project_digest`), taken at once so both see one version of them: a live run through an
+    // instance compares it with what the instance runs, so files edited while the run joins (an
+    // instance it starts loads them seconds later) count as an edit (C-207); `None` when they no
+    // longer read.
+    let read_digest = (cfg!(target_os = "linux") && matches!(what, What::Run(_)) && mode.mode == RunMode::Live)
+        .then(|| veredas_portal::shared::read_project(project).ok().map(|(_, _, digest)| digest))
+        .flatten();
     // The session's own replies, which the armed switch lets reach the plant as well: shown with
     // the test's gated writes and confirmed with them (Q321), each rule in one reading only (a
     // value in quotes, a field it copies after `from`, a name in quotes unless it is a plain
@@ -627,7 +635,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
                 project.display()
             )
         };
-        let plant = match InstancePlant::join(project, &loaded, &portal, join_edited && !holds_before, replies) {
+        let plant = match InstancePlant::join(project, &loaded, read_digest.as_deref(), &portal, join_edited && !holds_before, replies) {
             Ok(p) => p,
             Err(e) if e.edited && holds_before => return talk.refused("edited_hold", edited_hold()),
             Err(e) => return talk.refused(if e.edited { "edited" } else { "instance" }, format!("{}: the run did not join its project's portal instance: {}", project.display(), e.text)),

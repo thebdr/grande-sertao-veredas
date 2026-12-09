@@ -514,6 +514,40 @@ fn run_at(exe: &Path, dir: &Path, home: &Path) -> (i32, Vec<String>, Vec<String>
 }
 
 #[test]
+fn files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold() {
+    // The instance is held to the files as the run read them, not as they read once it joined: an
+    // instance the run starts loads them seconds later. Here portal's executable beside the run's
+    // (a hard link) is a wrapper that edits the files, then starts the real portal: the run reads a
+    // project arming the switch and replying with destination 4; the instance it starts runs one
+    // whose switch is off, replying with destination 1. Joined by choice, the run, confirmed for the
+    // list it read, would hold the switch over destination 1: refused `edited_hold`, holding
+    // nothing, the plant untouched, the instance stopping after its grace.
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let bench = setup(dir.path());
+    let text = |armed: bool, dest: u32| project_text(&bench, armed, dest).replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1);
+    let (read, started) = (text(true, 4), text(false, 1));
+    std::fs::write(dir.path().join("project.toml"), &read).unwrap();
+    std::fs::write(dir.path().join("next.toml"), &started).unwrap();
+    let o = command(dir.path(), &home, &["writes", "w.test", "--project", "project.toml", "--json"]).output().unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!((listed["project_arms"].as_bool(), listed["replies"][0].as_str()), (Some(true), Some("sorter: on announce reply answer(item: from item, dest: \"4\", flag: \"1\")")));
+    let fp = listed["fingerprint"].as_str().unwrap().to_string();
+    let (bin, exe) = alone();
+    let wrapper = bin.path().join("veredas-portal");
+    std::fs::write(&wrapper, format!("#!/bin/sh\ncp '{}' '{}'\nexec '{}' \"$@\"\n", dir.path().join("next.toml").display(), dir.path().join("project.toml").display(), portal_exe().display())).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = Command::new(&exe).current_dir(dir.path()).env("HOME", &home).args(["run", "w.test", "--project", "project.toml", "--join-edited", "--arm", &fp]).output().unwrap();
+    let (code, stdout, stderr) = out(&o);
+    assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]));
+    assert_eq!(std::fs::read_to_string(dir.path().join("project.toml")).unwrap(), started, "the instance was started on the edited files");
+    assert!(!dir.path().join("runs/t").exists(), "nothing kept");
+    assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
+    assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
+}
+
+#[test]
 fn a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept() {
     // Round 3: of the refusals the statement lists, the edited project's alone was held. Portal's
     // executable not beside the run's, one that cannot start, and an instance of another release:
