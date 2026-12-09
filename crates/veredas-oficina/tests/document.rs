@@ -929,3 +929,48 @@ fn a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_
     shell.wait_for(&ed(3, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("all.txt")).expect("read"), b"\n");
 }
+
+#[test]
+fn an_input_method_s_change_is_the_one_its_event_makes() {
+    let files: [(&str, &[u8]); 4] = [("j.txt", b"a\r\n\nc\n"), ("x.txt", b"x\r\nx\nz\n"), ("n.txt", b"a\n\r\n\nb\n"), ("b.txt", b"ab\r\ncd\nef\n")];
+    let dir = project(&files);
+    let shell = start(dir.path());
+    let saved = |n: usize, name: &str| {
+        shell.click(&ed(n, "save"));
+        shell.wait_for(&ed(n, "save"), "enabled", "false");
+        fs::read(dir.path().join(name)).expect("read")
+    };
+    // A composition begun over a line's CR LF, the next line empty: that CR LF removed, as a key
+    // removes it (C-253's tenth refute round).
+    pick(&shell, "j.txt");
+    shell.wait_for(&ed(0, "textView"), "text", "a\n\nc\n");
+    select_in_text(&shell, 0, "a\n\nc\n", "a");
+    select_range(&shell, 0, 1, 2);
+    assert_eq!(shell.invoke("oficina/editor0", "compose", &[X::Str("é".into())]), X::Bool(true));
+    shell.wait_for(&ed(0, "textView"), "text", "a\nc\n");
+    assert_eq!(saved(0, "j.txt"), b"a\nc\n");
+    // Over a whole line with its CR LF, the next line reading the same: that line and its ending.
+    pick(&shell, "x.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "x\nx\nz\n");
+    select_in_text(&shell, 1, "x\nx\nz\n", "x");
+    select_range(&shell, 1, 0, 2);
+    assert_eq!(shell.invoke("oficina/editor1", "compose", &[X::Str("é".into())]), X::Bool(true));
+    shell.wait_for(&ed(1, "textView"), "text", "x\nz\n");
+    assert_eq!(saved(1, "x.txt"), b"x\nz\n");
+    // A line break committed over two empty lines' from the first's start: the one committed.
+    pick(&shell, "n.txt");
+    shell.wait_for(&ed(2, "textView"), "text", "a\n\n\nb\n");
+    select_in_text(&shell, 2, "a\n\n\nb\n", "b");
+    select_range(&shell, 2, 2, 4);
+    assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("\n".into())]), X::Bool(true));
+    shell.wait_for(&ed(2, "textView"), "text", "a\n\nb\n");
+    assert_eq!(saved(2, "n.txt"), b"a\n\nb\n");
+    // A letter committed over the same letter, then another after it: the line's CR LF kept.
+    pick(&shell, "b.txt");
+    shell.wait_for(&ed(3, "textView"), "text", "ab\ncd\nef\n");
+    select_in_text(&shell, 3, "ab\ncd\nef\n", "b");
+    assert_eq!(shell.invoke("oficina/editor3", "commit", &[X::Str("b".into())]), X::Bool(true));
+    assert_eq!(shell.invoke("oficina/editor3", "commit", &[X::Str("Z".into())]), X::Bool(true));
+    shell.wait_for(&ed(3, "textView"), "text", "abZ\ncd\nef\n");
+    assert_eq!(saved(3, "b.txt"), b"abZ\r\ncd\nef\n");
+}

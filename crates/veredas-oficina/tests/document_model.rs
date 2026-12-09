@@ -730,6 +730,12 @@ fn a_cr_left_before_a_line_s_end_is_refused_in_toml_where_it_stands() {
         let e = d.unparsed().cloned().expect("refused");
         assert_eq!((e.line, e.column, e.message.as_str()), (3, 9, "carriage return must be followed by newline, expected newline"), "{quote}");
         assert!(d.stamp().is_err(), "core's reader refuses the file's own text too");
+        // A CR left before a CR LF there (a file converted twice): the same words, at that CR (the
+        // tenth round).
+        let twice = format!("format = \"veredas-x\"\nversion = 1\ns = {quote}a\r\r\nb{quote}\n");
+        let d = Document::toml_from_bytes(twice.as_bytes()).expect("opens as its text");
+        let e = d.unparsed().cloned().expect("refused");
+        assert_eq!((e.line, e.column, e.message.as_str()), (3, 9, "carriage return must be followed by newline, expected newline"), "{quote} twice");
     }
     // An error before the CR is the one said.
     let earlier = Document::toml_from_bytes(b"a = = 1\r\r\nb = 2\r\n").expect("opens");

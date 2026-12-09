@@ -1069,10 +1069,24 @@ fn parse(text: String, ends: &[Ending]) -> Result<Parsed, ParseError> {
         // over lines too: C-253's ninth refute round), when it says it of that CR; otherwise what
         // it says of the text up to that line's end, a CR there followed by anything but a LF.
         // Said at the CR itself, where TOML says the character after it.
-        let mut own = text.clone();
-        own.replace_range(cr..cr + 1, "\r");
+        // The file's own text: each line with the ending it was read with (a CR LF after the
+        // CR included: the tenth round), and the CR's place in it.
+        let k = text[..cr].matches('\n').count();
+        let lines = text.matches('\n').count();
+        let mut own = String::with_capacity(text.len() + ends.len());
+        for (i, piece) in text.split('\n').enumerate() {
+            own.push_str(piece);
+            if i < lines {
+                own.push_str(match ends.get(i) {
+                    Some(Ending::CrLf) => "\r\n",
+                    Some(Ending::Cr) => "\r",
+                    _ => "\n",
+                });
+            }
+        }
+        let at = cr + ends[..k.min(ends.len())].iter().filter(|e| **e == Ending::CrLf).count();
         let at_cr = match Parsed::parse(own) {
-            Err(e) if e.span().is_some_and(|s| s.start == cr || s.start == cr + 1) => Some(e.message().to_string()),
+            Err(e) if e.span().is_some_and(|s| s.start == at || s.start == at + 1) => Some(e.message().to_string()),
             _ => None,
         };
         let message = at_cr.unwrap_or_else(|| match Parsed::parse(format!("{}\rx", &text[..cr])) {

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <tuple>
 #include <utility>
 #include <string>
 #include <vector>
@@ -61,24 +60,52 @@ private:
     QObject *m_window;
 };
 
-// Marks the edit while it takes an input method's event (a composition, a commit), so its watcher
-// tells an input method's report of the caret's whole line from a key's (C-253's ninth refute
-// round): the event is handed to the edit here, inside the mark.
+// What an input method's event (a composition begun, a commit) does to the text, as Qt's edit
+// does it: the selection removed, then, at the caret, the event's replacement range replaced by
+// its commit string. Qt reports the change as the caret's whole line, its end with it, so its
+// watcher takes the change from here (C-253's ninth and tenth refute rounds).
+struct Composing {
+    bool inside = false;
+    bool used = false;
+    int selectionStart = 0;
+    int selectionEnd = 0;
+    int replacementStart = 0;
+    int replacementLength = 0;
+    int committed = 0;
+};
+
+// Marks the edit while it takes an input method's event, the event's change noted first: the
+// event is handed to the edit here, inside the mark.
 class ComposingMark : public QObject
 {
 public:
-    using QObject::QObject;
+    ComposingMark(QObject *edit, std::shared_ptr<Composing> composing)
+        : QObject(edit)
+        , m_composing(std::move(composing))
+    {
+    }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *ev) override
     {
-        if (ev->type() != QEvent::InputMethod || watched->property("oficinaComposing").toBool())
+        if (ev->type() != QEvent::InputMethod || m_composing->inside)
             return QObject::eventFilter(watched, ev);
-        watched->setProperty("oficinaComposing", true);
+        const auto *im = static_cast<QInputMethodEvent *>(ev);
+        Composing &c = *m_composing;
+        c.inside = true;
+        c.used = false;
+        c.selectionStart = watched->property("selectionStart").toInt();
+        c.selectionEnd = watched->property("selectionEnd").toInt();
+        c.replacementStart = im->replacementStart();
+        c.replacementLength = im->replacementLength();
+        c.committed = int(im->commitString().size());
         watched->event(ev);
-        watched->setProperty("oficinaComposing", false);
+        c.inside = false;
         return true;
     }
+
+private:
+    std::shared_ptr<Composing> m_composing;
 };
 
 // The characters of a text document from `from` to `to`, as Qt holds them: a no-break space and a
@@ -118,11 +145,12 @@ bool oficina_watch_edits(QObject *edit)
     // taken as unchanged, so a line break typed over a line break is the one typed (the fourth
     // round).
     auto held = std::make_shared<QString>(heldText(doc, 0, doc->characterCount()));
-    edit->installEventFilter(new ComposingMark(edit));
+    auto composing = std::make_shared<Composing>();
+    edit->installEventFilter(new ComposingMark(edit, composing));
     // The undo stack's counts as last seen, kept on the edit, so that emptying the stack
     // (`oficina_forget_steps`) resets them with it.
     edit->setProperty("oficinaSteps", QPoint(doc->availableUndoSteps(), doc->availableRedoSteps()));
-    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held](int at, int removed, int added) {
+    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held, composing](int at, int removed, int added) {
         const QPoint seen = edit->property("oficinaSteps").toPoint();
         const std::pair<int, int> now(doc->availableUndoSteps(), doc->availableRedoSteps());
         const std::pair<int, int> was(seen.x(), seen.y());
@@ -146,9 +174,29 @@ bool oficina_watch_edits(QObject *edit)
         const int oldLen = int(held->size());
         const int newLen = doc->characterCount() - 1;
         // The range within the text: past its end is the last block's end, no character.
-        const int from = std::clamp(at, 0, oldLen);
-        const int oldTo = std::clamp(at + removed, from, oldLen);
-        const int newTo = std::clamp(at + added, from, std::max(from, newLen));
+        int from = std::clamp(at, 0, oldLen);
+        int oldTo = std::clamp(at + removed, from, oldLen);
+        int newTo = std::clamp(at + added, from, std::max(from, newLen));
+        // An input method's event's change, the first Qt records in it: the change the event
+        // makes, as noted before it was handed over, when the text's length moved by as much.
+        bool exact = false;
+        if (recorded && composing->inside && !composing->used) {
+            const Composing &c = *composing;
+            composing->used = true;
+            const int selected = c.selectionEnd - c.selectionStart;
+            // The replacement range, at the caret once the selection is removed, in the text as
+            // it was.
+            const int start = c.selectionStart + c.replacementStart;
+            const int end = start + c.replacementLength;
+            const int f = std::min(c.selectionStart, start);
+            const int t = std::max(c.selectionEnd, end <= c.selectionStart ? end : end + selected);
+            if (newLen - oldLen == c.committed - selected - c.replacementLength && 0 <= f && f <= t && t <= oldLen) {
+                from = f;
+                oldTo = t;
+                newTo = f + (t - f) + (newLen - oldLen);
+                exact = true;
+            }
+        }
         if (oldLen - (oldTo - from) + (newTo - from) != newLen) {
             // The copy no longer matches the report: kept anew, the place not said.
             *held = heldText(doc, 0, doc->characterCount());
@@ -170,18 +218,12 @@ bool oficina_watch_edits(QObject *edit)
                 ++s;
             return std::pair<int, int>(p, s);
         };
-        // An input method's composition or commit makes Qt report the caret's whole line, its end
-        // with it, from the line's start: in such a report, made while the edit takes the input
-        // method's event, the line ends are taken as unchanged where they are alike, so a letter
-        // committed leaves its line's ending; but not where nothing else changed, so a line break
-        // committed over an empty line's is the one committed (C-253's eighth refute round). A
-        // key's report keeps its block ends as typed, over whole lines too (Return over a line
-        // selected from its start, the ninth round).
-        const bool composing = edit->property("oficinaComposing").toBool();
-        const bool wholeLines = composing && !before.isEmpty() && before.back() == QChar::ParagraphSeparator && (from == 0 || held->at(from - 1) == QChar::ParagraphSeparator);
-        auto [p, s] = narrow(!recorded || wholeLines);
-        if (recorded && wholeLines && p + s == before.size() && p + s == after.size())
-            std::tie(p, s) = narrow(false);
+        // An input method's change is the event's own, unnarrowed: a letter committed leaves its
+        // line's end as it was (the eighth round), and what it removes or commits is that, not a
+        // like character beside it (the tenth). Any other report Qt records keeps its block ends
+        // as typed, over whole lines too (Return over a line selected from its start, the ninth);
+        // one it does not record (a layout's, a composition shown) changes nothing it reads alike.
+        auto [p, s] = exact ? std::pair<int, int>(0, 0) : narrow(!recorded);
         // A character of two UTF-16 units is never split.
         if (p > 0 && before[p - 1].isHighSurrogate())
             --p;
