@@ -635,10 +635,18 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
                 project.display()
             )
         };
-        let plant = match InstancePlant::join(project, &loaded, read_digest.as_deref(), &portal, join_edited && !holds_before, replies) {
+        // Portal compares the instance with the files as they read when it looks: an instance it
+        // refuses as edited that runs the files as the run read them (they changed after) is the
+        // run's own, joined as it runs, the check after the join judging it (C-209's round 11).
+        let join = |choice: bool, also: Vec<String>| InstancePlant::join(project, &loaded, read_digest.as_deref(), &portal, choice, also);
+        let joined = match join(join_edited && !holds_before, replies.clone()) {
+            Err(e) if e.edited.is_some() && e.edited == read_digest => join(true, replies),
+            other => other,
+        };
+        let plant = match joined {
             Ok(p) => p,
-            Err(e) if e.edited && holds_before => return talk.refused("edited_hold", edited_hold()),
-            Err(e) => return talk.refused(if e.edited { "edited" } else { "instance" }, format!("{}: the run did not join its project's portal instance: {}", project.display(), e.text)),
+            Err(e) if e.edited.is_some() && holds_before => return talk.refused("edited_hold", edited_hold()),
+            Err(e) => return talk.refused(if e.edited.is_some() { "edited" } else { "instance" }, format!("{}: the run did not join its project's portal instance: {}", project.display(), e.text)),
         };
         if plant.edited() && holds(plant.armed(), &plant.also_armed()) {
             drop(plant);

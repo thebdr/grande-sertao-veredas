@@ -499,13 +499,14 @@ pub struct InstancePlant {
     also: Vec<String>,
 }
 
-/// Why a run did not join its project's instance, in portal's words; `edited` when the instance runs
-/// the project as it was before an edit (joined only with `--join-edited`), so a screen can offer
-/// that choice (C-209).
+/// Why a run did not join its project's instance, in portal's words; `edited`, the digest the
+/// instance runs, when portal found the files other than what the instance runs (joined only with
+/// `--join-edited`), so a screen can offer that choice (C-209) and the run can tell an instance that
+/// runs the files it read itself (C-207).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{text}")]
 pub struct JoinRefused {
-    pub edited: bool,
+    pub edited: Option<String>,
     pub text: String,
 }
 
@@ -532,7 +533,7 @@ impl InstancePlant {
     /// an edit unless `join_edited`, one that could not start, none answering, a host with none
     /// (Windows, portal's P-024).
     pub fn join(project_file: &Path, project: &Project, read: Option<&str>, portal_exe: &Path, join_edited: bool, also: Vec<String>) -> Result<InstancePlant, JoinRefused> {
-        let refused = |text: String| JoinRefused { edited: false, text };
+        let refused = |text: String| JoinRefused { edited: None, text };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("comissionador-portal")
@@ -543,7 +544,7 @@ impl InstancePlant {
         opts.join_edited = join_edited;
         let joined = runtime
             .block_on(veredas_portal::shared::open(project_file, portal_exe, &opts))
-            .map_err(|e| JoinRefused { edited: matches!(e, SharedError::Edited { .. }), text: e.to_string() })?;
+            .map_err(|e| JoinRefused { edited: if let SharedError::Edited { theirs, .. } = &e { Some(theirs.clone()) } else { None }, text: e.to_string() })?;
         let name = runtime.block_on(joined.client.snapshot()).map_err(|e| refused(e.to_string()))?.session_name;
         let edited = read.is_none_or(|digest| digest != joined.instance.digest);
         let mut tags = BTreeMap::new();

@@ -220,7 +220,10 @@ them, by their digest taken as it reads them: files edited while it joins (an in
 loads them seconds later) count as an edit, and so do files that no longer read. Edited between
 the run's reading and portal's own, so that portal finds them alike, they are joined (C-207's
 round 5): a run that would hold then leaves before any hold, refused `edited_hold`, flag or not,
-and one that would not, given no flag, leaves at once, refused `edited`. The finer answer, the confirmation listing the
+and one that would not, given no flag, leaves at once, refused `edited`. Edited the other way
+round (after the run read them, before portal did), portal refuses as edited an instance that runs
+what the run read: its refusal names the instance's digest, and the run, finding it its own, joins
+the instance as it runs (C-209's round 11). The finer answer, the confirmation listing the
 replies the instance runs so the join is allowed where they agree, needs the instance to serve its reply rules or their digest:
 asked of portal (below). The run checks its test
 against the instance's catalog; which tags are writable and which messages a channel sends it
