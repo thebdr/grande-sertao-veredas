@@ -149,6 +149,8 @@ fn whatever_is_no_selection_is_refused_before_anything_runs() {
         "-E", "-Etest(x)", "--filterset", "--filterset=test(x)", "--filter-expr", "--filter-expr=test(x)", "-vEtest(x)", "-vE", "-rE", "-v", "test(x)", "a_test_s_name",
         "--no-run", "--no-fail-fast", "--fail-fast", "--ff", "--nff", "--max-fail", "--max-fail=1", "--no-tests=fail", "--retries", "--test-threads", "-j", "--run-ignored",
         "--config-file", "--config-file=/dev/null", "--tool-config-file", "--config", "--manifest-path", "--", "--ignored", "", " ", "-pleis", "-Fx", "-Pdefault", "--Package", "--packages",
+        "-E=test(x)", "-vE=test(x)", "--tool-config-file=x", "--run-ignored=all", "--test-threads=1", "--retries=1", "--no-capture", "--nocapture", "--release", "--cargo-profile=x",
+        "--target=x", "--jobs=1", "--build-jobs=1", "--partition=count:1/2", "--status-level=all", "--failure-output=never", "--archive-file=x", "--workspace-remap=x", "--pack", "--packag",
     ];
     for (i, stranger) in strangers.iter().enumerate() {
         for (place, args) in [vec![*stranger, "-p", "leis"], vec!["-p", "leis", *stranger], vec!["--workspace", *stranger, "--locked"]].iter().enumerate() {
@@ -179,6 +181,27 @@ fn whatever_is_no_selection_is_refused_before_anything_runs() {
     let kept = ["-p", "E", "--features", "filterset", "--test", "no-run", "--package=a-b"];
     let run = gate("kept", &kept, (0, 0, 0));
     assert_eq!((run.code, run.calls), (0, green(&kept)));
+}
+
+/// The script takes what its `case` lists and nothing else, so the list is held to the letter: an
+/// entry added or widened lets through an argument no list of strangers could be sure to offer.
+#[test]
+fn the_arguments_the_script_takes_are_these_and_no_other() {
+    let script = fs::read_to_string(repo().join("tools/gate.sh")).unwrap();
+    let patterns: Vec<&str> = script.lines().skip_while(|l| !l.starts_with("while ")).take_while(|l| !l.starts_with("done")).map(str::trim).filter(|l| l.ends_with(')') && !l.contains("$(")).collect();
+    assert_eq!(patterns, [
+        "-p | --package | --exclude | --test | --bin | -F | --features | -P | --profile)",
+        "--package=-* | --exclude=-* | --test=-* | --bin=-* | --features=-* | --profile=-*)",
+        "--package=* | --exclude=* | --test=* | --bin=* | --features=* | --profile=*)",
+        "--workspace | --lib | --bins | --tests | --all-targets | --all-features | --no-default-features | --locked | --offline | --frozen)",
+        "*)",
+    ]);
+    // The one pattern on a line with its action: what an option names, refused when it begins with a dash.
+    let inline: Vec<&str> = script.lines().map(str::trim).filter(|l| l.contains(") refuse ") && l.ends_with(";;")).collect();
+    assert_eq!(inline, ["-*) refuse \"\\`$a\\` names nothing (\\`$v\\` begins with a dash)\" ;;"]);
+    // And one loop over the arguments, one `case` on each, before the first step.
+    assert_eq!((script.matches("case \"$a\" in").count(), script.matches("case ").count(), script.matches("while ").count()), (1, 2, 1));
+    assert!(script.find("done\n").unwrap() < script.find("cargo nextest run").unwrap());
 }
 
 #[test]
@@ -237,6 +260,9 @@ fn runner_file_faults(text: &str) -> Vec<String> {
                     }
                 }
                 (None, None) => {}
+                // The runner's own name for no group: an override naming it first keeps its tests
+                // out of the timed group, whatever a later override says.
+                (_, Some("@global")) => out.push(format!("override {at} of `{name}` names `@global`, which takes its tests out of every group")),
                 (None, Some(g)) if g != "timed" => {
                     if !groups.contains_key(g) {
                         out.push(format!("override {at} of `{name}` names the group `{g}`, which the file does not define"));
@@ -294,6 +320,13 @@ fn a_runner_s_file_that_would_let_a_timed_test_out_of_the_lock_is_named() {
         "no override names the group `timed`",
     ]);
     assert_eq!(faults("test-group = 'window'\n", "test-group = 'windows'\n"), ["override 2 of `default` names the group `windows`, which the file does not define"]);
+    // A test kept out of every group by an override before its timed one, which still gives it
+    // every thread: it would run in the unlocked pass.
+    assert_eq!(
+        faults("[profile.default]\n", "[profile.default]\n[[profile.default.overrides]]\nfilter = 'test(a)'\ntest-group = '@global'\n"),
+        ["override 0 of `default` names `@global`, which takes its tests out of every group"]
+    );
+    assert_eq!(faults("test-group = 'window'\n", "threads-required = 'num-cpus'\ntest-group = '@global'\n"), ["override 2 of `default` names `@global`, which takes its tests out of every group"]);
     // The timed override after another group's, its filter's text also standing earlier in the file.
     assert_eq!(
         faults("[test-groups]", "[[profile.default.overrides]]\nfilter = 'test(a)'\nthreads-required = 'num-cpus'\ntest-group = 'timed'\n[test-groups]"),

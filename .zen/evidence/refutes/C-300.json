@@ -1,13 +1,13 @@
 {
   "clause": "C-300",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T08:31:19.233Z",
-  "headCommit": "c27dcf6a6d3612198f3063f4baa0035b162a5c5f",
+  "ranAt": "2026-12-09T08:41:58.278Z",
+  "headCommit": "be8aa56823d4de6b435b78edbb3882ae8424afb3",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
       "file": "tools/leis/tests/gate.rs",
-      "symbolSha": "3126c7321d843b5549ec43705a066098580e5ba2f1bdd15a3789123b388a4e3b"
+      "symbolSha": "d3b0731e3e372c0c81870d49ad94fa34fbef3befc986f11ea09264b6e0bdf413"
     }
   ]
 }
