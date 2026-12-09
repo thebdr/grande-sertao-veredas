@@ -393,6 +393,9 @@ mod linux {
         reached_x11_alone(KDE, &["-platformtheme", "gtk3", &folder], None);
         reached_x11_alone(KDE, &["-platformpluginpath", &plugins, &folder], None);
         reached_x11_alone(KDE, &["-qwindowgeometry", "100x100", &folder], None);
+        // The platform's option with `=`, a spelling Qt does not read: nothing named.
+        reached_x11_alone(KDE, &["--platform=xcb"], None);
+        reached_x11_alone(KDE, &["-platform=wayland"], None);
     }
 
     #[test]
