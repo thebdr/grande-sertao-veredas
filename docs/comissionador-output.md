@@ -111,9 +111,12 @@ HH:MM:SS.mmm`:
 - `step_ended`: its outcome (`pass`, `fail`, `error`, `timeout`; `null` when the run stopped inside
   it: the tester's stop, a replay's window ending, the run's bound), its detail in words, its two
   moments.
-- `criterion`: a check or a branch's decision: its label or its text, the values it read, `pass`,
-  `fail` or the arm a branch took.
-- `reported`: a value (`name = value`) or a note a `report` recorded, `note` telling which.
+- `criterion`: a check or a branch's decision: its label or its text, the values it read (`name =
+  value`, or `name: why` for one that could not be read), and its result: `pass` or `fail`, `error`
+  when what it judges could not be evaluated, the arm a branch took, or `no arm` when none of a
+  branch's arms held (`docs/report-schema.md`, a criterion).
+- `reported`: what a `report` recorded: a value (`name = value`), what could not be evaluated and why
+  (`name: why`), or a note, `note` telling the note apart.
 - `ended`: the verdict, `passed`, `failed` or `aborted`, the step that decided it (`null` when none
   did) and why; then `kept` with the run's folder (`docs/report-schema.md`), or `not_kept` with why,
   the run ran (exit 5):

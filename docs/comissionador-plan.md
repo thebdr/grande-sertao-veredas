@@ -303,13 +303,15 @@ and its `version` in its first object, so a program refuses a version it does no
   screen needs it.
 - **A refusal's kind** (C-209): every refusal a program reads names its kind, typed where it is
   made (never read back from its words): `command line` aside (exit 2, the usage, a program's own
-  mistake), `test` (the file's problems), `project` (it does not load, a store keeping a window, a
+  mistake), a test's problems told as `problems` rather than as a refusal, `project` (it does not
+  load, a store keeping a window, a
   replay over a project arming itself), `instance` (portal's executable missing, another release,
   one that cannot start or none answering), `edited` (the instance runs an edited project: joined
   with `--join-edited`), `session` (the session of the run's own did not start), `history` (a log's
   history not in the store at the bound), `store` (the store could not be read), `record` (the run
-  cannot be kept), and the engine's own (C-202): `session name`, `mode`, `window`, `binding` and
-  `confirmation` (the switch off for unconfirmed writes, the writes and the fingerprint with it).
+  cannot be kept), and the engine's own (C-202): `session_name`, `mode`, `window`, `binding`,
+  `confirmation` (the switch off for unconfirmed writes, the writes and the fingerprint with it),
+  `store` and `constant`.
 - **Its record** (C-210): `note <folder> <text>` and `sign <folder> --role <role> --name <name>`
   over a kept run (`record::note`, `record::sign`, C-204's rules: a signed report frozen, a role a
   test names), for a person a line, with `--json` the report's state as one object,

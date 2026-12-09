@@ -200,8 +200,48 @@ fn a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind() {
     std::fs::write(dir.path().join("disk.toml"), project.replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1)).unwrap();
     let (code, ..) = replay("t.test", "disk.toml", &from, &to, &[]);
     assert_eq!(code, 0);
-    let (code, lines, _) = replay("t.test", "disk.toml", &from, &to, &[]);
-    assert_eq!((code, kinds(&lines)), (4, vec!["session".to_string()]));
+    let (code, lines, stderr) = replay("t.test", "disk.toml", &from, &to, &[]);
+    assert_eq!((code, kinds(&lines), stderr.len()), (4, vec!["session".to_string()], 0));
+    // Round 1: a replay over a project arming its own switch (`project`); two reasons at once, each
+    // with its kind, in the order a person reads them.
+    std::fs::write(dir.path().join("armed.toml"), project.replacen("[session]\n", "[session]\nwrites_armed = true\n", 1)).unwrap();
+    let (code, lines, stderr) = replay("t.test", "armed.toml", &from, &to, &[]);
+    assert_eq!((code, kinds(&lines), stderr.len()), (4, vec!["project".to_string()], 0));
+    std::fs::write(dir.path().join("two.test"), test_of("  portal another hall\n  modes live\n  step s stop pass\n")).unwrap();
+    let (code, lines, stderr) = replay("two.test", "project.toml", &from, &to, &[]);
+    assert_eq!((code, kinds(&lines), stderr.len()), (4, vec!["session_name".to_string(), "mode".to_string()], 0));
+    let person = String::from_utf8_lossy(&exe(dir.path(), &["replay", "two.test", "--project", "project.toml", "--from", &from, "--to", &to]).stderr).to_string();
+    let texts: Vec<&str> = lines.last().unwrap()["reasons"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap()).collect();
+    assert_eq!(person.trim_end(), format!("the run is refused: {}", texts.join("; ")));
+    // Round 1: a failed run, an aborted one with a step cut short (`null`), a criterion in `error`
+    // and a branch with `no arm`, a run of no step decided by none; each the page's shapes.
+    let early = veredas_comissionador::eval::time_text(t - 30_000);
+    for (name, body, window, code_wanted, last) in [
+        ("fail.test", "  step c check readings.temp > 25\n", (from.as_str(), to.as_str()), 1, "failed"),
+        ("abort.test", "  step w wait readings.temp > 100\n", (from.as_str(), to.as_str()), 3, "aborted"),
+        ("error.test", "  step c check readings.temp > 1\n", (early.as_str(), to.as_str()), 3, "aborted"),
+        ("noarm.test", "  step b branch readings.temp {\n    >= 25 -> h\n  }\n  step h stop pass\n", (from.as_str(), to.as_str()), 1, "failed"),
+        ("none.test", "", (from.as_str(), to.as_str()), 0, "passed"),
+    ] {
+        std::fs::write(dir.path().join(name), test_of(body)).unwrap();
+        let (code, lines, stderr) = replay(name, "project.toml", window.0, window.1, &[]);
+        assert_eq!((code, stderr.len()), (code_wanted, 0), "{name}: {lines:?} {stderr:?}");
+        hold(&lines);
+        let ended = lines.iter().find(|l| l["event"] == "ended").unwrap();
+        assert_eq!(ended["verdict"].as_str(), Some(last), "{name}: {lines:?}");
+        match name {
+            "abort.test" => assert!(lines.iter().any(|l| l["event"] == "step_ended" && l["outcome"].is_null()), "{lines:?}"),
+            "error.test" => {
+                let c = lines.iter().find(|l| l["event"] == "criterion").unwrap();
+                assert_eq!(c["result"].as_str(), Some("error"), "{c}");
+                assert!(c["measured"][0].as_str().unwrap().starts_with("readings.temp: "), "{c}");
+            }
+            "noarm.test" => assert_eq!(lines.iter().find(|l| l["event"] == "criterion").unwrap()["result"].as_str(), Some("no arm")),
+            "fail.test" => assert_eq!(lines.iter().find(|l| l["event"] == "criterion").unwrap()["result"].as_str(), Some("fail")),
+            "none.test" => assert!(ended["decided_at"].is_null(), "{ended}"),
+            _ => {}
+        }
+    }
     // A test with problems: the format first, then its problems, exit 1.
     std::fs::write(dir.path().join("bad.test"), test_of("  step a stop maybe\n")).unwrap();
     let (code, lines, stderr) = replay("bad.test", "project.toml", &from, &to, &[]);
@@ -255,7 +295,8 @@ fn the_instance_s_refusals_by_their_kind() {
     hold(&lines);
     assert_eq!(kinds(&lines), ["edited"]);
     // Joined by choice: the instance line says so.
-    let (code, lines, _) = events(&exe(dir.path(), &["run", "t.test", "--project", "project.toml", "--join-edited", "--json"]));
-    assert_eq!((code, lines[1]["event"].as_str(), lines[1]["edited"].clone(), lines[1]["started_here"].clone()), (0, Some("instance"), Value::Bool(true), Value::Bool(false)));
+    let (code, lines, stderr) = events(&exe(dir.path(), &["run", "t.test", "--project", "project.toml", "--join-edited", "--json"]));
+    assert_eq!((code, lines[1]["event"].as_str(), lines[1]["edited"].clone(), lines[1]["started_here"].clone(), stderr.len()), (0, Some("instance"), Value::Bool(true), Value::Bool(false), 0));
+    hold(&lines);
     drop(member);
 }
