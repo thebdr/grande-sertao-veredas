@@ -44,7 +44,8 @@ A Rust workspace; each component is a crate with a version of its own. Read this
   file per law, so a change to one law re-stales only its clause's records.
 - A behavioral clause gets a `zen-refuter` pass, then
   `node <plugin>/hooks/zen-record-refute.js --clause C-00x --verdict holds|trivial|refuted`, then
-  `zen verify C-00x` flips the status.
+  `zen verify C-00x` flips the status. Rounds end after two in a row that find only gaps in the
+  tests (the code right): record `holds`, and list what is left in `.zen/residuals.md`.
 - `.zen/evidence/runs/` and `refutes/` are committed; `audit.jsonl` is not. Record on a clean tree,
   at a commit that holds the test.
 

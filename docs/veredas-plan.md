@@ -447,6 +447,14 @@ executable is about 240 MB (the bundled engine is linked into each), a workspace
    worktrees"), with the worktrees listed as its base directories so that they share the engine's
    objects (a second build folder took 293 of 296 from the cache, 2m25 down to 47 s).
 
+2026-12-09, a stopping rule for refute rounds (the architect). A clause's refute rounds end when
+two consecutive rounds find only gaps in its tests, the code under test being right: the clause is
+then verified, and what the last round found is listed in `.zen/residuals.md` to be managed
+later. A round that finds the code wrong, or a statement of the clause false, starts the count
+again. Reason: fourteen rounds on C-005 in one night, of which two corrected the law and twelve
+added tests to a law that was right, at about a hundred thousand tokens a round; the test file
+had become several times the size of the law.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
