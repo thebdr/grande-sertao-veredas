@@ -140,13 +140,14 @@ the last section of `.zen/evidence/C-203.md`):
   so a green run does not show the wait is there. A wrapping plant recording the store's present at
   its first reading, at least the window's end and the settle, would hold it.
 
-## C-300, a gate in two passes: verified 2026-12-09 after five rounds
+## C-300, a gate in two passes: verified 2026-12-09 after six rounds
 
 Round 1 found the script wrong (a caller's filter behind another short flag), rounds 2 and 3 the
 script and the runner's file right and gaps in the test only. Both gaps were closed and the
 clause gained the names of the runner's file; round 4 found that new reader wrong in two places,
-round 5 nothing (`.zen/evidence/C-300.md` has each round's account; the mutants are in the
-critic's replay folder). What is left:
+round 5 nothing; the script then learnt to spare the lock for a selection with no grouped test,
+and round 6 found nothing (`.zen/evidence/C-300.md` has each round's account; the mutants are in
+the critic's replay folder). What is left:
 
 - Closed on 2026-12-09 (`the_script_is_its_header_comment_and_this_body_and_nothing_else`): the
   script's list of what it takes was read arm by arm. Its whole body below the header comment is
@@ -155,6 +156,10 @@ critic's replay folder). What is left:
   no longer holds. Left of it, stated in the clause's full text: the names are read from the
   sources and not from a build (a macro's test, a `cfg`), nothing is looked for under a `not`, and
   a short name is held as long as any test contains it.
+- **The stand-in `cargo` is silent on stderr when it lists**, where the real one prints cargo's
+  "Finished" line. A script that captured the listing's stderr would then take the lock on every
+  run; only the script's body held whole is red for it. For the next touch of `gate.rs`: the
+  stand-in prints that line.
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
 
