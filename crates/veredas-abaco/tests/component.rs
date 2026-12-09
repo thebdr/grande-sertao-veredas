@@ -1604,6 +1604,33 @@ fn a_build_script_s_instructions_are_read_by_their_key() {
     let read = instructions(&out, "probe");
     assert_eq!(read, ["cargo:rustc-link-search=native=/opt", "cargo::rustc-link-arg=-lws2_32"]);
     assert!(read.iter().all(|l| refused_instruction(l).is_some()));
+    // a kept build folder holds an earlier build's run beside this build's (base's removed build
+    // script's, 2026-12-09): the runs read are the ones the build's messages name, the engine's alone
+    let kept = tempfile::tempdir().unwrap();
+    let run = |unit: &str, printed: &str| {
+        let folder = kept.path().join("debug/build").join(unit);
+        std::fs::create_dir_all(folder.join("run")).unwrap();
+        std::fs::write(folder.join("run/stdout"), printed).unwrap();
+        folder.join("out")
+    };
+    let earlier = run("ironcalc_base/b8f902362a19ddb4", "cargo:rerun-if-changed=.git/HEAD\ncargo:rustc-env=GIT_VERSION=0eb02b1b\n");
+    let current = run("ironcalc/0123456789abcdef", "cargo:rerun-if-changed=tests/templates\n");
+    let third = run("serde/fedcba9876543210", "cargo:rustc-cfg=no_std_error\n");
+    let executed = |id: &str, out: &Path| serde_json::json!({"reason": "build-script-executed", "package_id": id, "out_dir": out.display().to_string()}).to_string();
+    let xlsx = "path+file:///w/forks/ironcalc/xlsx#ironcalc@0.9.1";
+    let messages = [
+        executed(xlsx, &current),
+        executed("registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229", &third),
+        serde_json::json!({"reason": "compiler-artifact", "package_id": xlsx}).to_string(),
+        "not a message".to_string(),
+    ]
+    .join("\n");
+    let read = engine_script_instructions(&messages);
+    assert_eq!(read, [("ironcalc".to_string(), current.clone(), vec!["cargo:rerun-if-changed=tests/templates".to_string()])]);
+    assert!(read.iter().flat_map(|(.., p)| p).all(|l| refused_instruction(l).is_none()), "the earlier run beside it is not read");
+    // and that earlier run, had the build named it, refused
+    let read = engine_script_instructions(&executed("path+file:///w/forks/ironcalc/base#ironcalc_base@0.9.1", &earlier));
+    assert!(read[0].2.iter().any(|l| refused_instruction(l).is_some()), "{read:?}");
 }
 
 #[test]
@@ -2824,6 +2851,17 @@ fn the_fork_s_own_suite_passes_on_the_versions_abaco_builds() {
     // upstream's tests and the changes', in the fork's own workspace, its lock as committed, into a
     // target folder of its own beside the suite's
     let target = root().join("target/ironcalc");
+    // built first, so the runs of the engine's build scripts read below are this build's, by the
+    // messages cargo prints for it
+    let build = Command::new(env!("CARGO"))
+        .args(["test", "--locked", "--no-run", "--message-format=json", "--manifest-path"])
+        .arg(root().join("forks/ironcalc/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "the fork's test build failed:\n{}", String::from_utf8_lossy(&build.stderr));
+    let scripts = engine_script_instructions(&String::from_utf8_lossy(&build.stdout));
     let out = Command::new(env!("CARGO"))
         .args(["test", "--locked", "--manifest-path"])
         .arg(root().join("forks/ironcalc/Cargo.toml"))
@@ -2860,29 +2898,35 @@ fn the_fork_s_own_suite_passes_on_the_versions_abaco_builds() {
     }
     // and the engine's build scripts, run for the fork's own test build (its features its own:
     // `mock_time` among them), gave cargo no instruction Ábaco's build refuses: what cargo kept of
-    // every run under this target folder, read as `built` reads Ábaco's
-    let mut outputs = Vec::new();
-    let mut stack = vec![target.join("debug").join("build")];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            let path = e.path();
-            let name = e.file_name().to_string_lossy().to_string();
-            if path.is_dir() {
-                // the engine's two packages' folders (`ironcalc_base`, `ironcalc-<hash>`), and below them
-                if d != target.join("debug").join("build") || name.starts_with("ironcalc") {
-                    stack.push(path);
-                }
-            } else if name == "output" || (name == "stdout" && path.parent().is_some_and(|p| p.ends_with("run"))) {
-                outputs.push(path);
-            }
+    // each run this build names, read as `built` reads Ábaco's
+    assert!(scripts.iter().any(|(p, ..)| p == "ironcalc"), "no run of xlsx's build script among the fork's test build's messages");
+    for (package, out_dir, printed) in &scripts {
+        for line in printed {
+            assert_eq!(refused_instruction(line), None, "{package}'s build script, run at {}, prints `{line}` for the fork's test build", out_dir.display());
         }
     }
-    assert!(!outputs.is_empty(), "no kept output of the engine's build scripts under {}", target.display());
-    for output in &outputs {
-        for line in std::fs::read_to_string(output).unwrap().lines().map(str::trim).filter(|l| l.starts_with("cargo:")) {
-            assert_eq!(refused_instruction(line), None, "{}: the fork's test build's script prints `{line}`", output.display());
-        }
-    }
+}
+
+/// What the build scripts of the engine's two packages told cargo in one build, by the
+/// `build-script-executed` messages cargo printed for it (`messages`, one JSON object a line): each
+/// run's package, its `out_dir` and the instructions read from the output cargo keeps beside it. A
+/// run an earlier build left in a kept build folder is not among them (the orchestrator's kept tree,
+/// 2026-12-09: base's build script's run from before fork change 46 read beside the build's own, the
+/// test red).
+fn engine_script_instructions(messages: &str) -> Vec<(String, PathBuf, Vec<String>)> {
+    messages
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "build-script-executed")
+        .filter_map(|m| {
+            let package = package_of(m["package_id"].as_str()?);
+            let out_dir = PathBuf::from(m["out_dir"].as_str()?);
+            (package == "ironcalc_base" || package == "ironcalc").then(|| {
+                let printed = instructions(&out_dir, &package);
+                (package, out_dir, printed)
+            })
+        })
+        .collect()
 }
 
 /// Where the record's one `Local changes` heading line ends (its line's end, the newline excluded),
