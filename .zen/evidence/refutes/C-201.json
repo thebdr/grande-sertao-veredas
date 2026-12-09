@@ -1,13 +1,13 @@
 {
   "clause": "C-201",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T07:32:38.490Z",
-  "headCommit": "da55dbb0e250e8cf3360afb7ea33abfa568c7491",
+  "ranAt": "2026-12-09T09:22:39.019Z",
+  "headCommit": "4bf3a833d4cb77a89510ab1535acf58e4397750c",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/grammar.rs",
       "file": "crates/veredas-comissionador/tests/grammar.rs",
-      "symbolSha": "e1eff2b23c3625b2c8603546272255d199032b126709b885bb753ed2d841410a"
+      "symbolSha": "b1f1ee83697793a91f7662f54810e954215b6696fd22e59185daaeb3464ebd1c"
     }
   ]
 }
