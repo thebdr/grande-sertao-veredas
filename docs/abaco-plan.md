@@ -9,7 +9,7 @@ it is built, and the traps met on the way. Written 2026-11-22, before any code (
 ## Paused 2026-12-08
 The architect paused Ábaco (`docs/veredas-plan.md`, decisions log, 2026-12-08). Verified: C-220, C-221, C-222; pending verification: C-223, C-224.
 Refute rounds: C-220's and C-222's confirmation rounds were refuted and answered (75d19232, c06b2734), a new confirmation owed to each; C-223's round 27 answered (d61e0a57, fork change 45), round 28 due; C-224's round 20 answered (326528f8), round 21 due.
-While paused (2026-12-09), at the orchestrator's asking: C-220's graph list took Oficina's and core's features (480ea5c4), C-220 takes the machine's compile cache, sccache, and nothing else in rustc's place, and refuses a configuration's `links` override of a build script of its graph (portal's C-104 linking the database engine so); its owed confirmation covers all three. Runs recorded green: C-220 after the cache, C-222 at c06b2734; nothing is on the branch that is not on `main`.
+While paused (2026-12-09), at the orchestrator's asking: C-220's graph list took Oficina's and core's features (480ea5c4), C-220 takes the machine's compile cache, sccache, and nothing else in rustc's place, refuses a configuration's `links` override of a build script of its graph (portal's C-104 linking the database engine so), and holds a build with nothing changed to compiling nothing (fork changes 46 and 47); its owed confirmation covers all four. Runs recorded green: C-220 after the cache, C-222 at c06b2734; nothing is on the branch that is not on `main`.
 On resuming: seed a `target` (it was deleted for the disk), rerun `cargo nextest run -p veredas-abaco -p abaco-oracle -p leis --profile no-browser`, then one critic at a time: C-223 round 28, C-224 round 21, then the C-220 and C-222 confirmations.
 
 ## The role nobody covers
@@ -598,6 +598,7 @@ own to close in a fork change of its own:
   removes it before making a new one, and the destination keeps its own permissions.
 - **Calamine 0.26 does not build with zip 2.6**: the lock holds zip 2.4.2, the version Veredas 1's
   lock had.
+- **A build compiles the engine and Ábaco again with nothing changed** (2026-12-09, the orchestrator's whole-suite tree: 17 units, about 0.6 GB a build): base's build script asked to rerun on `.git/HEAD`, a path not in its folder, and cargo reruns a script whose path is missing on every build, compiling its crate and all above it again; the fork's crossword test wrote its copy in `xlsx/tests/templates`, a folder xlsx's script watches, so the first build after each run of the fork's suite did the same. Fork changes 46 and 47 took both; C-220's `a_build_with_nothing_changed_compiles_nothing_again` holds it (every path a script watches there and free of the suite's scratch files, a second build fresh). To see why a unit is built again: `cargo build -v` prints `Dirty <crate>: <reason>`.
 - **A rebase brings another member's dependency change** (2026-11-23, maquinar's `libc`): C-220's
   check of the workspace's build unifies features across every member, so another member's change
   to `Cargo.lock` or to a manifest (a dependency added, a feature turned on) can change a crate

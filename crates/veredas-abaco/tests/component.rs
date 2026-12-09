@@ -1380,20 +1380,28 @@ fn refused_instruction(line: &str) -> Option<String> {
     (!allowed).then(|| line.to_string())
 }
 
-fn built() -> Built {
-    // One build at a time across the test processes, held while its outputs are read: another
-    // test's build rewrote the output this one read (found empty, the suite red at f407829b, when
-    // base's build script reran on every build: its `rerun-if-changed=.git/HEAD` named no file from
-    // base's folder, until fork change 46 took the script).
-    // The lock stands in the folder the build below builds into, as cargo resolves it
-    // (`CARGO_TARGET_DIR`, a configuration's `build.target-dir`, else `target`), made if it is not
-    // there yet: a build into a folder outside the checkout found no `target` to hold it (the
-    // orchestrator's whole-suite run, 2026-11-26)
+/// The build of Ábaco's library the checks read, `cargo build -p veredas-abaco --lib`, its JSON
+/// messages.
+const LIBRARY_BUILD: [&str; 5] = ["build", "-p", "veredas-abaco", "--lib", "--message-format=json"];
+
+/// One build of [`LIBRARY_BUILD`] at a time across the test processes, held while its outputs are
+/// read: another test's build rewrote the output this one read (found empty, the suite red at
+/// f407829b, when base's build script reran on every build: its `rerun-if-changed=.git/HEAD` named
+/// no file from base's folder, until fork change 46 took the script). The lock stands in the folder
+/// the build builds into, as cargo resolves it (`CARGO_TARGET_DIR`, a configuration's
+/// `build.target-dir`, else `target`), made if it is not there yet: a build into a folder outside
+/// the checkout found no `target` to hold it (the orchestrator's whole-suite run, 2026-11-26).
+fn build_lock() -> std::fs::File {
     let folder = PathBuf::from(metadata()["target_directory"].as_str().expect("cargo names its target directory"));
     std::fs::create_dir_all(&folder).unwrap();
     let lock = std::fs::File::create(folder.join("abaco-built.lock")).unwrap();
     lock.lock().unwrap();
-    let json = cargo(&["build", "-p", "veredas-abaco", "--lib", "--message-format=json"]);
+    lock
+}
+
+fn built() -> Built {
+    let lock = build_lock();
+    let json = cargo(&LIBRARY_BUILD);
     let messages: Vec<serde_json::Value> = json.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).collect();
     let shipped = |id: &serde_json::Value| SHIPPED.iter().any(|(name, _)| id.as_str().is_some_and(|i| package_of(i) == *name));
     let mut libraries = Vec::new();
@@ -1493,6 +1501,47 @@ fn a_build_script_sets_no_cfg_links_no_library_and_compiles_its_crate_s_files_al
             }
         }
     }
+}
+
+#[test]
+fn a_build_with_nothing_changed_compiles_nothing_again() {
+    // the orchestrator's whole-suite tree, 2026-12-09: every build compiled the engine, Ábaco and
+    // the oracle again with nothing changed (17 units, about 0.6 GB), base's build script naming a
+    // file that is not there to rerun it (fork change 46); and so did the first build after every
+    // run of the fork's suite, its crossword test writing a workbook in a folder xlsx's build script
+    // watches (fork change 47). Every path a build script of the three packages names to rerun it is
+    // there, and is no folder the fork's suite writes in: none holds one of its scratch workbooks,
+    // and none is a crate's own folder, beside which its tests write their `temp_file_*`
+    let built = built();
+    let mut watched = Vec::new();
+    for (package, _, _, printed) in &built.executed {
+        let home = root().join(SHIPPED.iter().find(|(n, _)| n == package).unwrap().1);
+        for line in printed {
+            let Some(path) = line.strip_prefix("cargo::rerun-if-changed=").or_else(|| line.strip_prefix("cargo:rerun-if-changed=")) else {
+                continue;
+            };
+            let path = home.join(path);
+            assert!(path.exists(), "{package}'s build script reruns on {}, which is not there: cargo runs it, and compiles the crate again, on every build", path.display());
+            for scratch in UPSTREAM_SCRATCH {
+                assert!(!root().join(scratch).starts_with(&path), "{package}'s build script reruns on {}, where the fork's suite writes {scratch}", path.display());
+            }
+            for (_, crate_folder) in SHIPPED {
+                assert!(!root().join(crate_folder).starts_with(&path), "{package}'s build script reruns on {}, which holds {crate_folder}, where the fork's suite writes", path.display());
+            }
+            watched.push(path);
+        }
+    }
+    assert!(watched.iter().any(|p| p.ends_with("tests/templates")), "xlsx's build script's paths read: {watched:?}");
+    // and the library built twice, nothing changed between, the second build compiles nothing
+    let _lock = build_lock();
+    cargo(&LIBRARY_BUILD);
+    let again: Vec<String> = cargo(&LIBRARY_BUILD)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact" && m["fresh"] != true)
+        .map(|m| format!("{} {}", package_of(m["package_id"].as_str().unwrap_or("")), m["target"]["name"]))
+        .collect();
+    assert!(again.is_empty(), "compiled again with nothing changed (`cargo build -v` names why): {again:?}");
 }
 
 #[test]
