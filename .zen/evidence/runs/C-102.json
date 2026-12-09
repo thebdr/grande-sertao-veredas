@@ -1,0 +1,30 @@
+{
+  "clause": "C-102",
+  "command": "cargo test -p veredas-portal --lib --test log_lines",
+  "commandArgv": [
+    "cargo",
+    "test",
+    "-p",
+    "veredas-portal",
+    "--lib",
+    "--test",
+    "log_lines"
+  ],
+  "exitCode": 0,
+  "outputSha": "e7e100c16d3655e742d2046303175a7a14233ed6237588fa42a3430cb6d091df",
+  "outputTail": "test tail::family::history_test::a_held_active_renamed_outside_the_pattern_or_cut_in_place_is_read_once_in_order ... ok\n\ntest result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.79s\n\n\nrunning 3 tests\ntest a_log_s_lines_are_kept_matched_or_not_and_read_after_a_place_or_newest ... ok\ntest a_log_s_line_stream_gives_its_kept_lines_then_every_new_line_once_in_order ... ok\ntest a_reader_that_falls_behind_is_filled_from_the_kept_lines_and_told_what_was_lost ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.93s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s\n     Running unittests src/lib.rs (target/debug/build/veredas-portal/8b20299a8142f16e/out/veredas_portal-8b20299a8142f16e)\n     Running tests/log_lines.rs (target/debug/build/veredas-portal/7b4dc08420803900/out/log_lines-7b4dc08420803900)",
+  "ranAt": "2026-12-09T02:05:13.721Z",
+  "headCommit": "20c3e2c9b1923560586342f9166a2f0a80cec645",
+  "tests": [
+    {
+      "name": "crates/veredas-portal/tests/log_lines.rs",
+      "file": "crates/veredas-portal/tests/log_lines.rs",
+      "fileSha": "94905fdc3107e94e5113d068a2da43cb5ef1c5a1972dc7c9f08edcc163f8ca33"
+    },
+    {
+      "name": "crates/veredas-portal/src/session/lines.rs",
+      "file": "crates/veredas-portal/src/session/lines.rs",
+      "fileSha": "5d67ca6d335077c9acc5918c7360442418e1e88b6a10b880e506fe550538f96c"
+    }
+  ]
+}
