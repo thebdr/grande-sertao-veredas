@@ -151,7 +151,8 @@ veredas_portal
   channel     a portal telegram channel: channel file + catalog + reply rules, rows per message
   opc         an OPC source compiled from the project, core's worker polled into rows
   store       the DuckDB session store: base tables, samples, views, windows, snapshots, CSV
-  session     a project's sources running, pumped into the store and the feed; health
+  session     a project's sources running, pumped into the store and the feed; health; each
+              log's last lines, matched or not, for its trail
   serve       SSE, windowed REST, the gated write surface; the SQL route and the guard apart
               (feature "serve")
   peer        another portal read over its HTTP interface: stream, snapshot, windows; a shared
@@ -386,6 +387,20 @@ started_ms = 1796731200000
   drives a plant over the client (reads by the windows and the SQL route, writes by the routes,
   arming by its hold); Oficina's session control is opening and leaving, its explorer the SQL
   route.
+
+## Log trailing (C-102)
+
+Built 2026-12-09, the architect's priority that day, for Oficina's trail of a log (C-255). A line
+no rule matches was counted and dropped; now every line a log gives is kept for its trail with
+the others, in a ring per log in the session (`session::lines`): the last 2 000 lines and at most
+4 MiB of text by default (`SessionConfig::lines_kept`, `line_bytes_kept`; the project file names
+neither until Oficina says how far back it reads), each with its place, its arrival, its stamp,
+its text and the rules that read it. `GET /api/log/lines` reads the ring after a place or newest
+first; `GET /api/log/events` opens on the kept lines and streams each pump batch's lines as it
+takes them. A reader that falls behind the stream's batches is filled from the ring, and the
+places it let go first are a `lost` event with their count: a reader sees every line once and in
+order, or knows how many it missed and where. Both routes are in `serve::router`, the page's
+too: they read nothing but the lines the session already read.
 
 ## Traps
 Recorded as the port meets them.

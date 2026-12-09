@@ -154,6 +154,11 @@ pub struct RecordingStatus {
 /// A source alive but silent this long reads as idle (a quiet log, a share away) rather than live.
 pub use crate::project::DEFAULT_IDLE_MS;
 
+mod lines;
+pub use lines::{KeptLine, KeptLines, LINE_BYTES_KEPT, LINES_KEPT};
+pub(crate) use lines::LineBatch;
+use lines::LogRing;
+
 // The declarations the session reads live in the project module, so the light build reads a
 // project without a session.
 pub use crate::project::{ActiveConfig, CaptureRuleConfig, LogKind, LogSourceConfig, TimestampConfig};
@@ -191,6 +196,13 @@ pub struct SessionConfig {
     /// The project's secrets file and the variable holding its key, opened when the session
     /// starts (`docs/questions.md` Q15); absent, every source naming a secret is refused by it.
     pub secrets: Option<crate::secrets::SecretsSource>,
+    /// How many of its last lines each log keeps for a trail, matched or not (C-102), and how many
+    /// bytes of their text at most.
+    pub lines_kept: usize,
+    pub line_bytes_kept: usize,
+    /// How many of the pump's batches of lines the line stream holds for a reader that has not
+    /// read them (C-102); one that falls further behind is filled from the kept lines.
+    pub line_batches: usize,
 }
 
 impl SessionConfig {
@@ -212,6 +224,9 @@ impl SessionConfig {
             channels: Vec::new(),
             tables: Vec::new(),
             secrets: None,
+            lines_kept: LINES_KEPT,
+            line_bytes_kept: LINE_BYTES_KEPT,
+            line_batches: 256,
         }
     }
 
@@ -394,6 +409,10 @@ pub struct Live {
     pub stopped: AtomicBool,
     /// The recording's state, when the session records to the drive.
     pub recording_status: RwLock<Option<RecordingStatus>>,
+    /// Each log's last lines, matched or not (C-102), by its id.
+    pub(crate) log_lines: RwLock<BTreeMap<String, LogRing>>,
+    /// Each pump batch's lines, per log, for the line stream.
+    pub(crate) line_frames: tokio::sync::broadcast::Sender<Arc<LineBatch>>,
 }
 
 impl Live {
@@ -420,6 +439,19 @@ impl Live {
     /// Subscribe to the data frames.
     pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Arc<str>> {
         self.frames.subscribe()
+    }
+
+    /// A log's kept lines (C-102): those after `after`, oldest first and at most `limit`, or with
+    /// no `after` the newest `limit` (all of them with no limit). None for an id that is no log of
+    /// the session.
+    pub fn kept_lines(&self, log: &str, after: Option<u64>, limit: Option<usize>) -> Option<KeptLines> {
+        let rings = self.log_lines.read().unwrap_or_else(|e| e.into_inner());
+        rings.get(log.trim()).map(|r| r.read(log.trim(), after, limit))
+    }
+
+    /// Subscribe to the lines as the pump takes them, a batch per log at a time.
+    pub(crate) fn subscribe_lines(&self) -> tokio::sync::broadcast::Receiver<Arc<LineBatch>> {
+        self.line_frames.subscribe()
     }
 }
 
@@ -936,6 +968,8 @@ impl Session {
         let recording_status = RwLock::new(recorder.as_ref().map(|r| r.status.clone()));
         let gate = WriteGate::new(cfg.writes_armed);
         let (frames, _) = tokio::sync::broadcast::channel(256);
+        let (line_frames, _) = tokio::sync::broadcast::channel(cfg.line_batches.max(1));
+        let mut log_lines: BTreeMap<String, LogRing> = BTreeMap::new();
         let mut sources: Vec<SourceInfo> = Vec::new();
         let mut stats: BTreeMap<String, Stats> = BTreeMap::new();
         let mut time_formats: HashMap<SourceId, Vec<String>> = HashMap::new();
@@ -951,6 +985,7 @@ impl Session {
             }
             time_formats.insert(SourceId::new(&id), formats);
             stats.insert(id.clone(), Stats { count: 0, last_arrival_ms: 0, last_ts: None, pending: 0, stored: 0, history_lost: false, pending_oldest_ms: None, oldest_stored_ms: None, said: false });
+            log_lines.insert(id.clone(), LogRing::new(cfg.lines_kept, cfg.line_bytes_kept));
             sources.push(SourceInfo { id, display_name: display, kind: "log", has_timestamp: has_ts });
         }
 
@@ -1042,6 +1077,8 @@ impl Session {
             frames,
             stopped: AtomicBool::new(false),
             recording_status,
+            log_lines: RwLock::new(log_lines),
+            line_frames,
         });
         let inner = Arc::new(Mutex::new(Inner {
             set: Some(set),
@@ -1219,6 +1256,8 @@ impl Inner {
     fn pump_lines(&mut self, live: &Live) -> usize {
         let batch: Vec<LineEvent> = self.rx.try_iter().take(MAX_DRAIN).collect();
         let n = batch.len();
+        // Every line, matched or not, for the trail (C-102), in arrival order per log.
+        let mut kept: BTreeMap<String, Vec<KeptLine>> = BTreeMap::new();
         for ev in batch {
             if let Some(st) = self.stats.get_mut(ev.source.as_str()) {
                 st.count += 1;
@@ -1232,11 +1271,13 @@ impl Inner {
             self.counters.lines += 1;
             static NO_FORMATS: Vec<String> = Vec::new();
             let formats = self.time_formats.get(&ev.source).cloned().unwrap_or_else(|| NO_FORMATS.clone());
+            let mut rules: Vec<String> = Vec::new();
             for i in 0..self.captures.len() {
                 let outcome = self.captures[i].0.apply(&ev, &formats);
                 if !outcome.matched {
                     continue;
                 }
+                rules.push(self.captures[i].0.name().to_string());
                 self.counters.failures += outcome.coercion_failures as u64;
                 let columns = self.captures[i].1.clone();
                 let mut values: Vec<Option<Value>> = vec![None; columns.len()];
@@ -1255,8 +1296,28 @@ impl Inner {
                     values,
                 });
             }
+            let stamp_ms = ev.parsed_ts.map(|t| t.and_utc().timestamp_millis());
+            kept.entry(ev.source.as_str().to_string()).or_default().push(KeptLine { seq: ev.seq, arrival_ms: ev.arrival_unix_ms, stamp_ms, text: ev.line, rules });
         }
-        let _ = live;
+        if !kept.is_empty() {
+            {
+                let mut rings = live.log_lines.write().unwrap_or_else(|e| e.into_inner());
+                for (log, lines) in &kept {
+                    if let Some(ring) = rings.get_mut(log) {
+                        for line in lines {
+                            ring.push(line.clone());
+                        }
+                    }
+                }
+            }
+            // Sent after the rings hold them: a stream that read the ring first and then the
+            // batch skips what the ring gave it by its place.
+            if live.line_frames.receiver_count() > 0 {
+                for (source, lines) in kept {
+                    let _ = live.line_frames.send(Arc::new(LineBatch { source, lines }));
+                }
+            }
+        }
         n
     }
 

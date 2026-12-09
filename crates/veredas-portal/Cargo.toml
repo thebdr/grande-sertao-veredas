@@ -159,3 +159,7 @@ required-features = ["serve"]
 [[test]]
 name = "instance"
 required-features = ["serve"]
+
+[[test]]
+name = "log_lines"
+required-features = ["serve"]

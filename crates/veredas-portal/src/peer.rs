@@ -297,6 +297,38 @@ pub struct PeerWrite {
     pub status: Option<String>,
 }
 
+/// One line of a log as the peer kept it (C-102).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PeerLine {
+    /// Its place in its log, from 0 at the session's start, one apart.
+    pub seq: u64,
+    pub arrival_ms: i64,
+    /// The stamp parsed from it, on the store's axis.
+    #[serde(deserialize_with = "present")]
+    pub stamp_ms: Option<i64>,
+    pub text: String,
+    /// The capture rules that read it; none for a line no rule matches.
+    pub rules: Vec<String>,
+}
+
+/// A log's kept lines, oldest first, with the oldest place still kept and the next place.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PeerLogLines {
+    pub source: String,
+    pub lines: Vec<PeerLine>,
+    pub first_seq: u64,
+    pub next_seq: u64,
+}
+
+/// What a log's line stream carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeerLineEvent {
+    /// Lines, in their places' order, each once.
+    Lines(Vec<PeerLine>),
+    /// Lines the log let go before this reader read them, by count, where they were.
+    Lost(u64),
+}
+
 /// A member of a shared instance, as the instance lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PeerMember {
@@ -484,11 +516,31 @@ impl PeerClient {
 
     /// The peer's event stream, opened: its hello comes first.
     pub async fn event_stream(&self) -> Result<PeerEvents, PeerError> {
-        let answer = self.bounded(async { refused(self.open("/events", "text/event-stream").await?).await }).await?;
+        Ok(PeerEvents { raw: self.stream("/events").await? })
+    }
+
+    /// A log's kept lines (C-102), matched or not: those after `after`, oldest first and at most
+    /// `limit`, or with no `after` the newest `limit` (all kept with no limit).
+    pub async fn log_lines(&self, log: &str, after: Option<u64>, limit: Option<usize>) -> Result<PeerLogLines, PeerError> {
+        let mut q = Query::new("/api/log/lines");
+        q.text("source", log).opt_num("after", after).opt_num("limit", limit);
+        shaped(self.get_json(&q.0).await?, "the lines")
+    }
+
+    /// A log's lines as they come (C-102): first the kept lines after `after` (all kept with
+    /// none), then each batch as the peer takes it.
+    pub async fn log_stream(&self, log: &str, after: Option<u64>) -> Result<PeerLineStream, PeerError> {
+        let mut q = Query::new("/api/log/events");
+        q.text("source", log).opt_num("after", after);
+        Ok(PeerLineStream { raw: self.stream(&q.0).await? })
+    }
+
+    async fn stream(&self, path: &str) -> Result<RawEvents, PeerError> {
+        let answer = self.bounded(async { refused(self.open(path, "text/event-stream").await?).await }).await?;
         if !answer.content_type.as_deref().is_some_and(|t| t.starts_with("text/event-stream")) {
             return Err(PeerError::Shape("the event stream is not `text/event-stream`".into()));
         }
-        Ok(PeerEvents { body: answer.body, parser: SseParser::default(), ready: VecDeque::new(), silence: STREAM_SILENCE, done: false, heard: tokio::time::Instant::now() })
+        Ok(RawEvents { body: answer.body, parser: SseParser::default(), ready: VecDeque::new(), silence: STREAM_SILENCE, done: false, heard: tokio::time::Instant::now() })
     }
 
     async fn get_json(&self, path: &str) -> Result<Value, PeerError> {
@@ -825,6 +877,61 @@ impl Query {
 
 /// An open event stream of a peer.
 pub struct PeerEvents {
+    raw: RawEvents,
+}
+
+impl PeerEvents {
+    /// The next event, cancel-safe: a call dropped while it waits (a caller's timeout) loses no
+    /// byte of the stream, and the next call returns what was in flight. An error ends the stream (`Closed` when the peer ended it, `Silent` when
+    /// nothing came for [`STREAM_SILENCE`], `Link` when the connection broke), and every later
+    /// call answers `Closed`: a reader opens a new stream, whose hello says where the peer is, and
+    /// reads the gap again by window. An event of a kind this reader does not know is skipped.
+    pub async fn next_event(&mut self) -> Result<PeerEvent, PeerError> {
+        self.raw.next_of(event_of).await
+    }
+
+    /// The silence after which the stream is taken for dead, [`STREAM_SILENCE`] unless set.
+    pub fn with_silence(mut self, silence: Duration) -> Self {
+        self.raw.silence = silence;
+        self
+    }
+}
+
+/// A log's open line stream (C-102).
+pub struct PeerLineStream {
+    raw: RawEvents,
+}
+
+impl PeerLineStream {
+    /// The next lines, or a count of lines lost, cancel-safe, ending as [`PeerEvents`] ends.
+    pub async fn next_lines(&mut self) -> Result<PeerLineEvent, PeerError> {
+        self.raw.next_of(line_event_of).await
+    }
+
+    /// The silence after which the stream is taken for dead, [`STREAM_SILENCE`] unless set.
+    pub fn with_silence(mut self, silence: Duration) -> Self {
+        self.raw.silence = silence;
+        self
+    }
+}
+
+fn line_event_of(kind: &str, data: &str) -> Result<Option<PeerLineEvent>, PeerError> {
+    match kind {
+        "lines" => {
+            #[derive(Deserialize)]
+            struct Batch {
+                lines: Vec<PeerLine>,
+            }
+            let b: Batch = json::parse(data).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| PeerError::Shape(format!("a lines event: {e}")))?;
+            Ok(Some(PeerLineEvent::Lines(b.lines)))
+        }
+        "lost" => data.trim().parse().map(|n| Some(PeerLineEvent::Lost(n))).map_err(|_| PeerError::Shape(format!("a lost event: `{data}`"))),
+        _ => Ok(None),
+    }
+}
+
+/// An event stream's text read off its socket, its events handed over by kind and data.
+struct RawEvents {
     body: Body,
     parser: SseParser,
     ready: VecDeque<(String, String)>,
@@ -835,19 +942,15 @@ pub struct PeerEvents {
     heard: tokio::time::Instant,
 }
 
-impl PeerEvents {
-    /// The next event, cancel-safe: a call dropped while it waits (a caller's timeout) loses no
-    /// byte of the stream, and the next call returns what was in flight. An error ends the stream (`Closed` when the peer ended it, `Silent` when
-    /// nothing came for [`STREAM_SILENCE`], `Link` when the connection broke), and every later
-    /// call answers `Closed`: a reader opens a new stream, whose hello says where the peer is, and
-    /// reads the gap again by window. An event of a kind this reader does not know is skipped.
-    pub async fn next_event(&mut self) -> Result<PeerEvent, PeerError> {
+impl RawEvents {
+    /// The next event `of` reads, skipping those it does not know.
+    async fn next_of<T>(&mut self, of: fn(&str, &str) -> Result<Option<T>, PeerError>) -> Result<T, PeerError> {
         loop {
             if self.done {
                 return Err(PeerError::Closed);
             }
             if let Some((kind, data)) = self.ready.pop_front() {
-                match event_of(&kind, &data) {
+                match of(&kind, &data) {
                     Ok(Some(e)) => return Ok(e),
                     Ok(None) => continue,
                     Err(e) => return self.end(e),
@@ -875,13 +978,7 @@ impl PeerEvents {
         }
     }
 
-    /// The silence after which the stream is taken for dead, [`STREAM_SILENCE`] unless set.
-    pub fn with_silence(mut self, silence: Duration) -> Self {
-        self.silence = silence;
-        self
-    }
-
-    fn end(&mut self, e: PeerError) -> Result<PeerEvent, PeerError> {
+    fn end<T>(&mut self, e: PeerError) -> Result<T, PeerError> {
         self.done = true;
         Err(e)
     }

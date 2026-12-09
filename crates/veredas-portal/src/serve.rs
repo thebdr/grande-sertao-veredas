@@ -82,6 +82,8 @@ pub fn router(live: Arc<Live>) -> Router {
         .route("/api/opc/read", get(opc_read))
         .route("/api/opc/write", post(opc_write))
         .route("/api/channels/send", post(channel_send))
+        .route("/api/log/lines", get(log_lines))
+        .route("/api/log/events", get(log_events))
         .with_state(live)
 }
 
@@ -335,6 +337,104 @@ async fn table_data(State(live): State<Arc<Live>>, Query(p): Query<TableDataPara
         "total": page.total,
         "truncated": truncated,
     })))
+}
+
+// ---- a log's lines (C-102) ---------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct LogLinesParams {
+    source: String,
+    after: Option<u64>,
+    limit: Option<usize>,
+}
+
+fn no_log(source: &str) -> ApiError {
+    err(StatusCode::NOT_FOUND, format!("`{source}` is no log of this session"))
+}
+
+/// A log's kept lines, matched or not: after a place, oldest first, or the newest.
+async fn log_lines(State(live): State<Arc<Live>>, Query(p): Query<LogLinesParams>) -> Result<Json<crate::session::KeptLines>, ApiError> {
+    live.kept_lines(&p.source, p.after, p.limit).map(Json).ok_or_else(|| no_log(&p.source))
+}
+
+#[derive(Debug, Deserialize)]
+struct LogEventsParams {
+    source: String,
+    after: Option<u64>,
+}
+
+/// A log's lines as they come: a `lines` event with the kept lines after `after` (all kept with
+/// none), then a `lines` event for each batch the pump takes, every line once and in its place's
+/// order. A reader that falls behind is filled from the kept lines; lines let go before it read
+/// them are a `lost` event with their count, where they were. Keep-alive comments hold an idle
+/// stream.
+async fn log_events(State(live): State<Arc<Live>>, Query(p): Query<LogEventsParams>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
+    // Subscribed before the kept lines are read: a batch taken between the two is in one of them,
+    // and its place says which.
+    let mut rx = live.subscribe_lines();
+    let first = live.kept_lines(&p.source, p.after, None).ok_or_else(|| no_log(&p.source))?;
+    let source = first.source.clone();
+    let (tx, out) = tokio::sync::mpsc::channel::<Event>(16);
+    tokio::spawn(async move {
+        fn lines_event(lines: &[crate::session::KeptLine]) -> Event {
+            Event::default().event("lines").data(json!({ "lines": lines }).to_string())
+        }
+        // The next place this reader is owed.
+        let mut next = p.after.map_or(first.first_seq, |a| a + 1);
+        if first.first_seq > next && tx.send(Event::default().event("lost").data((first.first_seq - next).to_string())).await.is_err() {
+            return;
+        }
+        next = next.max(first.first_seq);
+        if !first.lines.is_empty() {
+            next = first.lines.last().map_or(next, |l| l.seq + 1);
+            if tx.send(lines_event(&first.lines)).await.is_err() {
+                return;
+            }
+        }
+        loop {
+            // A reader gone ends the task, though no line comes to find it gone.
+            let got = tokio::select! {
+                got = rx.recv() => got,
+                _ = tx.closed() => return,
+            };
+            let events: Vec<Event> = match got {
+                Ok(batch) if batch.source == source => {
+                    let fresh: Vec<_> = batch.lines.iter().filter(|l| l.seq >= next).cloned().collect();
+                    match fresh.last() {
+                        Some(last) => {
+                            next = last.seq + 1;
+                            vec![lines_event(&fresh)]
+                        }
+                        None => Vec::new(),
+                    }
+                }
+                Ok(_) => Vec::new(),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    // Behind: the kept lines fill what the dropped batches carried.
+                    let Some(kept) = live.kept_lines(&source, Some(next.saturating_sub(1)), None) else { return };
+                    let mut out = Vec::new();
+                    if kept.first_seq > next {
+                        out.push(Event::default().event("lost").data((kept.first_seq - next).to_string()));
+                        next = kept.first_seq;
+                    }
+                    let fresh: Vec<_> = kept.lines.into_iter().filter(|l| l.seq >= next).collect();
+                    if let Some(last) = fresh.last() {
+                        next = last.seq + 1;
+                        out.push(lines_event(&fresh));
+                    }
+                    out
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            };
+            for e in events {
+                if tx.send(e).await.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    let stream = tokio_stream::wrappers::ReceiverStream::new(out).map(Ok);
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(5))))
 }
 
 // ---- the write surface -------------------------------------------------------------------------
