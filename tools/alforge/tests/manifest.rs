@@ -272,6 +272,21 @@ fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
         checked(&r, &manifest(&c, "", "")),
         vec![format!("the manifest leaves out none, and commit {c}'s `[workspace.metadata.veredas] left-out` veredas-maquinar: a release leaves out what its commit states")]
     );
+    // Stating more than the commit does, a name of no component among them: refused, both lists
+    // said (C-290's forty-second round: the lists held equal both ways).
+    assert_eq!(
+        checked(&r, &manifest(&c, "left-out = [\"veredas-maquinar\", \"veredas-nada\"]", "")),
+        vec![format!("the manifest leaves out veredas-maquinar, veredas-nada, and commit {c}'s `[workspace.metadata.veredas] left-out` veredas-maquinar: a release leaves out what its commit states")]
+    );
+    // Not stated while listing the component the commit leaves out: both refusals said.
+    let listing = manifest(&c, "", "").replace("[tested]", "[[component]]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nbins = [\"veredas-maquinar\"]\n\n[tested]");
+    assert_eq!(
+        checked(&r, &listing),
+        vec![
+            format!("the manifest leaves out none, and commit {c}'s `[workspace.metadata.veredas] left-out` veredas-maquinar: a release leaves out what its commit states"),
+            format!("veredas-maquinar is left out of a release at {c} (`[workspace.metadata.veredas] left-out`) and the manifest lists it"),
+        ]
+    );
     // Listed all the same: refused.
     let listed = manifest(&c, "left-out = [\"veredas-maquinar\"]", "");
     let listed = listed.replace("[tested]", "[[component]]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nbins = [\"veredas-maquinar\"]\n\n[tested]");
@@ -322,6 +337,12 @@ fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
     let pc = plain.commit("no key");
     assert_eq!(manifest::left_out_at(plain.path(), &pc).unwrap(), Ok(Vec::<String>::new()));
     assert_eq!(checked(&plain, &matching("2.0.0", &pc)), Vec::<String>::new());
+    // A manifest at a commit leaving nothing out that states a name: refused.
+    let stating = matching("2.0.0", &pc).replace("toolchain = \"rustc 1.100.0\"\n", "toolchain = \"rustc 1.100.0\"\nleft-out = [\"veredas-nada\"]\n");
+    assert_eq!(
+        checked(&plain, &stating),
+        vec![format!("the manifest leaves out veredas-nada, and commit {pc}'s `[workspace.metadata.veredas] left-out` none: a release leaves out what its commit states")]
+    );
     assert_eq!(manifest::load(&matching("2.0.0", &pc)).unwrap().left_out, Vec::<String>::new());
     // The key's own forms.
     for (out, why) in [
