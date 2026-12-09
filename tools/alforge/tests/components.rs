@@ -1017,3 +1017,34 @@ fn the_list_is_the_same_whatever_lies_above_the_cache() {
     assert!(steered.status.success(), "{}", String::from_utf8_lossy(&steered.stderr));
     assert_eq!(String::from_utf8_lossy(&steered.stdout), String::from_utf8_lossy(&plain.stdout));
 }
+
+/// A member no component is (a tool) reaching a package by path the root excludes, which states no
+/// workspace of its own and inherits a key: the list's cargo resolves the whole workspace, so its
+/// search for that package's workspace must end above the tree as the manifest's reading's does
+/// (C-290's fence). The same answer with the cache in a folder of its own, under a workspace that
+/// defines the inherited key, and inside the repository's working tree, whose root manifest does.
+#[test]
+fn a_workspace_above_the_cache_changes_no_list() {
+    let r = Repo::new();
+    r.write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\", \"tools/x\"]\nexclude = [\"libs\"]\n\n[workspace.dependencies]\nitoa = \"1\"\n",
+    );
+    r.write("crates/veredas-a/Cargo.toml", "[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n");
+    r.write("crates/veredas-a/src/lib.rs", "\n");
+    r.write("tools/x/Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nhelper = { path = \"../../libs/helper\" }\n");
+    r.write("tools/x/src/lib.rs", "\n");
+    r.write("libs/helper/Cargo.toml", "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT\"\n\n[dependencies]\nitoa = { workspace = true }\n");
+    r.write("libs/helper/src/lib.rs", "\n");
+    let c = r.commit("a tool reaching an excluded helper that inherits itoa");
+    let list = |cache: &Path| Command::new(env!("CARGO_BIN_EXE_alforge")).args(["components", &c]).current_dir(r.path()).env("ALFORGE_CACHE", cache).output().unwrap();
+    let plain = list(&tempfile::tempdir().unwrap().path().join("cache"));
+    let outer = tempfile::tempdir().unwrap();
+    std::fs::write(outer.path().join("Cargo.toml"), "[workspace]\n\n[workspace.dependencies]\nitoa = \"1\"\n").unwrap();
+    let steered = list(&outer.path().join("cache"));
+    let shown = |o: &std::process::Output| (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned());
+    assert_eq!(shown(&steered), shown(&plain));
+    // And a cache inside the repository's own working tree, whose root manifest defines the key.
+    assert_eq!(shown(&list(&r.path().join("cachedir"))), shown(&plain));
+    assert_eq!(plain.status.code(), Some(2), "{}", String::from_utf8_lossy(&plain.stderr));
+}

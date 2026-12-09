@@ -108,6 +108,10 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     let scratch = tempfile::Builder::new().prefix("alforge-list-").tempdir_in(&parent)?;
     let tree = scratch.path().join("tree");
     std::fs::create_dir_all(&tree)?;
+    // The fence the manifest's reading writes too (crate::manifest::fence): cargo resolves the
+    // whole workspace here, members no component is among them, so no search for a workspace it
+    // makes leaves the tree.
+    let sentinel = manifest::fence(scratch.path())?;
     git::export_tree(root, commit, &[], &tree).map_err(|e| refused(format!("commit {commit}: {e}")))?;
     // Cargo in the suite's own environment, on the suite's toolchain with what a configuration could
     // name of it and of the index given by the environment, as the manifest's reading runs it
@@ -125,7 +129,8 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     }
     let out = list_cargo(&tree, &parent, &sysroot, &argv).stdin(std::process::Stdio::null()).output()?;
     if !out.status.success() {
-        let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
+        // The fence named as what it is, its folder a scratch folder of this call's own.
+        let why = String::from_utf8_lossy(&out.stderr).replace(&sentinel.display().to_string(), "the workspace of no member above the tree").replace(&format!("{}/", tree.display()), "");
         let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         return Err(refused(format!("commit {commit}: cargo cannot resolve its packages offline (`cargo fetch --locked` brings them): {}", reason.join(" / "))));
     }

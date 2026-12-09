@@ -237,6 +237,17 @@ pub struct Held {
     pub portal: Result<Vec<Linked>, String>,
 }
 
+/// Cargo looks for a package's workspace in the folders above it: a package by path the tree's own
+/// workspaces pass over would be read in whatever workspace lies above the cache (a manifest outside
+/// the history), or none. A workspace of no member written in `scratch`, the folder just above a
+/// commit's tree, ends every such search there, the same wherever the cache lies; its path is handed
+/// back. The manifest's reading (C-290) and the component list's (C-295) write it before cargo runs.
+pub fn fence(scratch: &Path) -> std::io::Result<PathBuf> {
+    let sentinel = scratch.join("Cargo.toml");
+    std::fs::write(&sentinel, "[workspace]\n")?;
+    Ok(sentinel)
+}
+
 /// The suite's toolchain, as rustup picks it where the repository at `root` lies in the suite's own
 /// environment ([`crate::cut::suite_command`], its temporary files in `tmp`): the sysroot rustc
 /// names there. Every command of a commit's reading runs that one ([`reading_command`]). Why not,
@@ -416,12 +427,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // The tree as git stores it, no attribute or filter applied (git::export_tree).
         let tree = scratch.join("tree");
         std::fs::create_dir_all(&tree)?;
-        // Cargo looks for a package's workspace in the folders above it: a package by path the
-        // tree's own workspaces pass over would be read in whatever workspace lies above the cache
-        // (a manifest outside the history), or none. A workspace of no member just above the tree
-        // ends every such search there, the same wherever the cache lies.
-        let sentinel = scratch.join("Cargo.toml");
-        std::fs::write(&sentinel, "[workspace]\n")?;
+        let sentinel = fence(&scratch)?;
         // The suite's toolchain, as rustup picks it where the repository lies in the suite's own
         // environment (crate::cut::suite_command): every command of the reading runs that one, so
         // no toolchain file or override above the cache (or in a working tree that holds it) picks
