@@ -167,6 +167,15 @@ fn wait_full_rows(shell: &Shell, n: usize) -> Vec<Vec<String>> {
     }
 }
 
+/// Click the row `n` once the pane draws it, and wait for the selection to begin there: a click is a
+/// posted event, and the view lays its rows out at its next frame, later on a busy machine (a filter
+/// lifted just before), where a click sent sooner lands on no row.
+fn click_row(shell: &Shell, n: usize) {
+    wait_full_rows(shell, n + 1);
+    shell.click(&format!("oficina/trailRow{n}"));
+    shell.wait_for("oficina/trailPane", "anchorRow", &n.to_string());
+}
+
 /// The rows the pane draws: kind, log, the text its row draws, rules (the arrival and format
 /// checked apart).
 fn rows(shell: &Shell) -> Vec<[String; 4]> {
@@ -319,8 +328,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
 
     // Copied to the clipboard exactly (the escapes and the no-break space as the log has them),
     // and with each line's arrival (UTC) and log before it; read back by pasting into a field.
-    shell.click("oficina/trailRow2");
-    shell.wait_for("oficina/trailPane", "anchorRow", "2");
+    click_row(&shell, 2);
     shell.invoke("oficina/trailPane", "select", &[X::Int(2), X::Int(3)]);
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "heartbeat\n\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n");
@@ -338,8 +346,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     // The row clicked is the one copied: what the sixth row draws.
     assert_eq!(wait_full_rows(&shell, 9)[5][9], "temp\u{a0}21.5");
-    shell.click("oficina/trailRow5");
-    shell.wait_for("oficina/trailPane", "anchorRow", "5");
+    click_row(&shell, 5);
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "temp\u{a0}21.5\n");
     shell.click("oficina/filterText");
@@ -351,8 +358,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     // The pasted text as a filter hid every line and so the selection: the row selected again.
     shell.wait_for("oficina/trailPane", "anchorRow", "-1");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
-    shell.click("oficina/trailRow5");
-    shell.wait_for("oficina/trailPane", "anchorRow", "5");
+    click_row(&shell, 5);
     shell.click("oficina/copyContextButton");
     let copied = shell.wait_until("oficina/trailPane", "lastCopied", Duration::from_secs(10), |c| c.starts_with("20"), "the copy with times");
     let (time, rest) = copied.trim_end_matches('\n').split_once(' ').expect("a time");
@@ -368,8 +374,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     // The selection is its lines, not row numbers: rows going away before it leave it on its line;
     // its line hidden, it goes.
-    shell.click("oficina/trailRow2");
-    shell.wait_for("oficina/trailPane", "anchorRow", "2");
+    click_row(&shell, 2);
     shell.set_property("oficina/filterText", "text", "heartbeat");
     shell.wait_for("oficina/trailPane", "anchorRow", "0");
     shell.click("oficina/copyButton");
