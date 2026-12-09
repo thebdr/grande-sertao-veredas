@@ -69,7 +69,7 @@ fn hold(lines: &[Value]) {
         // no member).
         let empty: Vec<String> = l.as_object().unwrap().iter().filter(|(_, v)| v.as_array().is_some_and(Vec::is_empty)).map(|(k, _)| k.clone()).collect();
         for k in empty {
-            if let Some(b) = block.get(&k) {
+            if let Some(b) = block.get(&k).filter(|b| b.is_array()) {
                 l[&k] = b.clone();
             }
         }
@@ -327,4 +327,64 @@ fn the_instance_s_refusals_by_their_kind() {
     assert_eq!((code, lines[1]["event"].as_str(), lines[1]["edited"].clone(), lines[1]["started_here"].clone(), stderr.len()), (0, Some("instance"), Value::Bool(true), Value::Bool(false), 0));
     hold(&lines);
     drop(member);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_kept_run_says_where_before_its_session_ends() {
+    // Round 3: an ended replay over a log that is a pipe kept its run but never printed `kept`: the
+    // folder was told after the session's end, which waits on portal's worker blocked opening the
+    // pipe. Where the run is kept now comes first; the process may still not end (portal's, stated
+    // among the limits), so the test reads the lines as they come and stops it.
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let t = veredas_portal::serve::store_now_ms() - 60_000;
+    let at = chrono::DateTime::from_timestamp_millis(t).unwrap().naive_utc().format("%Y-%m-%d %H:%M:%S%.3f");
+    std::fs::write(dir.path().join("plant.log"), format!("{at} temp=20.0\n")).unwrap();
+    assert!(Command::new("mkfifo").arg(dir.path().join("raw.fifo")).status().unwrap().success());
+    std::fs::write(
+        dir.path().join("project.toml"),
+        "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\nstart = { last_hours = 2 }\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\ntimestamp = { pattern = \"^(?P<ts>\\\\S+ \\\\S+)\", formats = [\"%Y-%m-%d %H:%M:%S%.3f\"] }\n\n[[log]]\nid = \"raw\"\nfile = \"raw.fifo\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step s stop pass\n")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(t + 500), veredas_comissionador::eval::time_text(t + 2_000));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .args(["replay", "t.test", "--project", "project.toml", "--from", &from, "--to", &to, "--json"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut lines = Vec::new();
+    let kept = loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(l) => {
+                let v: Value = serde_json::from_str(&l).unwrap();
+                lines.push(v.clone());
+                if v["event"] == "kept" {
+                    break Some(v);
+                }
+            }
+            Err(_) => break None,
+        }
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    let kept = kept.unwrap_or_else(|| panic!("no `kept` line within 60 s: {lines:?}"));
+    assert_eq!(kept["folder"].as_str(), Some(Path::new("runs/t/0001").display().to_string().as_str()));
+    assert!(dir.path().join("runs/t/0001/report.toml").exists());
+    hold(&lines);
 }

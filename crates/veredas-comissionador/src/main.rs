@@ -957,9 +957,11 @@ fn run_and_keep<P: Plant>(c: &Checked, plant: P, runs: &Path, mode: &RunOptions,
             return code;
         }
     };
+    // Where it was kept is told before the session stops or the instance is left: a session whose
+    // end waits on a worker portal cannot end (a log that is a pipe) still says where the run is
+    // (C-209's refute round 3).
     let kept = record::keep(runs, c, &r, &mode.mode, &plant);
-    end(plant);
-    match kept {
+    match &kept {
         Ok(folder) => {
             talk.line(|| format!("kept: {}", folder.display()));
             talk.event(|| serde_json::json!({ "event": "kept", "folder": folder.display().to_string() }));
@@ -970,8 +972,11 @@ fn run_and_keep<P: Plant>(c: &Checked, plant: P, runs: &Path, mode: &RunOptions,
             } else {
                 tell!("the run was not kept: {e}");
             }
-            return 5;
         }
+    }
+    end(plant);
+    if kept.is_err() {
+        return 5;
     }
     match r.verdict {
         RunVerdict::Passed => 0,
