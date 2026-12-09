@@ -4584,3 +4584,33 @@ L5 follows them". So (b): law L5 follows a component's dependencies through the 
 repository that the workspace does not list, however many, and judges a member reached that way as
 the component's own edge against its row; C-005 and its tests change with the law, and the case that
 held the limit as it was changes with them.
+
+---
+
+## Q51 - Do the laws read the crates inside a submodule?
+
+**Raised** 2026-12-09, by the orchestrator, from C-005's tenth refute round (`.zen/evidence/C-005.md`).
+
+The laws read what git lists. A submodule is a folder git holds without listing its files, and
+the reader takes it as "a crate by its folder, with its manifest when checked out" (C-001): a
+manifest deeper inside it is never found. So a crate `vendor/shim` inside a checked-out submodule
+`vendor`, used by the bench by path and itself using portal, gives the bench portal with every law
+silent; a clone made with its submodules builds it (the critic tried the layout with
+`cargo metadata`). Since Q50's ruling law L5 follows the crates the workspace does not list, and
+this is the one kind of them it cannot see. The repository has no submodule today.
+
+Options:
+- (a) As it is, the limit stated: C-005 says that a crate inside a submodule is not read.
+- (b) The reader also lists the files of a checked-out submodule, so its crates are found like any
+  other: L5 follows them, L1 and L2 judge them. A clone without its submodules shows the laws
+  nothing there, and builds nothing there either.
+- (c) L1 refuses a submodule altogether: what the suite takes in from outside sits in an excluded
+  folder of the repository, as Ábaco's fork does, where every law reads it.
+
+The orchestrator recommends (c) if no submodule is planned (one rule, nothing hidden, and the
+reader's submodule case goes away), else (b).
+
+**Taken meanwhile**: (a); C-005's description states the limit.
+
+**Reversible?** Yes: a check in a law or a wider reader, each with its clause (C-001).
+

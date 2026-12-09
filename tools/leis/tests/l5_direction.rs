@@ -197,7 +197,7 @@ fn l5_a_dependency_renamed_in_the_workspace_table_is_seen() {
 /// the walks hold `MAP` to `CLAUSE`, and
 /// `l5_the_clause_s_words_are_the_ones_the_copy_was_made_from` holds these words to the contract, so
 /// the description, the copy and the map move together or a test is red.
-const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture) and a tool may depend on anything. A crate of the repository that the workspace does not list is not judged itself, and gives a component nothing its row refuses: a member a component reaches through such crates, however many of them, by their normal or build dependencies, counts as the component's own edge (docs/questions.md Q50). They are followed by name, like every edge of this law: every crate of the repository that carries the name an entry names, one of their inherited entries read from every workspace table of the repository that has it, so the law names an edge cargo might not build and never hides one it does. A name no crate of the repository carries is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
+const DESCRIPTION: &str = "Every edge from a component to another member in its normal or build dependencies, however declared (a path, a `package` rename, a `workspace = true` inheritance), is in `MAP` (`tools/leis/src/lib.rs`): anything may use core; portal uses core alone; maquinar uses core and aranha (its codecs, to emulate the devices aranha scans); aranha uses core; the apps (comissionador, supervisao, abaco, oficina, wms) use portal (oficina through portal's client alone, which its own component clause holds, C-250); controlador uses portal, aranha and the `orcl-*` crates; `orcl-*` use each other. A component absent from the map may use core alone, and adding its row is a contract change. A dev-dependency is free (a bench is a fixture) and a tool may depend on anything. A crate of the repository that the workspace does not list is not judged itself, and gives a component nothing its row refuses: a member a component reaches through such crates, however many of them, by their normal or build dependencies, counts as the component's own edge (docs/questions.md Q50). They are followed by name, like every edge of this law: every crate of the repository that carries the name an entry names, one of their inherited entries read from every workspace table of the repository that has it, so the law names an edge cargo might not build and hides none that runs through the crates the repository's reader finds (what git lists; a crate inside a submodule is not read: docs/questions.md Q51). A name no crate of the repository carries is not the map's business. The tests hold this description word for word, carry their own copy of its map as rows, and walk every pair of the planned suite against the copy, so neither these words nor a row of `MAP` can move alone unnoticed.";
 
 #[test]
 fn l5_the_clause_s_words_are_the_ones_the_copy_was_made_from() {
@@ -1012,6 +1012,44 @@ fn l5_every_unlisted_crate_of_a_name_is_followed() {
     let want = vec![through("veredas-portal", "shim", "dependencies")];
     assert_eq!(of_a_bench_through(by_path, &[("a/shim", &reaching), ("b/shim", &idle)]), want);
     assert_eq!(of_a_bench_through(by_path, &[("b/shim", &idle), ("a/shim", &reaching)]), want);
+}
+
+#[test]
+fn l5_every_crate_of_a_name_is_followed_past_the_first_crate() {
+    // The bench uses `shim`, which uses `shim2`; two unlisted crates carry that name, one reaching
+    // nothing and one portal. Every crate of a name is followed wherever the walk meets the name, in
+    // either found order (C-005's tenth refute of 2026-12-09: followed in full at the first crate
+    // alone, the law passed every case, each having put the shared name there).
+    let shim = unlisted("shim", "[dependencies]\nshim2 = { path = \"../z/shim2\" }\n");
+    let idle = unlisted("shim2", "");
+    let reaching = unlisted("shim2", SHIM_USES_PORTAL);
+    let want = vec![through("veredas-portal", "shim", "dependencies")];
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim), ("b/shim2", &idle), ("z/shim2", &reaching)]), want);
+    assert_eq!(of_a_bench_through(USES_SHIM, &[("shim", &shim), ("z/shim2", &reaching), ("b/shim2", &idle)]), want);
+}
+
+#[test]
+fn l5_an_unlisted_crate_inherits_from_every_table_in_each_of_its_tables() {
+    // The ninth round's cases wrote the inherited entry in the unlisted crate's `[dependencies]`. In
+    // its build table and in a target's tables the entry is read from every workspace table too: a
+    // law that read those from this workspace's table alone passed, and hid an inherited edge
+    // planted in the build table and in a target's table of Ábaco's fork (the tenth refute). Here
+    // this workspace names nothing and a root elsewhere names portal for `gateway`.
+    let fork = format!("[workspace]\n{}", gateway_table("veredas-portal"));
+    let want = vec![through("veredas-portal", "shim", "dependencies")];
+    for tables in [
+        "[build-dependencies]\ngateway.workspace = true\n",
+        "[target.'cfg(unix)'.dependencies]\ngateway.workspace = true\n",
+        "[target.'cfg(unix)'.build-dependencies]\ngateway.workspace = true\n",
+    ] {
+        let shim = unlisted("shim", tables);
+        assert_eq!(of_a_bench_through(USES_SHIM, &[("forks/x", &fork), ("shim", &shim)]), want, "{tables}");
+    }
+    // and its dev tables are not followed, inherited or not
+    for tables in ["[dev-dependencies]\ngateway.workspace = true\n", "[target.'cfg(unix)'.dev-dependencies]\ngateway.workspace = true\n"] {
+        let shim = unlisted("shim", tables);
+        assert_eq!(of_a_bench_through(USES_SHIM, &[("forks/x", &fork), ("shim", &shim)]), NONE, "{tables}");
+    }
 }
 
 #[test]
