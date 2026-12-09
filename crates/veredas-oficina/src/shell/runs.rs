@@ -98,6 +98,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "restartAndRun"]
         fn restart_and_run(self: Pin<&mut TestRuns>);
+        /// A run refused for its project (one that does not load, or files that changed while the
+        /// run read them), or `edited` (its instance running other files than the run read, saved
+        /// since the run read them among them): the same run again, as it was confirmed.
+        #[qinvokable]
+        #[cxx_name = "runAgain"]
+        fn run_again(self: Pin<&mut TestRuns>);
         /// Stop waiting for the instance to end.
         #[qinvokable]
         #[cxx_name = "stopWaiting"]
@@ -135,6 +141,8 @@ pub struct TestRunsRust {
     child: Arc<Mutex<Option<u32>>>,
     /// The fingerprint the last run was confirmed with, for the same run on an edited instance.
     armed: Option<String>,
+    /// Whether the last run was asked to join an instance running other files than it read.
+    as_it_runs: bool,
     /// Each wait's number: a wait stops when another begins or a person stops it.
     waits: Arc<std::sync::atomic::AtomicU64>,
     phase: QString,
@@ -168,6 +176,7 @@ impl Default for TestRunsRust {
             run: Run::default(),
             child: Arc::default(),
             armed: None,
+            as_it_runs: false,
             waits: Arc::default(),
             phase: qs("idle"),
             status: qs("no project open"),
@@ -406,8 +415,8 @@ impl qobject::TestRuns {
         self.start_run(armed, true);
     }
 
-    /// The run started: confirmed with `armed` when it asks, on an instance running an earlier
-    /// version of the project's files when `as_it_runs`.
+    /// The run started: confirmed with `armed` when it asks, on an instance running other files
+    /// than it read when `as_it_runs`.
     fn start_run(mut self: Pin<&mut Self>, armed: Option<String>, as_it_runs: bool) {
         let Some(folder) = self.folder.clone() else { return };
         let mut args = vec!["run".to_string(), self.test.to_string(), "--project".into(), self.project.to_string(), "--json".into()];
@@ -418,6 +427,7 @@ impl qobject::TestRuns {
         if as_it_runs {
             args.push("--join-edited".into());
         }
+        self.as_mut().rust_mut().as_it_runs = as_it_runs;
         self.as_mut().clear_run();
         self.as_mut().set_phase(qs("running"));
         let status = format!("running {}", self.test);
@@ -468,7 +478,7 @@ impl qobject::TestRuns {
                 "instance process {}, {}{}{}",
                 i.process,
                 if i.started_here { "started by the run" } else { "joined" },
-                if i.edited { ", running an earlier version of the project's files" } else { "" },
+                if i.edited { ", running other files of the project than the run read" } else { "" },
                 if i.held_by.is_empty() { String::new() } else { format!(", its switch held by {}", i.held_by.join(", ")) }
             );
             self.as_mut().set_instance(qs(&line));
@@ -507,19 +517,20 @@ impl qobject::TestRuns {
         let run = self.run.clone();
         if let Some((reasons, confirm)) = &run.refused {
             self.as_mut().set_refusals_json(qs(&Value::from(reasons.iter().map(|r| json!([r.kind, r.text])).collect::<Vec<_>>()).to_string()));
-            // Refused for its instance running an earlier version of the project's files, the run
-            // holding no switch: run on it as it runs, as the person chooses, or not. A run that
-            // would hold the switch there is refused `edited_hold`, nothing offered.
+            // Refused for its instance running other files than the run read (an earlier version, or
+            // files saved after the run read them), the run holding no switch: run again, run on it
+            // as it runs, as the person chooses, or wait. A run that would hold the switch there is
+            // refused `edited_hold`.
             if reasons.iter().any(|r| r.kind == "edited") {
                 self.as_mut().set_phase(qs("edited"));
-                self.as_mut().set_status(qs("the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends"));
+                self.as_mut().set_status(qs("the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends"));
                 return;
             }
-            // Refused because the run would hold the switch over an instance running an earlier
-            // version: the restart on the saved files offered, then the run again.
+            // Refused because the run would hold the switch over an instance running other files than
+            // it read: the restart on the saved files offered, then the run again.
             if reasons.iter().any(|r| r.kind == "edited_hold") {
                 self.as_mut().set_phase(qs("held"));
-                self.as_mut().set_status(qs("the run would hold the switch over an instance running an earlier version of the project's files: restart it on the saved files and run"));
+                self.as_mut().set_status(qs("the run would hold the switch over an instance running other files than it read: restart it on the saved files and run"));
                 return;
             }
             // Refused for its confirmation (the test edited since, among others): the writes as the
@@ -527,6 +538,13 @@ impl qobject::TestRuns {
             if let Some(w) = confirm.clone() {
                 self.as_mut().show_writes(w);
                 self.as_mut().set_status(qs("the run asks to confirm its writes again"));
+                return;
+            }
+            // Refused for its project: one that does not load, or files that changed while the run
+            // read them. Its reasons say which; the same run is offered again for either.
+            if reasons.iter().any(|r| r.kind == "project") {
+                self.as_mut().set_phase(qs("again"));
+                self.as_mut().set_status(qs(&format!("the run was refused for its project (exit {code}): run it again")));
                 return;
             }
             self.as_mut().set_phase(qs("refused"));
@@ -554,6 +572,15 @@ impl qobject::TestRuns {
         self.as_mut().set_status(qs(&status));
     }
 
+    fn run_again(self: Pin<&mut Self>) {
+        let phase = self.phase.to_string();
+        if phase != "again" && phase != "edited" {
+            return;
+        }
+        let (armed, as_it_runs) = (self.armed.clone(), self.as_it_runs);
+        self.start_run(armed, as_it_runs);
+    }
+
     fn restart_and_run(mut self: Pin<&mut Self>) {
         if self.phase.to_string() != "held" {
             return;
@@ -562,9 +589,10 @@ impl qobject::TestRuns {
         let armed = self.armed.clone();
         let mine = self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let waits = Arc::clone(&self.waits);
-        // The window's own membership of the project's instance left first, as the Session pane's
-        // restart does (C-254); the others' leaving waited for.
-        if link::held().is_some_and(|l| l.project == project) {
+        // The window's own membership of the project's instance left first when that instance runs
+        // other files than the saved ones, as the Session pane's restart does (C-254); the others'
+        // leaving waited for. One running the saved files is run on at once.
+        if link::held().is_some_and(|l| l.project == project && link::files(&project).is_ok_and(|d| d != l.instance.digest)) {
             link::leave();
         }
         self.as_mut().set_phase(qs("waiting"));

@@ -267,6 +267,23 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     assert!(shell.property(&item("runRefusals"), "text").starts_with("confirmation: "));
     assert_eq!(shell.property(&item("write1"), "text"), "write plc_main.run := 1", "the edited test's second write");
     assert_ne!(shell.property(&item("confirmFingerprint"), "text"), before);
+    // Its project not loading as the run reads it: refused `project`, the same run offered again;
+    // the project mended, run again as it was confirmed, its writes done.
+    let saved = std::fs::read_to_string(t.dir.path().join("project.toml")).expect("the project");
+    std::fs::write(t.dir.path().join("project.toml"), saved.replacen("version = 1", "version = 9", 1)).expect("a project of another version");
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "again", Duration::from_secs(60));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the run was refused for its project (exit 4): run it again");
+    let refusals = shell.property(&item("runRefusals"), "text");
+    assert!(refusals.starts_with("project: ") && refusals.contains("version 9"), "{refusals}");
+    assert!(!shell.visible(&item("confirmRun")) && !shell.visible(&item("restartAndRun")) && !shell.visible(&item("runAsItRuns")));
+    std::fs::write(t.dir.path().join("project.toml"), &saved).expect("the project mended");
+    reveal(&shell, "runAgain");
+    shell.click(&item("runAgain"));
+    phase(&shell, "ended", Duration::from_secs(90));
+    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
+    assert_eq!(rows(&shell).iter().filter(|r| r[0] == "write" && r[4] == "done").count(), 2, "{:?}", rows(&shell));
     // A test written for another session and for replay alone: refused with each reason, by kind.
     std::fs::write(t.dir.path().join("elsewhere.test"), test_of("E", "  portal \"another hall\"\n  modes replay\n  step r report plc_main.level\n")).expect("a test of another session");
     check(&shell, "elsewhere.test");
@@ -342,16 +359,16 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "edited", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends");
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends");
     assert!(shell.property(&item("runRefusals"), "text").starts_with("edited: "));
-    assert!(!shell.visible(&item("restartAndRun")));
+    assert!(!shell.visible(&item("restartAndRun")) && shell.visible(&item("runAgain")));
     reveal(&shell, "runAsItRuns");
     shell.click(&item("runAsItRuns"));
     phase(&shell, "ended", Duration::from_secs(90));
     assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
     assert_eq!(
         shell.property(&item("runInstance"), "text"),
-        format!("instance process {}, joined, running an earlier version of the project's files, its switch held by supervisao", other.pid())
+        format!("instance process {}, joined, running other files of the project than the run read, its switch held by supervisao", other.pid())
     );
     // A writing test confirmed: refused `edited_hold` (the switch it would hold lets that version's
     // replies through), no run on it offered but the restart on the saved files; pressed, the pane
@@ -361,10 +378,10 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the run would hold the switch over an instance running an earlier version of the project's files: restart it on the saved files and run");
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the run would hold the switch over an instance running other files than it read: restart it on the saved files and run");
     let refusals = shell.property(&item("runRefusals"), "text");
     assert!(refusals.starts_with("edited_hold: "), "{refusals}");
-    assert!(!shell.visible(&item("runAsItRuns")), "no run on it offered");
+    assert!(!shell.visible(&item("runAsItRuns")) && !shell.visible(&item("runAgain")), "no run on it offered");
     let old = other.pid();
     reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
@@ -377,6 +394,72 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
     let instance = shell.property(&item("runInstance"), "text");
     assert!(instance.ends_with(", started by the run") && !instance.contains(&old.to_string()), "a fresh instance on the saved files: {instance}");
+    assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
+}
+
+#[test]
+fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_without_a_restart() {
+    // A stand-in for portal's executable beside copies of Oficina's and comissionador's: at each of
+    // the first two starts of an instance it saves an edit of the project file, then runs portal.
+    // The instance so runs files saved after the run read them, the current ones.
+    let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder of executables");
+    let window = bin.path().join("veredas-oficina");
+    std::fs::copy(env!("CARGO_BIN_EXE_veredas-oficina"), &window).expect("the window copied");
+    std::fs::copy(beside("veredas-comissionador"), bin.path().join("veredas-comissionador")).expect("comissionador copied");
+    let log = bin.path().join("calls.log");
+    let stand_in = format!(
+        "#!/bin/sh\necho \"$$ $*\" >> {log}\nif [ \"$1\" = \"--instance\" ] && [ \"$(grep -c -- --instance {log})\" -le 2 ]; then printf '# saved as its instance started\\n' >> \"$2\"; fi\nexec {portal} \"$@\"\n",
+        log = log.display(),
+        portal = beside("veredas-portal").display()
+    );
+    std::fs::write(bin.path().join("veredas-portal"), stand_in).expect("the stand-in");
+    std::process::Command::new("chmod").arg("755").arg(bin.path().join("veredas-portal")).status().expect("made executable");
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
+    let bench = Bench::start(dir.path());
+    std::fs::write(dir.path().join("project.toml"), project(&bench.endpoint)).expect("the project");
+    std::fs::write(dir.path().join("n.test"), test_of("N", "  step r report plc_main.level\n")).expect("a test writing nothing");
+    std::fs::write(dir.path().join("w.test"), test_of("W", WRITES)).expect("the writing test");
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
+    let home_s = home.path().display().to_string();
+    let shell = Shell::start_exe(&window, &[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)], &[]);
+    shell.invoke("oficina/area", "showRuns", &[]);
+    shell.wait_for(&item("runStatus"), "text", "2 test file(s)");
+    // A test writing nothing: refused `edited`, told as other files than the run read (not an
+    // earlier version), run again offered beside the run on it as it runs; run again, it joins.
+    check(&shell, "n.test");
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "edited", Duration::from_secs(60));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends");
+    assert!(shell.visible(&item("runAgain")) && shell.visible(&item("runAsItRuns")));
+    let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
+    let pid: u32 = calls.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{calls}"));
+    reveal(&shell, "runAgain");
+    shell.click(&item("runAgain"));
+    phase(&shell, "ended", Duration::from_secs(90));
+    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
+    assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {pid}, joined"));
+    // That instance ended (its last member gone, its grace over), a writing test confirmed: refused
+    // `edited_hold`; the restart pressed finds the instance on the saved files and runs at once.
+    let until = Instant::now() + Duration::from_secs(30);
+    while std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z ")) {
+        assert!(Instant::now() < until, "the instance never ended");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "held", Duration::from_secs(60));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the run would hold the switch over an instance running other files than it read: restart it on the saved files and run");
+    let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
+    let second: u32 = calls.lines().nth(1).and_then(|l| l.split_whitespace().next()).and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{calls}"));
+    reveal(&shell, "restartAndRun");
+    shell.click(&item("restartAndRun"));
+    phase(&shell, "ended", Duration::from_secs(90));
+    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
+    assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {second}, joined"), "the instance on the saved files, not restarted");
     assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
 }
 

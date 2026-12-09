@@ -190,13 +190,21 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
-            // Refused because the run would hold the switch over an instance running an earlier
-            // version (`edited_hold`): the instance restarted on the saved files, then the run.
+            // Refused because the run would hold the switch over an instance running other files
+            // than it read (`edited_hold`): the instance restarted on the saved files, then the run.
             Button {
                 objectName: "restartAndRun"
                 visible: runs.phase === "held"
                 text: qsTr("Restart the instance on the saved files and run")
                 onClicked: runs.restartAndRun()
+            }
+            // Refused for its project (one that does not load, or files changed while the run read
+            // them), or `edited` (files saved after it read them among the cases): the same run again.
+            Button {
+                objectName: "runAgain"
+                visible: runs.phase === "again" || runs.phase === "edited"
+                text: qsTr("Run again")
+                onClicked: runs.runAgain()
             }
             Button {
                 objectName: "stopWaiting"
@@ -204,8 +212,8 @@ Rectangle {
                 text: qsTr("Stop waiting")
                 onClicked: runs.stopWaiting()
             }
-            // Refused for an instance running an earlier version of the project's files, the run
-            // holding no switch (`edited`): run on it as it runs.
+            // Refused for an instance running other files than the run read, the run holding no
+            // switch (`edited`): run on it as it runs.
             Button {
                 objectName: "runAsItRuns"
                 visible: runs.phase === "edited"

@@ -443,9 +443,11 @@ critic's mutants named there):
 Rounds 4 and 5 found gaps in the tests only, answered by tests. Left, as limits the statement names
 (the accounts are the last sections of `.zen/evidence/C-257.md`):
 
-- **A run refused `edited_hold`** (comissionador's repair of round 3's finding, 22f98e47): the
-  restart on the saved files and the run again, built after the rounds and judged in a round of its
-  own (the evidence's last sections).
+- **A run refused `edited_hold`, `edited` or `project`** (comissionador's repairs, 22f98e47 and
+  fa950b38): the restart on the saved files, the run again, built after the rounds and judged in
+  rounds of their own (the evidence's last sections). The restart's leaving of the window's own
+  membership, only of an instance running other files than the saved ones, is not driven by a
+  window test (the tests' window holds no membership while it runs a test).
 - **A kept report is read for the keys the pane shows** (round 3): a report comissionador refuses
   for another key may show a standing, the engine refusing at the first change; C-259's reader of
   the whole report closes it.

@@ -461,8 +461,14 @@ report, showing it and drawing it are Oficina's (C-257, C-259).
   report; the verdict and the step that decided it; the record's folder kept, or why not. A step
   begun and not ended shows as under way (no line comes while a wait waits: what a wait has last
   read and the time it has left are asked of comissionador when the screen needs them). A refusal
-  shows each reason with its kind (`confirmation`, `binding`, `instance` …). Stop ends the run as
-  a signal does, what it made so far shown.
+  shows each reason with its kind (`confirmation`, `binding`, `instance` …). Refused for its
+  project (`project`: it does not load, or its files changed while the run read them), the same
+  run is offered again. Refused because the instance runs other files than the run read
+  (`edited`: an earlier version, or files saved after the run read them), the pane offers the run
+  again and the run on the instance as it runs (`--join-edited`, a run holding no switch); a run
+  that would hold the switch there (`edited_hold`) is offered the restart on the saved files and
+  the run again (the window's membership left and the instance's end waited for only when it runs
+  other files than the saved ones). Stop ends the run as a signal does, what it made so far shown.
 - **The record kept**: its note set (`note … --json`) and its report signed by a typed name in a
   role (`sign … --role … --name … --json`, `veredas-record-change` 1), the pane showing the note,
   the signatures, who is awaited and the standing; a refusal (`signed`, `signature`, `record`)
