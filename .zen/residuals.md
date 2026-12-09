@@ -67,8 +67,6 @@ to 50). Left, named by its critic and not counted:
   back to `config.toml`: a broken environment, outside the promise, erring toward refusal.
 - **The rest of a configuration** (a `links` table, `[resolver]`, `[env]`, `[net]`, a registry other
   than crates.io) is the environment's, as the statement's Limits say.
-- **For C-295, outside C-290:** `components.rs`'s `resolve_packages` runs cargo in the cache without
-  the toolchain pin the reading now has (its `list_cargo` pins the wrappers and flags already).
 
 ## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds, its amendment by C-075 after round 28
 

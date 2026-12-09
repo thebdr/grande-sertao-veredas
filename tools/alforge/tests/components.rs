@@ -981,3 +981,39 @@ fn a_forks_optional_dependency_by_path_and_a_crates_git_twin_reached_outside_the
         "veredas-core's build inputs do not read: its executables need `hashbrown/default-hasher`, under which cargo builds foldhash 0.1.5 that its Cargo.lock does not pin: a dependency's feature no member turns on is resolved outside the lock"
     );
 }
+
+/// The list of a commit is the same whatever lies above the cache it is read in: a toolchain file
+/// naming a toolchain this machine lacks, and a configuration naming a compiler, both wrappers and
+/// flags of its own (a `--cfg` that would turn a platform's dependencies on), git for crates.io's
+/// index and a `links` table. Its cargo runs as the manifest's reading runs it, on the suite's
+/// toolchain with those given by the environment (crate::manifest::reading_command).
+#[test]
+fn the_list_is_the_same_whatever_lies_above_the_cache() {
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n");
+    r.write(
+        "crates/veredas-core/Cargo.toml",
+        "[package]\nname = \"veredas-core\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nitoa = \"1\"\n\n[target.'cfg(windows)'.dependencies]\nryu = \"1\"\n",
+    );
+    r.write("crates/veredas-core/src/lib.rs", "\n");
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())).args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let c = r.commit("core using itoa, and ryu on windows");
+    let list = |cache: &Path| Command::new(env!("CARGO_BIN_EXE_alforge")).args(["components", &c]).current_dir(r.path()).env("ALFORGE_CACHE", cache).output().unwrap();
+    let plain = list(&tempfile::tempdir().unwrap().path().join("cache"));
+    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+    let doc: Value = serde_json::from_slice(&plain.stdout).unwrap();
+    let refs: Vec<&str> = doc["components"].as_array().unwrap().iter().map(|c| c["bom-ref"].as_str().unwrap()).collect();
+    assert!(refs.contains(&"pkg:cargo/itoa@1.0.19") && !refs.iter().any(|r| r.contains("/ryu@")), "{refs:?}");
+    let above = tempfile::tempdir().unwrap();
+    std::fs::write(above.path().join("rust-toolchain.toml"), "[toolchain]\nchannel = \"no-such-toolchain\"\n").unwrap();
+    std::fs::create_dir_all(above.path().join(".cargo")).unwrap();
+    std::fs::write(
+        above.path().join(".cargo/config.toml"),
+        "[build]\nrustc = \"/nonexistent/rustc\"\nrustc-wrapper = \"/nonexistent/wrapper\"\nrustc-workspace-wrapper = \"/nonexistent/workspace-wrapper\"\nrustflags = [\"--cfg\", \"windows\"]\n\n[registries.crates-io]\nprotocol = \"git\"\n\n[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-link-lib = [\"duckdb\"]\n",
+    )
+    .unwrap();
+    let steered = list(&above.path().join("cache"));
+    assert!(steered.status.success(), "{}", String::from_utf8_lossy(&steered.stderr));
+    assert_eq!(String::from_utf8_lossy(&steered.stdout), String::from_utf8_lossy(&plain.stdout));
+}

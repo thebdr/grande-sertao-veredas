@@ -237,6 +237,36 @@ pub struct Held {
     pub portal: Result<Vec<Linked>, String>,
 }
 
+/// The suite's toolchain, as rustup picks it where the repository at `root` lies in the suite's own
+/// environment ([`crate::cut::suite_command`], its temporary files in `tmp`): the sysroot rustc
+/// names there. Every command of a commit's reading runs that one ([`reading_command`]). Why not,
+/// when rustc cannot say.
+pub fn suite_sysroot(root: &Path, tmp: &Path) -> std::io::Result<Result<String, String>> {
+    let printed = crate::cut::suite_command(root, tmp, &["rustc", "--print", "sysroot"], std::env::vars_os()).stdin(std::process::Stdio::null()).output()?;
+    if !printed.status.success() {
+        return Ok(Err(format!("rustc cannot say the suite's toolchain where the repository lies: {}", String::from_utf8_lossy(&printed.stderr).trim())));
+    }
+    Ok(Ok(String::from_utf8_lossy(&printed.stdout).trim().to_string()))
+}
+
+/// A cargo or rustc command of a commit's reading, run in `cwd` (the commit's tree, out of git) in
+/// the suite's environment ([`crate::cut::suite_command`]), on the suite's toolchain at `sysroot`
+/// ([`suite_sysroot`]), whatever toolchain file or override lies above the cache: with that
+/// toolchain's own rustc, no wrapper, no flags, on crates.io's sparse index (the one an offline
+/// reading has), each given by the environment, which cargo takes over a configuration naming
+/// others. The manifest's reading (C-290) and the component list's (C-295) run through it.
+pub fn reading_command(cwd: &Path, tmp: &Path, sysroot: &str, argv: &[&str]) -> std::process::Command {
+    let mut c = crate::cut::suite_command(cwd, tmp, argv, std::env::vars_os());
+    c.env("RUSTUP_TOOLCHAIN", sysroot)
+        .env("RUSTC", Path::new(sysroot).join("bin/rustc"))
+        .env("RUSTC_WRAPPER", "")
+        .env("RUSTC_WORKSPACE_WRAPPER", "")
+        .env("CARGO_ENCODED_RUSTFLAGS", "")
+        .env("CARGO_REGISTRIES_CRATES_IO_PROTOCOL", "sparse")
+        .env("CARGO_TERM_COLOR", "never");
+    c
+}
+
 /// `path` with its `.` and `..` parts resolved by their names alone, as a path a manifest writes is.
 fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -396,11 +426,10 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // environment (crate::cut::suite_command): every command of the reading runs that one, so
         // no toolchain file or override above the cache (or in a working tree that holds it) picks
         // another.
-        let printed = crate::cut::suite_command(root, &scratch, &["rustc", "--print", "sysroot"], std::env::vars_os()).stdin(Stdio::null()).output()?;
-        if !printed.status.success() {
-            return Ok(Some(format!("commit {commit}: rustc cannot say the suite's toolchain where the repository lies: {}", String::from_utf8_lossy(&printed.stderr).trim())));
-        }
-        let sysroot = String::from_utf8_lossy(&printed.stdout).trim().to_string();
+        let sysroot = match suite_sysroot(root, &scratch)? {
+            Ok(s) => s,
+            Err(why) => return Ok(Some(format!("commit {commit}: {why}"))),
+        };
         match git::export_tree(root, commit, &[], &tree) {
             Ok(_) => {}
             Err(git::ExportError::Refused(why)) => return Ok(Some(format!("commit {commit}: {why}"))),
@@ -440,18 +469,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // What a configuration of cargo's could name instead, given by the environment, which cargo
         // takes over a configuration: that toolchain's own rustc, no wrapper, no flags, crates.io's
         // sparse index (the one an offline reading has).
-        let rustc = Path::new(&sysroot).join("bin/rustc");
-        let run = |argv: &[&str]| {
-            crate::cut::suite_command(&tree, &scratch, argv, std::env::vars_os())
-                .env("RUSTUP_TOOLCHAIN", &sysroot)
-                .env("RUSTC", &rustc)
-                .env("RUSTC_WRAPPER", "")
-                .env("RUSTC_WORKSPACE_WRAPPER", "")
-                .env("CARGO_ENCODED_RUSTFLAGS", "")
-                .env("CARGO_REGISTRIES_CRATES_IO_PROTOCOL", "sparse")
-                .stdin(Stdio::null())
-                .output()
-        };
+        let run = |argv: &[&str]| reading_command(&tree, &scratch, &sysroot, argv).stdin(Stdio::null()).output();
         // Whether the commit holds a lock, read once, before cargo resolves anything: where it holds
         // none, each `cargo tree` writes one into the tree, which every reading after it (a
         // member's lock walk, the next `cargo tree`) would take for the commit's.

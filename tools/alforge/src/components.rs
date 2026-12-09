@@ -109,8 +109,13 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     let tree = scratch.path().join("tree");
     std::fs::create_dir_all(&tree)?;
     git::export_tree(root, commit, &[], &tree).map_err(|e| refused(format!("commit {commit}: {e}")))?;
-    // Cargo in the suite's own environment (crate::cut::suite_command): no variable of the
-    // caller's that would steer cargo or rustc reads the commit another way.
+    // Cargo in the suite's own environment, on the suite's toolchain with what a configuration could
+    // name of it and of the index given by the environment, as the manifest's reading runs it
+    // (crate::manifest::reading_command): no variable of the caller's, no toolchain file or override
+    // above the cache, no configuration naming a compiler, a wrapper, flags or an index, reads the
+    // commit another way. A configuration putting other sources in place is the manifest's reading's
+    // refusal, made before this one, of the same folders.
+    let sysroot = manifest::suite_sysroot(root, &parent)?.map_err(|why| refused(format!("commit {commit}: {why}")))?;
     // Held to its lock file; a commit without one depends on no crate (C-290 refuses one that
     // would), so cargo's resolve of its packages by path is the whole of it.
     let manifest = tree.join("Cargo.toml").display().to_string();
@@ -118,7 +123,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     if tree.join("Cargo.lock").is_file() {
         argv.push("--locked");
     }
-    let out = list_cargo(&tree, &parent, &argv).stdin(std::process::Stdio::null()).output()?;
+    let out = list_cargo(&tree, &parent, &sysroot, &argv).stdin(std::process::Stdio::null()).output()?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
         let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -193,7 +198,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
             run.push("--locked".into());
         }
         let words: Vec<&str> = run.iter().map(String::as_str).collect();
-        let out = list_cargo(&tree, &parent, &words).stdin(std::process::Stdio::null()).output()?;
+        let out = list_cargo(&tree, &parent, &sysroot, &words).stdin(std::process::Stdio::null()).output()?;
         if !out.status.success() {
             let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
             let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -330,17 +335,17 @@ fn form_encoded(value: &str) -> String {
         .collect()
 }
 
-/// Cargo as the list runs it: in the suite's own environment (crate::cut::suite_command), so no
-/// variable of the caller's steers it, and with what a configuration of the caller's would steer
-/// the graph by set aside (`build.rustflags` and `target.*.rustflags`, whose `--cfg` turns a
-/// platform's dependencies on; `build.rustc` and its wrappers, which answer what the target is), as
-/// the builder's build runs with none (crate::builder writes it the vendored sources alone). A
-/// `links` override reaches no `cargo tree`, which prints the build script's dependencies the
-/// builder compiles.
-fn list_cargo(cwd: &Path, tmp: &Path, argv: &[&str]) -> std::process::Command {
-    let mut c = crate::cut::suite_command(cwd, tmp, argv, std::env::vars_os());
-    c.env("CARGO_ENCODED_RUSTFLAGS", "").env("RUSTC", "rustc").env("RUSTC_WRAPPER", "").env("RUSTC_WORKSPACE_WRAPPER", "").env("CARGO_TERM_COLOR", "never");
-    c
+/// Cargo as the list runs it: as the manifest's reading runs it (crate::manifest::reading_command),
+/// in the suite's own environment, so no variable of the caller's steers it, on the suite's
+/// toolchain at `sysroot` whatever toolchain file or override lies above the cache, and with what a
+/// configuration of the caller's would steer the graph by set aside (`build.rustflags` and
+/// `target.*.rustflags`, whose `--cfg` turns a platform's dependencies on; `build.rustc` and its
+/// wrappers, which answer what the target is; the protocol of crates.io's index, whose sparse cache
+/// alone an offline reading has), as the builder's build runs with none (crate::builder writes it
+/// the vendored sources alone). A `links` override reaches no `cargo tree`, which prints the build
+/// script's dependencies the builder compiles.
+fn list_cargo(cwd: &Path, tmp: &Path, sysroot: &str, argv: &[&str]) -> std::process::Command {
+    manifest::reading_command(cwd, tmp, sysroot, argv)
 }
 
 /// A line `cargo tree --charset ascii` printed, read as its depth and what follows the drawing: a
