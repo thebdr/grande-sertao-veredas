@@ -1,0 +1,36 @@
+{
+  "clause": "C-254",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver --test session --test session_model",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "--profile",
+    "no-browser",
+    "-p",
+    "veredas-oficina",
+    "--features",
+    "veredas-oficina/driver",
+    "--test",
+    "session",
+    "--test",
+    "session_model"
+  ],
+  "exitCode": 0,
+  "outputSha": "a62e4c7cfcd7437976a3276b7c90bc3cce4d69cd823f52f5dbe5763f7d8a39a3",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.91s\n────────────\n Nextest run ID fad5f8b7-f831-42aa-af0b-8cb4e681e795 with nextest profile: no-browser\n    Starting 8 tests across 2 binaries\n        PASS [   0.013s] (1/8) veredas-oficina::session_model a_size_is_bytes_then_kib_mib_and_gib_to_a_tenth\n        PASS [   0.013s] (2/8) veredas-oficina::session_model an_age_is_counted_on_portal_s_clock_and_never_before_anything_arrived\n        PASS [   0.018s] (3/8) veredas-oficina::session_model a_stamp_reads_as_the_plant_s_wall_clock_and_a_moment_as_utc_to_the_second\n        PASS [   1.043s] (4/8) veredas-oficina::session a_folder_with_no_project_file_says_so_and_offers_nothing_to_start\n        PASS [   7.163s] (5/8) veredas-oficina::session an_instance_already_running_is_shown_and_joined_beside_its_other_member\n        PASS [  12.374s] (6/8) veredas-oficina::session an_instance_of_an_earlier_version_is_joined_by_choice_and_restarted_from_the_saved_files_when_alone\n        PASS [  14.266s] (7/8) veredas-oficina::session a_session_is_started_watched_and_left_and_the_logs_pane_reads_through_the_same_membership\n        PASS [  14.386s] (8/8) veredas-oficina::session an_instance_of_an_earlier_version_is_waited_out_and_one_started_from_the_files\n────────────\n     Summary [  14.387s] 8 tests run: 8 passed, 0 skipped",
+  "ranAt": "2026-12-09T15:06:28.840Z",
+  "headCommit": "3b578935fe2da2ff891cbb37b0f90cf4089893e5",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/session.rs",
+      "file": "crates/veredas-oficina/tests/session.rs",
+      "fileSha": "b2ac4b1c5bf3c2a84fa6060cb17dc9a8c3e34c2697bc6f8dcd40e6d1d2a81322"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/session_model.rs",
+      "file": "crates/veredas-oficina/tests/session_model.rs",
+      "fileSha": "bc8d2a2a3e1139d63e334d9ac2907e503961eb079650817da19ef71b33d510d7"
+    }
+  ]
+}
