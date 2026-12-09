@@ -382,8 +382,10 @@ fn this_repositorys_head_lists_every_component_and_every_crate_its_versions_name
     assert_eq!((kdd["version"].as_str(), kdd["licenses"].clone()), (Some(q.kddockwidgets.as_str()), serde_json::json!([{ "expression": "GPL-2.0-only OR GPL-3.0-only" }])));
     let release = doc["dependencies"].as_array().unwrap().iter().find(|d| d["ref"] == format!("veredas@{head}")).unwrap();
     assert_eq!(release["dependsOn"], serde_json::json!([format!("pkg:generic/icu@{}", q.icu.clone().unwrap()), format!("pkg:generic/kddockwidgets@{}", q.kddockwidgets), format!("pkg:generic/qt@{}", q.version)]));
-    // Ábaco uses the IronCalc fork kept in the tree, by path.
-    assert!(listed.iter().any(|c| c["properties"].as_array().is_some_and(|p| p.iter().any(|x| x["value"] == "forks/ironcalc/base"))));
+    // Ábaco uses the IronCalc fork kept in the tree, by path: listed while Ábaco is, and not while
+    // the commit leaves Ábaco out (Q451; a crate by path is listed in the fixture's `forks/garfo`).
+    let fork = listed.iter().any(|c| c["properties"].as_array().is_some_and(|p| p.iter().any(|x| x["value"] == "forks/ironcalc/base")));
+    assert_eq!(fork, held.values().any(|h| h.name == "veredas-abaco"), "the IronCalc fork is listed exactly while Ábaco is");
     // Every package cargo's own build of the components compiles for the target, and every edge
     // between them, and nothing else: the list is cargo's unit graph, package by package.
     let tmp = alforge::cache::dir().unwrap().join("tmp");

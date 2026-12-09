@@ -75,6 +75,13 @@ exclude = [
     "forks/ironcalc",
 ]
 
+# What a release cut from this commit leaves out (docs/questions.md Q451, ruled 2026-12-09 "Leave
+# them out of a release"; docs/alforge-plan.md, "What a release leaves out"): the paused components,
+# out of the manifest, the bundle and the tester machine until they resume. No build reads this
+# table, so it charges no component's version; aranha stays in, the bench builds with it.
+[workspace.metadata.veredas]
+left-out = ["orcl-front", "orcl-interp", "orcl-runtime", "orcl-std", "veredas-abaco", "veredas-controlador"]
+
 # No [workspace.package] version: each component owns its SemVer from 2.0.0 (the plan,
 # "Versioning"; law L3). The edition is shared because it is a language level, not a release.
 [workspace.package]
