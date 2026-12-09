@@ -498,6 +498,29 @@ all its tests: the whole suite 31 minutes, core's gate 30, three runs waiting be
   a busy machine or names it for a group; a timed test red in a gate goes to the orchestrator
   with its output, and the count decides whether the passes stay apart.
 
+2026-12-09, after the review of the sessions' shared memory (the architect, each point ruled on
+its own):
+1. The repository first. The repository holds everything that is not about the architect; a
+   session's memory holds how the architect wants the sessions to work, and pointers. Carried
+   out in `CLAUDE.md`'s "Working rules" and in `.zen/practice.md` (bb53f3f7); the notes those two
+   hold leave memory.
+2. The Windows desk's export of 2026-11-22 (`HANDOFF.md`, `handoff/`) left the clone for
+   `~/.cache/veredas/handoff-2026-11-22/`. It was out of date (the pre-push run, the seed copy)
+   and told a session to relay the architect's answers as quotations. Nothing reads from it.
+3. The first package has no date. It is cut when it is ready and the architect orders it. The
+   orchestrator reports when `main` is green in the whole suite with the package's contents in
+   (supervisão's page, comissionador from the command line with a worked first test, the bench
+   playing a conveyor plant, Oficina's window as far as it stands) and asks for the order then.
+   The words "this week" in the entry of 2026-12-09 above no longer bind, and the clock times
+   once sent to the members are withdrawn; the rest of that entry stands.
+4. The contract is slimmed by a pilot, then on touch. The orchestrator takes one law's clause
+   down to two or three sentences of intent, its test link and its evidence link, the rest moved
+   to the clause's file in `.zen/evidence/`, and checks that the clause's run and refute records
+   stay fresh and that the turn-end gate accepts it. If that holds, each member slims a clause
+   the next time it touches it: no campaign, and nothing held up for the package. If it does
+   not, the orchestrator reports what failed before anyone else slims a clause.
+5. No session reads, writes or names files on the architect's Drive.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
