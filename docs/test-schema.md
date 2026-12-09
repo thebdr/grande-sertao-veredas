@@ -257,7 +257,8 @@ routed once per step. A branch routes its `pass` by its arms, so a branch takes 
 A run ends **passed**, **failed** or **aborted**: aborted when the plant did not let the test
 judge it (a timeout or an error no route takes), when the tester stops the run, when the store does
 not answer a reading (whatever the action, the step cut short with no outcome, no route taken),
-or, in a replay, when the stored window ends before a step's outcome.
+after 100 000 steps with no end (a route back that never lets the run end), or, in a replay, when
+the stored window ends before a step's outcome.
 
 ### The layout
 
