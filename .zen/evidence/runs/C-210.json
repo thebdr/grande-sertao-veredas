@@ -13,15 +13,15 @@
     "record_commands"
   ],
   "exitCode": 0,
-  "outputSha": "4e0885ebfb20f54008bf1179a50e5aeded2234a8210c7f3085f848cf31339233",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s\n────────────\n Nextest run ID 9c5acb27-b205-4441-9ce6-db4437de2869 with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   1.619s] (1/2) veredas-comissionador::record_commands a_kept_run_is_noted_and_signed_and_then_frozen\n        PASS [   1.646s] (2/2) veredas-comissionador::record_commands a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line\n────────────\n     Summary [   1.646s] 2 tests run: 2 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:16:09.568Z",
-  "headCommit": "1f41b96d4e04b50bb5d9eedbb26b7cfcecfd6aa8",
+  "outputSha": "ea4c13f814f406c61f6457f3bb70265f15aa4402f4e2227eb77a389e7287df92",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID a9aeff04-0b6d-4015-98c2-ece0b56be85d with nextest profile: no-browser\n    Starting 2 tests across 1 binary\n        PASS [   1.630s] (1/2) veredas-comissionador::record_commands a_kept_run_is_noted_and_signed_and_then_frozen\n        PASS [   1.663s] (2/2) veredas-comissionador::record_commands a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line\n────────────\n     Summary [   1.664s] 2 tests run: 2 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:20:41.036Z",
+  "headCommit": "5ea3f31cc0f0a59062e44f531e10c79c67fc78a5",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/record_commands.rs",
       "file": "crates/veredas-comissionador/tests/record_commands.rs",
-      "fileSha": "40aa29a6162c32447377d443bc4f38ea59b1574c822625ab1c850cf31f272748"
+      "fileSha": "86b6790de75aebe2aceb6b3775a59a842ff016681c5ff720c06cf25c98a94b08"
     }
   ]
 }
