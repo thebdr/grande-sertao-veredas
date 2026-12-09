@@ -35,6 +35,9 @@ pub enum HostError {
     Session { name: String, reason: String },
 }
 
+/// What each source of a stopped session ended with.
+pub type SourceEnds = Vec<(SourceId, Result<(), SourceError>)>;
+
 /// One session as the host serves it.
 pub struct SessionApp {
     pub name: String,
@@ -112,7 +115,7 @@ impl Host {
     }
 
     /// Stop serving, then stop every session; what each source ended with, by session.
-    pub fn stop(mut self) -> Vec<(String, Vec<(SourceId, Result<(), SourceError>)>)> {
+    pub fn stop(mut self) -> Vec<(String, SourceEnds)> {
         self.halt();
         std::mem::take(&mut self.sessions).into_iter().map(|(name, s)| (name, s.stop())).collect()
     }
