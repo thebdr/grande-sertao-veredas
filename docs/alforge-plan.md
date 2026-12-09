@@ -151,7 +151,7 @@ starts the instance, when none runs, from the executable it is given.
   the release's own `/opt/veredas/<release>/bin/`), and supervisão's note of 2026-12-09 proposes
   the same for its host. Every executable of a bundle lies in `bin/`, so the place is `bin/veredas-portal`.
 - **What the cut checks, before anything runs** (its plan and a trial too), each refusal naming
-  the joining component and its executables, every one at once: that the release holds portal (a
+  the joining component and its executables, every joiner at once, each with its first fault: that the release holds portal (a
   joiner where the commit holds no portal, or leaves it out, refused); that portal ships its
   executable `veredas-portal` (one cargo never builds, one not shipped for its folder's own
   toolchain, or none of that name, refused); that the portal a joiner links is the release's, the

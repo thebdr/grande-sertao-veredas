@@ -47,6 +47,21 @@ its critic and not counted (its account is the last round's section of `.zen/evi
   has a bin requiring a dependency's feature; no case holds it. The same three lines as the
   portal reading's would answer it, with a case of its own.
 
+## C-291, portal beside the executables that join its instance: holds after two rounds, 2026-12-09
+
+Rounds one and two of the new part found gaps in the tests alone, the code right, each answered by
+a case (`.zen/evidence/C-291.md`, the rounds under "Portal beside the executables that join its
+instance"). Left, named by its critic and not counted:
+
+- **r2m26, the after-packing check skipped when the release holds portal**, survives as an
+  equivalent: the check before anything runs makes portal ship `veredas-portal`, and assembly
+  copies every shipped executable as a file or fails, so no case can tell the two apart.
+- **A joiner is one that can call `shared::open`**, read from what cargo compiles, not from what
+  the executable calls, and where it looks for portal is its own clause's (C-254, C-255, C-207): a
+  stated limit of the clause, no case for it.
+- **C-291 stays pending verification**: its machine record (`--features corte`) waits for the
+  architect's order (9fd67f50, 33ce166b); its run record is the clause's tests without it.
+
 ## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds, its amendment by C-075 after round 28
 
 Rounds 25 and 26 found gaps in the tests only, both answered, and round 27 held: no finding is left
