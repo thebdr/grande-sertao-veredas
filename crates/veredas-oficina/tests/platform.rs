@@ -281,10 +281,25 @@ mod linux {
         }
     }
 
+    /// What a start of the window came to: whom it reached, what it printed, and whether it had
+    /// ended by itself when the test stopped looking.
+    struct Run {
+        reached: Vec<Reached>,
+        log: String,
+        ended: bool,
+    }
+
     /// The window started with `args` and `QT_QPA_PLATFORM` as given (`None`: unset) in `session`;
     /// whom it reached until it ended (it stops when the one it reached closes), and what it
     /// printed.
     fn reach_in(session: Session, args: &[&str], platform: Option<&str>) -> (Vec<Reached>, String) {
+        let run = reach_for(session, args, platform, Duration::from_secs(30));
+        assert!(run.ended, "{session:?}, args {args:?}, QT_QPA_PLATFORM {platform:?}: the window still up after 30 s, reached {:?}\nthe window's log:\n{}", run.reached, run.log);
+        (run.reached, run.log)
+    }
+
+    /// The same, watched for `within` at most, then stopped.
+    fn reach_for(session: Session, args: &[&str], platform: Option<&str>, within: Duration) -> Run {
         let displays = Displays::new(session);
         let log = tempfile::NamedTempFile::new_in(env!("CARGO_TARGET_TMPDIR")).expect("a log");
         let out = log.reopen().expect("the log");
@@ -313,17 +328,20 @@ mod linux {
         }
         let mut child = cmd.spawn().expect("the window starts");
         let mut reached = Vec::new();
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + within;
         while child.try_wait().expect("its state").is_none() && Instant::now() < until {
             displays.take(&mut reached);
             std::thread::sleep(Duration::from_millis(10));
         }
+        let ended = child.try_wait().expect("its state").is_some();
         let _ = child.kill();
         let _ = child.wait();
         displays.take(&mut reached);
-        (reached, std::fs::read_to_string(log.path()).unwrap_or_default())
+        Run { reached, log: std::fs::read_to_string(log.path()).unwrap_or_default(), ended }
     }
 
+    /// X11 alone, and nothing after it: the window ended once its X server closed (`reach_in`
+    /// fails one still up), so no other platform took over.
     fn reached_x11_alone(session: Session, args: &[&str], platform: Option<&str>) {
         let (reached, log) = reach_in(session, args, platform);
         assert!(
@@ -389,6 +407,16 @@ mod linux {
         // The command line above the variable, as Qt reads them.
         reached_wayland_alone(&["-platform", "wayland"], Some("xcb"));
         reached_x11_alone(KDE, &["-platform", "xcb"], Some("wayland"));
+        // Any name the variable holds is the person's, as Qt reads it: its case aside, another of
+        // Wayland's plugins, and Qt's own list, Wayland first (the X server after, once the
+        // compositor closed).
+        reached_wayland_alone(&[], Some("Wayland"));
+        reached_wayland_alone(&[], Some("wayland-egl"));
+        let (reached, log) = reach_in(KDE, &[], Some("wayland;xcb"));
+        assert!(reached.iter().any(Reached::is_wayland_request), "wayland;xcb: the compositor tried, reached {reached:?}\nthe window's log:\n{log}");
+        // And one that needs no display: nothing reached, the window up.
+        let run = reach_for(KDE, &[], Some("minimal"), Duration::from_secs(4));
+        assert!(run.reached.is_empty() && !run.ended, "minimal: nothing reached and the window up, reached {:?}, ended {}\nthe window's log:\n{}", run.reached, run.ended, run.log);
     }
 
     #[test]
