@@ -216,8 +216,11 @@ shows once the instance's switch is read), with the flag alone: without it porta
 edited instance first (`edited`). The person restarts the instance on the saved files, or runs
 without a hold; a run that holds nothing (a test with no gated write, or a switch both the file and
 the instance's project arm) joins as before. The instance is held to the files as the run read
-them, by their digest taken as it reads them: files edited while it joins (an instance it starts
-loads them seconds later) count as an edit, and so do files that no longer read. Edited between
+them, by their digest taken around its reading of them: files edited while it joins (an instance it starts
+loads them seconds later) count as an edit, and so do files that no longer read. The digest is
+taken before the run loads the project and again after (portal reads the files apart from the
+load): two digests apart name no one version, and the run is refused `project`, to run again
+(C-207's round 11); an edit and its undo both landing within the run's own reads are not seen. Edited between
 the run's reading and portal's own, so that portal finds them alike, they are joined (C-207's
 round 5): a run that would hold then leaves before any hold, refused `edited_hold`, flag or not,
 and one that would not, given no flag, leaves at once, refused `edited`. Edited the other way
@@ -330,7 +333,7 @@ and its `version` in its first object, so a program refuses a version it does no
   made (never read back from its words): `command line` aside (exit 2, the usage, a program's own
   mistake), a test's problems told as `problems` rather than as a refusal, `project` (it does not
   load, a store keeping a window, a
-  replay over a project arming itself), `instance` (portal's executable missing, another release,
+  replay over a project arming itself, its files changing while a live run reads them), `instance` (portal's executable missing, another release,
   one that cannot start or none answering), `edited` (the instance runs other files than the
   run read, the flag not given: portal's refusal before any join, or the run's once joined when
   the files changed between its reading and portal's, unless it would hold; joined with

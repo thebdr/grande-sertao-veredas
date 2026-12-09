@@ -649,7 +649,8 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
     // Round 6: in the window between the run's digest and portal's own read of the files, portal
     // finds the files alike with what the instance runs and joins; the run, which read other files,
     // counts the instance edited. The project file is a pipe: the instance runs B, and the run's
-    // three reads (the project, then the digest's load and read) are served A, portal's two B.
+    // five reads (a digest's load and read, the project, a digest's again) are served A, portal's
+    // two B.
     // Without `--join-edited`, a run that holds nothing leaves at once, refused `edited` in its
     // words with both digests; one that would hold, its file arming the switch, `edited_hold`; with
     // the flag, the run joins it, said in its first line. Before round 5's answer the run joined
@@ -668,12 +669,12 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
     let theirs = other.instance().digest;
     // Without the flag, for a person and for a program.
     let prefix = format!("project.toml: the run did not join its project's portal instance: the project's files changed while the run joined (the instance runs digest {theirs}, the run read digest ");
-    served.next(&[&a, &a, &a]);
+    served.next(&[&a, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml"]).output().unwrap());
     assert_eq!((code, stdout.len(), stderr.len(), served.queued()), (4, 0, 1, 0), "{stdout:?} {stderr:?}");
     let ours = stderr[0].strip_prefix(&prefix).and_then(|s| s.strip_suffix("): run again, or join what runs (`--join-edited`)")).unwrap_or_else(|| panic!("{stderr:?}"));
     assert!(ours.len() == 64 && ours != theirs, "{ours}");
-    served.next(&[&a, &a, &a]);
+    served.next(&[&a, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml", "--json"]).output().unwrap());
     assert_eq!((code, stdout.len(), stderr.len()), (4, 2, 0), "{stdout:?} {stderr:?}");
     let refused: serde_json::Value = serde_json::from_str(&stdout[1]).unwrap();
@@ -684,11 +685,11 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
     served.next(&[&armed]);
     let o = command(dir.path(), &home, &["writes", "w.test", "--project", "project.toml", "--json"]).output().unwrap();
     let fp = serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap()["fingerprint"].as_str().unwrap().to_string();
-    served.next(&[&armed, &armed, &armed]);
+    served.next(&[&armed, &armed, &armed, &armed, &armed]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
     assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]));
     // With the flag, a run that holds nothing joins it as it runs.
-    served.next(&[&a, &a, &a]);
+    served.next(&[&a, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");
     assert_eq!(stdout[0], format!("portal instance {} (running, running other files of the project than this run read (`--join-edited`)), joined as `comissionador`", other.instance().pid));
@@ -699,13 +700,25 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
     // stays: portal's second open reads A as well (C-207's round 8), so only a join that takes the
     // instance as it runs gets in, never a second look finding the files alike again.
     let pid = other.instance().pid;
-    served.next(&[b, b, b, &a, &a, &a, &a]);
+    served.next(&[b, b, b, b, b, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml"]).output().unwrap());
     assert_eq!((code, stdout[0].clone(), served.queued()), (0, format!("portal instance {pid} (running), joined as `comissionador`"), 0), "{stdout:?} {stderr:?}");
-    served.next(&[b, b, b, &a, &a, &a, &a]);
+    served.next(&[b, b, b, b, b, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
     assert_eq!((code, stdout, served.queued()), (4, vec![format!("portal instance {pid} (running), joined as `comissionador`")], 0), "{stderr:?}");
     assert!(stderr[0].starts_with("the run is refused: ") && stderr[0].contains("plc_main"), "{stderr:?}");
+    // C-207's round 11, the run's own reads: the files changed between its first digest and its
+    // load, or between its load and its second digest, name no one version: refused `project`
+    // before it joins anything, to run again, for a person and for a program.
+    for reads in [[b, b, &a, &a, &a], [b, b, b, &a, &a]] {
+        served.next(&reads);
+        let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml"]).output().unwrap());
+        assert_eq!((code, stdout, stderr), (4, vec![], vec!["project.toml: the project's files changed while the run read them: run again".to_string()]), "{reads:?}");
+    }
+    served.next(&[b, b, b, &a, &a]);
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml", "--json"]).output().unwrap());
+    assert_eq!((code, stdout.len(), stderr.len(), served.queued()), (4, 2, 0, 0), "{stdout:?} {stderr:?}");
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&stdout[1]).unwrap()["reasons"][0]["kind"], "project");
     assert_eq!(members(&other.instance()), (vec!["oficina".to_string()], vec![]));
     other.leave(&home);
     drop(served);

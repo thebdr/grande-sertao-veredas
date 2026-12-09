@@ -534,6 +534,13 @@ fn show_writes(c: &Checked, replies: &[String], project_arms: bool, session: &st
 /// code.
 fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, join_edited: bool, what: What) -> u8 {
 
+    // The files as the run reads them, by the digest an instance is known by (portal's
+    // `project_digest`, which reads them apart from the load): for a live run through an instance,
+    // taken before the load and again after it, so the files the run loaded are the ones the digest
+    // names unless an edit and its undo both land between (C-207's round 11).
+    let shared = cfg!(target_os = "linux") && matches!(what, What::Run(_)) && mode.mode == RunMode::Live;
+    let digest = || veredas_portal::shared::read_project(project).ok().map(|(_, _, digest)| digest);
+    let digest_before = if shared { digest() } else { None };
     // The plant's portal session, started from its project file in this process.
     let loaded = match veredas_portal::project::load_file(project) {
         Ok(p) => p,
@@ -549,15 +556,22 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             };
         }
     };
-    // The files as the run read them, by the digest an instance is known by (portal's
-    // `project_digest`), taken right after the run read them, by a second read of its own (an edit
-    // landing between the two reads is judged by the digest, a limit C-207 states): a live run
-    // through an instance compares it with what the instance runs, so files edited while the run
-    // joins (an instance it starts loads them seconds later) count as an edit (C-207); `None` when
-    // they no longer read.
-    let read_digest = (cfg!(target_os = "linux") && matches!(what, What::Run(_)) && mode.mode == RunMode::Live)
-        .then(|| veredas_portal::shared::read_project(project).ok().map(|(_, _, digest)| digest))
-        .flatten();
+    // A live run through an instance compares the files as it read them with what the instance
+    // runs, so files edited while the run joins (an instance it starts loads them seconds later)
+    // count as an edit (C-207); `None` when they no longer read. Files that changed while the run
+    // read them (the two digests apart) name no one version: the run is refused, to run again.
+    let read_digest = match (shared, digest_before) {
+        (false, _) => None,
+        (true, before) => {
+            let after = digest();
+            if before != after
+                && let What::Run(talk) = what
+            {
+                return talk.refused("project", format!("{}: the project's files changed while the run read them: run again", project.display()));
+            }
+            after
+        }
+    };
     // The session's own replies, which the armed switch lets reach the plant as well: shown with
     // the test's gated writes and confirmed with them (Q321), each rule in one reading only (a
     // value in quotes, a field it copies after `from`, a name in quotes unless it is a plain

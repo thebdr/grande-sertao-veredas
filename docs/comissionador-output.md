@@ -140,7 +140,7 @@ program"):
 
 | kind | what is refused |
 |---|---|
-| `project` | the project does not load; its store keeps only a window; a replay over a project arming itself (Q323) |
+| `project` | the project does not load; its store keeps only a window; a replay over a project arming itself (Q323); its files changed while a live run read them (run again) |
 | `instance` | portal's executable not beside this one; an instance of another release, one that cannot start, none answering; its session not answering |
 | `edited` | the instance runs other files than the run read, and `--join-edited` was not given: portal's refusal of an edited project, before any join, or, the files changed between the run's reading and portal's own, the run's once joined, unless it would hold the switch (`edited_hold`). Joined with the flag by a run that holds no switch; a confirmed run of a test that writes over a project file arming the switch is then refused `edited_hold` when the instance's project does not arm it |
 | `edited_hold` | the run would hold portal's write switch (a confirmed test that writes, the switch not armed by both the project file and the project the instance runs) over an instance running other files than the run read: the replies the held switch lets through are the instance's, not the ones confirmed; refused before any hold, with `--join-edited` or without, but where the project file arms the switch and portal refuses the edited instance first without the flag (`edited`); restart the instance on the saved files, or run without a hold |
