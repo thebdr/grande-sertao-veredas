@@ -13,15 +13,15 @@
     "binary(platform)"
   ],
   "exitCode": 0,
-  "outputSha": "e1ea9a18c44a73fd7ee12c52d3a471a080f5ca6cb09ad941df55d667a51fc26f",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s\n────────────\n Nextest run ID 308317fd-e759-4f91-9759-cea6d6b16a33 with nextest profile: default\n    Starting 4 tests across 1 binary (7 binaries skipped)\n        PASS [   0.013s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   3.136s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  25.214s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  37.589s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  37.589s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-09T00:36:36.586Z",
-  "headCommit": "bb2eb9e947216ee517fc53c937aaf613bc9f6dd1",
+  "outputSha": "892bc9957b275215c09386726e298fe68a72fd110cc54250a83321a7be23499e",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s\n────────────\n Nextest run ID d2c0deb9-52c9-45c2-9234-f4e516e43063 with nextest profile: default\n    Starting 4 tests across 1 binary (7 binaries skipped)\n        PASS [   0.019s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   3.136s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  25.641s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  35.425s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  35.425s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-09T00:55:25.806Z",
+  "headCommit": "6e5e049721dd775b85b19871bebcf88cba0beff8",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/platform.rs",
       "file": "crates/veredas-oficina/tests/platform.rs",
-      "fileSha": "8ffdc17df318c0b3afed25241634fe7018bedadbbd41208e2eb3bf2eb88a97b7"
+      "fileSha": "017a7bc6c2b195258d551eb0485b115e0bfb41379e3de9632d5dd81383883f72"
     }
   ]
 }
