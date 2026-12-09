@@ -949,6 +949,8 @@ struct Watched<'a> {
     asked: std::cell::Cell<usize>,
     /// Whether a value's reading fails, the store not answering.
     fail: bool,
+    /// Whether a window's reading fails, a value's still answered.
+    fail_rows: bool,
 }
 
 impl veredas_comissionador::plant::Plant for Watched<'_> {
@@ -963,10 +965,16 @@ impl veredas_comissionador::plant::Plant for Watched<'_> {
     }
     fn rows(&self, table: &veredas_comissionador::plant::Table, after: i64, upto: i64) -> Result<Vec<veredas_comissionador::eval::Row>, veredas_comissionador::plant::PlantError> {
         self.read.borrow_mut().push(table.name.clone());
+        if self.fail_rows {
+            return Err(veredas_comissionador::plant::PlantError::Store("injected".to_string()));
+        }
         self.plant.rows(table, after, upto)
     }
     fn rows_until(&self, table: &veredas_comissionador::plant::Table, after: i64, upto: i64, stop: &dyn Fn() -> bool) -> Result<Option<Vec<veredas_comissionador::eval::Row>>, veredas_comissionador::plant::PlantError> {
         self.read.borrow_mut().push(table.name.clone());
+        if self.fail_rows {
+            return Err(veredas_comissionador::plant::PlantError::Store("injected".to_string()));
+        }
         self.plant.rows_until(table, after, upto, stop)
     }
     fn latest(&self, table: &veredas_comissionador::plant::Table, column: &str, at: i64) -> Result<Option<(i64, Value)>, veredas_comissionador::plant::PlantError> {
@@ -1068,7 +1076,7 @@ fn a_reading_the_tester_stops_ends_the_run_on_the_stop() {
     ];
     for body in bodies {
         for opts in [RunOptions::live(), RunOptions::replay(first, last + 2_000)] {
-            let watched = Watched { plant: &p, read: Default::default(), stop_on_latest: Some(opts.stop.clone()), asked: Default::default(), fail: false };
+            let watched = Watched { plant: &p, read: Default::default(), stop_on_latest: Some(opts.stop.clone()), asked: Default::default(), fail: false, fail_rows: false };
             let r = veredas_comissionador::run::run(&checked(&test_of(body)), &watched, &opts, &mut |_| {}).unwrap();
             assert_eq!((r.verdict, r.reason.as_str(), r.steps.last().map(|s| s.outcome)), (RunVerdict::Aborted, "stopped by the tester", Some(None)), "{body} {:?}", opts.mode);
             assert_eq!((watched.asked.get(), r.criteria.len(), r.reported.len()), (1, 0, 0), "{body} {:?}", opts.mode);
@@ -1090,9 +1098,17 @@ fn a_store_that_does_not_answer_aborts_the_run_whatever_the_action() {
         "  step c check plc_main.level > 0.5\n    on error -> stop pass\n",
         "  step p report plc_main.level\n    on error -> stop pass\n",
         "  step w wait plc_main.level > 0.5 timeout 1s\n    on error -> stop pass\n",
+        // Refute round 9: an await's `where` reads a value the store does not answer.
+        "  step a await plc_main where plc_main.level > 0.5 timeout 2s -> r\n    on error, timeout -> stop pass\n",
     ];
-    for body in bodies {
-        let watched = Watched { plant: &p, read: Default::default(), stop_on_latest: None, asked: Default::default(), fail: true };
+    // Refute round 9: a window's reading the store does not answer, a value's answered, under an
+    // await and a wait whose condition does not hold at once (so the wait reads its window).
+    let windows = [
+        "  step a await plc_main timeout 2s -> r\n    on error, timeout -> stop pass\n",
+        "  step w wait plc_main.level > 5.0 timeout 1s\n    on error, timeout -> stop pass\n",
+    ];
+    for (body, fail, fail_rows) in bodies.iter().map(|b| (b, true, false)).chain(windows.iter().map(|b| (b, false, true))) {
+        let watched = Watched { plant: &p, read: Default::default(), stop_on_latest: None, asked: Default::default(), fail, fail_rows };
         let r = veredas_comissionador::run::run(&checked(&test_of(body)), &watched, &RunOptions::live(), &mut |_| {}).unwrap();
         assert_eq!((r.verdict, r.reason.as_str(), r.steps.last().map(|s| s.outcome)), (RunVerdict::Aborted, "the store did not answer: the store: injected", Some(None)), "{body}");
         assert_eq!((r.criteria.len(), r.reported.len()), (0, 0), "{body}");
@@ -1108,7 +1124,7 @@ fn a_wait_reads_each_table_it_names_once() {
     let (s, first, last) = empty_column(dir.path(), &bench, 1_000);
     let p = LivePlant::new(s.live()).unwrap();
     for cond in ["m.x == 3 and b.y == 1 and m.z == 1", "m.x == 3 and m.z == 1 and b.y == 1"] {
-        let watched = Watched { plant: &p, read: Default::default(), stop_on_latest: None, asked: Default::default(), fail: false };
+        let watched = Watched { plant: &p, read: Default::default(), stop_on_latest: None, asked: Default::default(), fail: false, fail_rows: false };
         let text = format!("{HEAD}test \"t\" {{\n  id T\n  modes replay\n  step w wait {cond} timeout 2s\n}}\n");
         let r = veredas_comissionador::run::run(&checked(&text), &watched, &RunOptions::replay(first, last + 3_000), &mut |_| {}).unwrap();
         assert_eq!(r.verdict, RunVerdict::Aborted, "{cond}");

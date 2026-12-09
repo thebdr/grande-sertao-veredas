@@ -287,6 +287,25 @@ fn a_row_stored_late_in_the_live_run_is_met_by_its_replay() {
 }
 
 #[test]
+fn a_window_past_the_store_s_present_is_refused_and_one_ending_at_it_meets_its_last_rows() {
+    // Refute round 9 (C-203): a window ending past the store's present is refused before anything
+    // runs; one ending at it is read once its last rows are stored (the settle past its end), so a
+    // line stamped 60 ms before its end, written just before the run, is met at its stamp.
+    use veredas_comissionador::eval::time_text;
+    let dir = tempfile::tempdir().unwrap();
+    let bench = plant(dir.path());
+    let s = session(dir.path(), &project_text(&bench, false, 4));
+    let c = checked(&test_of("  step w wait readings.temp >= 77.5 timeout 5s\n"));
+    let now = veredas_portal::serve::store_now_ms();
+    let past = now + 2_000;
+    assert_eq!(run_with(&c, s.live(), &RunOptions::replay(now - 5_000, past)).unwrap_err().0, [format!("the window ends at {}, past the store's present", time_text(past))]);
+    let end = veredas_portal::serve::store_now_ms();
+    log_line_at(dir.path(), end - 60, "77.5");
+    let (r, _) = run_with(&c, s.live(), &RunOptions::replay(end - 5_000, end)).unwrap();
+    assert_eq!((r.verdict, r.steps[0].end_ms), (RunVerdict::Passed, end - 60), "{:?}", steps(&r));
+}
+
+#[test]
 fn a_window_is_judged_per_value_read_and_per_table_awaited() {
     // Refute round 8 (C-203): the plant told a column's point alone (`with_values_from`) refuses a
     // window before it for that value read; a table awaited is judged by its rows' point; a column
