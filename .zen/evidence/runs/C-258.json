@@ -17,10 +17,10 @@
     "form_model"
   ],
   "exitCode": 0,
-  "outputSha": "9cba49913cdf8f17af6d65f87adf23ad91a351cb6339fdbaf45c13a5bd698022",
-  "outputTail": "        PASS [   0.021s] ( 4/16) veredas-oficina::form_model a_float_takes_an_integer_as_its_reader_does\n        PASS [   0.021s] ( 5/16) veredas-oficina::form_model every_mark_is_said_as_the_reader_would_refuse_and_the_texts_are_the_description_s\n        PASS [   0.023s] ( 6/16) veredas-oficina::form_model versions_known_of_a_format_are_said_together\n        PASS [   0.025s] ( 7/16) veredas-oficina::form_model each_embedded_file_is_named_for_the_format_and_version_it_states\n        PASS [   0.024s] ( 8/16) veredas-oficina::form_model every_file_of_schemas_is_embedded_read_and_named_for_what_it_states\n        PASS [   0.025s] ( 9/16) veredas-oficina::form_model a_file_s_stamp_names_its_description_or_says_which_it_lacks\n        PASS [   0.027s] (10/16) veredas-oficina::form_model a_missing_key_is_filled_as_its_kind_into_a_table_with_or_without_values\n        PASS [   0.029s] (11/16) veredas-oficina::form_model a_table_of_one_of_several_kinds_is_the_one_its_tag_names_for_its_rows_and_its_missing_keys\n        PASS [   0.019s] (12/16) veredas-oficina::form_model the_keys_a_table_lacks_follow_its_rows_with_their_defaults_and_whether_the_form_adds_them\n        PASS [   0.036s] (13/16) veredas-oficina::form_model a_table_written_only_through_its_tables_headers_lists_its_missing_keys_before_them\n        PASS [   1.050s] (14/16) veredas-oficina::form a_value_of_another_kind_keeps_its_field_and_a_tagged_table_is_the_one_its_tag_names\n        PASS [   1.055s] (15/16) veredas-oficina::form a_version_or_a_format_with_no_description_keeps_the_form_of_its_values_and_says_so\n        PASS [   6.059s] (16/16) veredas-oficina::form a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lack\n────────────\n     Summary [   6.060s] 16 tests run: 16 passed, 0 skipped",
-  "ranAt": "2026-12-09T19:26:51.098Z",
-  "headCommit": "1156b5c3627f4caa3eabac1effd4903d4a1dc687",
+  "outputSha": "d740b87019648fe6c830869fb9cba754d50ceb131778fa81612c942b727b7e19",
+  "outputTail": "        PASS [   0.029s] ( 5/17) veredas-oficina::form_model a_missing_value_of_several_kinds_is_added_in_the_text\n        PASS [   0.029s] ( 6/17) veredas-oficina::form_model a_file_s_stamp_names_its_description_or_says_which_it_lacks\n        PASS [   0.029s] ( 7/17) veredas-oficina::form_model a_float_takes_an_integer_as_its_reader_does\n        PASS [   0.030s] ( 8/17) veredas-oficina::form_model a_table_written_only_through_its_tables_headers_lists_its_missing_keys_before_them\n        PASS [   0.030s] ( 9/17) veredas-oficina::form_model each_embedded_file_is_named_for_the_format_and_version_it_states\n        PASS [   0.031s] (10/17) veredas-oficina::form_model a_missing_key_is_filled_as_its_kind_into_a_table_with_or_without_values\n        PASS [   0.031s] (11/17) veredas-oficina::form_model every_mark_is_said_as_the_reader_would_refuse_and_the_texts_are_the_description_s\n        PASS [   0.032s] (12/17) veredas-oficina::form_model every_file_of_schemas_is_embedded_read_and_named_for_what_it_states\n        PASS [   0.032s] (13/17) veredas-oficina::form_model a_table_of_one_of_several_kinds_is_the_one_its_tag_names_for_its_rows_and_its_missing_keys\n        PASS [   0.034s] (14/17) veredas-oficina::form_model a_missing_key_is_added_at_its_table_s_end_in_the_file_s_own_writing\n        PASS [   1.068s] (15/17) veredas-oficina::form a_version_or_a_format_with_no_description_keeps_the_form_of_its_values_and_says_so\n        PASS [   1.071s] (16/17) veredas-oficina::form a_value_of_another_kind_keeps_its_field_and_a_tagged_table_is_the_one_its_tag_names\n        PASS [   6.093s] (17/17) veredas-oficina::form a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lack\n────────────\n     Summary [   6.094s] 17 tests run: 17 passed, 0 skipped",
+  "ranAt": "2026-12-09T19:32:51.518Z",
+  "headCommit": "ddd689a3914e101b9e82e859ba789113165cfd76",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/form.rs",
@@ -30,7 +30,7 @@
     {
       "name": "crates/veredas-oficina/tests/form_model.rs",
       "file": "crates/veredas-oficina/tests/form_model.rs",
-      "fileSha": "367bdf2ced2cc371ab88881f6e68b0271b762ece37562d34cab8b96acf96152c"
+      "fileSha": "2bd2fafa40c6977c61904b3e324461bf51d852c98a6ff8defc617d07414123c9"
     }
   ]
 }
