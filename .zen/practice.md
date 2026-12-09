@@ -93,7 +93,8 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
 
 - **The gate before a push** is `CLAUDE.md`'s: `tools/gate.sh --profile no-browser -p leis -p
   <each package of the reach>` (contract C-300). It builds, runs every test the runner's file
-  puts in no test group with no lock, then the grouped tests behind `/tmp/veredas-suite.lock`.
+  puts in no test group with no lock, then the grouped tests behind `/tmp/veredas-suite.lock`;
+  a selection with no grouped test never waits on that lock.
   Its arguments are a selection and nothing else; run it bare and read its exit code.
 - **A verdict is read from the gate's own exit code**, and a gate is a suite, a linter's run, a
   zen run record, the push itself. Besides a pipe, three ways have hidden a red one from the
@@ -104,6 +105,11 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   `git log origin/main..HEAD` being empty after a fetch.
 - One test by name is `cargo nextest run` of one's own, behind
   `flock /tmp/veredas-suite.lock` when the test is grouped.
+- A test that starts portal's shared instance (comissionador's, Oficina's, supervisão's once its
+  host joins) runs the `veredas-portal` that stands beside its own executable, and a gate by
+  package builds that executable only when portal's package is in the selection. Before such a
+  gate, and after any rebase that moved portal: `cargo build -p veredas-portal --bin
+  veredas-portal` in the member's tree. A stale one answers as the portal of an older commit.
 - A test that measures time, drives a browser or otherwise needs the machine to itself is given a
   test group in `.config/nextest.toml` by the orchestrator, on its member's word; its member's
   plan lists it. A member that renames or removes a test an override of that file names changes

@@ -14,11 +14,13 @@
 #   1. builds the selection's test executables (`--no-run`), so no lock is held for a build. A build
 #      that may compile the database engine is run beforehand behind the engine lock, as ever;
 #   2. runs the tests the runner's file (.config/nextest.toml) puts in no test group, with no lock;
-#   3. runs the tests it puts in a group (`timed`, `browser`, any other: a test is grouped there
-#      because it needs the machine to itself or nearly) behind /tmp/veredas-suite.lock: one such
-#      run at a time on the machine.
+#   3. asks the runner which of the selection's tests the file puts in a group (`timed`, `browser`,
+#      any other: a test is grouped there because it needs the machine to itself or nearly), and
+#      runs them behind /tmp/veredas-suite.lock: one such run at a time on the machine. A selection
+#      with no grouped test never asks for the lock; a listing that fails, or that names anything,
+#      keeps the locked pass.
 # Its exit code is 2 for a refused argument, else the build's if it failed, else the first failing
-# pass's, else 0. Both passes always run and neither stops at its first failure, so a red run
+# pass's, else 0. Every pass there is runs and none stops at its first failure, so a red run
 # names every failing test. Run it bare, never piped.
 set -u
 refuse() {
@@ -58,6 +60,9 @@ done
 cargo nextest run "$@" --no-run || exit $?
 cargo nextest run "$@" --no-fail-fast --no-tests=pass -E 'group(@global)'
 quiet=$?
+if grouped=$(cargo nextest list "$@" --message-format oneline -E 'not group(@global)') && [ -z "$grouped" ]; then
+    exit "$quiet"
+fi
 flock /tmp/veredas-suite.lock cargo nextest run "$@" --no-fail-fast --no-tests=pass -E 'not group(@global)'
 locked=$?
 [ "$quiet" -eq 0 ] || exit "$quiet"

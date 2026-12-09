@@ -495,6 +495,9 @@ all its tests: the whole suite 31 minutes, core's gate 30, three runs waiting be
   tree's sources by a test of `tools/leis` (since 2026-12-09: a renamed test had left its group
   unnoticed). A member that renames or removes a test named there changes the name there in the
   same commit; the file's groups and which tests they hold stay the orchestrator's.
+- A selection with no grouped test never asks for the lock (since the evening of 2026-12-09): the
+  script has the runner list the selection's grouped tests first, and only a listing that
+  succeeds and names none spares the locked pass.
 - A timed test now runs beside other sessions' other tests, as it always ran beside their builds,
   and an ungrouped test runs at the machine's full width beside other sessions' runs. The first
   whole-suite run through the script (40a62b70) showed the second: two of Oficina's window tests

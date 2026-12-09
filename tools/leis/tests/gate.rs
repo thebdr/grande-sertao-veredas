@@ -19,6 +19,10 @@ const LOCK: &str = "/tmp/veredas-suite.lock";
 
 const CARGO: &str = r#"#!/bin/sh
 { echo "== cargo ${GATE_VIA:-free}"; for a in "$@"; do echo "$a"; done; } >> "$GATE_LOG"
+if [ "$2" = list ]; then
+    printf '%s' "$GATE_LIST"
+    exit "${GATE_LIST_CODE:-0}"
+fi
 for a in "$@"; do
     case "$a" in
         --no-run) exit "${GATE_BUILD:-0}" ;;
@@ -53,6 +57,12 @@ struct Run {
 /// locked pass with `codes`. Ended and failed by name if it has not finished in twenty seconds (a
 /// stand-in not found would leave the real `flock` waiting for the machine's lock).
 fn gate(name: &str, args: &[&str], codes: (i32, i32, i32)) -> Run {
+    gate_listing(name, args, codes, ("leis::timed a_grouped_test\n", 0))
+}
+
+/// The same, the stand-in `cargo` answering the listing of the grouped tests with `listing`'s text
+/// and code.
+fn gate_listing(name: &str, args: &[&str], codes: (i32, i32, i32), listing: (&str, i32)) -> Run {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gate-{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("bin")).unwrap();
@@ -71,6 +81,8 @@ fn gate(name: &str, args: &[&str], codes: (i32, i32, i32)) -> Run {
         .env("GATE_BUILD", codes.0.to_string())
         .env("GATE_QUIET", codes.1.to_string())
         .env("GATE_LOCKED", codes.2.to_string())
+        .env("GATE_LIST", listing.0)
+        .env("GATE_LIST_CODE", listing.1.to_string())
         .current_dir(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -101,7 +113,8 @@ fn call(who: &str, args: &[&str]) -> Call {
     (who.to_string(), args.iter().map(|a| a.to_string()).collect())
 }
 
-/// The three steps of a green run of `selection`, as the stand-ins write them down.
+/// The steps of a green run of `selection` that holds a grouped test, as the stand-ins write them
+/// down: the build, the unlocked pass, the listing of the grouped tests, the lock, the locked pass.
 fn green(selection: &[&str]) -> Vec<Call> {
     let with = |who: &str, tail: &[&str]| -> Call {
         (who.to_string(), ["nextest", "run"].iter().chain(selection).chain(tail).map(|a| a.to_string()).collect())
@@ -109,9 +122,15 @@ fn green(selection: &[&str]) -> Vec<Call> {
     vec![
         with("cargo free", &["--no-run"]),
         with("cargo free", &["--no-fail-fast", "--no-tests=pass", "-E", QUIET]),
+        listing(selection),
         call("flock", &[LOCK]),
         with("cargo locked", &["--no-fail-fast", "--no-tests=pass", "-E", LOCKED]),
     ]
+}
+
+/// The call that asks the runner which of `selection`'s tests are grouped, one a line.
+fn listing(selection: &[&str]) -> Call {
+    ("cargo free".to_string(), ["nextest", "list"].iter().chain(selection).chain(&["--message-format", "oneline", "-E", LOCKED]).map(|a| a.to_string()).collect())
 }
 
 #[test]
@@ -224,6 +243,9 @@ done
 cargo nextest run "$@" --no-run || exit $?
 cargo nextest run "$@" --no-fail-fast --no-tests=pass -E 'group(@global)'
 quiet=$?
+if grouped=$(cargo nextest list "$@" --message-format oneline -E 'not group(@global)') && [ -z "$grouped" ]; then
+    exit "$quiet"
+fi
 flock /tmp/veredas-suite.lock cargo nextest run "$@" --no-fail-fast --no-tests=pass -E 'not group(@global)'
 locked=$?
 [ "$quiet" -eq 0 ] || exit "$quiet"
@@ -275,6 +297,33 @@ fn both_passes_always_run_and_the_run_ends_with_the_first_failing_pass_s_code() 
         let run = gate(&format!("codes-{quiet}-{locked}"), &["-p", "leis"], (0, quiet, locked));
         assert_eq!(run.code, want, "the unlocked pass ended {quiet}, the locked {locked}");
         assert_eq!(run.calls, green(&["-p", "leis"]), "the unlocked pass ended {quiet}, the locked {locked}: every step ran");
+    }
+}
+
+/// A selection with no grouped test never waits on the machine's lock: the release tool's gate
+/// queued behind other members' runs to run no test (2026-12-09).
+#[test]
+fn a_selection_with_no_grouped_test_never_asks_for_the_lock() {
+    for (i, quiet) in [0, 7, 100].into_iter().enumerate() {
+        let run = gate_listing(&format!("none-{i}"), &["-p", "leis"], (0, quiet, 9), ("", 0));
+        assert_eq!(run.code, quiet, "the unlocked pass ended {quiet}");
+        assert_eq!(run.calls, green(&["-p", "leis"])[..3], "the build, the unlocked pass, the listing, and no more");
+    }
+    // A listing of nothing but line ends names no test.
+    let run = gate_listing("none-lines", &["-p", "leis"], (0, 0, 9), ("\n\n", 0));
+    assert_eq!((run.code, run.calls.len()), (0, 3));
+}
+
+/// Only a listing that succeeds and names nothing spares the lock: one that fails, whatever it
+/// printed, and one that names anything keep the locked pass, whose code ends the run as before.
+#[test]
+fn a_listing_that_fails_or_names_anything_keeps_the_locked_pass() {
+    for (i, listing) in [("", 1), ("", 101), ("leis::timed a_grouped_test\n", 1), ("leis::timed a_grouped_test\n", 0), (" \n", 0), ("warning: something\n", 0)].into_iter().enumerate() {
+        let run = gate_listing(&format!("kept-{i}"), &["-p", "leis"], (0, 0, 5), listing);
+        assert_eq!(run.code, 5, "{listing:?}");
+        assert_eq!(run.calls, green(&["-p", "leis"]), "{listing:?}");
+        let run = gate_listing(&format!("kept-quiet-{i}"), &["-p", "leis"], (0, 3, 5), listing);
+        assert_eq!((run.code, run.calls.len()), (3, 5), "{listing:?}");
     }
 }
 
