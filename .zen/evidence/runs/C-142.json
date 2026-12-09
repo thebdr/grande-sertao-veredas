@@ -14,15 +14,15 @@
     "--test-threads=1"
   ],
   "exitCode": 0,
-  "outputSha": "a9762d0c18441065742d5762f16efc489c80d624a0919126f4af6abe2ab76d7d",
-  "outputTail": "test round_4::the_queue_takes_its_last_place_and_refuses_one_more ... ok\ntest sending_is_paced_bounded_and_only_where_it_listens ... ok\ntest stopping_joins_every_worker_and_nothing_is_heard_after ... ok\ntest the_defaults_and_the_pace_are_what_the_listener_promises ... ok\ntest the_frames_after_a_number_are_read_with_their_lost_at_one_moment ... ok\ntest the_kept_frames_are_bounded_and_damage_is_kept_with_its_frame ... ok\ntest the_listener_says_each_wire_s_index_as_it_was_opened ... ok\ntest this_machine_s_own_frames_and_two_devices_of_one_name_in_the_snapshot ... ok\ntest tickets_count_the_frames_ahead_under_many_senders_and_a_withdrawn_frame_never_goes ... ok\ntest what_is_about_this_machine_is_left_out_and_counted ... ok\n\ntest result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.18s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.40s\n     Running tests/listen.rs (target/debug/build/veredas-aranha/9de38450eee4a3a7/out/listen-9de38450eee4a3a7)",
-  "ranAt": "2026-11-27T16:47:55.687Z",
-  "headCommit": "ecca694a4c7cf85722b5c79a339cf14370c2b707",
+  "outputSha": "b671c51aec53cdab8efd5cb8b1e3365041e5055a9721fd1f0a29572e919dcd35",
+  "outputTail": "test round_4::the_queue_takes_its_last_place_and_refuses_one_more ... ok\ntest sending_is_paced_bounded_and_only_where_it_listens ... ok\ntest stopping_joins_every_worker_and_nothing_is_heard_after ... ok\ntest the_defaults_and_the_pace_are_what_the_listener_promises ... ok\ntest the_frames_after_a_number_are_read_with_their_lost_at_one_moment ... ok\ntest the_kept_frames_are_bounded_and_damage_is_kept_with_its_frame ... ok\ntest the_listener_says_each_wire_s_index_as_it_was_opened ... ok\ntest this_machine_s_own_frames_and_two_devices_of_one_name_in_the_snapshot ... ok\ntest tickets_count_the_frames_ahead_under_many_senders_and_a_withdrawn_frame_never_goes ... ok\ntest what_is_about_this_machine_is_left_out_and_counted ... ok\n\ntest result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.66s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s\n     Running tests/listen.rs (target/debug/build/veredas-aranha/313d8637496a5657/out/listen-313d8637496a5657)",
+  "ranAt": "2026-12-09T08:20:48.645Z",
+  "headCommit": "6b90d116baac6b24a75ca0cb19f1081dc6dd1dcb",
   "tests": [
     {
       "name": "crates/veredas-aranha/tests/listen.rs",
       "file": "crates/veredas-aranha/tests/listen.rs",
-      "fileSha": "065da57078e9e77a604a3e3fff914723b1e85b5ce0f99443ecc1fad07f71789c"
+      "fileSha": "1831793e76894cfbca675f6f48bd261134a5e608228737bfd7d88a2e16b5efa7"
     }
   ]
 }
