@@ -468,6 +468,11 @@ impl Plant for LivePlant {
 /// The name a live run joins its project's shared instance as.
 pub const MEMBER: &str = "comissionador";
 
+/// How long a run waits for the instance's answer to one call: past the plant's own bound on a
+/// write (portal's OPC UA worker gives one 10 s from when it takes it, behind a poll in flight), so
+/// the instance's answer to a write that may have reached the plant is read, never cut short.
+const CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A project's shared portal instance on this host, joined for a live run as the member [`MEMBER`]
 /// (C-207; `docs/comissionador-plan.md`, "A live run joins the project's shared instance"): the
 /// instance running for the project, or one started from portal's executable. The run reads the
@@ -483,6 +488,9 @@ pub struct InstancePlant {
     started_here: bool,
     edited: bool,
     name: String,
+    /// The switch's position as the project file the run read arms it: what the run's confirmation
+    /// is decided on, whatever the instance runs.
+    file_armed: bool,
     /// The tags the project marks writable, by table and column: the source, the node id, and
     /// whether the tag is an integer.
     tags: BTreeMap<(String, String), (String, String, bool)>,
@@ -491,11 +499,15 @@ pub struct InstancePlant {
     also: Vec<String>,
 }
 
-/// A refusal of the instance's, in its own words: a call it answered with a status, its text alone.
-fn instance_error(e: PeerError) -> PlantError {
+/// A refusal of the instance's, in its own words: a call it answered with a status, its text alone
+/// (504, a write that may have reached the plant). A write or a send (`what`) that left for the
+/// instance and got no answer (the wait passed, the link broke) may have reached the plant as well;
+/// one that never reached the instance did not.
+fn instance_error(e: PeerError, what: &str) -> PlantError {
     match e {
         PeerError::Status { code: 504, text } => PlantError::Unconfirmed(text),
         PeerError::Status { text, .. } => PlantError::Refused(text),
+        e @ (PeerError::Timeout { .. } | PeerError::Link { .. } | PeerError::Closed) if !what.is_empty() => PlantError::Unconfirmed(format!("the {what} may have reached the plant: {e}")),
         other => PlantError::Refused(other.to_string()),
     }
 }
@@ -537,12 +549,13 @@ impl InstancePlant {
             .collect();
         Ok(InstancePlant {
             membership: Some(joined.membership),
-            client: joined.client,
+            client: joined.client.with_timeout(CALL_WAIT),
             runtime,
             joined: joined.instance,
             started_here: joined.started_here,
             edited,
             name,
+            file_armed: project.writes_armed(),
             tags,
             messages,
             also,
@@ -566,12 +579,12 @@ impl InstancePlant {
 
     /// The instance's state now: its members, its switch and who holds it.
     pub fn instance(&self) -> Result<PeerInstance, PlantError> {
-        self.runtime.block_on(self.client.instance()).map_err(instance_error)
+        self.runtime.block_on(self.client.instance()).map_err(|e| instance_error(e, ""))
     }
 
     /// The instance's session now, its sources' health as served among it.
     pub fn snapshot(&self) -> Result<PeerSnapshot, PlantError> {
-        self.runtime.block_on(self.client.snapshot()).map_err(instance_error)
+        self.runtime.block_on(self.client.snapshot()).map_err(|e| instance_error(e, ""))
     }
 
     /// The membership still holds: the instance beats on it.
@@ -633,11 +646,12 @@ impl Plant for InstancePlant {
         latest_in(&|q| self.page(table, q), column, at, stop)
     }
 
-    /// The switch as the project sets it, under every member's hold: what a run must be confirmed
-    /// for is the project's and the test's alone, never another member's hold, which may go
-    /// mid-run.
+    /// The switch as the project file the run read arms it: what a run must be confirmed for is
+    /// that file's and the test's alone, never another member's hold, which may go mid-run, nor an
+    /// edited project's instance's own position (joined so by choice, a write it does not arm for
+    /// is refused by the instance at its step).
     fn armed(&self) -> bool {
-        self.joined.base_armed
+        self.file_armed
     }
 
     fn can_arm(&self) -> bool {
@@ -670,12 +684,12 @@ impl Plant for InstancePlant {
         match self.runtime.block_on(self.client.tag_write(source, node, &write_text(value, *int))) {
             Ok(w) if w.good => Ok(w.status.unwrap_or_default()),
             Ok(w) => Err(PlantError::Answered(format!("the plant answered {}", w.status.unwrap_or_default()))),
-            Err(e) => Err(instance_error(e)),
+            Err(e) => Err(instance_error(e, "write")),
         }
     }
 
     fn send(&self, channel: &str, message: &str, fields: Vec<(String, String)>) -> Result<(), PlantError> {
         let fields: HashMap<String, String> = fields.into_iter().collect();
-        self.runtime.block_on(self.client.send(channel, None, message, &fields)).map_err(instance_error)
+        self.runtime.block_on(self.client.send(channel, None, message, &fields)).map_err(|e| instance_error(e, "send"))
     }
 }

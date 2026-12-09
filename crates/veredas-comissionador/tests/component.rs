@@ -442,8 +442,9 @@ fn store_breaches(text: &str) -> Vec<String> {
 }
 
 /// The calls a run makes of its project's shared instance (C-207): the catalog, a table's page,
-/// the session's snapshot and the instance's state, a write, a send, and the run's hold.
-const CLIENT_CALLS: [&str; 7] = ["tables", "table_page", "snapshot", "instance", "tag_write", "send", "arm"];
+/// the session's snapshot and the instance's state, a write, a send, the run's hold, and how long
+/// the join's client waits for an answer.
+const CLIENT_CALLS: [&str; 8] = ["tables", "table_page", "snapshot", "instance", "tag_write", "send", "arm", "with_timeout"];
 
 /// Every reach of the instance past the run's calls: the client (`client`) anything but a field's
 /// name, the join's client moved into the plant (`joined.client`), or `.client.` followed by one
@@ -745,10 +746,11 @@ fn the_reading_finds_every_refused_form() {
 #[test]
 fn the_instance_is_reached_by_the_run_s_calls_alone() {
     let one = |t: &str| client_breaches(t);
-    let past = |m: &str| vec![format!("client{m}: the instance reached past the run's calls (tables, table_page, snapshot, instance, tag_write, send, arm)")];
+    let past = |m: &str| vec![format!("client{m}: the instance reached past the run's calls (tables, table_page, snapshot, instance, tag_write, send, arm, with_timeout)")];
     // The run's calls, the field named, the join's client moved into the plant: passed.
     assert_eq!(one("fn f(p: &P) { p.client.tables(); p.client.table_page(&q); p.client.snapshot(); p.client.instance(); p.client.tag_write(s, t, v); p.client.send(c, None, m, &f); p.client.arm(id, on); }"), Vec::<String>::new());
     assert_eq!(one("struct P { client: PeerClient }\nfn g(joined: Joined) -> P { P { client: joined.client, } }"), Vec::<String>::new());
+    assert_eq!(one("fn g(joined: Joined) -> P { P { client: joined.client.with_timeout(W), } }"), Vec::<String>::new());
     // SQL, a log's lines, a tag read past the store, another membership; the client bound, cloned
     // or handed on; a client made of an address.
     assert_eq!(one("fn f(p: &P) { p.client.sql(&q); }"), past(".sql"));

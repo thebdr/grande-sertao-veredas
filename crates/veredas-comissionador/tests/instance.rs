@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use veredas_maquinar::bench::Bench;
-use veredas_portal::peer::PeerInstance;
+use veredas_portal::peer::{PeerInstance, PeerSnapshot};
 use veredas_portal::shared::{self, Joined, OpenOptions};
 
 /// Portal's executable, built beside comissionador's as a release ships them.
@@ -90,6 +90,11 @@ impl Member {
     fn instance(&self) -> PeerInstance {
         let j = self.joined.as_ref().unwrap();
         self.runtime.block_on(j.client.instance()).unwrap()
+    }
+
+    fn snapshot(&self) -> PeerSnapshot {
+        let j = self.joined.as_ref().unwrap();
+        self.runtime.block_on(j.client.snapshot()).unwrap()
     }
 
     fn arm(&self, armed: bool) {
@@ -269,14 +274,109 @@ fn a_run_with_no_instance_running_starts_one_and_it_stops_after_its_grace() {
     // the bench gone with it.
     assert!(wait(Duration::from_secs(15), || no_instance(&home)));
     assert!(wait(Duration::from_secs(5), || bench.channel("machine").unwrap().status().peers.is_empty()));
-    // Two runs at once: two members of one instance, one connection at the plant.
-    let a = Running::start(dir.path(), &home, &["run", "read.test", "--project", "project.toml"]);
-    let b = Running::start(dir.path(), &home, &["run", "read.test", "--project", "project.toml"]);
+    // Two runs at once: two members of one instance together, one connection at the plant (round
+    // 1: one number in both first lines held no more than a second run joining after the first).
+    std::fs::write(dir.path().join("hold.test"), test_of("  step hold wait plc_main.level > 5 timeout 4s\n    on timeout -> stop pass\n")).unwrap();
+    let a = Running::start(dir.path(), &home, &["run", "hold.test", "--project", "project.toml"]);
+    let b = Running::start(dir.path(), &home, &["run", "hold.test", "--project", "project.toml"]);
+    let other = Member::join(&dir.path().join("project.toml"), &home, "oficina", false);
+    assert!(wait(Duration::from_secs(20), || members(&other.instance()).0 == ["comissionador", "comissionador", "oficina"]));
+    assert_eq!(bench.channel("machine").unwrap().status().peers.len(), 1, "one session reaches the plant");
     let (ca, oa, ea) = a.finish(Duration::from_secs(60));
     let (cb, ob, eb) = b.finish(Duration::from_secs(60));
     assert_eq!((ca, cb), (0, 0), "{oa:?} {ea:?} {ob:?} {eb:?}");
     let pid = |line: &str| line.split(' ').nth(2).map(str::to_string);
     assert_eq!(pid(&oa[0]), pid(&ob[0]), "one instance: {} / {}", oa[0], ob[0]);
     assert_eq!(stores(dir.path()), 2, "the first instance's store and the second's");
-    assert!(wait(Duration::from_secs(15), || no_instance(&home)));
+    other.leave(&home);
+}
+
+#[test]
+fn a_write_whose_answer_never_came_through_the_instance_is_kept_sent() {
+    // Round 1: the run's client gave up on the instance after 10 s, before the plant's own bound on
+    // the write came back as the instance's 504, and kept a write that reached the plant as not
+    // sent, in its client's words. A source reached through a relay, polled once a minute so no
+    // poll stands on the wire: the relay frozen once the run waits, the write leaves the instance
+    // and no answer comes. It may have reached the plant: kept sent and not done, in the
+    // instance's words, as a run of its own session keeps it (C-202's live test).
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let bench = setup(dir.path());
+    let plc = bench.server("plc").unwrap();
+    let relay = plc.relay().unwrap();
+    let far = format!(
+        "\n[[opc]]\nsource_id = \"far\"\nendpoint_url = \"{}\"\npoll_ms = 60000\nrules = [ {{ name = \"far_main\", tags = [ {{ node_id = \"{}\", series = \"run\", type = \"int\", writable = true }} ] }} ]\n",
+        relay.endpoint_url,
+        plc.node_id_str("run")
+    );
+    let project = std::fs::read_to_string(dir.path().join("project.toml")).unwrap() + &far;
+    std::fs::write(dir.path().join("project.toml"), project).unwrap();
+    std::fs::write(dir.path().join("far.test"), test_of("  step a wait readings.temp > 50 timeout 60s\n  step w write far_main.run := 1\n")).unwrap();
+    let other = Member::join(&dir.path().join("project.toml"), &home, "oficina", false);
+    let fp = fingerprint(dir.path(), &home, "far.test");
+    let run = Running::start(dir.path(), &home, &["run", "far.test", "--project", "project.toml", "--arm", &fp]);
+    // Its hold placed: the run is past its binding, waiting on the log.
+    assert!(wait(Duration::from_secs(60), || members(&other.instance()).1 == vec!["comissionador".to_string()]));
+    assert!(wait(Duration::from_secs(30), || other.snapshot().as_served["health"]["far"]["state"].as_str() == Some("live")));
+    relay.freeze();
+    log_line(dir.path(), 0, "60.0");
+    let (code, stdout, stderr) = run.finish(Duration::from_secs(90));
+    relay.thaw();
+    assert_eq!(code, 3, "{stdout:?} {stderr:?}");
+    let r = veredas_comissionador::record::read(&dir.path().join("runs/t/0001")).unwrap();
+    let w = &r.writes[0];
+    assert!(w.sent && !w.ok && w.answer.starts_with("the write may have reached the plant: "), "{w:?}");
+    // The instance's own answer, its 504, read: not the run's client giving up first.
+    assert!(!w.answer.contains("did not answer within"), "{w:?}");
+    // Its hold released whichever way the run ended.
+    assert_eq!(members(&other.instance()), (vec!["oficina".to_string()], vec![]));
+    other.leave(&home);
+}
+
+#[test]
+fn under_join_edited_the_confirmation_is_the_project_file_s_as_the_run_read_it() {
+    // Round 1: joined to an edited project by choice, the confirmation followed the instance's own
+    // switch, not the file the run read. It is the file's: a file that arms the switch asks for
+    // none, and the instance, which does not arm it, refuses the run's write at its step, no hold
+    // placed; a file that does not arm it asks for one, though the instance's project arms it,
+    // and the confirmed run places its hold.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let _bench = setup(dir.path());
+    let path = dir.path().join("project.toml");
+    let off = std::fs::read_to_string(&path).unwrap();
+    let on = off.replacen("writes_armed = false", "writes_armed = true", 1);
+    assert_ne!(off, on);
+    std::fs::write(dir.path().join("w1.test"), test_of("  step w write plc_main.run := 1\n")).unwrap();
+    // The instance of the project as it was, its switch off; the file then arming it.
+    let other = Member::join(&path, &home, "oficina", false);
+    std::fs::write(&path, &on).unwrap();
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w1.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
+    assert_eq!(code, 3, "{stdout:?} {stderr:?}");
+    assert!(!stdout.iter().any(|l| l.starts_with("portal's write switch is armed")), "{stdout:?}");
+    assert!(stdout[1].starts_with("w #1 error: plc_main.run := 1: "), "{stdout:?}");
+    let r = veredas_comissionador::record::read(&dir.path().join("runs/t/0001")).unwrap();
+    assert!(!r.writes[0].sent, "{:?}", r.writes[0]);
+    assert!(!other.instance().writes_armed);
+    other.leave(&home);
+    // The instance of the project arming its switch; the file then not.
+    std::fs::write(&path, &on).unwrap();
+    let other = Member::join(&path, &home, "oficina", false);
+    assert!(other.instance().base_armed);
+    std::fs::write(&path, &off).unwrap();
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w1.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
+    assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
+    assert!(stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off:"), "{stderr:?}");
+    let fp = stderr[0].split('`').nth(1).unwrap().to_string();
+    std::fs::write(dir.path().join("held.test"), test_of(WRITES)).unwrap();
+    let (code, _, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
+    assert_eq!(code, 4, "{stderr:?}");
+    let fp_held = stderr[0].split('`').nth(1).unwrap().to_string();
+    assert_ne!(fp, fp_held);
+    let run = Running::start(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp_held]);
+    assert!(wait(Duration::from_secs(20), || members(&other.instance()).1 == vec!["comissionador".to_string()]));
+    let (code, stdout, stderr) = run.finish(Duration::from_secs(60));
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert_eq!(stdout[1], "portal's write switch is armed (by the project): left so");
+    other.leave(&home);
 }
