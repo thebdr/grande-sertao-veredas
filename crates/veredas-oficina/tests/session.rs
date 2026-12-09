@@ -831,13 +831,14 @@ fn a_folder_with_no_project_file_says_so_and_offers_nothing_to_start() {
 }
 
 /// A stand-in for an instance of another release: its rendezvous in the test's home, written as
-/// portal writes it, naming a listener that answers `/api/instance` as that release would.
-fn other_release(t: &Plant, release: &str) -> std::thread::JoinHandle<()> {
+/// portal writes it, naming a listener that answers `/api/instance` as that release would, with its
+/// members or (`readable` false) without, an answer this release's client does not read.
+fn other_release(t: &Plant, release: &str, readable: bool) -> std::thread::JoinHandle<()> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("its address").to_string();
     let canonical = t.project().canonicalize().expect("the project's path");
     let started = now_ms();
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "pid": std::process::id(),
         "portal_version": release,
         "project_file": canonical,
@@ -847,8 +848,11 @@ fn other_release(t: &Plant, release: &str) -> std::thread::JoinHandle<()> {
         "writes_armed": false,
         "base_armed": false,
         "members": [{"id": "m1", "name": "supervisao", "holds_arm": false, "joined_ms": started}],
-    })
-    .to_string();
+    });
+    if !readable {
+        body.as_object_mut().expect("an object").remove("members");
+    }
+    let body = body.to_string();
     shared::ensure_dir(&t.instances()).expect("the instances' folder");
     let place = shared::Place::new(&t.instances(), &canonical);
     let r = shared::Rendezvous {
@@ -884,7 +888,7 @@ fn other_release(t: &Plant, release: &str) -> std::thread::JoinHandle<()> {
 fn an_instance_of_another_release_is_said_so_and_offers_no_join() {
     portal();
     let t = Plant::new();
-    let _listener = other_release(&t, "1.9.9");
+    let _listener = other_release(&t, "1.9.9", true);
     let shell = t.start();
     let shown = t.project().display().to_string();
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs, of portal 1.9.9: this Oficina joins portal {}'s alone", shared::PORTAL_VERSION));
@@ -933,4 +937,20 @@ fn of_two_project_files_the_first_by_name_is_watched_whatever_the_folder_lists_f
     std::fs::write(t.dir.path().join("zz-project.toml"), PROJECT).expect("a second project file");
     let shell = t.start();
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {} runs", t.project().display()));
+}
+
+#[test]
+fn an_instance_of_another_release_whose_answer_does_not_read_refuses_the_start_with_portal_s_reason() {
+    portal();
+    let t = Plant::new();
+    let _listener = other_release(&t, "1.9.9", false);
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    // Its answer not this release's shape: none taken to run.
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    // Start: refused by portal for the release, its reason in the note, nothing joined.
+    shell.click("oficina/sessionJoin");
+    let note = shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(40), |s| s.starts_with("cannot join the portal instance: "), "the refusal noted");
+    assert!(note.contains("is portal 1.9.9") && note.contains(shared::PORTAL_VERSION), "{note}");
+    status(&shell, Duration::from_secs(10), &format!("no portal instance of {shown} runs"));
 }

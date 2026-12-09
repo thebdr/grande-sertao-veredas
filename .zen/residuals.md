@@ -258,7 +258,11 @@ probes, mutants and logs in `~/.cache/veredas/maquinar/critic-c117-work/`). Left
   rates over 0, a ramp's step over 0, a ratio not 0): listed, not stated, as core's kinds carry
   inclusive bounds alone.
 
-## C-254, session control and health: refute rounds under way
+## C-254, session control and health: verified 2026-12-09 after five rounds
+
+Rounds 4 and 5 found gaps in the tests only, the code right; both were answered by tests. Left, as
+limits the statement names (the accounts are the last sections of `.zen/evidence/C-254.md`, the
+critic's mutants named there):
 
 - **The cadence** (round 1's T11): the pane reads every second while joined, looks every second
   while not, and looks at once when the membership is taken or ends; a critic's mutant reading every
