@@ -205,6 +205,18 @@ is in `.zen/evidence/C-200.md`):
   `project`, would hold it; or an executable test whose run over a project with no view is refused a
   table the project does not have.
 
+## C-205, the executable: verified again 2026-12-09 at round 19, after the suite's race
+
+Round 19 held the answer to a run refused in the whole suite (a store another run is still making
+read as a name taken, 5f336efb). Left, trivial (its account is in `.zen/evidence/C-205.md`):
+
+- **The race test asserts the outcome alone.** `a_store_another_run_is_still_making_is_a_name_taken`
+  holds eight passes and eight whole stores, not that a run met a store being made, so in a build
+  where `LD_PRELOAD` cannot interpose (fully static or musl, neither built here) it would pass
+  untested. The library writing a line per delayed make to a file the test reads would hold it.
+- **An empty file left by the maker that loses its lock.** Portal's: asked through the
+  orchestrator (`comissionador-ask-portal-store-name-2026-12-09.md` in the notes folder).
+
 ## C-075, a format's description: verified 2026-12-09 by the stopping rule
 
 Rounds 1 to 5 found the generator wrong and were answered in the code; rounds 6 and 7 found it right,
