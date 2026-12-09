@@ -129,9 +129,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     }
     let out = list_cargo(&tree, &parent, &sysroot, &argv).stdin(std::process::Stdio::null()).output()?;
     if !out.status.success() {
-        // The fence named as what it is, its folder a scratch folder of this call's own.
-        let why = String::from_utf8_lossy(&out.stderr).replace(&sentinel.display().to_string(), "the workspace of no member above the tree").replace(&format!("{}/", tree.display()), "");
-        let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let reason = cargo_reason(&out.stderr, &tree, &sentinel);
         return Err(refused(format!("commit {commit}: cargo cannot resolve its packages offline (`cargo fetch --locked` brings them): {}", reason.join(" / "))));
     }
     let meta: Value = serde_json::from_slice(&out.stdout).map_err(|e| refused(format!("commit {commit}: cargo's metadata does not read: {e}")))?;
@@ -205,8 +203,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
         let words: Vec<&str> = run.iter().map(String::as_str).collect();
         let out = list_cargo(&tree, &parent, &sysroot, &words).stdin(std::process::Stdio::null()).output()?;
         if !out.status.success() {
-            let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
-            let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            let reason = cargo_reason(&out.stderr, &tree, &sentinel);
             return Err(refused(format!("commit {commit}: cargo cannot tree its packages offline: {}", reason.join(" / "))));
         }
         printed.push(String::from_utf8_lossy(&out.stdout).into_owned());
@@ -337,6 +334,21 @@ fn form_encoded(value: &str) -> String {
             b' ' => "+".to_string(),
             _ => format!("%{b:02X}"),
         })
+        .collect()
+}
+
+/// Cargo's reason for a refusal of the list, its lines as cargo printed them, the same wherever and
+/// whenever the list runs: the tree's own path taken off its files, the fence named as what it is
+/// (its folder a scratch folder of the call's own), and cargo's notice that it waited for another
+/// cargo's lock on the package cache, which says when it ran, left out.
+pub fn cargo_reason(stderr: &[u8], tree: &Path, sentinel: &Path) -> Vec<String> {
+    String::from_utf8_lossy(stderr)
+        .replace(&sentinel.display().to_string(), "the workspace of no member above the tree")
+        .replace(&format!("{}/", tree.display()), "")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("Blocking waiting for file lock"))
+        .map(str::to_string)
         .collect()
 }
 

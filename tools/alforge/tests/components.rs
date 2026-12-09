@@ -1046,5 +1046,20 @@ fn a_workspace_above_the_cache_changes_no_list() {
     assert_eq!(shown(&steered), shown(&plain));
     // And a cache inside the repository's own working tree, whose root manifest defines the key.
     assert_eq!(shown(&list(&r.path().join("cachedir"))), shown(&plain));
+    // The refusal's reason says nothing of where or when the list ran: the tree's path and the
+    // fence's are no part of it, nor cargo's notice that it waited for another cargo's lock on the
+    // package cache (a busy machine's).
+    let tree = Path::new("/cache/tmp/alforge-list-x/tree");
+    let fence = Path::new("/cache/tmp/alforge-list-x/Cargo.toml");
+    let stderr = "    Blocking waiting for file lock on package cache\nerror: failed to parse manifest at `/cache/tmp/alforge-list-x/tree/libs/helper/Cargo.toml`\n\nCaused by:\n  current package believes it's in a workspace when it's not:\n  workspace: /cache/tmp/alforge-list-x/Cargo.toml\n";
+    assert_eq!(
+        alforge::components::cargo_reason(stderr.as_bytes(), tree, fence),
+        [
+            "error: failed to parse manifest at `libs/helper/Cargo.toml`",
+            "Caused by:",
+            "current package believes it's in a workspace when it's not:",
+            "workspace: the workspace of no member above the tree",
+        ]
+    );
     assert_eq!(plain.status.code(), Some(2), "{}", String::from_utf8_lossy(&plain.stderr));
 }
