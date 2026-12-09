@@ -206,12 +206,24 @@ fn changed(host: bool, base: &toml::Value, path: &[Step], value: Option<toml::Va
     read_with(host, &doc)
 }
 
-/// What a refusal says, the values written aside (the longest first, so none is set aside inside
-/// another).
-fn said(r: &Result<String, String>, values: &[String]) -> Option<String> {
+/// The values written set aside in a text (the longest first, so none is set aside inside another).
+fn aside(text: &str, values: &[String]) -> String {
     let mut values: Vec<&String> = values.iter().filter(|v| !v.is_empty()).collect();
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-    r.as_ref().err().map(|e| values.iter().fold(e.clone(), |e, v| e.replace(v.as_str(), "∗")))
+    values.iter().fold(text.to_string(), |e, v| e.replace(v.as_str(), "∗"))
+}
+
+/// What a refusal says, the values written aside.
+fn said(r: &Result<String, String>, values: &[String]) -> Option<String> {
+    r.as_ref().err().map(|e| aside(e, values))
+}
+
+/// What a read gave, read or refused, the values written aside.
+fn answer(r: &Result<String, String>, values: &[String]) -> Result<String, String> {
+    match r {
+        Ok(v) => Ok(aside(v, values)),
+        Err(e) => Err(aside(e, values)),
+    }
 }
 
 /// Every default, bound, length, count and word the description states, held to what the reader
@@ -241,12 +253,30 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
         if column_rule(path) {
             continue;
         }
-        let bound_pair = |at: toml::Value, past: toml::Value, repr: (String, String)| {
+        // A stated bound held three ways: one past it refused; the bound itself not refused as the one
+        // past it is; and the bound answered as the next value inside it is (read alike, or refused
+        // alike), the values set aside. Where the place's own rule after reading tells the bound from
+        // its neighbour (the plan's list), the last is set aside by name.
+        // Two such: a dashboard's columns at 1, the example holding a span of 2; and a span at the
+        // type's far bound, past every dashboard's columns (a span within the columns).
+        let last_is = |key: &str| matches!(path.last(), Some(Step::Key(k)) if k == key);
+        let at_rule = |at: &toml::Value| (last_is("columns") && path.len() == 3 && at == &toml::Value::Integer(1)) || (last_is("span") && at.as_integer().is_some_and(|v| v > 1_000_000_000));
+        let bound_pair = |at: toml::Value, past: Option<toml::Value>, inside: toml::Value, repr: Vec<String>| {
             let r_at = changed(host, base, path, Some(at.clone()));
-            let r_past = changed(host, base, path, Some(past.clone()));
-            assert!(r_past.is_err(), "{path:?}: {past} past its stated bound read: {r_past:?}");
-            assert_ne!(said(&r_at, &[repr.0.clone(), repr.1.clone()]), said(&r_past, &[repr.0, repr.1]), "{path:?}: {at}, its stated bound, refused as {past} past it is: {r_at:?}");
+            if let Some(past) = past {
+                let r_past = changed(host, base, path, Some(past.clone()));
+                assert!(r_past.is_err(), "{path:?}: {past} past its stated bound read: {r_past:?}");
+                assert_ne!(said(&r_at, &repr), said(&r_past, &repr), "{path:?}: {at}, its stated bound, refused as {past} past it is: {r_at:?}");
+            }
+            if !at_rule(&at) {
+                let r_inside = changed(host, base, path, Some(inside.clone()));
+                assert_eq!(answer(&r_at, &repr), answer(&r_inside, &repr), "{path:?}: {at}, its stated bound, answered otherwise than {inside} inside it");
+            }
         };
+        // The place's own value, or the stated default: a bound far out is answered as it.
+        let mut own: Option<toml::Value> = None;
+        edit(&mut base.clone(), path, &mut |t, k| own = t.get(k).cloned());
+        let own = own.or_else(|| f.default.clone());
         match &f.kind {
             Kind::Text { choices, min_length, max_length, .. } => {
                 if choices.len() > 1 {
@@ -266,25 +296,42 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
                     }
                     held += 1;
                 }
-                let s = |n: u64| "a".repeat(n as usize);
+                let s = |n: u64| "z".repeat(n as usize);
                 if let Some(min) = min_length
                     && *min > 0
                 {
-                    bound_pair(toml::Value::String(s(*min)), toml::Value::String(s(min - 1)), (s(*min), s(min - 1)));
+                    let inside = min + 1;
+                    bound_pair(toml::Value::String(s(*min)), Some(toml::Value::String(s(min - 1))), toml::Value::String(s(inside)), vec![s(*min), s(min - 1), s(inside)]);
                     held += 1;
                 }
                 if let Some(max) = max_length {
-                    bound_pair(toml::Value::String(s(*max)), toml::Value::String(s(max + 1)), (s(*max), s(max + 1)));
+                    let inside = max - 1;
+                    bound_pair(toml::Value::String(s(*max)), Some(toml::Value::String(s(max + 1))), toml::Value::String(s(inside)), vec![s(*max), s(max + 1), s(inside)]);
                     held += 1;
                 }
             }
             Kind::Integer { min, max } => {
-                for (at, past) in [(min.map(|m| (m, m - 1))), (max.map(|m| (m, m + 1)))].into_iter().flatten() {
-                    // A bound of the type's own far out (a `u32`'s, a `u64`'s) says nothing the reader adds.
+                for (at, step) in [(min.map(|m| (m, 1))), (max.map(|m| (m, -1)))].into_iter().flatten() {
+                    // A bound of the type's own far out (a `u32`'s; a `u64`'s past what TOML writes),
+                    // answered as the place's own value is, none past it written.
                     if at.abs() > 1_000_000_000 {
+                        if at.abs() <= i64::MAX / 2
+                            && let Some(own) = &own
+                        {
+                            let mine = own.to_string();
+                            bound_pair(toml::Value::Integer(at), None, own.clone(), vec![at.to_string(), mine]);
+                            held += 1;
+                        }
                         continue;
                     }
-                    bound_pair(toml::Value::Integer(at), toml::Value::Integer(past), (at.to_string(), past.to_string()));
+                    bound_pair(toml::Value::Integer(at), Some(toml::Value::Integer(at - step)), toml::Value::Integer(at + step), vec![at.to_string(), (at - step).to_string(), (at + step).to_string()]);
+                    held += 1;
+                }
+            }
+            Kind::Float { min, max } => {
+                for (at, step) in [(min.map(|m| (m, 1.0))), (max.map(|m| (m, -1.0)))].into_iter().flatten() {
+                    let v = |x: f64| toml::Value::Float(x);
+                    bound_pair(v(at), Some(v(at - step)), v(at + step), vec![format!("{at:?}"), format!("{:?}", at - step), format!("{:?}", at + step)]);
                     held += 1;
                 }
             }
@@ -325,21 +372,32 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
                 edit(&mut doc, path, &mut |t, k| now = t.get(k).cloned());
                 let items: Vec<toml::Value> = now.or_else(|| f.default.clone()).and_then(|v| v.as_array().cloned()).unwrap_or_default();
                 let list = |n: u64| toml::Value::Array((0..n as usize).map(|i| items[i % items.len().max(1)].clone()).collect());
+                // A list's count keeps the first two checks alone: two items alike may be refused
+                // for being alike (two sessions of one name), which its neighbour count is not.
+                let counted = |at: toml::Value, past: toml::Value| {
+                    let r_at = changed(host, base, path, Some(at.clone()));
+                    let r_past = changed(host, base, path, Some(past.clone()));
+                    assert!(r_past.is_err(), "{path:?}: {past} past its stated count read: {r_past:?}");
+                    assert_ne!(said(&r_at, &[]), said(&r_past, &[]), "{path:?}: {at}, its stated count, refused as {past} past it is: {r_at:?}");
+                };
                 if let Some(min) = min_items
                     && *min > 0
                     && !items.is_empty()
                 {
-                    bound_pair(list(*min), list(min - 1), (String::new(), String::new()));
+                    counted(list(*min), list(min - 1));
                     held += 1;
                 }
                 if let Some(max) = max_items
                     && !items.is_empty()
                 {
-                    bound_pair(list(*max), list(max + 1), (String::new(), String::new()));
+                    counted(list(*max), list(max + 1));
                     held += 1;
                 }
             }
-            _ => {}
+            // Every other kind core's model has, named, so a new one is met here first: a yes or no,
+            // a table and a map hold nothing stated beside them; a panel's choice is walked through
+            // its tables; any is unstated.
+            Kind::Bool | Kind::Table(_) | Kind::Map { .. } | Kind::OneOf { .. } | Kind::Any => {}
         }
     }
     (held, nowhere)
