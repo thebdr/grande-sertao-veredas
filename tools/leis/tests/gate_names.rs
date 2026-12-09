@@ -159,8 +159,18 @@ impl Claim {
     }
 }
 
-/// Every way through `filter`, each with the sets that stand beside it in its conjunctions. What a
-/// `not` takes out is not looked for: a name there that is no test takes nothing out.
+/// What a `not` takes out, read like any other part of a filter (its sets and its names held to
+/// the same shape) and not looked for: a name there that is no test takes nothing out.
+fn read_only(filter: &Filter) -> Result<(), String> {
+    match filter {
+        Filter::Is(word, name) => Claim::default().add(word, name),
+        Filter::And(all) | Filter::Or(all) => all.iter().try_for_each(read_only),
+        Filter::Not(inner) => read_only(inner),
+    }
+}
+
+/// Every way through `filter`, each with the sets that stand beside it in its conjunctions. A
+/// `not` is a way of its own: it names what stands beside it, and nothing when it stands alone.
 fn claims(filter: &Filter, mut so_far: Claim, out: &mut Vec<Claim>) -> Result<(), String> {
     match filter {
         Filter::Is(word, name) => {
@@ -187,10 +197,9 @@ fn claims(filter: &Filter, mut so_far: Claim, out: &mut Vec<Claim>) -> Result<()
                 claims(one, so_far.clone(), out)?;
             }
         }
-        Filter::Not(_) => {
-            if so_far != Claim::default() {
-                out.push(so_far);
-            }
+        Filter::Not(inner) => {
+            read_only(inner)?;
+            out.push(so_far);
         }
     }
     Ok(())
@@ -272,6 +281,9 @@ impl Tree {
         let package = match packages.as_slice() {
             [] => {
                 let named: Vec<String> = [written("binary", &binaries), written("test", &claim.tests)].into_iter().filter(|w| !w.is_empty()).collect();
+                if named.is_empty() {
+                    return Some("a `not` standing alone names no package: every way through a filter names its package".to_string());
+                }
                 return Some(format!("{} names no package: a name is looked for in its package's sources", named.join(" & ")));
             }
             [package] => package.clone(),
@@ -397,8 +409,9 @@ fn every_package_binary_and_test_an_override_names_is_in_the_tree() {
 }
 
 /// A workspace of two members written under the test's own folder: tests at a binary's top, in a
-/// module, in modules in files of their own (beside, in a folder, placed by `#[path]`), in the
-/// library and in an executable, in a test target the manifest places; and what is no test.
+/// module, in modules in files of their own (beside, in a folder, below a module written in
+/// place, placed by `#[path]`), in the library and in an executable, in a test target the manifest
+/// places; and what is no test.
 fn planted(name: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("names-{name}"));
     let _ = fs::remove_dir_all(&root);
@@ -409,10 +422,11 @@ fn planted(name: &str) -> PathBuf {
         ("crates/veredas-um/src/inner.rs", "#[cfg(test)]\nmod tests {\n    #[test]\n    fn deep() {}\n}\n"),
         (
             "crates/veredas-um/tests/wire.rs",
-            "mod shared;\n#[test]\nfn top() {}\nmod round_1 {\n    #[test]\n    fn the_delay() {}\n    #[tokio::test(flavor = \"multi_thread\")]\n    async fn waits() {}\n    fn not_a_test() {}\n}\n\
+            "mod shared;\n#[test]\nfn top() {}\nmod round_1 {\n    #[test]\n    fn the_delay() {}\n    #[tokio::test(flavor = \"multi_thread\")]\n    async fn waits() {}\n    fn not_a_test() {}\n}\nmod nest {\n    mod deep;\n}\n\
              mod round_2 {\n    #[test]\n    fn other() {}\n    // #[test] fn commented_out() {}\n    const TEXT: &str = \"#[test] fn in_a_string() {}\";\n}\n",
         ),
         ("crates/veredas-um/tests/shared/mod.rs", "#[test]\nfn in_shared() {}\n"),
+        ("crates/veredas-um/tests/nest/deep.rs", "#[test]\nfn in_deep() {}\n"),
         ("crates/veredas-um/tests/folder/main.rs", "mod part;\n#[path = \"elsewhere.rs\"]\nmod placed;\nmod absent;\n"),
         ("crates/veredas-um/tests/folder/part.rs", "#[test]\nfn in_part() {}\nmod under;\n"),
         ("crates/veredas-um/tests/folder/part/under.rs", "#[test]\nfn in_under() {}\n"),
@@ -431,10 +445,10 @@ fn planted(name: &str) -> PathBuf {
 
 const NAMED: &str = "[profile.default]\n\
     [[profile.default.overrides]]\n\
-    filter = 'package(veredas-um) & (test(the_delay) | test(round_1::waits) | (binary(wire) & test(round_2::)) | binary(folder) | (binary(folder) & test(part::) & test(in_part)) | test(placed::in_placed) | test(part::under::in_under) | test(inner::tests::deep) | (binary(veredas_um) & test(a_unit_test)) | (binary(longe) & test(far)) | test(shared::in_shared) | test(top))'\n\
+    filter = 'package(veredas-um) & (test(the_delay) | test(round_1::waits) | (binary(wire) & test(round_2::)) | binary(folder) | (binary(folder) & test(part::) & test(in_part)) | test(placed::in_placed) | test(part::under::in_under) | test(inner::tests::deep) | (binary(veredas_um) & test(a_unit_test)) | (binary(longe) & test(far)) | test(shared::in_shared) | test(nest::deep::in_deep) | test(top))'\n\
     threads-required = 'num-cpus'\ntest-group = 'timed'\n\
     [[profile.default.overrides]]\nfilter = 'package(dois) | (package(dois) and binary(dois) and test(in_main)) or (package(dois) & binary(outro) & !test(gone))'\ntest-group = 'window'\n\
-    [[profile.default.overrides]]\nfilter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago)'\nslow-timeout = '60s'\n\
+    [[profile.default.overrides]]\nfilter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago) & (test(top) | test(round_1::))'\nslow-timeout = '60s'\n\
     [test-groups]\ntimed = { max-threads = 1 }\nwindow = { max-threads = 2 }\n\
     [profile.other]\ndefault-filter = 'not binary(nowhere)'\n";
 
@@ -479,7 +493,24 @@ fn a_name_an_override_gives_that_the_tree_does_not_hold_is_named() {
     assert_eq!(faults("package(dois) |", "test(in_main) |"), ["override 1 of `default`: `test(in_main)` names no package: a name is looked for in its package's sources"]);
     // An override that places nothing behind the lock is read like the others.
     assert_eq!(faults("binary(wire) & not test(gone_long_ago)", "binary(wires) & not test(gone_long_ago)"), ["override 2 of `default`: `binary(wires)` is no test binary of `veredas-um`"]);
-    assert_eq!(faults("filter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago)'\n", ""), ["override 2 of `default` has no filter"]);
+    assert_eq!(faults("filter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago) & (test(top) | test(round_1::))'\n", ""), ["override 2 of `default` has no filter"]);
+    // Every part of a conjunction is looked for, the one after a `not` too (refute round 4).
+    assert_eq!(faults("(test(top) | test(round_1::))'", "(test(top) | test(round_9::))'"), ["override 2 of `default`: `test(round_9::)` names no test of `veredas-um` in `binary(wire)`"]);
+    assert_eq!(faults("test(part::under::in_under)", "test(part::under::in_under) | (not test(gone) & (test(top) | test(the_delai)) & (binary(wire) | binary(wires)))"), [
+        "override 0 of `default`: `test(the_delai)` names no test of `veredas-um`",
+        "override 0 of `default`: `binary(wires)` is no test binary of `veredas-um`",
+    ]);
+    // A module written in place that keeps a module in a file: the file is below it.
+    assert_eq!(faults("test(nest::deep::in_deep)", "test(deep::nest::in_deep)"), none("deep::nest::in_deep"));
+    // What a `not` takes out is not looked for; a `not` standing alone names no package (round 4).
+    assert_eq!(faults("not test(gone_long_ago)", "!binary(nowhere_at_all)"), Vec::<String>::new());
+    let alone = "a `not` standing alone names no package: every way through a filter names its package";
+    assert_eq!(faults("package(dois) |", "not package(dois) |"), [format!("override 1 of `default`: {alone}")]);
+    assert_eq!(faults("package(dois) |", "not test(the_delay) |"), [format!("override 1 of `default`: {alone}")]);
+    assert_eq!(
+        faults("filter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago) & (test(top) | test(round_1::))'", "filter = 'not (package(veredas-um) & test(top))'"),
+        [format!("override 2 of `default`: {alone}")]
+    );
     // An override of another profile too.
     assert_eq!(
         faults("default-filter = 'not binary(nowhere)'\n", "[[profile.other.overrides]]\nfilter = 'package(dois) & test(gone)'\nslow-timeout = '60s'\n"),
@@ -508,6 +539,14 @@ fn a_filter_the_check_cannot_read_is_refused_by_name() {
         };
         assert_eq!(faults("test(the_delay)", to), [want], "{to}");
     }
+    // Inside a `not` too (refute round 4): what is taken out is read, though not looked for.
+    let set = |set: &str| [format!("override 2 of `default`: `{set}` is a set this check does not read: `package`, `binary` and `test` alone")];
+    let matcher_2 = |set: &str| [format!("override 2 of `default`: `{set}` is a matcher this check does not read: a plain name alone")];
+    assert_eq!(faults("not test(gone_long_ago)", "not kind(lib)"), set("kind(lib)"));
+    assert_eq!(faults("not test(gone_long_ago)", "not test(=gone)"), matcher_2("test(=gone)"));
+    assert_eq!(faults("not test(gone_long_ago)", "not (test(top) | platform(host))"), set("platform(host)"));
+    assert_eq!(faults("not test(gone_long_ago)", "not (test(top) & not test(/re/))"), matcher_2("test(/re/)"));
+    assert_eq!(faults("not test(gone_long_ago)", "!!binary(fold*)"), matcher_2("binary(fold*)"));
     assert_eq!(faults("test(the_delay) |", "test(the_delay) - test(top) |"), ["override 0 of `default`: `-` is not read"]);
     assert_eq!(faults("test(the_delay) |", "test(the_delay) + test(top) |"), ["override 0 of `default`: `+` is not read"]);
     assert_eq!(faults("test(the_delay) |", "the_delay |"), ["override 0 of `default`: `the_delay` is not read: a set is a word and its argument in brackets"]);
