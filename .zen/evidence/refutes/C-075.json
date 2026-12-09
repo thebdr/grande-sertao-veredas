@@ -1,13 +1,15 @@
 {
   "clause": "C-075",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T11:48:17.215Z",
-  "headCommit": "c06c91356d18a90c8435b747adb10b5a20516452",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T11:51:52.854Z",
+  "headCommit": "561a9bdea9fca513592d7094c627feac72bb756d",
   "tests": [
     {
       "name": "crates/veredas-core/tests/form.rs",
       "file": "crates/veredas-core/tests/form.rs",
-      "symbolSha": "22451da789715c0505c8a8bbf5631dc6e770bc4d0522153324d1a266dada95c5"
+      "symbolSha": "b3f908ab1be2620aee4b9b09968268fa1c9c001999a67e1707107ad6413cca82"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 6 and 7 found the code right, round 6 a gap of the test and a sentence of the statement (answered in f85981f7), round 7 a gap of the statement (answered in its limits, 561a9bde); rounds 1 to 5 found the code wrong and were answered in the code; the residuals are in .zen/residuals.md"
 }

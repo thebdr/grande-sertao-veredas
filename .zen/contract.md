@@ -995,7 +995,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** `veredas_core::form` (in the slim layer) is a format's description, its tables, fields, kinds, defaults and texts, which Oficina reads without linking a reader's crate; `veredas_core::describe` (feature `net`) generates one from the JSON Schema `schemars` derives on a reader's own types and keeps it as a file the owner's test compares byte for byte. It refuses by name whatever a form could not show truly, so a description never says less or other than its reader reads, and core's channel and catalog formats are described so, in `schemas/`. Its kinds, refusals, limits and what it is distinct from are in the clause's evidence file.
 - **Verification:** automated → crates/veredas-core/tests/form.rs
 - **Evidence:** .zen/evidence/C-075.md
-- **Status:** implemented
+- **Status:** verified
 
 ## C-250: veredas-oficina — the workshop: a model with no Qt, its window and the tests' driver behind features
 - **Date:** 2026-11-25
