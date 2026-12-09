@@ -13,7 +13,7 @@
 //!
 //! Ignored by default, run on demand when the machine is quiet, the suite's lock held for its whole
 //! length: `flock /tmp/veredas-suite.lock cargo test -p veredas-supervisao --test long_run --
-//! --ignored`. Linux with glibc alone: the process's memory is read from `/proc` and from glibc's
+//! --ignored --nocapture` (the series and the slopes printed, the last lines a record keeps). Linux with glibc alone: the process's memory is read from `/proc` and from glibc's
 //! own count of its heap.
 #![cfg(all(target_os = "linux", target_env = "gnu"))]
 
@@ -144,7 +144,7 @@ const HOST_RESTART_AT: Duration = Duration::from_secs(5 * 60);
 const SETTLE: Duration = Duration::from_secs(15 * 60);
 
 #[test]
-#[ignore = "half an hour (VEREDAS_LONG_RUN_MIN), on demand, the suite's lock held: cargo test -p veredas-supervisao --test long_run -- --ignored"]
+#[ignore = "half an hour (VEREDAS_LONG_RUN_MIN), on demand, the suite's lock held: cargo test -p veredas-supervisao --test long_run -- --ignored --nocapture"]
 fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     let total = Duration::from_secs(minutes() * 60);
     assert!(total >= Duration::from_secs(8 * 60), "a run of 8 minutes at least: its events take the first 5");
@@ -245,15 +245,15 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     assert!(measured.len() >= 3, "samples measured: {samples:?}");
     let slope = |y: fn(&Sample) -> f64| slope_per_hour(&measured, y);
     let (heap, nodes, listeners, in_use, rss, store) = (slope(|s| s.heap), slope(|s| s.nodes), slope(|s| s.listeners), slope(|s| s.in_use - s.store), slope(|s| s.rss - s.store), slope(|s| s.store));
+    // The series on one line and the slopes on the next, the last lines a record keeps.
+    let series: Vec<String> = samples.iter().map(|s| format!("{:.2}: {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}", s.at_min, s.heap, s.nodes, s.listeners, s.in_use, s.rss, s.store)).collect();
+    eprintln!("long run series (minute: JS heap B/nodes/listeners/heap in use B/resident B/the store B): {}", series.join("; "));
     eprintln!(
         "long run, {} minutes, {} samples measured from minute {}: slopes an hour: JS heap {heap:.0} B, nodes {nodes:.1}, listeners {listeners:.1}, heap in use less the store {in_use:.0} B, resident less the store {rss:.0} B; the store's own {store:.0} B",
         minutes(),
         measured.len(),
         measure_from.as_secs() / 60
     );
-    for s in &samples {
-        eprintln!("  {:6.2} min: heap {:.0} B, nodes {:.0}, listeners {:.0}, heap in use {:.0} B, resident {:.0} B, the store {:.0} B", s.at_min, s.heap, s.nodes, s.listeners, s.in_use, s.rss, s.store);
-    }
     assert!(heap <= HEAP_PER_HOUR, "the page's JS heap grows {heap:.0} B an hour, past {HEAP_PER_HOUR}");
     assert!(nodes <= NODES_PER_HOUR, "the page's DOM nodes grow {nodes:.1} an hour, past {NODES_PER_HOUR}");
     assert!(listeners <= LISTENERS_PER_HOUR, "the page's event listeners grow {listeners:.1} an hour, past {LISTENERS_PER_HOUR}");
