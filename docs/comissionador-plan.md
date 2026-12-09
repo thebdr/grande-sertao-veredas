@@ -5,9 +5,11 @@ The testing platform of Veredas 2; screens say **Comissionador**. `docs/veredas-
 (P-006, then the `C-2xx` clauses it becomes) wins on status. This file says what comissionador
 holds, how a test runs against a plant, what the engine offers Oficina, in which order it lands,
 and the traps met on the way. The test file and the function file are `docs/test-schema.md`; the
-look is `docs/design/comissionador/`. Phases 1 to 5 are built: the reading and the check (C-200,
-C-201), the engine, live and replayed (C-202, C-203), the run record and the report (C-204,
-`docs/report-schema.md`), the executable (C-205); phase 6, for Oficina's designer, waits for it.
+look is `docs/design/comissionador/`. Phases 1 to 5 and 7 to 9 are built: the reading and the
+check (C-200, C-201), the engine, live and replayed (C-202, C-203), the run record and the report
+(C-204, `docs/report-schema.md`), the executable (C-205), the tester's first test (C-206), the live
+run's join of the shared instance (C-207) and the executable for a program (C-208, C-209, C-210);
+phase 6, for Oficina's designer, waits for it.
 
 ## The role nobody covers
 **Comissionador runs a plant's acceptance tests: a test, written as one plain-text file, drives
@@ -45,10 +47,10 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
 - **Sessions in process** (Q19, supervisão's ruling, followed here meanwhile): comissionador's
   executable starts the plant's portal session from its project file in its own process, as
   supervisão does (Q313 asks whether it should reach a portal over HTTP instead, or as well). A
-  live run is to join the project's shared portal instance instead (C-099; the decisions log of
-  2026-12-09, "who joins the shared instance"); until that join is on `main`, a run is a second
-  session on the same plant, with a write switch of its own, unseen by the instance's users
-  (Oficina's Session pane, a supervisão page).
+  live run on Linux joins the project's shared portal instance instead (C-207; C-099; the
+  decisions log of 2026-12-09, "who joins the shared instance"); a replay, and a live run on a host
+  with no shared instance, keep a session of their own (below, "A live run joins the project's
+  shared instance").
 
 ## Scope
 - **The test language** (`lex`, `parse`, `model`; `docs/test-schema.md`): the test file
@@ -70,7 +72,7 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
   in the exit code, for a commissioning laptop and for a pipeline with no Oficina.
 - **For Oficina, later**: the edits the flow view makes, written back into the text with
   everything else kept byte for byte (below, "What the engine offers Oficina").
-- **Next** (the decisions log of 2026-12-09): a live run joins the project's shared portal
+- **Built** (the decisions log of 2026-12-09, C-207): a live run joins the project's shared portal
   instance (C-099) over its HTTP interface, behind the same `Plant` (Q313 (c)).
 - **Later, named, no code now**: a replay from a run's kept
   evidence once its session is gone (it needs a stored window portal can open read only); a
@@ -378,8 +380,7 @@ on 2026-11-26:
 - **Q313** how the engine reaches portal: in process now, over portal's HTTP interface once the
   link between two portals exists (P-019), behind the one `Plant` ((c)). For a live run on the
   host of the project's shared instance the link is C-099's, which needs no P-019: the run joins
-  it (the decisions log of 2026-12-09). Until that join is on `main`, a run is a second session on
-  the same plant, with a write switch of its own, unseen by the instance's users.
+  it (the decisions log of 2026-12-09, C-207).
 - **Q314** who arms portal's write switch for a run: the run, once the person has confirmed its
   test's gated writes, disarming it at its end ((b)).
 - **Q315** what a write does in a replay: not sent, noted.

@@ -1,0 +1,261 @@
+//! A run told to a program (contract: C-209): `run --json` and `replay --json` print the run's
+//! events one JSON object a line, `veredas-run-events` version 1, a refusal with its kind, held to
+//! `docs/comissionador-output.md`'s blocks.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use common::*;
+use serde_json::Value;
+
+fn exe(dir: &Path, args: &[&str]) -> Output {
+    exe_env(dir, args, &[])
+}
+
+/// The executable in `dir`, its home `dir`: the instances it finds or starts are that folder's.
+fn exe_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).env("HOME", dir).envs(env.iter().copied()).args(args).output().unwrap()
+}
+
+/// The exit code, every line of standard output read as JSON, and standard error's lines.
+fn events(o: &Output) -> (i32, Vec<Value>, Vec<String>) {
+    let text = String::from_utf8_lossy(&o.stdout);
+    let lines = text.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSON ({e}): {l}"))).collect();
+    (o.status.code().unwrap_or(-1), lines, String::from_utf8_lossy(&o.stderr).lines().map(str::to_string).collect())
+}
+
+/// The kind of a JSON value, an object's by its keys and a list's by its first member's.
+fn shape(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(_) => "truth".into(),
+        Value::Number(_) => "number".into(),
+        Value::String(_) => "text".into(),
+        Value::Array(a) => format!("[{}]", a.first().map(shape).unwrap_or_default()),
+        Value::Object(o) => {
+            let fields: BTreeMap<&String, String> = o.iter().map(|(k, v)| (k, shape(v))).collect();
+            format!("{fields:?}")
+        }
+    }
+}
+
+/// The page's blocks of the run's events, by their `event`.
+fn reference() -> BTreeMap<String, Value> {
+    blocks("comissionador-output.md", "json")
+        .iter()
+        .map(|b| serde_json::from_str::<Value>(b).unwrap())
+        .filter(|v| v.get("event").is_some())
+        .map(|v| (v["event"].as_str().unwrap().to_string(), v))
+        .collect()
+}
+
+/// Every line held to its event's block: the same keys, each the same kind of value (a value the
+/// block shows as text may be `null` where the page says so: `outcome`, `decided_at`).
+fn hold(lines: &[Value]) {
+    let page = reference();
+    for (i, l) in lines.iter().enumerate() {
+        let name = l["event"].as_str().unwrap_or_else(|| panic!("line {i} names no event: {l}"));
+        let block = page.get(name).unwrap_or_else(|| panic!("the page has no block for `{name}`"));
+        let mut l = l.clone();
+        for nullable in ["outcome", "decided_at"] {
+            if l.get(nullable).is_some_and(Value::is_null) {
+                l[nullable] = block[nullable].clone();
+            }
+        }
+        if name == "refused" {
+            // Its writes, replies and fingerprint come with a confirmation alone.
+            let mut b = block.clone();
+            if l.get("fingerprint").is_none() {
+                for k in ["writes", "replies", "fingerprint"] {
+                    b.as_object_mut().unwrap().remove(k);
+                }
+            }
+            assert_eq!(shape(&l), shape(&b), "{l}");
+        } else {
+            assert_eq!(shape(&l), shape(block), "{l}");
+        }
+    }
+}
+
+fn names(lines: &[Value]) -> Vec<String> {
+    lines.iter().map(|l| l["event"].as_str().unwrap_or("").to_string()).collect()
+}
+
+/// The kinds a refused run's last line names.
+fn kinds(lines: &[Value]) -> Vec<String> {
+    let last = lines.last().unwrap();
+    assert_eq!(last["event"], "refused", "{last}");
+    last["reasons"].as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let bench = plant(dir.path());
+    std::fs::write(dir.path().join("plant.log"), "").unwrap();
+    std::fs::write(dir.path().join("project.toml"), project_text(&bench, false, 4)).unwrap();
+    std::fs::write(dir.path().join("w.test"), test_of("  step w write plc_main.run := 1\n  step c check plc_main.level < 5\n  step r report plc_main.level\n")).unwrap();
+    // Refused for its confirmation: the format first, then the refusal with the writes, the replies
+    // and the fingerprint `writes` gives; nothing on standard error.
+    let (code, lines, stderr) = events(&exe(dir.path(), &["run", "w.test", "--project", "project.toml", "--json"]));
+    assert_eq!((code, stderr.len(), names(&lines)), (4, 0, vec!["run".to_string(), "refused".to_string()]), "{stderr:?}");
+    assert_eq!(lines[0], serde_json::json!({ "format": "veredas-run-events", "version": 1, "event": "run", "file": "w.test", "project": "project.toml", "mode": "live" }));
+    hold(&lines);
+    assert_eq!(kinds(&lines), ["confirmation"]);
+    let fp = lines[1]["fingerprint"].as_str().unwrap().to_string();
+    let listed: Value = serde_json::from_slice(&exe(dir.path(), &["writes", "w.test", "--project", "project.toml", "--json"]).stdout).unwrap();
+    assert_eq!((lines[1]["writes"].clone(), lines[1]["replies"].clone(), Value::String(fp.clone())), (listed["writes"].clone(), listed["replies"].clone(), listed["fingerprint"].clone()));
+    assert!(!dir.path().join("runs").exists());
+    // Confirmed: the instance it started, each step begun and ended, the write, the criterion, the
+    // value reported, the verdict, the folder; each line the page's block.
+    let (code, lines, stderr) = events(&exe(dir.path(), &["run", "w.test", "--project", "project.toml", "--arm", &fp, "--json"]));
+    assert_eq!((code, stderr.len()), (0, 0), "{stderr:?}");
+    hold(&lines);
+    assert_eq!(
+        names(&lines),
+        ["run", "instance", "step_started", "write", "step_ended", "step_started", "criterion", "step_ended", "step_started", "reported", "step_ended", "ended", "kept"]
+    );
+    assert_eq!((lines[1]["started_here"].clone(), lines[1]["armed_by_project"].clone(), lines[1]["held_by"].clone()), (Value::Bool(true), Value::Bool(false), serde_json::json!([])));
+    assert_eq!(lines[3], serde_json::json!({ "event": "write", "step": "w", "attempt": 1, "text": "plc_main.run := 1", "sent": true, "answer": "Good", "ok": true }));
+    assert_eq!((lines[6]["text"].as_str(), lines[6]["measured"].clone(), lines[6]["result"].as_str()), (Some("plc_main.level < 5"), serde_json::json!(["plc_main.level = 0.9"]), Some("pass")));
+    assert_eq!((lines[9]["text"].as_str(), lines[9]["note"].clone()), (Some("plc_main.level = 0.9"), Value::Bool(false)));
+    assert_eq!((lines[11]["verdict"].as_str(), lines[11]["decided_at"].as_str()), (Some("passed"), Some("r")));
+    assert_eq!(lines[12]["folder"].as_str(), Some(Path::new("runs/t/0001").display().to_string().as_str()));
+    // A person's run of the same test: its lines are the events' (the steps' details, the verdict,
+    // the folder) in the person's words.
+    let o = exe(dir.path(), &["run", "w.test", "--project", "project.toml", "--arm", &fp]);
+    let person: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect();
+    let told: Vec<String> = lines
+        .iter()
+        .filter(|l| l["event"] == "step_ended")
+        .map(|l| format!("{} #{} {}: {}", l["step"].as_str().unwrap(), l["attempt"], l["outcome"].as_str().unwrap(), l["detail"].as_str().unwrap()))
+        .collect();
+    let steps: Vec<String> = person.iter().filter(|l| l.contains(" #1 ")).cloned().collect();
+    assert_eq!(steps, told, "{person:?}");
+}
+
+#[test]
+fn a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = veredas_portal::serve::store_now_ms() - 60_000;
+    let stamp = |at: i64, temp: &str| format!("{} temp={temp}\n", chrono::DateTime::from_timestamp_millis(at).unwrap().naive_utc().format("%Y-%m-%d %H:%M:%S%.3f"));
+    std::fs::write(dir.path().join("plant.log"), format!("{}{}", stamp(t, "20.0"), stamp(t + 1_000, "30.0"))).unwrap();
+    let project = "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\nstart = { last_hours = 2 }\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\ntimestamp = { pattern = \"^(?P<ts>\\\\S+ \\\\S+)\", formats = [\"%Y-%m-%d %H:%M:%S%.3f\"] }\n\n[[rule]]\nname = \"readings\"\npattern = \"temp=(?P<temp>[0-9.]+)\"\nscope = \"plant\"\ntypes = { temp = \"float\" }\n";
+    std::fs::write(dir.path().join("project.toml"), project).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step r report readings.temp\n")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(t + 500), veredas_comissionador::eval::time_text(t + 2_000));
+    let replay = |test: &str, project: &str, from: &str, to: &str, more: &[&str]| {
+        let mut args = vec!["replay", test, "--project", project, "--from", from, "--to", to, "--json"];
+        args.extend_from_slice(more);
+        events(&exe(dir.path(), &args))
+    };
+    // A replay: its own session, no instance; the value read, the verdict, the folder.
+    let (code, lines, stderr) = replay("t.test", "project.toml", &from, &to, &[]);
+    assert_eq!((code, stderr.len()), (0, 0), "{stderr:?}");
+    hold(&lines);
+    assert_eq!(names(&lines), ["run", "step_started", "reported", "step_ended", "ended", "kept"]);
+    assert_eq!((lines[0]["mode"].as_str(), lines[2]["text"].as_str()), (Some("replay"), Some("readings.temp = 20")));
+    // Each refusal by its kind, nothing on standard error, exit 4.
+    std::fs::write(dir.path().join("other.test"), test_of("  portal another hall\n  step s stop pass\n")).unwrap();
+    std::fs::write(dir.path().join("live.test"), test_of("  modes live\n  step s stop pass\n")).unwrap();
+    std::fs::write(dir.path().join("gone.test"), test_of("  step r report nothere.temp\n")).unwrap();
+    std::fs::write(dir.path().join("const.test"), test_of("  let x = 1 + \"a\"\n  step r report x\n")).unwrap();
+    std::fs::write(dir.path().join("broken.toml"), "format = \"veredas-project\"\nversion = 9\nname = \"x\"\n").unwrap();
+    std::fs::write(dir.path().join("window.toml"), project.replacen("start = { last_hours = 2 }\n", "start = { last_hours = 2 }\nstore = { window_s = 2 }\n", 1)).unwrap();
+    std::fs::write(dir.path().join("afile"), "").unwrap();
+    for (test, project, window, more, kind) in [
+        ("t.test", "broken.toml", (from.as_str(), to.as_str()), vec![], "project"),
+        ("t.test", "window.toml", (from.as_str(), to.as_str()), vec![], "project"),
+        ("other.test", "project.toml", (from.as_str(), to.as_str()), vec![], "session_name"),
+        ("live.test", "project.toml", (from.as_str(), to.as_str()), vec![], "mode"),
+        ("t.test", "project.toml", (to.as_str(), from.as_str()), vec![], "window"),
+        ("gone.test", "project.toml", (from.as_str(), to.as_str()), vec![], "binding"),
+        ("const.test", "project.toml", (from.as_str(), to.as_str()), vec![], "constant"),
+        ("t.test", "project.toml", (from.as_str(), to.as_str()), vec!["--runs", "afile"], "record"),
+    ] {
+        let (code, lines, stderr) = replay(test, project, window.0, window.1, &more);
+        assert_eq!((code, stderr.len()), (4, 0), "{kind}: {stderr:?}");
+        hold(&lines);
+        assert_eq!(kinds(&lines), [kind], "{lines:?}");
+    }
+    // Its history not in the store at the bound: a log of 200 000 lines, no wait given.
+    let big = dir.path().join("big");
+    std::fs::create_dir(&big).unwrap();
+    let mut text = String::with_capacity(200_000 * 36);
+    for k in 0..200_000 {
+        text.push_str(&stamp(t - 3_600_000 + k * 10, "10.0"));
+    }
+    std::fs::write(big.join("plant.log"), text).unwrap();
+    std::fs::write(big.join("project.toml"), project).unwrap();
+    std::fs::write(big.join("t.test"), test_of("  step r report readings.temp\n")).unwrap();
+    let o = exe_env(&big, &["replay", "t.test", "--project", "project.toml", "--from", &from, "--to", &to, "--json"], &[("VEREDAS_COMISSIONADOR_READ_IN", "0")]);
+    let (code, lines, stderr) = events(&o);
+    assert_eq!((code, stderr.len()), (4, 0), "{stderr:?}");
+    hold(&lines);
+    assert_eq!(kinds(&lines), ["history"]);
+    // A store the project names outright that a session already made: the session does not start.
+    std::fs::write(dir.path().join("disk.toml"), project.replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1)).unwrap();
+    let (code, ..) = replay("t.test", "disk.toml", &from, &to, &[]);
+    assert_eq!(code, 0);
+    let (code, lines, _) = replay("t.test", "disk.toml", &from, &to, &[]);
+    assert_eq!((code, kinds(&lines)), (4, vec!["session".to_string()]));
+    // A test with problems: the format first, then its problems, exit 1.
+    std::fs::write(dir.path().join("bad.test"), test_of("  step a stop maybe\n")).unwrap();
+    let (code, lines, stderr) = replay("bad.test", "project.toml", &from, &to, &[]);
+    assert_eq!((code, stderr.len(), names(&lines)), (1, 0, vec!["run".to_string(), "problems".to_string()]));
+    hold(&lines);
+    // A run that ran but was not kept: its events, then `not_kept`, exit 5.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let shut = dir.path().join("shut");
+        std::fs::create_dir_all(shut.join("t")).unwrap();
+        std::fs::set_permissions(shut.join("t"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (code, lines, stderr) = replay("t.test", "project.toml", &from, &to, &["--runs", "shut"]);
+        std::fs::set_permissions(shut.join("t"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!((code, stderr.len()), (5, 0), "{stderr:?}");
+        hold(&lines);
+        assert_eq!(names(&lines).last().map(String::as_str), Some("not_kept"));
+    }
+    // `--json` given twice: a wrong command line, nothing on standard output.
+    let (code, lines, _) = replay("t.test", "project.toml", &from, &to, &["--json"]);
+    assert_eq!((code, lines.len()), (2, 0));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_instance_s_refusals_by_their_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("plant.log"), "").unwrap();
+    let project = "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\n";
+    std::fs::write(dir.path().join("project.toml"), project).unwrap();
+    std::fs::write(dir.path().join("t.test"), test_of("  step s stop pass\n")).unwrap();
+    // Portal's executable not beside this one (the executable alone in a folder, a hard link).
+    let bin = tempfile::Builder::new().prefix("alone").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let alone = bin.path().join("veredas-comissionador");
+    std::fs::hard_link(env!("CARGO_BIN_EXE_veredas-comissionador"), &alone).unwrap();
+    let o = Command::new(&alone).current_dir(dir.path()).env("HOME", dir.path()).args(["run", "t.test", "--project", "project.toml", "--json"]).output().unwrap();
+    let (code, lines, stderr) = events(&o);
+    assert_eq!((code, stderr.len()), (4, 0), "{stderr:?}");
+    hold(&lines);
+    assert_eq!(kinds(&lines), ["instance"]);
+    // An instance running the project as it was before an edit: `edited`, so a screen can offer
+    // `--join-edited`.
+    let portal = Path::new(env!("CARGO_BIN_EXE_veredas-comissionador")).with_file_name("veredas-portal");
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let mut opts = veredas_portal::shared::OpenOptions::new("oficina");
+    opts.dir = Some(dir.path().join(".local/state/veredas/portal"));
+    let member = runtime.block_on(veredas_portal::shared::open(&dir.path().join("project.toml"), &portal, &opts)).unwrap();
+    std::fs::write(dir.path().join("project.toml"), format!("{project}# edited\n")).unwrap();
+    let (code, lines, stderr) = events(&exe(dir.path(), &["run", "t.test", "--project", "project.toml", "--json"]));
+    assert_eq!((code, stderr.len()), (4, 0), "{stderr:?}");
+    hold(&lines);
+    assert_eq!(kinds(&lines), ["edited"]);
+    // Joined by choice: the instance line says so.
+    let (code, lines, _) = events(&exe(dir.path(), &["run", "t.test", "--project", "project.toml", "--join-edited", "--json"]));
+    assert_eq!((code, lines[1]["event"].as_str(), lines[1]["edited"].clone(), lines[1]["started_here"].clone()), (0, Some("instance"), Value::Bool(true), Value::Bool(false)));
+    drop(member);
+}

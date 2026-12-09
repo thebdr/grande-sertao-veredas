@@ -241,6 +241,7 @@ const PORTAL: &[&str] = &[
     "veredas_portal::shared::open",
     "veredas_portal::shared::read_project",
     "veredas_portal::shared::OpenOptions",
+    "veredas_portal::shared::SharedError",
     "veredas_portal::peer::Membership",
     "veredas_portal::peer::PeerClient",
     "veredas_portal::peer::PeerError",

@@ -12,6 +12,10 @@
 //!   the verdict, keep the run under `<folder>/<id>/<nnnn>/` (`runs` beside the test by default),
 //!   and leave. An instance running the project as it was before an edit is joined only with
 //!   `--join-edited`.
+//! - `--json` to `run` or `replay`: the run told to a program, one JSON object a line,
+//!   `veredas-run-events` version 1 (C-209, `docs/comissionador-output.md`): its steps, criteria,
+//!   reports, writes and verdict as the library's events, where it was kept, and a refusal with
+//!   its kind; a person's lines and standard error are then left empty.
 //! - `writes <test> --project <project.toml> [--json]`: the test's gated writes and the session's
 //!   replies with the fingerprint that confirms them (`--arm`), nothing run: no session started and
 //!   no instance joined (C-208); `--json` gives a program one object, `veredas-gated-writes`
@@ -38,7 +42,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use veredas_comissionador::plant::{InstancePlant, LivePlant, MEMBER, Plant};
-use veredas_comissionador::run::{Arming, Event, Refused, RunMode, RunOptions, RunVerdict, arming_refusal, gated_writes, run, settings_refusal};
+use veredas_comissionador::run::{Arming, Event, RefusalKind, Refused, RunMode, RunOptions, RunVerdict, arming_refusal, gated_writes, run, settings_refusal};
 use veredas_comissionador::{Checked, Problem, load_functions, load_test, record};
 use veredas_portal::project::{LogKind, Store};
 use veredas_portal::session::{HealthState, Session};
@@ -63,8 +67,8 @@ macro_rules! tell {
 
 const USAGE: &str = "usage: veredas-comissionador check <file.test | file.fn>
        veredas-comissionador writes <file.test> --project <project.toml> [--json]
-       veredas-comissionador run <file.test> --project <project.toml> [--runs <folder>] [--arm <fingerprint>] [--join-edited]
-       veredas-comissionador replay <file.test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>]";
+       veredas-comissionador run <file.test> --project <project.toml> [--runs <folder>] [--arm <fingerprint>] [--join-edited] [--json]
+       veredas-comissionador replay <file.test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>] [--json]";
 
 /// How long a live run waits for the session's OPC UA sources and channels to read live before it
 /// starts anyway (its waits and its binding say what is missing).
@@ -171,7 +175,7 @@ fn go(args: &[String]) -> ExitCode {
     // run's, alone.
     const OPTIONS: [&str; 5] = ["--project", "--runs", "--from", "--to", "--arm"];
     let mut values: [Option<String>; 5] = Default::default();
-    let mut join_edited = false;
+    let (mut join_edited, mut json) = (false, false);
     let mut i = 2;
     while i < args.len() {
         if args[i] == "--join-edited" {
@@ -179,6 +183,14 @@ fn go(args: &[String]) -> ExitCode {
                 return usage();
             }
             join_edited = true;
+            i += 1;
+            continue;
+        }
+        if args[i] == "--json" {
+            if json {
+                return usage();
+            }
+            json = true;
             i += 1;
             continue;
         }
@@ -207,9 +219,17 @@ fn go(args: &[String]) -> ExitCode {
         },
         _ => return usage(),
     };
+    let talk = Talk { json };
+    // A program's lines name their format and version first.
+    talk.event(|| serde_json::json!({ "format": EVENTS_FORMAT, "version": 1, "event": "run", "file": test, "project": project.display().to_string(), "mode": mode.mode.mode().to_string() }));
     let test_path = Path::new(test);
     let c: Checked = match load_test(test_path) {
         Ok(c) => c,
+        Err(ps) if json => {
+            let problems: Vec<serde_json::Value> = ps.iter().map(|p| serde_json::json!({ "file": p.file, "line": p.line, "column": p.column, "message": p.message })).collect();
+            talk.event(|| serde_json::json!({ "event": "problems", "problems": problems }));
+            return ExitCode::from(1);
+        }
         Err(ps) => return problems(ps),
     };
     let runs = runs.map(PathBuf::from).unwrap_or_else(|| test_path.parent().map(Path::to_path_buf).unwrap_or_default().join("runs"));
@@ -217,18 +237,12 @@ fn go(args: &[String]) -> ExitCode {
     // plant untouched. The folders made here are removed again when the run is refused.
     let folder = match record::test_folder(&runs, &c) {
         Ok(d) => d,
-        Err(e) => {
-            tell!("the run cannot be kept: {e}");
-            return ExitCode::from(4);
-        }
+        Err(e) => return ExitCode::from(talk.refused("record", format!("the run cannot be kept: {e}"))),
     };
     let (made, folder_made) = make_folders(&folder);
     let code = match folder_made {
-        Err(e) => {
-            tell!("the run cannot be kept: {}: {e}", folder.display());
-            4
-        }
-        Ok(()) => with_session(&project, &c, &runs, &mode, join_edited, What::Run),
+        Err(e) => talk.refused("record", format!("the run cannot be kept: {}: {e}", folder.display())),
+        Ok(()) => with_session(&project, &c, &runs, &mode, join_edited, What::Run(talk)),
     };
     if code == 4 {
         // Deepest first; a folder something else has filled meanwhile stays.
@@ -268,17 +282,70 @@ fn stop(session: std::rc::Rc<Session>, plant: LivePlant) {
     }
 }
 
-/// A refused run, told: the refusal, and the writes a confirmation is of with the session's replies,
-/// each on its line.
-fn tell_refused(refused: &Refused, c: &Checked, replies: &[String]) {
+/// A refused run, told: the refusal, and, when it asks for the confirmation, the writes it is of
+/// with the session's replies, each on its line; for a program the `refused` event, each reason
+/// with its kind, and the writes, the replies and their fingerprint when one asks for it. The exit
+/// code, 4.
+fn tell_refused(talk: Talk, refused: &Refused, c: &Checked, replies: &[String]) -> u8 {
+    let confirming = refused.1.contains(&RefusalKind::Confirmation);
+    if talk.json {
+        let reasons: Vec<serde_json::Value> = refused.0.iter().zip(&refused.1).map(|(text, kind)| serde_json::json!({ "kind": kind.name(), "text": text })).collect();
+        let mut event = serde_json::json!({ "event": "refused", "reasons": reasons });
+        if confirming {
+            event["writes"] = serde_json::json!(gated_writes(c));
+            event["replies"] = serde_json::json!(replies);
+            event["fingerprint"] = serde_json::json!(veredas_comissionador::run::writes_fingerprint(c, replies));
+        }
+        talk.event(|| event);
+        return 4;
+    }
     tell!("{refused}");
-    if refused.0.iter().any(|p| p.starts_with("the test writes, and portal's write switch is off:")) {
+    if confirming {
         for w in gated_writes(c) {
             tell!("  {w}");
         }
         for r in replies {
             tell!("  {r}");
         }
+    }
+    4
+}
+
+/// The format of a run's events for a program (`docs/comissionador-output.md`).
+const EVENTS_FORMAT: &str = "veredas-run-events";
+
+/// How a run is told: to a person, its lines as ever; to a program (`--json`), one JSON object a
+/// line, `veredas-run-events` version 1, and nothing on standard error (C-209).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Talk {
+    json: bool,
+}
+
+impl Talk {
+    /// An event for a program, made only when one is told.
+    fn event(self, make: impl FnOnce() -> serde_json::Value) {
+        if self.json {
+            say!("{}", make());
+        }
+    }
+
+    /// A line for a person, on standard output.
+    fn line(self, text: impl FnOnce() -> String) {
+        if !self.json {
+            say!("{}", text());
+        }
+    }
+
+    /// A refusal of the executable's own, of one reason: for a person its text on standard error,
+    /// for a program the `refused` event with its kind (`docs/comissionador-output.md`). The exit
+    /// code, 4.
+    fn refused(self, kind: &str, text: String) -> u8 {
+        if self.json {
+            say!("{}", serde_json::json!({ "event": "refused", "reasons": [{ "kind": kind, "text": text }] }));
+        } else {
+            tell!("{text}");
+        }
+        4
     }
 }
 
@@ -288,7 +355,7 @@ const WRITES_FORMAT: &str = "veredas-gated-writes";
 /// What a command does with the project it read: run the test, or list its gated writes alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum What {
-    Run,
+    Run(Talk),
     Writes { json: bool },
 }
 
@@ -378,12 +445,14 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
         Ok(p) => p,
         Err(e) => {
             let reason = format!("{}: {e}", project.display());
-            if what == (What::Writes { json: true }) {
-                say!("{}", serde_json::json!({ "format": WRITES_FORMAT, "version": 1, "refused": { "kind": "project", "reasons": [reason] } }));
-            } else {
-                tell!("{reason}");
-            }
-            return 4;
+            return match what {
+                What::Writes { json: true } => {
+                    say!("{}", serde_json::json!({ "format": WRITES_FORMAT, "version": 1, "refused": { "kind": "project", "reasons": [reason] } }));
+                    4
+                }
+                What::Writes { json: false } => Talk { json: false }.refused("project", reason),
+                What::Run(talk) => talk.refused("project", reason),
+            };
         }
     };
     // The session's own replies, which the armed switch lets reach the plant as well: shown with
@@ -409,59 +478,51 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
         })
         .collect();
     // The gated writes asked for alone: listed with the session's replies, nothing run.
-    if let What::Writes { json } = what {
-        return show_writes(c, &replies, loaded.writes_armed(), &loaded.name, json);
-    }
+    let talk = match what {
+        What::Writes { json } => return show_writes(c, &replies, loaded.writes_armed(), &loaded.name, json),
+        What::Run(talk) => talk,
+    };
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
     // What needs no session is refused before one starts, so a refused run makes no store on the
     // drive and lets nothing reach the plant (C-205's refute rounds 16 and 17): a test written for
     // another session than the project's, a mode the test does not run in, a replay's window that
     // ends before it starts, and the confirmation a live run of a test that writes asks for, from
     // the project's switch as it is written and its replies.
-    let early: Vec<String> = settings_refusal(c, &mode.mode, &loaded.name)
+    let early: Vec<(RefusalKind, String)> = settings_refusal(c, &mode.mode, &loaded.name)
         .into_iter()
         .chain(match arming_refusal(c, &mode.mode, mode.confirmed.as_deref(), loaded.writes_armed(), true, &replies) {
-            Arming::Refused(p) => Some(p),
+            Arming::Refused(p) => Some((RefusalKind::Confirmation, p)),
             Arming::Arm | Arming::None => None,
         })
         .collect();
     if !early.is_empty() {
-        tell_refused(&Refused(early), c, &replies);
-        return 4;
+        return tell_refused(talk, &Refused::of(early), c, &replies);
     }
     // A project that arms portal's write switch at its start lets the session's replies reach the
     // plant from then on (Q320 2 (a)); a replay's session must send nothing (C-203): refused before
     // it starts. DECISION PENDING (docs/questions.md Q323): what a run or a replay does with such a
     // project.
     if replaying && loaded.writes_armed() {
-        tell!("the run is refused: the project arms portal's write switch at its start (its `[session]` table), so a replay's session would answer the plant: replay over a project whose switch is off");
-        return 4;
+        return talk.refused("project", "the run is refused: the project arms portal's write switch at its start (its `[session]` table), so a replay's session would answer the plant: replay over a project whose switch is off".to_string());
     }
     // A store that keeps only a window drops rows a while after they came, the history the start
     // read among them, while a replay reads them and before a run keeps the rows it read as its
     // evidence: refused before a session starts or an instance is joined, live or replayed.
     if let Store::Window { span_s } = loaded.store {
-        tell!("the run is refused: the project's store keeps only its last {span_s} s (`[session] store`), so it would drop rows the run reads and keeps: run over a project whose store keeps every row");
-        return 4;
+        return talk.refused("project", format!("the run is refused: the project's store keeps only its last {span_s} s (`[session] store`), so it would drop rows the run reads and keeps: run over a project whose store keeps every row"));
     }
     // A live run on a host with portal's shared instance joins it (C-207); a replay, and a live run
     // on a host with none (Windows, portal's P-024), start a session of their own below.
     if !replaying && cfg!(target_os = "linux") {
         let portal = match portal_beside() {
             Ok(p) => p,
-            Err(e) => {
-                tell!("{}: {e}", project.display());
-                return 4;
-            }
+            Err(e) => return talk.refused("instance", format!("{}: {e}", project.display())),
         };
         let plant = match InstancePlant::join(project, &loaded, &portal, join_edited, replies) {
             Ok(p) => p,
-            Err(e) => {
-                tell!("{}: the run did not join its project's portal instance: {e}", project.display());
-                return 4;
-            }
+            Err(e) => return talk.refused(if e.edited { "edited" } else { "instance" }, format!("{}: the run did not join its project's portal instance: {}", project.display(), e.text)),
         };
-        return with_instance(project, c, runs, mode, plant);
+        return with_instance(project, c, runs, mode, plant, talk);
     }
     // A store or a record on the drive is named by its session's start, to the second, and portal
     // refuses a name already taken (docs/questions.md Q16), or the engine the second of two sessions
@@ -532,8 +593,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
                     std::thread::sleep(Duration::from_millis(1_000 - into.min(999)));
                     continue;
                 }
-                tell!("{}: the session did not start: {e}", project.display());
-                return 4;
+                return talk.refused("session", format!("{}: the session did not start: {e}", project.display()));
             }
         }
     };
@@ -583,8 +643,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             if begun.elapsed() >= limit {
                 let names: Vec<String> = left.iter().map(|id| format!("`{id}`")).collect();
                 let what = if replaying { "replay" } else { "run" };
-                tell!("the history of {} was not in the store after {} s ({lines} lines read): the {what} is refused", names.join(", "), limit.as_secs());
-                return 4;
+                return talk.refused("history", format!("the history of {} was not in the store after {} s ({lines} lines read): the {what} is refused", names.join(", "), limit.as_secs()));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -608,17 +667,13 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
     let bases: std::collections::BTreeSet<String> = match live.store.list_tables() {
         Ok(t) => t.into_iter().filter(|t| t.kind == TableKind::Base).map(|t| t.name.to_ascii_lowercase()).collect(),
         Err(e) if replaying => {
-            tell!("the store could not be read for the replay: {e}");
-            return 4;
+            return talk.refused("store", format!("the store could not be read for the replay: {e}"));
         }
         Err(_) => Default::default(),
     };
     let plant = match LivePlant::with_arming(live, arming, replies) {
         Ok(p) => p,
-        Err(e) => {
-            tell!("{e}");
-            return 4;
-        }
+        Err(e) => return talk.refused("session", e.to_string()),
     };
     // A family backfilled from the start holds its rows from the start, and each column's latest
     // value from its first row holding one (a value before it lies in a line the start did not
@@ -630,8 +685,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
         match plant.tables() {
             Ok(t) => t,
             Err(e) => {
-                tell!("the store could not be read for the replay: {e}");
-                return 4;
+                return talk.refused("store", format!("the store could not be read for the replay: {e}"));
             }
         }
     } else {
@@ -654,8 +708,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             match plant.first_values(&table, id) {
                 Ok(f) => families.push(f),
                 Err(e) => {
-                    tell!("the store could not be read for the replay: {e}");
-                    return 4;
+                    return talk.refused("store", format!("the store could not be read for the replay: {e}"));
                 }
             }
         }
@@ -669,7 +722,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
         }
     }
     let plant = plant.with_rows_from(rows_from).with_values_from(values_from);
-    run_and_keep(c, plant, runs, mode, |p| stop(session, p))
+    run_and_keep(c, plant, runs, mode, talk, |p| stop(session, p))
 }
 
 /// Portal's executable of this release, beside this one: a release ships them together.
@@ -691,13 +744,24 @@ fn portal_beside() -> Result<PathBuf, String> {
 /// member `comissionador` or started from portal's executable beside this one and joined: every
 /// log's history waited for in its session, the test run against it, the run kept, the instance
 /// left: the exit code.
-fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, plant: InstancePlant) -> u8 {
+fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, plant: InstancePlant, talk: Talk) -> u8 {
     let joined = plant.joined();
     let how = if plant.started_here() { "started by this run" } else { "running" };
     let edited = if plant.edited() { ", running the project as it was before its last edit (`--join-edited`)" } else { "" };
-    say!("portal instance {} ({how}{edited}), joined as `{MEMBER}`", joined.pid);
+    talk.line(|| format!("portal instance {} ({how}{edited}), joined as `{MEMBER}`", joined.pid));
     // The switch is armed while the project arms it or a member holds it (C-099).
-    let held: Vec<String> = joined.members.iter().filter(|m| m.holds_arm).map(|m| format!("`{}`", m.name)).collect();
+    let holders: Vec<&str> = joined.members.iter().filter(|m| m.holds_arm).map(|m| m.name.as_str()).collect();
+    talk.event(|| {
+        serde_json::json!({
+            "event": "instance",
+            "process": joined.pid,
+            "started_here": plant.started_here(),
+            "edited": plant.edited(),
+            "armed_by_project": joined.base_armed,
+            "held_by": holders,
+        })
+    });
+    let held: Vec<String> = holders.iter().map(|m| format!("`{m}`")).collect();
     let by = match (joined.base_armed, held.is_empty()) {
         (false, true) => None,
         (true, true) => Some("by the project".to_string()),
@@ -705,7 +769,7 @@ fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, pl
         (false, false) => Some(format!("held by {}", held.join(", "))),
     };
     if let Some(by) = by {
-        say!("portal's write switch is armed ({by}): left so");
+        talk.line(|| format!("portal's write switch is armed ({by}): left so"));
     }
     let started = Instant::now();
     // A run reads the store once every log's start has read its history into it, as the instance's
@@ -717,10 +781,7 @@ fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, pl
     let sources = loop {
         let snapshot = match plant.snapshot() {
             Ok(s) => s,
-            Err(e) => {
-                tell!("{}: the instance's session did not answer: {e}", project.display());
-                return 4;
-            }
+            Err(e) => return talk.refused("instance", format!("{}: the instance's session did not answer: {e}", project.display())),
         };
         let health = &snapshot.as_served["health"];
         let logs = left.get_or_insert_with(|| snapshot.sources.iter().filter(|s| s.kind == "log").map(|s| s.id.clone()).collect());
@@ -738,8 +799,7 @@ fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, pl
         }
         if begun.elapsed() >= limit {
             let names: Vec<String> = logs.iter().map(|id| format!("`{id}`")).collect();
-            tell!("the history of {} was not in the store after {} s ({lines} lines read): the run is refused", names.join(", "), limit.as_secs());
-            return 4;
+            return talk.refused("history", format!("the history of {} was not in the store after {} s ({lines} lines read): the run is refused", names.join(", "), limit.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(100));
     };
@@ -753,38 +813,69 @@ fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, pl
         std::thread::sleep(Duration::from_millis(100));
     }
     // The instance left at the end, the run's hold with it.
-    run_and_keep(c, plant, runs, mode, drop)
+    run_and_keep(c, plant, runs, mode, talk, drop)
 }
 
-/// The test run against `plant`, every step and the verdict printed, the run kept: the exit code.
+/// One of the library's events as a program reads it (`docs/comissionador-output.md`).
+fn event_json(e: &Event) -> serde_json::Value {
+    use veredas_comissionador::eval::time_text;
+    match e {
+        Event::StepStarted { step, attempt, at_ms } => serde_json::json!({ "event": "step_started", "step": step, "attempt": attempt, "at": time_text(*at_ms) }),
+        Event::StepEnded(s) => serde_json::json!({
+            "event": "step_ended",
+            "step": s.step,
+            "attempt": s.attempt,
+            "outcome": s.outcome.map(|o| o.to_string()),
+            "detail": s.detail,
+            "from": time_text(s.start_ms),
+            "to": time_text(s.end_ms),
+        }),
+        Event::Criterion(c) => serde_json::json!({ "event": "criterion", "step": c.step, "attempt": c.attempt, "text": c.text, "measured": c.measured, "result": c.result }),
+        Event::Reported(r) => serde_json::json!({ "event": "reported", "step": r.step, "attempt": r.attempt, "text": r.text, "note": r.note }),
+        Event::Write(w) => serde_json::json!({ "event": "write", "step": w.step, "attempt": w.attempt, "text": w.text, "sent": w.sent, "answer": w.answer, "ok": w.ok }),
+        Event::Ended { verdict, decided_at, reason } => serde_json::json!({ "event": "ended", "verdict": verdict.to_string(), "decided_at": decided_at, "reason": reason }),
+    }
+}
+
+/// The test run against `plant`, every step and the verdict told, the run kept: the exit code.
 /// `end` is called once the run is over, before where it was kept is told (the session stopped, or
 /// the instance left).
-fn run_and_keep<P: Plant>(c: &Checked, plant: P, runs: &Path, mode: &RunOptions, end: impl FnOnce(P)) -> u8 {
-    let result = run(c, &plant, mode, &mut |e| match e {
-        Event::StepEnded(s) => {
-            let outcome = s.outcome.map(|o| o.to_string()).unwrap_or_else(|| "cut short".to_string());
-            say!("{} #{} {outcome}: {}", s.step, s.attempt, s.detail);
+fn run_and_keep<P: Plant>(c: &Checked, plant: P, runs: &Path, mode: &RunOptions, talk: Talk, end: impl FnOnce(P)) -> u8 {
+    let result = run(c, &plant, mode, &mut |e| {
+        talk.event(|| event_json(e));
+        match e {
+            Event::StepEnded(s) => {
+                let outcome = s.outcome.map(|o| o.to_string()).unwrap_or_else(|| "cut short".to_string());
+                talk.line(|| format!("{} #{} {outcome}: {}", s.step, s.attempt, s.detail));
+            }
+            Event::Ended { verdict, decided_at, reason } => {
+                let at = decided_at.as_deref().map(|s| format!(" at {s}")).unwrap_or_default();
+                talk.line(|| format!("{verdict}{at}: {reason}"));
+            }
+            _ => {}
         }
-        Event::Ended { verdict, decided_at, reason } => {
-            let at = decided_at.as_deref().map(|s| format!(" at {s}")).unwrap_or_default();
-            say!("{verdict}{at}: {reason}");
-        }
-        _ => {}
     });
     let r = match result {
         Ok(r) => r,
         Err(refused) => {
-            tell_refused(&refused, c, &plant.also_armed());
+            let code = tell_refused(talk, &refused, c, &plant.also_armed());
             end(plant);
-            return 4;
+            return code;
         }
     };
     let kept = record::keep(runs, c, &r, &mode.mode, &plant);
     end(plant);
     match kept {
-        Ok(folder) => say!("kept: {}", folder.display()),
+        Ok(folder) => {
+            talk.line(|| format!("kept: {}", folder.display()));
+            talk.event(|| serde_json::json!({ "event": "kept", "folder": folder.display().to_string() }));
+        }
         Err(e) => {
-            tell!("the run was not kept: {e}");
+            if talk.json {
+                talk.event(|| serde_json::json!({ "event": "not_kept", "reason": e.to_string() }));
+            } else {
+                tell!("the run was not kept: {e}");
+            }
             return 5;
         }
     }

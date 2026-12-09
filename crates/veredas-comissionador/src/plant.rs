@@ -16,7 +16,7 @@ use veredas_portal::SeriesType;
 use veredas_portal::peer::{Membership, PeerClient, PeerError, PeerInstance, PeerSnapshot, TablePage};
 use veredas_portal::project::Project;
 use veredas_portal::session::Live;
-use veredas_portal::shared::OpenOptions;
+use veredas_portal::shared::{OpenOptions, SharedError};
 use veredas_portal::store::RowsQuery;
 
 use crate::eval::{Row, Value};
@@ -499,6 +499,16 @@ pub struct InstancePlant {
     also: Vec<String>,
 }
 
+/// Why a run did not join its project's instance, in portal's words; `edited` when the instance runs
+/// the project as it was before an edit (joined only with `--join-edited`), so a screen can offer
+/// that choice (C-209).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{text}")]
+pub struct JoinRefused {
+    pub edited: bool,
+    pub text: String,
+}
+
 /// A refusal of the instance's, in its own words: a call it answered with a status, its text alone
 /// (504, a write that may have reached the plant). A write or a send (`what`) that left for the
 /// instance and got no answer (the wait passed, the link broke) may have reached the plant as well;
@@ -519,17 +529,20 @@ impl InstancePlant {
     /// in portal's words: an instance of another release, one running the project as it was before
     /// an edit unless `join_edited`, one that could not start, none answering, a host with none
     /// (Windows, portal's P-024).
-    pub fn join(project_file: &Path, project: &Project, portal_exe: &Path, join_edited: bool, also: Vec<String>) -> Result<InstancePlant, PlantError> {
+    pub fn join(project_file: &Path, project: &Project, portal_exe: &Path, join_edited: bool, also: Vec<String>) -> Result<InstancePlant, JoinRefused> {
+        let refused = |text: String| JoinRefused { edited: false, text };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("comissionador-portal")
             .enable_all()
             .build()
-            .map_err(|e| PlantError::Store(format!("no runtime for the instance: {e}")))?;
+            .map_err(|e| refused(format!("no runtime for the instance: {e}")))?;
         let mut opts = OpenOptions::new(MEMBER);
         opts.join_edited = join_edited;
-        let joined = runtime.block_on(veredas_portal::shared::open(project_file, portal_exe, &opts)).map_err(|e| PlantError::Refused(e.to_string()))?;
-        let name = runtime.block_on(joined.client.snapshot()).map_err(|e| PlantError::Store(e.to_string()))?.session_name;
+        let joined = runtime
+            .block_on(veredas_portal::shared::open(project_file, portal_exe, &opts))
+            .map_err(|e| JoinRefused { edited: matches!(e, SharedError::Edited { .. }), text: e.to_string() })?;
+        let name = runtime.block_on(joined.client.snapshot()).map_err(|e| refused(e.to_string()))?.session_name;
         let edited = veredas_portal::shared::read_project(project_file).map(|(_, _, digest)| digest != joined.instance.digest).unwrap_or(false);
         let mut tags = BTreeMap::new();
         for source in &project.opc {

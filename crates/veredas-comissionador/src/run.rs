@@ -146,10 +146,54 @@ pub enum Event {
     Ended { verdict: RunVerdict, decided_at: Option<String>, reason: String },
 }
 
-/// Why a run did not start. Nothing was written and nothing ran.
+/// Why a run did not start. Nothing was written and nothing ran. Each reason with its kind, named
+/// where the reason is made, beside it in the same order (C-209).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("the run is refused: {}", .0.join("; "))]
-pub struct Refused(pub Vec<String>);
+pub struct Refused(pub Vec<String>, pub Vec<RefusalKind>);
+
+impl Refused {
+    /// Reasons with their kinds, in their order.
+    pub fn of(reasons: Vec<(RefusalKind, String)>) -> Refused {
+        let (kinds, texts) = reasons.into_iter().unzip();
+        Refused(texts, kinds)
+    }
+}
+
+/// What a refusal of the engine's is about (`docs/comissionador-output.md`, C-209).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusalKind {
+    /// The test is written for another portal session.
+    SessionName,
+    /// The test does not run in this mode.
+    Mode,
+    /// A replay's window: ending before it starts, past the store's present, or opening before the
+    /// store holds what the test reads.
+    Window,
+    /// A table, a column, a writable tag or a channel's message the session does not have.
+    Binding,
+    /// The test writes, and portal's write switch is off: its gated writes not confirmed.
+    Confirmation,
+    /// The session's store could not be read.
+    Store,
+    /// A constant of the test that does not evaluate.
+    Constant,
+}
+
+impl RefusalKind {
+    /// Its name in a program's output.
+    pub fn name(self) -> &'static str {
+        match self {
+            RefusalKind::SessionName => "session_name",
+            RefusalKind::Mode => "mode",
+            RefusalKind::Window => "window",
+            RefusalKind::Binding => "binding",
+            RefusalKind::Confirmation => "confirmation",
+            RefusalKind::Store => "store",
+            RefusalKind::Constant => "constant",
+        }
+    }
+}
 
 /// A run's settings beside its mode.
 #[derive(Clone, Debug)]
@@ -398,18 +442,18 @@ pub struct Bound {
 }
 
 pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&str>) -> Result<Bound, Refused> {
-    let mut problems = Vec::new();
+    let mut problems: Vec<(RefusalKind, String)> = Vec::new();
     let t = &c.test;
     problems.extend(settings_refusal(c, mode, &plant.name()));
     // A window the store does not hold yet: its end past the store's present.
     if let RunMode::Replay { to_ms, .. } = mode
         && *to_ms > plant.now_ms()
     {
-        problems.push(format!("the window ends at {}, past the store's present", eval::time_text(*to_ms)));
+        problems.push((RefusalKind::Window, format!("the window ends at {}, past the store's present", eval::time_text(*to_ms))));
     }
     let tables: HashMap<String, Table> = match plant.tables() {
         Ok(ts) => ts.into_iter().map(|t| (t.name.clone(), t)).collect(),
-        Err(e) => return Err(Refused(vec![e.to_string()])),
+        Err(e) => return Err(Refused::of(vec![(RefusalKind::Store, e.to_string())])),
     };
     let mut refs: Vec<(String, String, Span)> = Vec::new();
     let mut await_tables: Vec<String> = Vec::new();
@@ -419,13 +463,13 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
                 ActionKind::Write { target, value } => {
                     plant_refs(value, &mut refs);
                     if !plant.writable(&target.table.value, &target.column.value) {
-                        problems.push(format!("`{}.{}` is not an OPC UA tag the session marks writable", target.table.value, target.column.value));
+                        problems.push((RefusalKind::Binding, format!("`{}.{}` is not an OPC UA tag the session marks writable", target.table.value, target.column.value)));
                     }
                 }
                 ActionKind::Send { channel, message, fields } => {
                     fields.iter().for_each(|f| plant_refs(&f.value, &mut refs));
                     if !plant.sendable(&channel.value, &message.value) {
-                        problems.push(format!("`{}.{}` is no channel and message of the session", channel.value, message.value));
+                        problems.push((RefusalKind::Binding, format!("`{}.{}` is no channel and message of the session", channel.value, message.value)));
                     }
                 }
                 ActionKind::Wait { condition, .. } | ActionKind::Check { condition, .. } => plant_refs(condition, &mut refs),
@@ -476,19 +520,19 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     let awaited: BTreeSet<String> = await_tables.iter().cloned().collect();
     for name in await_tables {
         if !tables.contains_key(&name) && seen.insert(name.clone()) {
-            problems.push(format!("`{name}` is no table of the session"));
+            problems.push((RefusalKind::Binding, format!("`{name}` is no table of the session")));
         }
     }
     for (table, column, _) in refs {
         match tables.get(&table) {
             None => {
                 if seen.insert(table.clone()) {
-                    problems.push(format!("`{table}` is no table of the session"));
+                    problems.push((RefusalKind::Binding, format!("`{table}` is no table of the session")));
                 }
             }
             Some(t) if !t.columns.iter().any(|c| c.name == column) => {
                 if seen.insert(format!("{table}.{column}")) {
-                    problems.push(format!("`{table}` has no column `{column}`"));
+                    problems.push((RefusalKind::Binding, format!("`{table}` has no column `{column}`")));
                 }
             }
             Some(_) => {}
@@ -524,7 +568,7 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     }
     for (table, column, base) in lacking {
         if seen.insert(format!("{table}.{column}")) {
-            problems.push(format!("`{table}` has no column `{column}`, read as `{base}.{column}`"));
+            problems.push((RefusalKind::Binding, format!("`{table}` has no column `{column}`, read as `{base}.{column}`")));
         }
     }
     // A replay whose window opens before the session's store holds what the test reads: a value
@@ -533,12 +577,12 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     // named as the test reads it.
     if let RunMode::Replay { from_ms, .. } = mode {
         let mut judged = BTreeSet::new();
-        let mut judge = |what: String, at: Option<i64>, problems: &mut Vec<String>| {
+        let mut judge = |what: String, at: Option<i64>, problems: &mut Vec<(RefusalKind, String)>| {
             if let Some(at) = at
                 && *from_ms < at
                 && judged.insert(what.clone())
             {
-                problems.push(format!("the window opens at {}, before the session's store holds `{what}`, from {}", eval::time_text(*from_ms), eval::time_text(at)));
+                problems.push((RefusalKind::Window, format!("the window opens at {}, before the session's store holds `{what}`, from {}", eval::time_text(*from_ms), eval::time_text(at))));
             }
         };
         for (table, column, _) in refs_read.iter().filter(|(t, _)| tables.contains_key(t)).map(|(t, c)| (t, c, ())) {
@@ -553,31 +597,31 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     // confirmed this test's gated writes and the embedder handed it the way (Q314 (b)).
     let arm = match arming_refusal(c, mode, confirmed, plant.armed(), plant.can_arm(), &plant.also_armed()) {
         Arming::Refused(p) => {
-            problems.push(p);
+            problems.push((RefusalKind::Confirmation, p));
             false
         }
         Arming::Arm => true,
         Arming::None => false,
     };
-    if problems.is_empty() { Ok(Bound { tables, read, arm }) } else { Err(Refused(problems)) }
+    if problems.is_empty() { Ok(Bound { tables, read, arm }) } else { Err(Refused::of(problems)) }
 }
 
 /// What the run's settings alone refuse, in the order `bind` names them: a test written for another
 /// portal session than `session`, a mode the test does not run in, a replay's window that ends
 /// before it starts; so an embedder may refuse them before it starts a session (C-205's refute
 /// rounds 16 and 17).
-pub fn settings_refusal(c: &Checked, mode: &RunMode, session: &str) -> Vec<String> {
+pub fn settings_refusal(c: &Checked, mode: &RunMode, session: &str) -> Vec<(RefusalKind, String)> {
     let mut problems = Vec::new();
     let t = &c.test;
     if let Some(p) = t.portal()
         && p != session
     {
-        problems.push(format!("the test is written for the portal session `{p}`, and this one is `{session}`"));
+        problems.push((RefusalKind::SessionName, format!("the test is written for the portal session `{p}`, and this one is `{session}`")));
     }
     if !t.modes().contains(&mode.mode()) {
-        problems.push(format!("the test runs {}, not {}", t.modes().iter().map(|m| m.to_string()).collect::<Vec<_>>().join(" and "), mode.mode()));
+        problems.push((RefusalKind::Mode, format!("the test runs {}, not {}", t.modes().iter().map(|m| m.to_string()).collect::<Vec<_>>().join(" and "), mode.mode())));
     }
-    problems.extend(window_refusal(mode));
+    problems.extend(window_refusal(mode).map(|w| (RefusalKind::Window, w)));
     problems
 }
 
@@ -802,7 +846,7 @@ pub fn run(c: &Checked, plant: &dyn Plant, opts: &RunOptions, listener: &mut dyn
             Ok(v) => {
                 vars.insert(name.value.clone(), v);
             }
-            Err(err) => return Err(Refused(vec![format!("the constant `{}`: {err}", name.value)])),
+            Err(err) => return Err(Refused::of(vec![(RefusalKind::Constant, format!("the constant `{}`: {err}", name.value))])),
         }
     }
     let mut r = Runner {

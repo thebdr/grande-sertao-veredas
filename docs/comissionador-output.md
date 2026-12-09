@@ -52,3 +52,109 @@ A project that does not load is refused, its kind `project` and the reader's wor
 ```json
 {"format": "veredas-gated-writes", "version": 1, "refused": {"kind": "project", "reasons": ["project.toml: version 9 of `veredas-project` is not known here (this reader knows 1)"]}}
 ```
+
+## A run's events: `veredas-run-events` version 1
+
+`veredas-comissionador run ... --json` and `replay ... --json` print the run as it goes, one object
+a line on standard output and nothing on standard error (C-209). The first line names the format:
+
+```json
+{"format": "veredas-run-events", "version": 1, "event": "run", "file": "w.test", "project": "project.toml", "mode": "live"}
+```
+
+`file` and `project` as the command line names them, `mode` `live` or `replay`. Every later line is
+one event, named by its `event`; a program skips an event it does not know. A live run through the
+project's shared instance (C-207) says first which it joined:
+
+```json
+{"event": "instance", "process": 4242, "started_here": true, "edited": false, "armed_by_project": false, "held_by": []}
+```
+
+`process` the instance's, `started_here` whether this run started it, `edited` whether it runs the
+project as it was before an edit (joined with `--join-edited`), `armed_by_project` whether the
+project it runs arms its switch, `held_by` the members holding the switch as the run joined. Then the
+library's events (C-202), as the run makes them; moments are the store's axis, `YYYY-MM-DD
+HH:MM:SS.mmm`:
+
+```json
+{"event": "step_started", "step": "w", "attempt": 1, "at": "2026-12-09 19:20:01.120"}
+```
+
+```json
+{"event": "write", "step": "w", "attempt": 1, "text": "plc_main.run := 1", "sent": true, "answer": "Good", "ok": true}
+```
+
+```json
+{"event": "step_ended", "step": "w", "attempt": 1, "outcome": "pass", "detail": "plc_main.run := 1: Good", "from": "2026-12-09 19:20:01.120", "to": "2026-12-09 19:20:01.134"}
+```
+
+```json
+{"event": "criterion", "step": "c", "attempt": 1, "text": "plc_main.level < 5", "measured": ["plc_main.level = 0.9"], "result": "pass"}
+```
+
+```json
+{"event": "reported", "step": "r", "attempt": 1, "text": "plc_main.level = 0.9", "note": false}
+```
+
+```json
+{"event": "ended", "verdict": "passed", "decided_at": "r", "reason": "the run passed its last step"}
+```
+
+```json
+{"event": "kept", "folder": "runs/t/0001"}
+```
+
+- `step_started`: a step's attempt (from 1) begun, at its moment.
+- `write`: a gated write or send as made: its text as the test writes it, whether it went to the
+  plant (`sent`: a replay sends nothing; a write refused before it left is not sent; one whose
+  answer never came is), the plant's answer or the refusal in their words, and whether it was done.
+- `step_ended`: its outcome (`pass`, `fail`, `error`, `timeout`; `null` when the run stopped inside
+  it: the tester's stop, a replay's window ending, the run's bound), its detail in words, its two
+  moments.
+- `criterion`: a check or a branch's decision: its label or its text, the values it read, `pass`,
+  `fail` or the arm a branch took.
+- `reported`: a value (`name = value`) or a note a `report` recorded, `note` telling which.
+- `ended`: the verdict, `passed`, `failed` or `aborted`, the step that decided it (`null` when none
+  did) and why; then `kept` with the run's folder (`docs/report-schema.md`), or `not_kept` with why,
+  the run ran (exit 5):
+
+```json
+{"event": "not_kept", "reason": "runs/t/0001: Permission denied (os error 13)"}
+```
+
+A run refused prints `refused` as its last line, exit 4, nothing run and nothing kept, each reason
+with its kind; one asking for the person's confirmation carries the writes, the replies and the
+fingerprint as `writes` lists them (`veredas-gated-writes`):
+
+```json
+{"event": "refused", "reasons": [{"kind": "confirmation", "text": "the test writes, and portal's write switch is off: its 1 gated write and the session's 1 reply, confirmed as `5f0c3a1e9b7d24c6a8e1f03b6d92c4a7`, arm it for the run"}], "writes": ["write plc_main.run := 1"], "replies": ["sorter: on announce reply answer(item: from item, dest: \"4\", flag: \"1\")"], "fingerprint": "5f0c3a1e9b7d24c6a8e1f03b6d92c4a7"}
+```
+
+The kinds, each named where its refusal is made (`docs/comissionador-plan.md`, "The executable for a
+program"):
+
+| kind | what is refused |
+|---|---|
+| `project` | the project does not load; its store keeps only a window; a replay over a project arming itself (Q323) |
+| `instance` | portal's executable not beside this one; an instance of another release, one that cannot start, none answering; its session not answering |
+| `edited` | the instance runs the project as it was before an edit: joined with `--join-edited` |
+| `session` | the session of the run's own did not start (its store refused) |
+| `history` | a log's history not in the store at the bound |
+| `store` | the store could not be read (the catalog, a replay's tables) |
+| `record` | the run cannot be kept: its folder cannot be made |
+| `session_name` | the test is written for another portal session |
+| `mode` | the test does not run in this mode |
+| `window` | a replay's window: ending before it starts, past the store's present, or opening before the store holds what the test reads |
+| `binding` | a table, a column, a writable tag or a channel's message the session does not have |
+| `confirmation` | the test writes, and the switch is off: its gated writes not confirmed (`--arm`) |
+| `constant` | a constant of the test that does not evaluate |
+
+A test file with problems prints them instead of running, exit 1:
+
+```json
+{"event": "problems", "problems": [{"file": "t.test", "line": 6, "column": 15, "message": "`maybe` where `pass` or `fail` was expected"}]}
+```
+
+A run ended by the tester or by a signal prints what it made so far; a program reads the exit code.
+`crates/veredas-comissionador/tests/events.rs` holds this section: each event the executable prints
+against its block here, by its keys and the kinds of their values.
