@@ -417,7 +417,10 @@ executables 14.5 GB before it, 8.3 after):
   clause links, built alone (`--test opc_server`).
 - **One package set per build folder.** The build and every run of it name the same packages:
   another set unifies features otherwise and builds a second copy of the crates they share. The
-  pre-push script builds once with `--no-run` and selects the timed tests with `-E` over that set.
+  pre-push script runs the suite's gate over that set (`tools/gate.sh`, C-300, since 2026-12-09):
+  one build, the tests in no group with no lock, the grouped ones (core's masters and `mestres` in
+  `timed`) behind the machine's lock. A test of core's that measures time goes in `timed`, which
+  the orchestrator adds to `.config/nextest.toml` when told its name.
 
 Core's critics work in one kept tree: the git worktree `~/.cache/veredas/core/critic-tree`
 (detached; a round checks out the commit under review), building into its own `target/`, listed
