@@ -232,6 +232,24 @@ impl<'d> Shaper<'d> {
         }
     }
 
+    /// The words a tag takes where a table of the file is one of several tables: every option's one
+    /// word for `key`, in the options' order, when two or more options tag themselves by it; its
+    /// reader takes any of them there, whichever option the file's table turns out to be.
+    fn tag_words(&self, table: &[Segment], key: &str) -> Option<Vec<String>> {
+        if table.is_empty() {
+            return None;
+        }
+        let Spot::Value { kind: Shape::OneOf { options }, .. } = self.spot(table) else { return None };
+        let words: Vec<String> = tables_of(options)
+            .filter_map(|t| t.fields.iter().find(|f| f.key == key))
+            .filter_map(|f| match &f.kind {
+                Shape::Text { choices, .. } if choices.len() == 1 => Some(choices[0].clone()),
+                _ => None,
+            })
+            .collect();
+        (words.len() > 1).then_some(words)
+    }
+
     /// The table a table of the file is, by its path: the description's top for the file's top.
     fn table_at(&self, path: &[Segment]) -> Option<&'d Table> {
         if path.is_empty() {
@@ -350,7 +368,16 @@ pub fn rows(doc: &Document) -> Vec<Row> {
             match shaper.spot(&path.0) {
                 Spot::Value { field, kind } => {
                     describe(&mut row, field, kind);
-                    if let Some(why) = refused(kind, &value) {
+                    let key = match path.0.last() {
+                        Some(Segment::Key(k)) => k.as_str(),
+                        _ => "",
+                    };
+                    let tag = shaper.tag_words(&path.0[..path.0.len() - 1], key);
+                    let why = match &tag {
+                        Some(words) => tagged(&mut row, words, &value),
+                        None => refused(kind, &value),
+                    };
+                    if let Some(why) = why {
                         row.marks.push(why);
                     }
                 }
@@ -366,11 +393,26 @@ pub fn rows(doc: &Document) -> Vec<Row> {
     for (n, t) in doc.tables().into_iter().enumerate() {
         let Some(table) = shaper.table_at(&t.path.0) else { continue };
         for (k, f) in table.fields.iter().enumerate().filter(|(_, f)| !t.keys.contains(&f.key)) {
-            rows.push(missing(&t, f, (t.end, 1 + n * 4096 + k)));
+            let mut row = missing(&t, f, (t.end, 1 + n * 4096 + k));
+            if let Some(words) = shaper.tag_words(&t.path.0, &f.key) {
+                row.takes = format!("one of {}", words.join(", "));
+                row.choices = words;
+            }
+            rows.push(row);
         }
     }
     rows.sort_by_key(|r| r.at);
     rows
+}
+
+/// A tag's row: every option's word offered, and a value of none of them marked with them all.
+fn tagged(row: &mut Row, words: &[String], value: &Scalar) -> Option<String> {
+    row.takes = format!("one of {}", words.join(", "));
+    row.choices = words.to_vec();
+    match value {
+        Scalar::String(s) if words.contains(s) => None,
+        _ => Some(format!("its reader takes {} here", row.takes)),
+    }
 }
 
 fn plain(f: Field, i: usize) -> Row {

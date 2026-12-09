@@ -140,6 +140,7 @@ fn a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lac
     let described = model.iter().find(|r| r.path.to_string() == "framing.max_frame").expect("described");
     assert!(!described.text.is_empty());
     assert_eq!(prop(&shell, max, "key", "hint"), format!("{}\n{}", described.text, described.takes));
+    assert_eq!(prop(&shell, max, "key", "tip"), prop(&shell, max, "key", "hint"), "the tooltip holds it");
     // The keys a table lacks, after its rows: their defaults shown, the form's to fill or not.
     let all = keys(&shell);
     let at = |k: &str| all.iter().position(|x| x.trim_end_matches(" *") == k).unwrap_or_else(|| panic!("{k}: {all:?}"));

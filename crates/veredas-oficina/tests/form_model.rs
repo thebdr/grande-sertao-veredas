@@ -263,10 +263,38 @@ fn a_table_of_one_of_several_kinds_is_the_one_its_tag_names_for_its_rows_and_its
     for k in ["aggregate", "bucket_minutes", "target", "table"] {
         assert!(!keys.contains(&format!("dashboard[0].panel[1].{k}")), "{k} is no trend panel's: {keys:?}");
     }
-    // A tag of no option's word: marked, as its reader refuses it.
+    // A tag offers every option's word, whichever option its table is.
+    const WORDS: [&str; 8] = ["value", "trend", "bars", "timeline", "grid", "levels", "table", "cells"];
+    assert_eq!(row(&rows_of(PANELS), "dashboard[0].panel[0].kind").choices, WORDS);
+    // A tag of no option's word: marked with every word its reader takes there; of the options
+    // naming as many of its keys, the first (a value panel: `minutes` 30, not a trend's 60).
     let odd = doc(&PANELS.replace("kind = \"trend\"", "kind = \"pie\""));
     let rows = form::rows(&odd);
-    assert!(!row(&rows, "dashboard[0].panel[1].kind").marks.is_empty());
+    let tag = row(&rows, "dashboard[0].panel[1].kind");
+    assert_eq!(tag.marks, [format!("its reader takes one of {} here", WORDS.join(", "))]);
+    assert_eq!(tag.choices, WORDS);
+    assert_eq!(row(&rows, "dashboard[0].panel[1].minutes").default.as_deref(), Some("30"));
+    assert!(row(&rows, "dashboard[0].panel[1].target").missing());
+    let keys: Vec<String> = rows.iter().map(|r| r.path.to_string()).collect();
+    for k in ["limit", "aggregate", "bucket_minutes"] {
+        assert!(!keys.contains(&format!("dashboard[0].panel[1].{k}")), "{k}: {keys:?}");
+    }
+    // A panel that writes no tag: the option naming its keys (a cells panel), its keys unmarked,
+    // its tag missing and required, offering every word.
+    let cells = doc("format = \"veredas-binding\"\nversion = 1\n\n[[dashboard]]\nname = \"d\"\n\n[[dashboard.panel]]\ntable = \"t\"\nkey = \"k\"\nvalue = \"v\"\nspread = 1.5\n");
+    let rows = form::rows(&cells);
+    for k in ["table", "key", "value", "spread"] {
+        assert!(row(&rows, &format!("dashboard[0].panel[0].{k}")).marks.is_empty(), "{k}");
+    }
+    let tag = row(&rows, "dashboard[0].panel[0].kind");
+    assert!(tag.missing() && tag.choices == WORDS, "{tag:?}");
+    assert_eq!(tag.marks, ["required: its reader refuses the file without it"]);
+    let keys: Vec<String> = rows.iter().map(|r| r.path.to_string()).collect();
+    assert!(!keys.contains(&"dashboard[0].panel[0].object".to_string()), "{keys:?}");
+}
+
+fn rows_of(text: &str) -> Vec<Row> {
+    form::rows(&doc(text))
 }
 
 #[test]

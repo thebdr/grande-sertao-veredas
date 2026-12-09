@@ -203,8 +203,10 @@ Rectangle {
                         // What its key says when pointed at: the description's text and what its
                         // reader takes there.
                         readonly property string hint: fieldRow.help + (fieldRow.takes.length > 0 ? (fieldRow.help.length > 0 ? "\n" : "") + fieldRow.takes : "")
-                        // Its font's slant as drawn, for a test to read.
+                        // Its font's slant as drawn, and the text its tooltip holds, for a test to
+                        // read.
                         readonly property bool italic: font.italic
+                        readonly property string tip: ToolTip.text
                         text: fieldRow.path + (fieldRow.mandatory ? " *" : "")
                         textFormat: Text.PlainText
                         color: fieldRow.missing ? "#5F6068" : "#7F8088"
