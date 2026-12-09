@@ -2,7 +2,8 @@
 //! "Every TOML file opens as a form and as text"; the own-shell spike's point 2).
 //!
 //! A TOML file (its name ends in `.toml`) is the one source of two views. The text view replaces
-//! the whole text ([`Document::set_text`]); the form sets one scalar at a key path
+//! the whole text ([`Document::set_text`]), or, as Qt's text view reports it, gives its text and
+//! where it changed it ([`Document::set_view_text`]); the form sets one scalar at a key path
 //! ([`Document::set`]). The document holds the text as written: a text that does not parse is held
 //! too (typed, or read so from the disk), with where it fails, and the form shows the last text
 //! that parsed and changes nothing until the text parses again. A form edit writes the new value's
@@ -625,13 +626,47 @@ impl Document {
 
     /// The text view's edit: the whole text, held as written, CR LF read as LF. A TOML text that
     /// does not parse is held all the same and where it fails returned; the form keeps the last
-    /// text that parsed until the text parses again.
+    /// text that parsed until the text parses again. What changed is taken to run from the first
+    /// byte that differs to the last.
     pub fn set_text(&mut self, text: &str) -> Result<(), ParseError> {
         let text = text.replace("\r\n", "\n");
-        if text == self.text() {
+        let (old, new) = (self.text().as_bytes(), text.as_bytes());
+        let mut p = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        while !self.text().is_char_boundary(p) {
+            p -= 1;
+        }
+        let room = old.len().min(new.len()) - p;
+        let mut s = old[p..].iter().rev().zip(new[p..].iter().rev()).take(room).take_while(|(a, b)| a == b).count();
+        while !self.text().is_char_boundary(old.len() - s) || !text.is_char_boundary(new.len() - s) {
+            s -= 1;
+        }
+        let (end, middle) = (old.len() - s, text[p..new.len() - s].to_string());
+        self.replace(p, end, &middle)
+    }
+
+    /// The text view's edit as a native text view (Qt's text document) reports it: its whole text,
+    /// which reads a no-break space back as a space, a CR LF, a lone CR and a line or paragraph
+    /// separator as a line feed; and where the view made the change, when it says
+    /// ([`ViewEdit`]). The change is written where the view made it, from the view's text; every
+    /// character of the document outside it stays as the file has it. With no place said, the
+    /// change is taken to run from the first character the view reads otherwise to the last.
+    pub fn set_view_text(&mut self, view: &str, edit: Option<ViewEdit>) -> Result<(), ParseError> {
+        let own = self.text();
+        let units = viewed(own);
+        let (start, end, middle) = edit.and_then(|e| placed(own, &units, view, e)).unwrap_or_else(|| guessed(own, &units, view));
+        let middle = middle.to_string();
+        self.replace(start, end, &middle)
+    }
+
+    /// The document's text with its bytes `start..end` written `middle`: each line's ending kept
+    /// with its line, and the text parsed again for a TOML file.
+    fn replace(&mut self, start: usize, end: usize, middle: &str) -> Result<(), ParseError> {
+        let old = self.text();
+        if old[start..end] == *middle {
             return self.unparsed().map_or(Ok(()), |e| Err(e.clone()));
         }
-        self.crlf = endings_after(&self.crlf, self.endings, self.text(), &text);
+        let text = format!("{}{middle}{}", &old[..start], &old[end..]);
+        self.crlf = endings_replaced(&self.crlf, self.endings, old, start, end, middle);
         self.revision += 1;
         let last = match std::mem::replace(&mut self.body, Body::Plain(String::new())) {
             Body::Plain(_) => {
@@ -694,54 +729,104 @@ impl Document {
         if !back.as_ref().is_some_and(|b| same(b, &value)) {
             return Err(bad(format!("the edited text `{new}` reads back as {back:?}")));
         }
-        self.crlf = endings_after(&self.crlf, self.endings, raw, reparsed.raw());
+        self.crlf = endings_replaced(&self.crlf, self.endings, raw, span.start, span.end, &new);
         self.body = Body::Toml(reparsed);
         self.revision += 1;
         Ok(())
     }
+}
 
-    /// The text view's edit as a native text view reports its text, which reads a no-break space
-    /// back as a space, and a line or paragraph separator and a lone CR as a line feed: where the
-    /// view's text is the document's so read, the document's own characters stay; the rest is the
-    /// view's, taken as [`Document::set_text`] takes it.
-    pub fn set_view_text(&mut self, view: &str) -> Result<(), ParseError> {
-        let text = spliced(self.text(), view);
-        self.set_text(&text)
+/// Where a text view made a change to its text, in UTF-16 units of that text (Qt's count): from
+/// `at`, `removed` units gone and `added` come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewEdit {
+    pub at: usize,
+    pub removed: usize,
+    pub added: usize,
+}
+
+/// One piece of the document's text as a native text view holds it: its bytes, and the one
+/// character the view reads back for them.
+struct Viewed {
+    start: usize,
+    end: usize,
+    shown: char,
+}
+
+/// The document's text as Qt's text document reads it (`QTextCursor::insertText`, then
+/// `QTextDocument::toPlainText`): CR LF, a lone CR, a paragraph separator and the two frame marks
+/// are a block's end, read back as a line feed, and so is a line separator; a no-break space is
+/// read back as a space.
+fn viewed(own: &str) -> Vec<Viewed> {
+    let mut out = Vec::with_capacity(own.len());
+    for (i, c) in own.char_indices() {
+        // The LF of a CR LF is the CR's piece.
+        if c == '\n' && i > 0 && own.as_bytes()[i - 1] == b'\r' && out.last().is_some_and(|v: &Viewed| v.end == i + 1) {
+            continue;
+        }
+        let (end, shown) = match c {
+            '\r' if own[i + 1..].starts_with('\n') => (i + 2, '\n'),
+            '\r' | '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}' => (i + c.len_utf8(), '\n'),
+            '\u{a0}' => (i + 2, ' '),
+            c => (i + c.len_utf8(), c),
+        };
+        out.push(Viewed { start: i, end, shown });
     }
+    out
 }
 
-/// How a native text view (Qt's text document) reads a character back.
-fn as_viewed(c: char) -> char {
-    match c {
-        '\u{a0}' => ' ',
-        '\r' | '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}' => '\n',
-        c => c,
+/// The document's bytes `start..end` the view's edit replaced and the view's text written in
+/// their place, when the edit's place fits the text: its numbers add up, it falls between
+/// characters, and outside it the view holds the document's text as the view reads it.
+fn placed<'v>(own: &str, units: &[Viewed], view: &'v str, e: ViewEdit) -> Option<(usize, usize, &'v str)> {
+    // Where each piece of the document, and each character of the view, begins, in UTF-16 units.
+    let starts = |widths: &mut dyn Iterator<Item = usize>| {
+        let mut at = vec![0];
+        for w in widths {
+            at.push(at.last().copied().unwrap_or(0) + w);
+        }
+        at
+    };
+    let own16 = starts(&mut units.iter().map(|u| u.shown.len_utf16()));
+    let v: Vec<(usize, char)> = view.char_indices().collect();
+    let view16 = starts(&mut v.iter().map(|(_, c)| c.len_utf16()));
+    let (old_len, new_len) = (own16.last().copied().unwrap_or(0), view16.last().copied().unwrap_or(0));
+    let to = e.at.checked_add(e.removed).filter(|to| *to <= old_len)?;
+    if old_len - e.removed + e.added != new_len {
+        return None;
     }
+    let (ua, ub) = (own16.binary_search(&e.at).ok()?, own16.binary_search(&to).ok()?);
+    let (va, vb) = (view16.binary_search(&e.at).ok()?, view16.binary_search(&(e.at + e.added)).ok()?);
+    let shown = |us: &[Viewed], vs: &[(usize, char)]| us.iter().map(|u| u.shown).eq(vs.iter().map(|(_, c)| *c));
+    if !shown(&units[..ua], &v[..va]) || !shown(&units[ub..], &v[vb..]) {
+        return None;
+    }
+    let at = |k: usize| units.get(k).map_or(own.len(), |u| u.start);
+    let byte = |k: usize| v.get(k).map_or(view.len(), |(b, _)| *b);
+    Some((at(ua), at(ub), &view[byte(va)..byte(vb)]))
 }
 
-/// `own` with the view's change in it: the characters before and after the change, which the view
-/// holds as `own` read back, are `own`'s; the change is the view's.
-fn spliced(own: &str, view: &str) -> String {
-    let o: Vec<char> = own.chars().collect();
-    let v: Vec<char> = view.chars().collect();
-    let p = o.iter().zip(&v).take_while(|(a, b)| as_viewed(**a) == **b).count();
-    let s = o[p..].iter().rev().zip(v[p..].iter().rev()).take_while(|(a, b)| as_viewed(**a) == **b).count();
-    o[..p].iter().chain(&v[p..v.len() - s]).chain(&o[o.len() - s..]).collect()
+/// The document's bytes a change replaced and the view's text written in their place, when the
+/// view does not say where it made it: from the first character it reads otherwise to the last.
+fn guessed<'v>(own: &str, units: &[Viewed], view: &'v str) -> (usize, usize, &'v str) {
+    let v: Vec<(usize, char)> = view.char_indices().collect();
+    let p = units.iter().zip(&v).take_while(|(u, (_, c))| u.shown == *c).count();
+    let s = units[p..].iter().rev().zip(v[p..].iter().rev()).take_while(|(u, (_, c))| u.shown == *c).count();
+    let at = |k: usize| units.get(k).map_or(own.len(), |u| u.start);
+    let byte = |k: usize| v.get(k).map_or(view.len(), |(b, _)| *b);
+    (at(p), at(units.len() - s), &view[byte(p)..byte(v.len() - s)])
 }
 
-/// Each line's ending, CR LF or not, once the text `old` becomes `new`: a line the change does not
-/// touch keeps its own, and the lines it writes take the ending of the line it begins in.
-fn endings_after(crlf: &[bool], read: LineEndings, old: &str, new: &str) -> Vec<bool> {
-    let (o, n) = (old.as_bytes(), new.as_bytes());
-    let p = o.iter().zip(n).take_while(|(a, b)| a == b).count();
-    let room = o.len().min(n.len()) - p;
-    let s = o[p..].iter().rev().zip(n[p..].iter().rev()).take(room).take_while(|(a, b)| a == b).count();
-    let lf = |b: &[u8]| b.iter().filter(|&&c| c == b'\n').count();
-    let first = lf(&o[..p]).min(crlf.len());
-    let gone = (first + lf(&o[p..o.len() - s])).min(crlf.len());
+/// Each line's ending, CR LF or not, once the bytes `start..end` of `old` are written `middle`: a
+/// line the change does not reach keeps its own, a line ending it removes goes, and the line
+/// endings it writes take the ending of the line it begins in.
+fn endings_replaced(crlf: &[bool], read: LineEndings, old: &str, start: usize, end: usize, middle: &str) -> Vec<bool> {
+    let lf = |s: &str| s.bytes().filter(|&b| b == b'\n').count();
+    let first = lf(&old[..start]).min(crlf.len());
+    let gone = (first + lf(&old[start..end])).min(crlf.len());
     let ending = crlf.get(first).copied().unwrap_or(read.written() == "\r\n");
     let mut out = crlf[..first].to_vec();
-    out.extend(std::iter::repeat_n(ending, lf(&n[p..n.len() - s])));
+    out.extend(std::iter::repeat_n(ending, lf(middle)));
     out.extend_from_slice(&crlf[gone..]);
     out
 }
@@ -908,8 +993,16 @@ fn same(a: &Scalar, b: &Scalar) -> bool {
     }
 }
 
-/// A string as the inside of a TOML basic string: `\` and `"` escaped, a control character as its
-/// escape; where `multi` (a multi-line string's inside), a line feed and a tab kept as they are.
+/// A character TOML lets no string but a basic one hold, and that one only escaped: a control
+/// character of ASCII other than a tab (U+0000 to U+0008, U+000A to U+001F, U+007F). A C1 control
+/// (U+0080 to U+009F) is any string's.
+fn needs_escape(c: char) -> bool {
+    (c < ' ' && c != '\t') || c == '\u{7f}'
+}
+
+/// A string as the inside of a TOML basic string: `\` and `"` escaped, and each character
+/// [`needs_escape`] as its escape; where `multi` (a multi-line string's inside), a line feed kept
+/// as it is.
 fn basic_escaped(s: &str, multi: bool) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
@@ -917,10 +1010,9 @@ fn basic_escaped(s: &str, multi: bool) -> String {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
             '\n' if multi => out.push('\n'),
-            '\t' => out.push('\t'),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c if needs_escape(c) => out.push_str(&format!("\\u{:04X}", c as u32)),
             c => out.push(c),
         }
     }
@@ -928,9 +1020,10 @@ fn basic_escaped(s: &str, multi: bool) -> String {
 }
 
 /// The new value's text, written in the style of the old one's (`old`, its text as written)
-/// where the new value allows it: a literal string stays literal unless it holds `'` or a control
-/// character other than a tab; a multi-line string stays multi-line (literal unless it holds
-/// `'''` or such a character other than a line feed); a basic string stays basic, escaped; a
+/// where the new value allows it, as TOML 1.0 does: a literal string stays literal unless it
+/// holds `'` or a character [`needs_escape`]; a multi-line string stays multi-line (literal unless
+/// it holds `'''` or such a character other than a line feed; ending in one or two `'` is its); a
+/// basic string stays basic, escaped; a
 /// hexadecimal, octal or binary integer keeps its radix unless negative; a float is written so it
 /// reads back as a float.
 fn written(old: &str, value: &Scalar) -> Result<String, String> {
@@ -938,17 +1031,17 @@ fn written(old: &str, value: &Scalar) -> Result<String, String> {
     const BAS3: &str = "\"\"\"";
     Ok(match value {
         Scalar::String(s) => {
-            let only = |allowed: &[char]| !s.chars().any(|c| c.is_control() && !allowed.contains(&c));
+            let only = |allowed: &[char]| !s.chars().any(|c| needs_escape(c) && !allowed.contains(&c));
             // A line feed right after a multi-line string's opening delimiter is not the string's:
             // kept where the old one had it, and written where the new string itself starts with
             // one, so that one is kept.
             let lead = |delim: &str| if old[delim.len()..].starts_with('\n') || s.starts_with('\n') { "\n" } else { "" };
-            if old.starts_with(LIT3) && only(&['\t', '\n']) && !s.contains(LIT3) && !s.ends_with('\'') {
+            if old.starts_with(LIT3) && only(&['\n']) && !s.contains(LIT3) {
                 format!("{LIT3}{}{s}{LIT3}", lead(LIT3))
             } else if old.starts_with(LIT3) || old.starts_with(BAS3) {
                 let delim = if old.starts_with(LIT3) { LIT3 } else { BAS3 };
                 format!("{BAS3}{}{}{BAS3}", lead(delim), basic_escaped(s, true))
-            } else if old.starts_with('\'') && only(&['\t']) && !s.contains('\'') {
+            } else if old.starts_with('\'') && only(&[]) && !s.contains('\'') {
                 format!("'{s}'")
             } else {
                 format!("\"{}\"", basic_escaped(s, false))

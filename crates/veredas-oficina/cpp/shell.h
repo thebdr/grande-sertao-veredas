@@ -9,8 +9,16 @@
 // Run the application until its window closes; `args` are the process's arguments.
 ::std::int32_t oficina_run(::rust::Vec<::rust::String> args);
 
+class QObject;
 class QString;
 
 // Put `text` on the system's clipboard as it is (a hidden QML text edit's copy would rewrite a
 // no-break space).
 void oficina_set_clipboard(const QString &text);
+
+// Have a QML text edit say where Qt makes each change of its text: its text document's
+// `contentsChange` sets the `editAt`, `editRemoved` and `editAdded` properties the edit declares,
+// before the edit's `textChanged`. A view's text alone cannot tell a no-break space typed over
+// with a space from no change, nor which of two like line feeds went (C-253's second refute
+// round). False if `edit` is null or holds no text document.
+bool oficina_watch_edits(QObject *edit);

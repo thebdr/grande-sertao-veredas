@@ -13,7 +13,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{CONTROL, KEY_A, KEY_RETURN, Shell, X};
+use common::{CONTROL, KEY_A, KEY_BACKSPACE, KEY_RETURN, Shell, X};
 
 const SAMPLE: &str = "\
 # A channel to the sorter.
@@ -486,4 +486,70 @@ fn a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails() {
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(&file).expect("read"), text.replacen("= = 7", "= 8", 1));
+}
+
+/// Where the editor's text view draws the character at a UTF-16 offset of its text.
+fn rect_at(shell: &Shell, n: usize, offset: usize) -> String {
+    shell.invoke(&format!("oficina/editor{n}"), "rectAt", &[X::Int(offset as i64)]).str().to_string()
+}
+
+#[test]
+fn the_error_marker_is_drawn_at_the_character_where_the_text_fails() {
+    // On its third line, after characters of one and of two UTF-16 units: `x` fails.
+    let text = "format = \"veredas-channel\"\nversion = 1\nname = \"ã😀\" x\n";
+    let dir = project(&[("marked.toml", text.as_bytes())]);
+    let shell = start(dir.path());
+    pick(&shell, "marked.toml");
+    shell.wait_for(&ed(0, "textView"), "text", text);
+    shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 3, column 14: "), "line 3, column 14");
+    shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
+    let failing = text[..text.find(" x").expect("the x") + 1].encode_utf16().count();
+    let marker = format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
+    assert_eq!(marker, rect_at(&shell, 0, failing), "the marker at the failing character");
+    assert_ne!(rect_at(&shell, 0, failing), rect_at(&shell, 0, 0), "a place that is not the text's start");
+    assert_ne!(rect_at(&shell, 0, failing), rect_at(&shell, 0, failing - 1), "nor the character before it");
+}
+
+#[test]
+fn a_typed_edit_is_written_where_it_was_made() {
+    let nbsp = "format = \"veredas-channel\"\nversion = 1\nport\u{a0}= 7\n";
+    let dir = project(&[("nbsp.toml", nbsp.as_bytes()), ("twice.txt", b"one\r\r\ntwo\n"), ("blank.toml", b"x = 1\r\n\r\n\ny = 2\n")]);
+    let shell = start(dir.path());
+    // A no-break space where TOML wants a space, typed over with a space: the view's text reads
+    // the same before and after, and the edit is still the space.
+    pick(&shell, "nbsp.toml");
+    let viewed = nbsp.replace('\u{a0}', " ");
+    wait_viewed(&shell, 0, nbsp);
+    shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 3, column 5: "), "line 3, column 5");
+    select_in_text(&shell, 0, &viewed, " = 7");
+    shell.invoke(&ed(0, "textView"), "select", &[X::Int(43), X::Int(44)]);
+    shell.type_text(&ed(0, "textView"), " ");
+    shell.wait_for(&ed(0, "editorError"), "text", "");
+    shell.wait_for(&ed(0, "form"), "enabled", "true");
+    shell.wait_for(&ed(0, "field2"), "text", "7");
+    shell.click(&ed(0, "save"));
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(fs::read_to_string(dir.path().join("nbsp.toml")).expect("read"), viewed);
+    // A CR left before a line's CR LF: the view draws one line break, and an edit on the next
+    // line keeps both.
+    pick(&shell, "twice.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "one\ntwo\n");
+    assert_eq!(shell.property(&ed(1, "save"), "enabled"), "false", "opened unmodified");
+    select_in_text(&shell, 1, "one\ntwo\n", "two");
+    shell.type_text(&ed(1, "textView"), "TWO");
+    shell.wait_for(&ed(1, "textView"), "text", "one\nTWO\n");
+    shell.click(&ed(1, "save"));
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("twice.txt")).expect("read"), b"one\r\r\nTWO\n");
+    // Of two blank lines ended differently, the one removed takes its own ending with it.
+    pick(&shell, "blank.toml");
+    let shown = "x = 1\n\n\ny = 2\n";
+    shell.wait_for(&ed(2, "textView"), "text", shown);
+    select_in_text(&shell, 2, shown, "x = 1");
+    shell.invoke(&ed(2, "textView"), "select", &[X::Int(6), X::Int(7)]);
+    shell.key(&ed(2, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(2, "textView"), "text", "x = 1\n\ny = 2\n");
+    shell.click(&ed(2, "save"));
+    shell.wait_for(&ed(2, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("blank.toml")).expect("read"), b"x = 1\r\n\ny = 2\n");
 }

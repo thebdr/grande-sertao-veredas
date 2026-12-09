@@ -9,6 +9,8 @@
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
+#include <QQuickTextDocument>
+#include <QTextDocument>
 #include <QVariant>
 
 #include <kddockwidgets/Config.h>
@@ -57,6 +59,24 @@ private:
 void oficina_set_clipboard(const QString &text)
 {
     QGuiApplication::clipboard()->setText(text);
+}
+
+bool oficina_watch_edits(QObject *edit)
+{
+    if (!edit)
+        return false;
+    auto *quick = qobject_cast<QQuickTextDocument *>(edit->property("textDocument").value<QObject *>());
+    QTextDocument *doc = quick ? quick->textDocument() : nullptr;
+    if (!doc)
+        return false;
+    // The text document reports the change before its `contentsChanged`, which the edit turns
+    // into `textChanged`: the place is set when QML reads the text.
+    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit](int at, int removed, int added) {
+        edit->setProperty("editAt", at);
+        edit->setProperty("editRemoved", removed);
+        edit->setProperty("editAdded", added);
+    });
+    return true;
 }
 
 ::std::int32_t oficina_run(::rust::Vec<::rust::String> args)

@@ -10,7 +10,7 @@ use std::pin::Pin;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant};
 
-use crate::document::{Document, Field, SaveError, Scalar};
+use crate::document::{Document, Field, SaveError, Scalar, ViewEdit};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -27,6 +27,12 @@ pub mod qobject {
         type QList_i32 = cxx_qt_lib::QList<i32>;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
+        include!(<QtCore/QObject>);
+        #[cxx_name = "QObject"]
+        type QtObject;
+        include!("veredas-oficina/cpp/shell.h");
+        /// Have the QML text edit at `edit` say where Qt makes each change of its text.
+        unsafe fn oficina_watch_edits(edit: *mut QtObject) -> bool;
     }
 
     unsafe extern "RustQt" {
@@ -77,13 +83,20 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setField"]
         fn set_field(self: Pin<&mut EditorDocument>, row: i32, text: &QString) -> bool;
-        /// The text view's edit: the whole text as the view holds it, the document's own
-        /// characters kept where the view reads them otherwise (a no-break space as a space). A
-        /// TOML text that does not parse is held, `stale` set and the error placed, the form left
-        /// at the last text that parsed; false then.
+        /// The text view's edit: the whole text as the view holds it, and where the view made the
+        /// change (from `at`, `removed` UTF-16 units gone and `added` come; `at` -1 when it does
+        /// not say). The change is written there; the document's own characters outside it stay
+        /// where the view reads them otherwise (a no-break space as a space). A TOML text that
+        /// does not parse is held, `stale` set and the error placed, the form left at the last text
+        /// that parsed; false then.
         #[qinvokable]
         #[cxx_name = "editText"]
-        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString) -> bool;
+        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString, at: i32, removed: i32, added: i32) -> bool;
+        /// Have the text view `edit` (a QML `TextEdit` declaring `editAt`, `editRemoved` and
+        /// `editAdded`) say where each change of its text is made, as its text document reports
+        /// it, before its `textChanged`. False if it holds no text document.
+        #[qinvokable]
+        unsafe fn watch(self: Pin<&mut EditorDocument>, edit: *mut QtObject) -> bool;
         /// Write the file whole over itself, unless the disk changed since it was read or saved.
         #[qinvokable]
         fn save(self: Pin<&mut EditorDocument>) -> bool;
@@ -242,9 +255,13 @@ impl qobject::EditorDocument {
         }
     }
 
-    fn set_text_view(mut self: Pin<&mut Self>, text: &QString) -> bool {
+    fn set_text_view(mut self: Pin<&mut Self>, text: &QString, at: i32, removed: i32, added: i32) -> bool {
+        let edit = match (usize::try_from(at), usize::try_from(removed), usize::try_from(added)) {
+            (Ok(at), Ok(removed), Ok(added)) => Some(ViewEdit { at, removed, added }),
+            _ => None,
+        };
         let set = match self.as_mut().rust_mut().doc.as_mut() {
-            Some(doc) => doc.set_view_text(&text.to_string()),
+            Some(doc) => doc.set_view_text(&text.to_string(), edit),
             None => return self.fail("no file is open"),
         };
         self.as_mut().show(false);
@@ -270,6 +287,14 @@ impl qobject::EditorDocument {
                 self.fail(&e.to_string())
             }
         }
+    }
+
+    /// # Safety
+    /// `edit` is a live QObject, or null: QML passes the text view it names.
+    unsafe fn watch(self: Pin<&mut Self>, edit: *mut qobject::QtObject) -> bool {
+        // SAFETY: QML hands over the text view itself, alive for the call; the C++ side checks
+        // null and that it holds a text document.
+        unsafe { qobject::oficina_watch_edits(edit) }
     }
 
     fn save(self: Pin<&mut Self>) -> bool {

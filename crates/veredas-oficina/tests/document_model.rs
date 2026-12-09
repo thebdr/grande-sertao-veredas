@@ -15,7 +15,7 @@ extern crate cxx_qt_lib;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use veredas_oficina::document::{Document, EditError, Field, Kind, KeyPath, LARGEST, LineEndings, OpenError, ParseError, PathError, SaveError, Scalar, Segment, is_toml_name};
+use veredas_oficina::document::{Document, EditError, Field, Kind, KeyPath, LARGEST, LineEndings, OpenError, ParseError, PathError, SaveError, Scalar, Segment, ViewEdit, is_toml_name};
 use veredas_oficina::formats::FORMATS;
 
 const SAMPLE: &str = "\
@@ -266,7 +266,12 @@ fn a_form_edit_writes_its_value_in_its_place_and_every_other_byte_stays() {
         ("s = '''\nfirst\nsecond'''", "only\nthis", "s = '''\nonly\nthis'''"),
         ("s = '''first'''", "\nled", "s = '''\n\nled'''"),
         ("s = '''\nfirst'''", "has ''' in", "s = \"\"\"\nhas ''' in\"\"\""),
-        ("s = '''\nfirst'''", "ends'", "s = \"\"\"\nends'\"\"\""),
+        ("s = '''\nfirst'''", "ends'", "s = '''\nends''''"),
+        ("s = '''\nfirst'''", "''both''", "s = '''\n''both'''''"),
+        ("s = '''\nfirst'''", "a\rb", "s = \"\"\"\na\\rb\"\"\""),
+        ("s = 'a'", "x\u{85}y", "s = 'x\u{85}y'"),
+        ("s = 'a'", "del\u{7f}", "s = \"del\\u007F\""),
+        ("s = \"a\"", "c1\u{85}", "s = \"c1\u{85}\""),
         ("s = \"\"\"\nfirst \\\n  second\"\"\"", "a \"b\"\nc\\d", "s = \"\"\"\na \\\"b\\\"\nc\\\\d\"\"\""),
         ("s = \"\"\"x\"\"\"", "y", "s = \"\"\"y\"\"\""),
     ];
@@ -338,19 +343,21 @@ fn each_line_keeps_its_own_ending_through_edits() {
 #[test]
 fn a_text_view_s_edit_keeps_the_characters_it_reads_otherwise() {
     // A native text view reads a no-break space back as a space, and a line or paragraph
-    // separator as a line feed: an edit elsewhere keeps them as the file has them.
+    // separator as a line feed: an edit elsewhere keeps them as the file has them. With no place
+    // said, the change is taken to run from the first character the view reads otherwise to the
+    // last.
     let text = "a = \"x\u{a0}y\" # n\u{a0}b\nb = 1 # p\u{2028}q\u{2029}r\n";
     let viewed = "a = \"x y\" # n b\nb = 1 # p\nq\nr\n";
     let mut d = doc(text);
-    d.set_view_text(viewed).expect("the same text, as the view reads it");
+    d.set_view_text(viewed, None).expect("the same text, as the view reads it");
     assert_eq!((d.text(), d.revision()), (text, 0));
-    d.set_view_text(&viewed.replacen("b = 1", "b = 2", 1)).expect("an edit");
+    d.set_view_text(&viewed.replacen("b = 1", "b = 2", 1), None).expect("an edit");
     assert_eq!(d.text(), text.replacen("b = 1", "b = 2", 1));
     // Typed next to such a character, the character stays.
-    d.set_view_text(&viewed.replacen("b = 1", "b = 2", 1).replacen("x y", "x yz", 1)).expect("an edit");
+    d.set_view_text(&viewed.replacen("b = 1", "b = 2", 1).replacen("x y", "x yz", 1), None).expect("an edit");
     assert_eq!(d.text(), text.replacen("b = 1", "b = 2", 1).replacen("x\u{a0}y", "x\u{a0}yz", 1));
     // What the view's edit replaces is the view's: a no-break space typed over is gone.
-    d.set_view_text("a = \"x\" # n b\nb = 2 # p\nq\nr\n").expect("an edit");
+    d.set_view_text("a = \"x\" # n b\nb = 2 # p\nq\nr\n", None).expect("an edit");
     assert_eq!(d.text(), "a = \"x\" # n\u{a0}b\nb = 2 # p\u{2028}q\u{2029}r\n");
 }
 
@@ -632,4 +639,64 @@ fn a_save_that_cannot_write_leaves_nothing_beside_the_file() {
     assert!(matches!(d.save_over(&file), Err(SaveError::Write(_))));
     assert_eq!(names(dir.path()), vec!["a.toml"], "nothing left beside it");
     assert!(d.modified(), "still unsaved");
+}
+
+#[test]
+fn a_text_view_s_edit_is_written_where_the_view_made_it() {
+    let at = |at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added });
+    // A no-break space typed over with a space: the view's text reads the same before and after,
+    // and the place says what went.
+    let mut d = Document::toml_from_bytes("format = \"veredas-channel\"\nversion = 1\nport\u{a0}= 7\n".as_bytes()).expect("opens");
+    assert!(d.unparsed().is_some(), "a no-break space is no TOML whitespace");
+    let viewed = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    d.set_view_text(viewed, None).expect_err("no place said: nothing taken to change");
+    assert_eq!(d.revision(), 0);
+    d.set_view_text(viewed, at(43, 1, 1)).expect("the space typed over it parses");
+    assert_eq!(d.text(), viewed);
+    // A CR left before a line's CR LF (a file converted twice): the view reads the pair as one
+    // line break, and an edit on the next line keeps both.
+    let mut d = Document::plain_from_bytes(b"one\r\r\ntwo\n").expect("opens");
+    assert!(!d.modified());
+    d.set_view_text("one\nTWO\n", at(4, 3, 3)).expect("an edit");
+    assert_eq!(d.to_bytes(), b"one\r\r\nTWO\n");
+    let mut d = Document::plain_from_bytes(b"one\r\r\ntwo\n").expect("opens");
+    d.set_view_text("one\nTWO\n", None).expect("an edit, its place guessed");
+    assert_eq!(d.to_bytes(), b"one\r\r\nTWO\n");
+    // Of two blank lines ended differently, the one removed takes its own ending with it.
+    let mut d = doc("x = 1\r\n\r\n\ny = 2\n");
+    d.set_view_text("x = 1\n\ny = 2\n", at(6, 1, 0)).expect("the CR LF blank line removed");
+    assert_eq!(d.to_bytes(), b"x = 1\r\n\ny = 2\n");
+    let mut d = doc("x = 1\r\n\r\n\ny = 2\n");
+    d.set_view_text("x = 1\n\ny = 2\n", at(7, 1, 0)).expect("the LF blank line removed");
+    assert_eq!(d.to_bytes(), b"x = 1\r\n\r\ny = 2\n");
+    // The place counts UTF-16 units, as Qt does: a character beyond the first plane is two.
+    let mut d = doc("a = \"😀\" # x\u{a0}y\n");
+    d.set_view_text("a = \"😀\" # x Zy\n", at(13, 0, 1)).expect("typed after the no-break space");
+    assert_eq!(d.text(), "a = \"😀\" # x\u{a0}Zy\n");
+    // A place that does not fit the text (its numbers do not add up, it splits a character, or
+    // the view differs outside it) is not trusted: the change is guessed.
+    for wrong in [at(99, 0, 1), at(13, 0, 2), at(6, 0, 1), at(7, 0, 1), at(0, 0, 1)] {
+        let mut d = doc("a = \"😀\" # x\u{a0}y\n");
+        d.set_view_text("a = \"😀\" # x Zy\n", wrong).expect("an edit");
+        assert_eq!(d.text(), "a = \"😀\" # x\u{a0}Zy\n", "{wrong:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_writes_a_new_file_and_renames_it_over_the_old() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = scratch();
+    let file = dir.path().join("a.toml");
+    std::fs::write(&file, "a = 1\n").expect("written");
+    // A second name for the old file: written in place, it would show the new bytes too.
+    let other = dir.path().join("other-name");
+    std::fs::hard_link(&file, &other).expect("a hard link");
+    let before = std::fs::metadata(&file).expect("its metadata").ino();
+    let mut d = Document::read(&file).expect("opens");
+    d.set(&path("a"), Scalar::Integer(2)).expect("an edit");
+    d.save(&file).expect("saved");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "a = 2\n");
+    assert_eq!(std::fs::read_to_string(&other).expect("read"), "a = 1\n", "the old file untouched");
+    assert_ne!(std::fs::metadata(&file).expect("its metadata").ino(), before, "a new file in its place");
 }

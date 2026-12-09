@@ -36,6 +36,13 @@ Rectangle {
         textView.syncing = false;
     }
 
+    // Where the text view draws the character at a UTF-16 offset of its text, for a test to read:
+    // its x and y in the view, where the error marker is drawn too.
+    function rectAt(offset) {
+        const r = textView.positionToRectangle(offset);
+        return JSON.stringify([r.x, r.y]);
+    }
+
     // True while the text view hands its text to the document, so the document's answer is not
     // written back over what is being typed.
     property bool fromText: false
@@ -190,12 +197,20 @@ Rectangle {
                     color: "transparent"
                     border.color: "#FF6B6B"
                 }
+                // Where Qt makes each change of the text, set before `textChanged` (the document's
+                // `watch`): the change goes to the document with its place, so a no-break space
+                // typed over with a space, or one of two like line feeds removed, is that one.
+                property int editAt: -1
+                property int editRemoved: 0
+                property int editAdded: 0
+                Component.onCompleted: doc.watch(textView)
                 onTextChanged: {
                     if (!syncing) {
                         pane.fromText = true;
-                        doc.editText(text);
+                        doc.editText(text, editAt, editRemoved, editAdded);
                         pane.fromText = false;
                     }
+                    editAt = -1;
                 }
             }
         }
