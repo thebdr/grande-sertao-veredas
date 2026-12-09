@@ -525,6 +525,32 @@ its own):
    not, the orchestrator reports what failed before anyone else slims a clause.
 5. No session reads, writes or names files on the architect's Drive.
 
+2026-12-09, who joins the shared instance, and its write switch (the orchestrator, inside the
+rulings of 2026-11-25 on Q31 entry 22, Q313 (c), Q314 (b) and Q320 2 (a), and the entry of
+2026-12-08 above, point 4). Portal's shared instance is on `main` (C-099 to C-102) and Oficina
+joins it (C-254, C-255); Oficina's check of C-254 against the contract found the other users'
+texts silent or stale on it.
+1. The switch. A shared instance's switch is armed while its project arms it or a member holds
+   an arm, placed through the instance's own route on the loopback behind its token; a member's
+   leaving releases its hold. That is how "the run arms and disarms" (Q314 (b)) and "left as
+   found" (Q320 2 (a)) hold when the session is another process's. "Set in process, never over
+   the wire" stands for a session a process starts for itself, and for every page: a page never
+   arms, and supervisão's host never passes the route through. The texts that say it of every
+   session (C-044's statement, `docs/project-schema.md`, supervisão's and Oficina's plans) are
+   corrected by their owners.
+2. Comissionador. A live run joins the project's instance, or starts it, and arms by a member's
+   hold; the session in the run's own process stays behind the same `Plant` (Q313 (c)) where its
+   plan keeps it. It is comissionador's next work.
+3. Supervisão. Its host reaches a plant through the shared instance alone, in the order its note
+   of 2026-12-09 gives (C-049, C-050, C-052, C-053, C-054, C-048, C-047), after the forms
+   (C-055); the long-run test of the page (C-056) follows on the joined host. One path, so the
+   tests drive what a tester runs and the host's graph loses the database engine. Its one-time
+   cost: each of those clauses changes its test and goes back through its refute rounds.
+4. Until its join is on `main`, a member's clause states the limit: a run, or a host's session,
+   is a second session on the same plant with a switch of its own, unseen by the instance's users.
+5. A release holds `veredas-portal` of its own release beside every executable that joins an
+   instance; the release tool checks it.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
