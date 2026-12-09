@@ -408,11 +408,7 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     if !t.modes().contains(&mode.mode()) {
         problems.push(format!("the test runs {}, not {}", t.modes().iter().map(|m| m.to_string()).collect::<Vec<_>>().join(" and "), mode.mode()));
     }
-    if let RunMode::Replay { from_ms, to_ms } = mode
-        && to_ms < from_ms
-    {
-        problems.push("the window ends before it starts".to_string());
-    }
+    problems.extend(window_refusal(mode));
     // A window the store does not hold yet: its end past the store's present.
     if let RunMode::Replay { to_ms, .. } = mode
         && *to_ms > plant.now_ms()
@@ -566,25 +562,60 @@ pub fn bind(c: &Checked, plant: &dyn Plant, mode: &RunMode, confirmed: Option<&s
     }
     // Live, a test that writes with the switch off: the run arms it for itself when the person
     // confirmed this test's gated writes and the embedder handed it the way (Q314 (b)).
-    let mut arm = false;
-    if mode == &RunMode::Live && writes > 0 && !plant.armed() {
-        let also = plant.also_armed();
-        let fp = writes_fingerprint(c, &also);
-        let mut what = if writes == 1 { "its 1 gated write".to_string() } else { format!("its {writes} gated writes") };
-        match also.len() {
-            0 => {}
-            1 => what.push_str(" and the session's 1 reply"),
-            n => what.push_str(&format!(" and the session's {n} replies")),
+    let arm = match arming_refusal(c, mode, confirmed, plant.armed(), plant.can_arm(), &plant.also_armed()) {
+        Arming::Refused(p) => {
+            problems.push(p);
+            false
         }
-        what.push_str(", confirmed");
-        match confirmed {
-            _ if !plant.can_arm() => problems.push("the test writes, and portal's write switch is off".to_string()),
-            Some(given) if given == fp => arm = true,
-            Some(given) => problems.push(format!("the test writes, and portal's write switch is off: `{given}` confirms no list of this test's; {what} as `{fp}`, arm it for the run")),
-            None => problems.push(format!("the test writes, and portal's write switch is off: {what} as `{fp}`, arm it for the run")),
-        }
-    }
+        Arming::Arm => true,
+        Arming::None => false,
+    };
     if problems.is_empty() { Ok(Bound { tables, read, arm }) } else { Err(Refused(problems)) }
+}
+
+/// A replay's window that ends before it starts, refused: what the run's settings alone decide, so
+/// an embedder may refuse it before it starts a session (C-205's refute round 16).
+pub fn window_refusal(mode: &RunMode) -> Option<String> {
+    match mode {
+        RunMode::Replay { from_ms, to_ms } if to_ms < from_ms => Some("the window ends before it starts".to_string()),
+        _ => None,
+    }
+}
+
+/// What a run does with portal's write switch, from the test, its mode, the confirmation given, the
+/// switch's position, whether the run may arm it and what else the armed switch lets reach the plant
+/// (Q314 (b), Q320, Q321).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arming {
+    /// Nothing to arm: a replay, a test that writes nothing, or a switch found armed.
+    None,
+    /// The person confirmed this test's gated writes: the run arms the switch for itself.
+    Arm,
+    /// The run is refused, and why.
+    Refused(String),
+}
+
+/// The arming a live run of a test that writes asks for, from its settings alone, so an embedder may
+/// refuse it before it starts a session (C-205's refute round 16); `bind` decides it the same way.
+pub fn arming_refusal(c: &Checked, mode: &RunMode, confirmed: Option<&str>, armed: bool, can_arm: bool, also: &[String]) -> Arming {
+    let writes = gated_writes(c).len();
+    if mode != &RunMode::Live || writes == 0 || armed {
+        return Arming::None;
+    }
+    let fp = writes_fingerprint(c, also);
+    let mut what = if writes == 1 { "its 1 gated write".to_string() } else { format!("its {writes} gated writes") };
+    match also.len() {
+        0 => {}
+        1 => what.push_str(" and the session's 1 reply"),
+        n => what.push_str(&format!(" and the session's {n} replies")),
+    }
+    what.push_str(", confirmed");
+    match confirmed {
+        _ if !can_arm => Arming::Refused("the test writes, and portal's write switch is off".to_string()),
+        Some(given) if given == fp => Arming::Arm,
+        Some(given) => Arming::Refused(format!("the test writes, and portal's write switch is off: `{given}` confirms no list of this test's; {what} as `{fp}`, arm it for the run")),
+        None => Arming::Refused(format!("the test writes, and portal's write switch is off: {what} as `{fp}`, arm it for the run")),
+    }
 }
 
 // ---- the run -------------------------------------------------------------------------------------

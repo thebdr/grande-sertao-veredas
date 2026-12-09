@@ -794,6 +794,36 @@ fn a_store_the_drive_refuses_is_told_at_once_by_its_own_cause() {
 }
 
 #[test]
+fn what_needs_no_session_is_refused_before_one_starts() {
+    // Refute round 16: a run refused after its session started had made the store a project names
+    // outright, so the run its refusal asked to be confirmed was refused for that file, and a project
+    // that arms its own switch answered the plant during a replay. The confirmation a test that writes
+    // asks for and a window that ends before it starts are refused before any session starts; a
+    // replay over a project that arms itself too (docs/questions.md Q323, taken meanwhile).
+    let dir = tempfile::tempdir().unwrap();
+    let bench = plant(dir.path());
+    let outright = |armed: bool| project_text(&bench, armed, 4).replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1);
+    std::fs::write(dir.path().join("off.toml"), outright(false)).unwrap();
+    std::fs::write(dir.path().join("on.toml"), project_text(&bench, true, 4)).unwrap();
+    std::fs::write(dir.path().join("w.test"), test_of("  step w write plc_main.run := 1\n  step s stop pass\n")).unwrap();
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "w.test", "--project", "off.toml"]));
+    assert_eq!((code, stdout.len(), dir.path().join("one.duckdb").exists()), (4, 0, false), "{stderr:?}");
+    assert!(stderr[0].ends_with("arm it for the run") && stderr[1] == "  write plc_main.run := 1", "{stderr:?}");
+    let fp = stderr[0].split('`').nth(1).unwrap().to_string();
+    let now = veredas_portal::serve::store_now_ms();
+    let (from, to) = (veredas_comissionador::eval::time_text(now - 1_000), veredas_comissionador::eval::time_text(now - 60_000));
+    let (code, _, stderr) = out(&exe(dir.path(), &["replay", "w.test", "--project", "off.toml", "--from", &from, "--to", &to]));
+    assert_eq!((code, stderr.as_slice(), dir.path().join("one.duckdb").exists()), (4, ["the run is refused: the window ends before it starts".to_string()].as_slice(), false));
+    let (code, _, stderr) = out(&exe(dir.path(), &["replay", "w.test", "--project", "on.toml", "--from", &to, "--to", &from]));
+    assert_eq!(
+        (code, stderr),
+        (4, vec!["the run is refused: the project arms portal's write switch at its start (its `[session]` table), so a replay's session would answer the plant: replay over a project whose switch is off".to_string()])
+    );
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "w.test", "--project", "off.toml", "--arm", &fp]));
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+}
+
+#[test]
 fn check_prints_every_function_s_signature() {
     // Refute round 13: a function file of several functions, each signature printed in its order.
     let dir = tempfile::tempdir().unwrap();

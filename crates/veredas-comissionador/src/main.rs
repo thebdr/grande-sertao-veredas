@@ -28,7 +28,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use veredas_comissionador::plant::{LivePlant, Plant};
-use veredas_comissionador::run::{Event, RunMode, RunOptions, RunVerdict, gated_writes, run};
+use veredas_comissionador::run::{Arming, Event, Refused, RunMode, RunOptions, RunVerdict, arming_refusal, gated_writes, run, window_refusal};
 use veredas_comissionador::{Checked, Problem, load_functions, load_test, record};
 use veredas_portal::project::LogKind;
 use veredas_portal::session::{HealthState, Session};
@@ -246,6 +246,20 @@ fn stop(session: std::rc::Rc<Session>, plant: LivePlant) {
     }
 }
 
+/// A refused run, told: the refusal, and the writes a confirmation is of with the session's replies,
+/// each on its line.
+fn tell_refused(refused: &Refused, c: &Checked, replies: &[String]) {
+    tell!("{refused}");
+    if refused.0.iter().any(|p| p.starts_with("the test writes, and portal's write switch is off:")) {
+        for w in gated_writes(c) {
+            tell!("  {w}");
+        }
+        for r in replies {
+            tell!("  {r}");
+        }
+    }
+}
+
 /// The plant's session started from its project file, the test run against it and kept: the exit
 /// code.
 fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> u8 {
@@ -281,6 +295,29 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
         })
         .collect();
     let replaying = matches!(mode.mode, RunMode::Replay { .. });
+    // What needs no session is refused before one starts, so a refused run makes no store on the
+    // drive and lets nothing reach the plant (C-205's refute round 16): a replay's window that ends
+    // before it starts, and the confirmation a live run of a test that writes asks for, from the
+    // project's switch as it is written and its replies.
+    let early: Vec<String> = window_refusal(&mode.mode)
+        .into_iter()
+        .chain(match arming_refusal(c, &mode.mode, mode.confirmed.as_deref(), loaded.writes_armed(), true, &replies) {
+            Arming::Refused(p) => Some(p),
+            Arming::Arm | Arming::None => None,
+        })
+        .collect();
+    if !early.is_empty() {
+        tell_refused(&Refused(early), c, &replies);
+        return 4;
+    }
+    // A project that arms portal's write switch at its start lets the session's replies reach the
+    // plant from then on (Q320 2 (a)); a replay's session must send nothing (C-203): refused before
+    // it starts. DECISION PENDING (docs/questions.md Q323): what a run or a replay does with such a
+    // project.
+    if replaying && loaded.writes_armed() {
+        tell!("the run is refused: the project arms portal's write switch at its start (its `[session]` table), so a replay's session would answer the plant: replay over a project whose switch is off");
+        return 4;
+    }
     // A store or a record on the drive is named by its session's start, to the second, and portal
     // refuses a name already taken (docs/questions.md Q16), or the engine the second of two sessions
     // opening it at once, in its own words on each system (`Conflicting lock is held in` on Unix,
@@ -504,16 +541,7 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions) -> 
     let r = match result {
         Ok(r) => r,
         Err(refused) => {
-            tell!("{refused}");
-            // The writes a confirmation is of, each on its line.
-            if refused.0.iter().any(|p| p.starts_with("the test writes, and portal's write switch is off:")) {
-                for w in gated_writes(c) {
-                    tell!("  {w}");
-                }
-                for r in plant.also_armed() {
-                    tell!("  {r}");
-                }
-            }
+            tell_refused(&refused, c, &plant.also_armed());
             stop(session, plant);
             return 4;
         }
