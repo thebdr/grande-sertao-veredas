@@ -189,3 +189,18 @@ is in `.zen/evidence/C-200.md`):
   `with_session`'s parameter, unshadowed, and refusing any other binding of `loaded`, `config` or
   `project`, would hold it; or an executable test whose run over a project with no view is refused a
   table the project does not have.
+
+## C-075, a format's description: verified 2026-12-09 by the stopping rule
+
+Rounds 1 to 5 found the generator wrong and were answered in the code; rounds 6 and 7 found it right,
+round 6 a gap of the test and a sentence of the statement, round 7 a gap of the statement, both
+answered (the rounds' accounts are in `.zen/evidence/C-075.md`; the mutants and probes in core's
+rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
+
+- **A default of another kind than its field's is described as it is.** A field read through
+  `deserialize_with` with a default and no `#[schemars(with = ...)]` shows an integer kind with a
+  text default. The generator could refuse a default whose TOML type does not fit its kind; the
+  statement's fourth limit says it does not compare them instead.
+- **Not attacked by a round:** a container's `#[serde(from)]` or `try_from`,
+  `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
+

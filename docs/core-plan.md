@@ -293,6 +293,10 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   is read as rustdoc shows it only with its opener bare (`/**` alone on its line): with text on
   the opener it is the same text, after schemars, as a `///` comment with indented `*` lines, and
   keeps its stars.
+  Serde attributes schemars does not carry are invisible to the generator (C-075 round 7): a field
+  read through `deserialize_with` is described by its Rust type unless `#[schemars(with = ...)]`
+  states what it reads, and an `alias` or an `#[serde(other)]` variant takes more than the
+  description names.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);
