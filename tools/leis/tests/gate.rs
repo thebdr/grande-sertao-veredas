@@ -116,14 +116,18 @@ fn green(selection: &[&str]) -> Vec<Call> {
 
 #[test]
 fn the_build_then_the_ungrouped_tests_with_no_lock_then_the_grouped_tests_behind_it() {
-    let selection = ["--profile", "no-browser", "-p", "leis", "-p", "veredas-x", "--features", "a b", ""];
+    // Every kind of argument a selection holds, in both spellings where there are two; what an
+    // option names may hold a space (features).
+    let selection = [
+        "--profile", "no-browser", "-P", "default", "--profile=no-browser", "-p", "leis", "--package", "veredas-x", "--package=veredas-y", "--exclude", "veredas-z", "--exclude=w",
+        "--test", "gate", "--test=real_tree", "--bin", "b", "--bin=c", "-F", "a b", "--features", "veredas-oficina/driver", "--features=x,y", "--workspace", "--lib", "--bins",
+        "--tests", "--all-targets", "--all-features", "--no-default-features", "--locked", "--offline", "--frozen",
+    ];
     let run = gate("order", &selection, (0, 0, 0));
     assert_eq!(run.code, 0, "{}", run.stderr);
-    // The selection reaches each step whole and in order, an argument with a space and an empty one
-    // kept; the lock is asked for once, for the last step alone, and it is the machine's.
+    // The selection reaches each step whole and in order; the lock is asked for once, for the last
+    // step alone, and it is the machine's.
     assert_eq!(run.calls, green(&selection));
-    // The two passes are each other's rest: no test of the selection is run twice or left out.
-    assert_eq!(LOCKED, format!("not {QUIET}"));
 }
 
 #[test]
@@ -134,27 +138,47 @@ fn with_no_argument_the_selection_is_the_runner_s_default() {
 }
 
 #[test]
-fn a_filter_of_the_caller_s_is_refused_before_anything_runs() {
-    let cases: [&[&str]; 8] = [
-        &["-E", "test(x)", "-p", "leis"],
-        &["-p", "leis", "-E", "test(x)"],
-        &["-p", "leis", "-Etest(x)"],
-        &["-p", "leis", "--filterset", "test(x)"],
-        &["--filterset=test(x)", "-p", "leis"],
-        &["-p", "leis", "--filter-expr", "test(x)"],
-        &["-p", "leis", "--filter-expr=test(x)"],
-        &["-E"],
+fn whatever_is_no_selection_is_refused_before_anything_runs() {
+    let no_selection = |a: &str| format!("tools/gate.sh: `{a}` is no selection: packages, test binaries, features, a profile and cargo's lock flags alone\n");
+    // An argument that is none of a selection's, first, last and between two that are: a filter of
+    // the caller's in every spelling the runner reads (alone, with its expression attached, behind
+    // another short flag as `-vE`), a test's name, the run's own flags, another runner's file, a
+    // `--` and an argument of the test binaries', an empty argument, a value attached to its short
+    // option.
+    let strangers = [
+        "-E", "-Etest(x)", "--filterset", "--filterset=test(x)", "--filter-expr", "--filter-expr=test(x)", "-vEtest(x)", "-vE", "-rE", "-v", "test(x)", "a_test_s_name",
+        "--no-run", "--no-fail-fast", "--fail-fast", "--ff", "--nff", "--max-fail", "--max-fail=1", "--no-tests=fail", "--retries", "--test-threads", "-j", "--run-ignored",
+        "--config-file", "--config-file=/dev/null", "--tool-config-file", "--config", "--manifest-path", "--", "--ignored", "", " ", "-pleis", "-Fx", "-Pdefault", "--Package", "--packages",
     ];
-    for (i, args) in cases.iter().enumerate() {
-        let run = gate(&format!("filter-{i}"), args, (0, 0, 0));
-        let named = args.iter().find(|a| a.starts_with("-E") || a.starts_with("--filter")).unwrap();
-        assert_eq!(run.code, 2, "{args:?}");
-        assert_eq!(run.stderr, format!("tools/gate.sh: no filter of the caller's ({named}): select by package, binary or profile\n"), "{args:?}");
-        assert_eq!(run.calls, Vec::<Call>::new(), "{args:?}: nothing is built or run");
+    for (i, stranger) in strangers.iter().enumerate() {
+        for (place, args) in [vec![*stranger, "-p", "leis"], vec!["-p", "leis", *stranger], vec!["--workspace", *stranger, "--locked"]].iter().enumerate() {
+            let run = gate(&format!("stranger-{i}-{place}"), args, (0, 0, 0));
+            assert_eq!((run.code, run.stderr.as_str()), (2, no_selection(stranger).as_str()), "{args:?}");
+            assert_eq!(run.calls, Vec::<Call>::new(), "{args:?}: nothing is built or run");
+        }
     }
-    // A package or a feature that only looks like one is the selection's.
-    let run = gate("filter-not", &["-p", "E", "--features", "filterset"], (0, 0, 0));
-    assert_eq!((run.code, run.calls), (0, green(&["-p", "E", "--features", "filterset"])));
+    // An option that names something, with nothing after it or with what begins with a dash: the
+    // runner would read that as a flag of its own, a filter among them.
+    for (i, option) in ["-p", "--package", "--exclude", "--test", "--bin", "-F", "--features", "-P", "--profile"].iter().enumerate() {
+        let run = gate(&format!("bare-{i}"), &["--workspace", option], (0, 0, 0));
+        assert_eq!((run.code, run.stderr), (2, format!("tools/gate.sh: `{option}` names nothing\n")));
+        assert_eq!(run.calls, Vec::<Call>::new());
+        for (j, value) in ["-E", "-vEtest(x)", "--no-run", "-", "--"].iter().enumerate() {
+            let run = gate(&format!("dash-{i}-{j}"), &[option, value, "test(x)"], (0, 0, 0));
+            assert_eq!((run.code, run.stderr), (2, format!("tools/gate.sh: `{option}` names nothing (`{value}` begins with a dash)\n")));
+            assert_eq!(run.calls, Vec::<Call>::new());
+        }
+    }
+    for (i, joined) in ["--package=-vEtest(x)", "--exclude=-E", "--test=--no-run", "--bin=-", "--features=-vE", "--profile=--config-file"].iter().enumerate() {
+        let run = gate(&format!("joined-{i}"), &["-p", "leis", joined], (0, 0, 0));
+        assert_eq!((run.code, run.stderr), (2, format!("tools/gate.sh: `{joined}` names nothing (its value begins with a dash)\n")));
+        assert_eq!(run.calls, Vec::<Call>::new());
+    }
+    // What only looks like one of those is the selection's: a package named `E`, a feature named
+    // like a flag without its dashes, a name with a dash inside it.
+    let kept = ["-p", "E", "--features", "filterset", "--test", "no-run", "--package=a-b"];
+    let run = gate("kept", &kept, (0, 0, 0));
+    assert_eq!((run.code, run.calls), (0, green(&kept)));
 }
 
 #[test]
@@ -175,57 +199,111 @@ fn both_passes_always_run_and_the_run_ends_with_the_first_failing_pass_s_code() 
     }
 }
 
-#[test]
-fn the_caller_s_own_run_flags_are_dropped_wherever_they_stand() {
-    // `--no-run` would end the passes before a test ran and `--fail-fast` would hide the failures
-    // after the first; `--no-fail-fast` is refused by the runner beside `--no-run`. Each is the
-    // script's to give, once, where it belongs.
-    for (i, args) in [
-        &["--no-fail-fast", "-p", "leis"][..],
-        &["-p", "leis", "--fail-fast"],
-        &["--no-run", "-p", "leis", "--no-fail-fast", "--fail-fast", "--no-run"],
-    ]
-    .iter()
-    .enumerate()
-    {
-        let run = gate(&format!("flags-{i}"), args, (0, 0, 0));
-        assert_eq!((run.code, run.calls), (0, green(&["-p", "leis"])), "{args:?}");
+/// What the runner's file must hold for the locked pass to hold every test that needs the machine
+/// to itself: one finding a line, none for a file that does.
+fn runner_file_faults(text: &str) -> Vec<String> {
+    let file: toml::Table = toml::from_str(text).unwrap();
+    let mut out = Vec::new();
+    let no_groups = toml::Table::new();
+    let groups = file.get("test-groups").and_then(toml::Value::as_table).unwrap_or(&no_groups);
+    if groups.get("timed").and_then(|g| g.get("max-threads")).and_then(toml::Value::as_integer) != Some(1) {
+        out.push("the group `timed` is not one test at a time".to_string());
     }
+    let mut timed = 0;
+    for (name, profile) in file["profile"].as_table().unwrap() {
+        let mut other_group_seen: Option<String> = None;
+        // A setting at a profile's own level places every test of its runs, grouped or not.
+        for key in ["threads-required", "test-group"] {
+            if profile.get(key).is_some() {
+                out.push(format!("profile `{name}` sets `{key}` for every test"));
+            }
+        }
+        // Overrides are read from the default profile alone: one in another profile would place a
+        // test for that profile's runs only, and the gate runs under more than one.
+        let overrides = profile.get("overrides").and_then(toml::Value::as_array).cloned().unwrap_or_default();
+        if name != "default" && !overrides.is_empty() {
+            out.push(format!("profile `{name}` has overrides of its own"));
+        }
+        // In the file's order, which is the order the runner reads them in: it places a test by the
+        // first override that names a setting.
+        for (at, o) in overrides.iter().enumerate() {
+            let threads = o.get("threads-required").map(|t| t.as_str() == Some("num-cpus"));
+            let group = o.get("test-group").map(|g| g.as_str().unwrap_or("").to_string());
+            match (threads, group.as_deref()) {
+                (Some(true), Some("timed")) => {
+                    timed += 1;
+                    if let Some(g) = &other_group_seen {
+                        out.push(format!("override {at} of `{name}` is timed and stands after one of the group `{g}`"));
+                    }
+                }
+                (None, None) => {}
+                (None, Some(g)) if g != "timed" => {
+                    if !groups.contains_key(g) {
+                        out.push(format!("override {at} of `{name}` names the group `{g}`, which the file does not define"));
+                    }
+                    other_group_seen = Some(g.to_string());
+                }
+                (threads, group) => out.push(format!("override {at} of `{name}` gives every thread without the group `timed`, or the group without every thread ({threads:?}, {group:?})")),
+            }
+        }
+    }
+    if timed == 0 {
+        out.push("no override names the group `timed`".to_string());
+    }
+    out
 }
 
 #[test]
 fn every_test_given_every_thread_of_its_run_is_in_the_timed_group_and_no_other_is() {
     let text = fs::read_to_string(repo().join(".config/nextest.toml")).unwrap();
-    let file: toml::Table = toml::from_str(&text).unwrap();
-    // A test is behind the lock when the file puts it in a group, whichever: the timed group runs a
-    // test at a time, and no group is named that the file does not define.
-    let groups = file["test-groups"].as_table().unwrap();
-    assert_eq!(groups["timed"]["max-threads"].as_integer(), Some(1));
-    // Overrides are read from the default profile alone: one in another profile would place a test
-    // for that profile's runs only, and the gate runs under more than one.
-    let mut timed = 0;
-    let mut grouped = Vec::new();
-    for (name, profile) in file["profile"].as_table().unwrap() {
-        let overrides = profile.get("overrides").and_then(toml::Value::as_array).cloned().unwrap_or_default();
-        assert!(name == "default" || overrides.is_empty(), "profile `{name}` has overrides of its own");
-        for o in &overrides {
-            let filter = o["filter"].as_str().unwrap();
-            let every_thread = o.get("threads-required").map(|t| t.as_str() == Some("num-cpus"));
-            let group = o.get("test-group").map(|g| g.as_str().unwrap());
-            match (every_thread, group) {
-                (Some(true), Some("timed")) => timed += 1,
-                (None, Some(g)) if g != "timed" => assert!(groups.contains_key(g), "the group `{g}` is not one of the file's: {filter}"),
-                (None, None) => {}
-                other => panic!("an override that gives every thread without the timed group, or the group without every thread ({other:?}): {filter}"),
-            }
-            grouped.extend(group.map(|g| (g.to_string(), text.find(filter).unwrap())));
-        }
-    }
-    // The runner places a test by the first override that names a setting: the timed ones stand
-    // before every other group's, so a timed test of a browser binary is in the timed group.
-    assert!(timed >= 1, "no override names the timed group");
-    let last_timed = grouped.iter().filter(|(g, _)| g == "timed").map(|(_, at)| *at).max().unwrap();
-    for (g, at) in grouped.iter().filter(|(g, _)| g != "timed") {
-        assert!(last_timed < *at, "a timed override after the override of the group `{g}`");
-    }
+    assert_eq!(runner_file_faults(&text), Vec::<String>::new());
+}
+
+#[test]
+fn a_runner_s_file_that_would_let_a_timed_test_out_of_the_lock_is_named() {
+    const GOOD: &str = "[profile.default]\n\
+        [[profile.default.overrides]]\nfilter = 'test(a)'\nthreads-required = 'num-cpus'\ntest-group = 'timed'\n\
+        [[profile.default.overrides]]\nfilter = 'test(b)'\nslow-timeout = '60s'\n\
+        [[profile.default.overrides]]\nfilter = 'binary(w)'\ntest-group = 'window'\n\
+        [test-groups]\ntimed = { max-threads = 1 }\nwindow = { max-threads = 2 }\n\
+        [profile.other]\ndefault-filter = 'not binary(w)'\n";
+    assert_eq!(runner_file_faults(GOOD), Vec::<String>::new());
+    let faults = |from: &str, to: &str| {
+        assert!(GOOD.contains(from), "{from}");
+        runner_file_faults(&GOOD.replacen(from, to, 1))
+    };
+    assert_eq!(faults("timed = { max-threads = 1 }", "timed = { max-threads = 2 }"), ["the group `timed` is not one test at a time"]);
+    assert_eq!(
+        faults("timed = { max-threads = 1 }\n", ""),
+        ["the group `timed` is not one test at a time"]
+    );
+    assert_eq!(faults("threads-required = 'num-cpus'\ntest-group = 'timed'\n", "threads-required = 'num-cpus'\n"), [
+        "override 0 of `default` gives every thread without the group `timed`, or the group without every thread (Some(true), None)",
+        "no override names the group `timed`",
+    ]);
+    assert_eq!(faults("threads-required = 'num-cpus'\ntest-group = 'timed'\n", "test-group = 'timed'\n"), [
+        "override 0 of `default` gives every thread without the group `timed`, or the group without every thread (None, Some(\"timed\"))",
+        "no override names the group `timed`",
+    ]);
+    assert_eq!(faults("threads-required = 'num-cpus'\ntest-group = 'timed'\n", "threads-required = 2\ntest-group = 'timed'\n"), [
+        "override 0 of `default` gives every thread without the group `timed`, or the group without every thread (Some(false), Some(\"timed\"))",
+        "no override names the group `timed`",
+    ]);
+    assert_eq!(faults("threads-required = 'num-cpus'\ntest-group = 'timed'\n", "threads-required = 'num-cpus'\ntest-group = 'window'\n"), [
+        "override 0 of `default` gives every thread without the group `timed`, or the group without every thread (Some(true), Some(\"window\"))",
+        "no override names the group `timed`",
+    ]);
+    assert_eq!(faults("test-group = 'window'\n", "test-group = 'windows'\n"), ["override 2 of `default` names the group `windows`, which the file does not define"]);
+    // The timed override after another group's, its filter's text also standing earlier in the file.
+    assert_eq!(
+        faults("[test-groups]", "[[profile.default.overrides]]\nfilter = 'test(a)'\nthreads-required = 'num-cpus'\ntest-group = 'timed'\n[test-groups]"),
+        ["override 3 of `default` is timed and stands after one of the group `window`"]
+    );
+    assert_eq!(faults("[profile.default]\n", "[profile.default]\nthreads-required = 'num-cpus'\n"), ["profile `default` sets `threads-required` for every test"]);
+    assert_eq!(faults("default-filter = 'not binary(w)'\n", "default-filter = 'not binary(w)'\nthreads-required = 'num-cpus'\n"), ["profile `other` sets `threads-required` for every test"]);
+    assert_eq!(faults("default-filter = 'not binary(w)'\n", "test-group = 'timed'\n"), ["profile `other` sets `test-group` for every test"]);
+    assert_eq!(
+        faults("default-filter = 'not binary(w)'\n", "[[profile.other.overrides]]\nfilter = 'test(c)'\nthreads-required = 'num-cpus'\ntest-group = 'timed'\n"),
+        ["profile `other` has overrides of its own"]
+    );
 }

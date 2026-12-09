@@ -1,0 +1,13 @@
+{
+  "clause": "C-300",
+  "verdict": "refuted",
+  "ranAt": "2026-12-09T08:31:19.233Z",
+  "headCommit": "c27dcf6a6d3612198f3063f4baa0035b162a5c5f",
+  "tests": [
+    {
+      "name": "tools/leis/tests/gate.rs",
+      "file": "tools/leis/tests/gate.rs",
+      "symbolSha": "3126c7321d843b5549ec43705a066098580e5ba2f1bdd15a3789123b388a4e3b"
+    }
+  ]
+}
