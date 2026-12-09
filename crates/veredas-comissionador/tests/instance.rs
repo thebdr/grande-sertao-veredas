@@ -392,3 +392,127 @@ fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_bo
     assert_eq!(stdout[1], "portal's write switch is armed (by the project): left so");
     other.leave(&home);
 }
+
+/// Comissionador's executable alone in a folder of the build's own (a hard link: the build folder's
+/// file system), beside whatever portal the test puts there.
+fn alone() -> (tempfile::TempDir, PathBuf) {
+    let bin = tempfile::Builder::new().prefix("alone").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let exe = bin.path().join("veredas-comissionador");
+    std::fs::hard_link(env!("CARGO_BIN_EXE_veredas-comissionador"), &exe).unwrap();
+    (bin, exe)
+}
+
+/// A portal beside it that prints a line and exits with `code`.
+fn fake_portal(bin: &Path, code: i32) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = bin.join("veredas-portal");
+    std::fs::write(&p, format!("#!/bin/sh\necho 'fake portal: exits {code}'\nexit {code}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A project of one log, a test of one wait, in `dir`.
+fn log_only(dir: &Path) {
+    std::fs::write(dir.join("plant.log"), "").unwrap();
+    std::fs::write(
+        dir.join("project.toml"),
+        "format = \"veredas-project\"\nversion = 1\nname = \"the log\"\n\n[session]\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("t.test"), test_of("  step d wait 1s\n")).unwrap();
+}
+
+/// The executable at `exe` run in `dir`, its home `home`.
+fn run_at(exe: &Path, dir: &Path, home: &Path) -> (i32, Vec<String>, Vec<String>) {
+    out(&Command::new(exe).current_dir(dir).env("HOME", home).args(["run", "t.test", "--project", "project.toml"]).output().unwrap())
+}
+
+#[test]
+fn a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept() {
+    // Round 3: of the refusals the statement lists, the edited project's alone was held. Portal's
+    // executable not beside the run's, one that cannot start, and an instance of another release:
+    // each refused (4) at once by its cause, nothing on stdout, nothing kept.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    log_only(dir.path());
+    let (bin, exe) = alone();
+    let (code, stdout, stderr) = run_at(&exe, dir.path(), &home);
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    assert_eq!(
+        stderr,
+        [format!(
+            "project.toml: a live run joins its project's portal instance, which it starts when none runs, and portal's executable is not beside this one ({}): install both of one release",
+            bin.path().join("veredas-portal").display()
+        )]
+    );
+    fake_portal(bin.path(), 1);
+    let (code, stdout, stderr) = run_at(&exe, dir.path(), &home);
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    assert!(
+        stderr[0].starts_with("project.toml: the run did not join its project's portal instance: the instance for ") && stderr[0].ends_with("could not start (exit status: 1): fake portal: exits 1"),
+        "{stderr:?}"
+    );
+    // An instance of another release answering at the project's rendezvous: refused by its release,
+    // in portal's words, never joined.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut conn in listener.incoming().flatten() {
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && conn.read(&mut byte).is_ok_and(|n| n == 1) {
+                head.push(byte[0]);
+            }
+            let body = "{\"portal_version\":\"1.0.0\"}";
+            let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let (canonical, _, digest) = shared::read_project(&dir.path().join("project.toml")).unwrap();
+    let folder = instances(&home);
+    shared::ensure_dir(&folder).unwrap();
+    let r = shared::Rendezvous {
+        format: shared::FORMAT.into(),
+        format_version: shared::VERSION,
+        pid: std::process::id(),
+        address,
+        token: "0".repeat(64),
+        project_file: canonical.clone(),
+        digest,
+        portal_version: "1.0.0".into(),
+        started_ms: 0,
+    };
+    shared::write_rendezvous(&shared::Place::new(&folder, &canonical), &r).unwrap();
+    let (code, stdout, stderr) = run_at(&exe, dir.path(), &home);
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    assert_eq!(
+        stderr,
+        [format!(
+            "project.toml: the run did not join its project's portal instance: the instance serving {} is portal 1.0.0, this side is portal {}: one release serves its users",
+            canonical.display(),
+            shared::PORTAL_VERSION
+        )]
+    );
+}
+
+#[test]
+fn a_run_no_instance_answers_for_is_refused_at_portal_s_wait() {
+    // Round 3: none answering. A portal that exits as one that found the project's lock held (another
+    // instance serves it), and none answers: the run is refused (4) once portal's wait for an
+    // answer is over, by its words, nothing kept.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    log_only(dir.path());
+    let (bin, exe) = alone();
+    fake_portal(bin.path(), shared::EXIT_HELD);
+    let (code, stdout, stderr) = run_at(&exe, dir.path(), &home);
+    assert_eq!((code, stdout.len(), dir.path().join("runs").exists()), (4, 0, false), "{stderr:?}");
+    let canonical = dir.path().join("project.toml").canonicalize().unwrap();
+    assert_eq!(
+        stderr,
+        [format!(
+            "project.toml: the run did not join its project's portal instance: no instance for {} answered within {} ms",
+            canonical.display(),
+            shared::OPEN_WAIT.as_millis()
+        )]
+    );
+}
