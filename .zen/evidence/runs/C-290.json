@@ -13,15 +13,15 @@
     "manifest"
   ],
   "exitCode": 0,
-  "outputSha": "f65fe1027db2722327d821d630ee5af3b2e74d7d6a2de679a36588dac07ba90b",
-  "outputTail": "        PASS [   0.283s] (52/64) alforge::manifest round_twenty_three_a_replaced_or_patched_package_behind_a_git_crate_in_either_order_and_a_path_line_beside_a_registry_one\n        PASS [   0.059s] (53/64) alforge::manifest round_twenty_two_an_empty_required_features_a_blank_continued_line_and_a_lock_of_another_version\n        PASS [   0.740s] (54/64) alforge::manifest round_twenty_seven_a_module_an_include_puts_at_the_top_and_a_nested_packages_tests\n        PASS [   0.935s] (55/64) alforge::manifest round_twenty_one_a_path_package_the_lock_reaches_is_read_as_one_reached_by_path\n        PASS [   0.008s] (56/64) alforge::manifest the_components_are_suite_crates_each_once_with_their_executables_once\n        PASS [   0.242s] (57/64) alforge::manifest settings_outside_the_history_change_nothing_that_is_read\n        PASS [   0.169s] (58/64) alforge::manifest the_folder_is_judged_whole_and_a_shallow_clone_refused\n        PASS [   0.005s] (59/64) alforge::manifest the_header_is_cores_and_refused_by_name\n        PASS [   0.361s] (60/64) alforge::manifest the_executable_checks_a_repositorys_releases_and_says_why_one_is_refused\n        PASS [   0.005s] (61/64) alforge::manifest the_plans_example_reads_as_its_keys_say\n        PASS [   0.370s] (62/64) alforge::manifest the_executables_are_the_ones_cargo_builds_and_the_members_as_cargo_spells_them\n        PASS [   0.176s] (63/64) alforge::manifest the_lock_file_is_read_as_cargo_writes_it\n        PASS [   1.118s] (64/64) alforge::manifest round_twenty_six_the_resolver_cargo_uses_and_test_folders_a_module_or_a_package_reaches\n────────────\n     Summary [  10.397s] 64 tests run: 64 passed, 0 skipped",
-  "ranAt": "2026-12-09T00:10:52.967Z",
-  "headCommit": "a3675f5aadef0f2d3c45351910e9b0b4cd9d54f5",
+  "outputSha": "945a7f65409612f3ba1493ce7363d22afb7d1493ad8855ce7fdcce62ecbe636f",
+  "outputTail": "        PASS [   0.292s] (53/65) alforge::manifest round_twenty_three_a_replaced_or_patched_package_behind_a_git_crate_in_either_order_and_a_path_line_beside_a_registry_one\n        PASS [   0.060s] (54/65) alforge::manifest round_twenty_two_an_empty_required_features_a_blank_continued_line_and_a_lock_of_another_version\n        PASS [   0.249s] (55/65) alforge::manifest settings_outside_the_history_change_nothing_that_is_read\n        PASS [   0.007s] (56/65) alforge::manifest the_components_are_suite_crates_each_once_with_their_executables_once\n        PASS [   0.771s] (57/65) alforge::manifest round_twenty_seven_a_module_an_include_puts_at_the_top_and_a_nested_packages_tests\n        PASS [   0.979s] (58/65) alforge::manifest round_twenty_one_a_path_package_the_lock_reaches_is_read_as_one_reached_by_path\n        PASS [   0.366s] (59/65) alforge::manifest the_executable_checks_a_repositorys_releases_and_says_why_one_is_refused\n        PASS [   0.005s] (60/65) alforge::manifest the_header_is_cores_and_refused_by_name\n        PASS [   0.178s] (61/65) alforge::manifest the_folder_is_judged_whole_and_a_shallow_clone_refused\n        PASS [   0.005s] (62/65) alforge::manifest the_plans_example_reads_as_its_keys_say\n        PASS [   0.390s] (63/65) alforge::manifest the_executables_are_the_ones_cargo_builds_and_the_members_as_cargo_spells_them\n        PASS [   1.162s] (64/65) alforge::manifest round_twenty_six_the_resolver_cargo_uses_and_test_folders_a_module_or_a_package_reaches\n        PASS [   0.188s] (65/65) alforge::manifest the_lock_file_is_read_as_cargo_writes_it\n────────────\n     Summary [  11.172s] 65 tests run: 65 passed, 0 skipped",
+  "ranAt": "2026-12-09T00:24:22.666Z",
+  "headCommit": "a1644e932fa83d6c5f1c721ba3382a5a1585414d",
   "tests": [
     {
       "name": "tools/alforge/tests/manifest.rs",
       "file": "tools/alforge/tests/manifest.rs",
-      "fileSha": "48952b7ccd2317bf70986198d88260b8bba0b2e09edd4e0fe0ca0a57cbc195c3"
+      "fileSha": "aff312975ee2a896077c18dba1e8ab14e502314dbbda62f0b7190370e94fc830"
     }
   ]
 }
