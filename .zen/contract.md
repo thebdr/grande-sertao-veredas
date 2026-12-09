@@ -955,7 +955,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** `veredas-comissionador` checks a test file (`check`), runs a test live against a plant (`run`) and replays it over a stored window (`replay`) from the command line, the plant's portal session started from its project file in this process, so a commissioning laptop or a pipeline needs no Oficina. A run that cannot start or cannot be judged soundly is refused before it sends or keeps anything, what needs no session before one starts (among its refusals: its gated writes not confirmed by their fingerprint, Q320 and Q321; a store that drops rows, or one the project names outright that a run already made; a replay over a project that arms its own write switch, Q323; a log's history or a replay's window not in the store), and every verdict is in the exit code. Runs of a project whose store is in memory or named per session follow each other and run side by side (the next second's name taken for ten seconds at most), each kept under `runs/<id>/<nnnn>/` beside the test or under `--runs` (C-204). Its limits, whole, are in its evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-comissionador/tests/executable.rs
 - **Evidence:** .zen/evidence/C-205.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-206: The tester's first test: a worked conveyor over OPC UA with its logs beside it, copied from its page and run against the bench as the page says
 - **Date:** 2026-12-08
