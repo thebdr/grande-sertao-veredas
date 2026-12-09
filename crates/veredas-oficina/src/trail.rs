@@ -169,6 +169,12 @@ struct Mark {
     fresh: bool,
 }
 
+/// How lines sort among each other: by arrival, then log, run and number (a run started again
+/// numbers its lines from 0 again, after the last run's).
+fn order(l: &Line) -> (i64, &str, u32, u64) {
+    (l.arrival_ms, l.source.as_str(), l.run, l.seq)
+}
+
 /// The lines of a project's log sources as the window holds them. Each arrival costs work in
 /// proportion to what arrived, not to what is held (C-255's tenth refute round): what the filter
 /// says of an entry is kept beside it, the filter's text folded once, the lines held indexed, and
@@ -336,12 +342,15 @@ impl Trail {
     /// Lines as they arrive from a source's stream. A line already held is not held twice; a
     /// source's numbers that jump leave a gap before the line; a line older than the trail's
     /// newest of its source fills its gap or goes before the source's first line held.
+    ///
+    /// Each line lands where it would arriving alone, and the lines that go after their log's last
+    /// line in its order are placed together ([`Trail::merge`]): one pass from the back over the
+    /// rows after the first of them, those rows moved once, however the logs' lines interleave
+    /// (C-255's thirteenth refute round). A line whose stamp went back against its log's last line,
+    /// or that sorts before that line, and a line older than its log's newest, are placed each by
+    /// itself, the lines before it in the arrival placed first.
     pub fn arrive(&mut self, lines: impl IntoIterator<Item = Line>) {
-        for line in lines {
-            self.insert(line, true);
-        }
-        self.trim();
-        self.set_shown();
+        self.take(lines.into_iter().collect(), true);
     }
 
     /// Lines fetched from portal's kept lines (newest first or in any order): they fill gaps and
@@ -349,11 +358,120 @@ impl Trail {
     pub fn fill(&mut self, lines: impl IntoIterator<Item = Line>) {
         let mut lines: Vec<Line> = lines.into_iter().collect();
         lines.sort_by_key(|l| l.seq);
+        self.take(lines, false);
+    }
+
+    /// Lines taken in, in their order, as [`Trail::arrive`] tells; `live`, arrived on a stream (a
+    /// line arrived while paused counted as unseen).
+    fn take(&mut self, lines: Vec<Line>, live: bool) {
+        let fresh = live && !self.following;
+        let mut tails = self.tails(lines.iter().map(|l| l.source.as_str()));
+        let mut merged: Vec<(Option<Gap>, Line)> = Vec::new();
+        let mut taken: HashSet<(String, u32, u64)> = HashSet::new();
         for line in lines {
-            self.insert(line, false);
+            if self.holds(&line) || taken.contains(&(line.source.clone(), line.run, line.seq)) {
+                continue;
+            }
+            let stream = (line.source.clone(), line.run);
+            let last = self.last.get(&stream).copied();
+            if last.is_some_and(|last| line.seq <= last) {
+                self.merge(std::mem::take(&mut merged), fresh);
+                taken.clear();
+                let source = line.source.clone();
+                self.insert_older(line);
+                tails.extend(self.tails(std::iter::once(source.as_str())));
+                continue;
+            }
+            let tail = tails.get(&line.source).copied().flatten();
+            // A stamp gone back against its own log's last line (the clock stepped back between
+            // two reads): the line just read goes last.
+            let stepped_back = tail.is_some_and(|(ms, _, _)| ms > line.arrival_ms);
+            let after_its_log = tail.is_none_or(|(ms, run, seq)| (ms, run, seq) < (line.arrival_ms, line.run, line.seq));
+            // A source's first line held needs no gap before it: what came before is older than
+            // the trail, read back by paging.
+            let gap = last.filter(|&last| line.seq > last + 1).map(|last| Gap { source: line.source.clone(), run: line.run, from: last + 1, to: line.seq - 1 });
+            tails.insert(line.source.clone(), Some((line.arrival_ms, line.run, line.seq)));
+            self.last.insert(stream, line.seq);
+            if stepped_back || !after_its_log {
+                self.merge(std::mem::take(&mut merged), fresh);
+                taken.clear();
+                let at = if stepped_back { self.entries.len() } else { self.place_newer(&line) };
+                let mut new: Vec<Entry> = gap.map(Entry::Gap).into_iter().collect();
+                new.push(Entry::Line(line));
+                self.put(at..at, new, fresh);
+            } else {
+                taken.insert((line.source.clone(), line.run, line.seq));
+                merged.push((gap, line));
+            }
         }
+        self.merge(merged, fresh);
         self.trim();
         self.set_shown();
+    }
+
+    /// Each named log's last line in the trail's order, of any run: its arrival, run and number;
+    /// none for a log with no line held. One pass from the back, ending when every log is found.
+    fn tails<'a>(&self, sources: impl Iterator<Item = &'a str>) -> HashMap<String, Option<(i64, u32, u64)>> {
+        let mut out: HashMap<String, Option<(i64, u32, u64)>> = HashMap::new();
+        for s in sources {
+            if !out.contains_key(s) {
+                out.insert(s.to_string(), None);
+            }
+        }
+        let mut left = out.len();
+        for e in self.entries.iter().rev() {
+            if left == 0 {
+                break;
+            }
+            if let Entry::Line(l) = e
+                && let Some(t) = out.get_mut(&l.source)
+                && t.is_none()
+            {
+                *t = Some((l.arrival_ms, l.run, l.seq));
+                left -= 1;
+            }
+        }
+        out
+    }
+
+    /// Lines that each sort after their log's last line, each with the gap before it, placed at
+    /// once: each after the last line held that sorts before it (a gap staying with the line after
+    /// it), as [`Trail::place_newer`] places one, and lines landing at one place in their order.
+    /// The places are read in one pass from the back, the lines taken from the newest, and the
+    /// rows after the first place moved once.
+    fn merge(&mut self, mut lines: Vec<(Option<Gap>, Line)>, fresh: bool) {
+        if lines.is_empty() {
+            return;
+        }
+        lines.sort_by(|a, b| order(&a.1).cmp(&order(&b.1)));
+        let mut places = vec![0; lines.len()];
+        let mut at = self.entries.len();
+        for (j, (_, line)) in lines.iter().enumerate().rev() {
+            let k = order(line);
+            while at > 0 && !matches!(&self.entries[at - 1], Entry::Line(l) if order(l) <= k) {
+                at -= 1;
+            }
+            places[j] = at;
+        }
+        let first = places[0];
+        let mut old = self.entries.split_off(first).into_iter().zip(self.marks.split_off(first));
+        let mut i = first;
+        for ((gap, line), place) in lines.into_iter().zip(places) {
+            for (e, m) in old.by_ref().take(place - i) {
+                self.entries.push(e);
+                self.marks.push(m);
+            }
+            i = place;
+            for e in gap.map(Entry::Gap).into_iter().chain([Entry::Line(line)]) {
+                let m = self.hold(&e, fresh);
+                self.entries.push(e);
+                self.marks.push(m);
+            }
+        }
+        for (e, m) in old {
+            self.entries.push(e);
+            self.marks.push(m);
+        }
     }
 
     fn holds(&self, line: &Line) -> bool {
@@ -363,27 +481,26 @@ impl Trail {
     /// The entries `new` in place of those at `gone`, each marked (a line arrived while paused,
     /// `fresh`), the index of lines held and the rules' counts kept.
     fn put(&mut self, gone: std::ops::Range<usize>, new: Vec<Entry>, fresh: bool) {
-        let marks: Vec<Mark> = new
-            .iter()
-            .map(|e| {
-                self.next_id += 1;
-                Mark { id: self.next_id, shown: self.shows(e), fresh: fresh && matches!(e, Entry::Line(_)) }
-            })
-            .collect();
-        for e in &new {
-            if let Entry::Line(l) = e {
-                self.held.entry(l.source.clone()).or_default().insert((l.run, l.seq));
-                self.lines += 1;
-                for r in &l.rules {
-                    *self.rules.entry(r.clone()).or_default() += 1;
-                }
-            }
-        }
+        let marks: Vec<Mark> = new.iter().map(|e| self.hold(e, fresh)).collect();
         let removed: Vec<Entry> = self.entries.splice(gone.clone(), new).collect();
         self.marks.splice(gone, marks);
         for e in removed {
             self.forget(e);
         }
+    }
+
+    /// An entry about to be held: its mark (a new id; a line arrived while paused, `fresh`), and
+    /// a line in the index of lines held and the rules' counts.
+    fn hold(&mut self, e: &Entry, fresh: bool) -> Mark {
+        self.next_id += 1;
+        if let Entry::Line(l) = e {
+            self.held.entry(l.source.clone()).or_default().insert((l.run, l.seq));
+            self.lines += 1;
+            for r in &l.rules {
+                *self.rules.entry(r.clone()).or_default() += 1;
+            }
+        }
+        Mark { id: self.next_id, shown: self.shows(e), fresh: fresh && matches!(e, Entry::Line(_)) }
     }
 
     /// An entry no longer held: out of the index of lines held and the rules' counts.
@@ -399,41 +516,6 @@ impl Trail {
                 if *n == 0 {
                     self.rules.remove(&r);
                 }
-            }
-        }
-    }
-
-    fn insert(&mut self, line: Line, live: bool) {
-        if self.holds(&line) {
-            return;
-        }
-        let stream = (line.source.clone(), line.run);
-        let last = self.last.get(&stream).copied();
-        match last {
-            Some(last) if line.seq <= last => self.insert_older(line),
-            _ => {
-                let source = line.source.clone();
-                let run = line.run;
-                let seq = line.seq;
-                // A stamp gone back against its own log's last line (the clock stepped back
-                // between two reads): the line just read goes last; a late batch's stamps rise
-                // within its log, so it still goes in its place.
-                let stepped_back = self.entries.iter().rev().find_map(|e| match e {
-                    Entry::Line(l) if l.source == line.source => Some(l.arrival_ms > line.arrival_ms),
-                    _ => None,
-                });
-                let at = if stepped_back == Some(true) { self.entries.len() } else { self.place_newer(&line) };
-                // A source's first line held needs no gap before it: what came before is older
-                // than the trail, read back by paging.
-                let mut new = Vec::new();
-                if let Some(last) = last
-                    && seq > last + 1
-                {
-                    new.push(Entry::Gap(Gap { source: source.clone(), run, from: last + 1, to: seq - 1 }));
-                }
-                new.push(Entry::Line(line));
-                self.put(at..at, new, live && !self.following);
-                self.last.insert(stream, seq);
             }
         }
     }
@@ -464,8 +546,8 @@ impl Trail {
             Entry::Gap(g) => g.source == line.source && g.run == line.run && g.from > line.seq,
         };
         let first = self.entries.iter().position(higher).unwrap_or(self.entries.len());
-        let k = (line.arrival_ms, line.source.as_str(), line.seq);
-        let at = self.entries[..first].iter().position(|e| matches!(e, Entry::Line(l) if (l.arrival_ms, l.source.as_str(), l.seq) > k)).unwrap_or(first);
+        let k = order(&line);
+        let at = self.entries[..first].iter().position(|e| matches!(e, Entry::Line(l) if order(l) > k)).unwrap_or(first);
         // The places between it and its source's first higher entry: a gap.
         let hole = |to: u64| Gap { source: line.source.clone(), run: line.run, from: line.seq + 1, to };
         let gap = match self.entries.get(first) {
@@ -479,15 +561,15 @@ impl Trail {
         self.put(at..at, vec![Entry::Line(line)], false);
     }
 
-    /// Where a newer line goes: after every line that sorts before it by arrival, source and
-    /// number, and never before its own log's lines, of any run, searched from the back (lines
-    /// mostly arrive in order); a gap stays with the line after it.
+    /// Where a newer line goes: after every line that sorts before it ([`order`]), and never
+    /// before its own log's lines, of any run, searched from the back (lines mostly arrive in
+    /// order); a gap stays with the line after it.
     fn place_newer(&self, line: &Line) -> usize {
-        let k = (line.arrival_ms, line.source.as_str(), line.seq);
+        let k = order(line);
         let mut at = self.entries.len();
         while at > 0 {
             match &self.entries[at - 1] {
-                Entry::Line(l) if l.source == line.source || (l.arrival_ms, l.source.as_str(), l.seq) <= k => break,
+                Entry::Line(l) if l.source == line.source || order(l) <= k => break,
                 _ => at -= 1,
             }
         }

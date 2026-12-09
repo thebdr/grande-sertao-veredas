@@ -145,11 +145,13 @@ struct Joined {
     run: u32,
 }
 
-/// One change of the rows the view knows: `n` rows removed at a row, or rows inserted at one.
+/// One change of the rows the view knows: `n` rows removed at a row, or `n` rows inserted at one;
+/// with `from`, how many of the rows known before came ahead of it (the rows ahead being the first
+/// `at` rows shown now).
 #[derive(Debug, PartialEq)]
 enum Step {
-    Remove { at: usize, n: usize },
-    Insert { at: usize, keys: Vec<Key> },
+    Remove { at: usize, from: usize, n: usize },
+    Insert { at: usize, from: usize, n: usize },
 }
 
 /// How the rows the view knows (`before`) became the rows shown now (`after`), both in the trail's
@@ -167,13 +169,13 @@ fn steps(before: &[Key], after: &[Key]) -> Option<Vec<Step>> {
             while i < before.len() && !in_after.contains(&before[i]) {
                 i += 1;
             }
-            out.push(Step::Remove { at, n: i - first });
+            out.push(Step::Remove { at, from: first, n: i - first });
         } else if j < after.len() && !in_before.contains(&after[j]) {
             let first = j;
             while j < after.len() && !in_before.contains(&after[j]) {
                 j += 1;
             }
-            out.push(Step::Insert { at, keys: after[first..j].to_vec() });
+            out.push(Step::Insert { at, from: i, n: j - first });
             at += j - first;
         } else if i < before.len() && j < after.len() && before[i] == after[j] {
             i += 1;
@@ -186,6 +188,16 @@ fn steps(before: &[Key], after: &[Key]) -> Option<Vec<Step>> {
     Some(out)
 }
 
+/// The rows the view knows while it is told the changes one by one: the first `shown` rows shown
+/// now, then the rows known before from `from` on (`rows`), whose place among the rows shown now
+/// `place` holds (a row about to go has none).
+struct Stepping {
+    after: Vec<Key>,
+    place: HashMap<Key, usize>,
+    shown: usize,
+    from: usize,
+}
+
 pub struct LogTrailRust {
     trail: Trail,
     /// The rows the view knows, by key, and so how many it has.
@@ -194,9 +206,9 @@ pub struct LogTrailRust {
     /// them: batches that arrive while the window is busy are taken as one (the tenth round).
     pending: Pending,
     /// While the view is told the changes one by one, other than rows let go at the front and taken
-    /// at the end: where each key sits among the rows shown now (a row about to go has none), a
-    /// row's data. Otherwise a row's place among the rows is its place among the entries shown.
-    place: Option<HashMap<Key, usize>>,
+    /// at the end: the rows as the view knows them at each change, never copied (C-255's thirteenth
+    /// refute round). Otherwise a row's place among the rows is its place among the entries shown.
+    stepping: Option<Stepping>,
     /// The instance last joined (its process and its start) and the run its lines came in: an
     /// instance joined again is the same run, read on after the last line held; another is the
     /// next run, its lines numbered from 0 again.
@@ -234,7 +246,7 @@ impl Default for LogTrailRust {
             trail,
             rows: Vec::new(),
             pending: Default::default(),
-            place: None,
+            stepping: None,
             joined: None,
             status: QString::default(),
             sources: QStringList::default(),
@@ -277,14 +289,23 @@ fn count(n: impl TryInto<i32>) -> i32 {
 }
 
 impl qobject::LogTrail {
+    /// How many rows the view knows.
+    fn known(&self) -> usize {
+        match &self.stepping {
+            Some(s) => s.shown + self.rows.len().saturating_sub(s.from),
+            None => self.rows.len(),
+        }
+    }
+
     fn row_count(&self, _parent: &QModelIndex) -> i32 {
-        count(self.rows.len())
+        count(self.known())
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let row = usize::try_from(index.row()).ok().filter(|&r| r < self.rows.len());
-        let entry = row.and_then(|r| match &self.place {
-            Some(place) => place.get(&self.rows[r]).copied(),
+        let row = usize::try_from(index.row()).ok().filter(|&r| r < self.known());
+        let entry = row.and_then(|r| match &self.stepping {
+            Some(s) if r < s.shown => Some(r),
+            Some(s) => self.rows.get(s.from + r - s.shown).and_then(|k| s.place.get(k)).copied(),
             None => Some(r),
         });
         let entry = entry.and_then(|i| self.trail.shown_at(i));
@@ -343,25 +364,38 @@ impl qobject::LogTrail {
             }
             return self.counted();
         }
-        self.as_mut().rust_mut().place = Some(after.iter().copied().enumerate().map(|(i, k)| (k, i)).collect());
         match steps(&self.rows, &after) {
             Some(steps) => {
+                // Each change told with the rows as the view knows them then: the rows shown now
+                // up to it, the rows known before after it; nothing copied, however many changes.
+                let place = after.iter().copied().enumerate().map(|(i, k)| (k, i)).collect();
+                self.as_mut().rust_mut().stepping = Some(Stepping { after, place, shown: 0, from: 0 });
+                let at_step = |this: Pin<&mut Self>, shown: usize, from: usize| {
+                    if let Some(s) = this.rust_mut().stepping.as_mut() {
+                        (s.shown, s.from) = (shown, from);
+                    }
+                };
                 for step in steps {
                     match step {
-                        Step::Remove { at, n } => {
+                        Step::Remove { at, from, n } => {
+                            at_step(self.as_mut(), at, from);
                             // SAFETY: the rows are taken away between the two calls.
                             unsafe { self.as_mut().begin_remove_rows(&root, count(at), count(at + n - 1)) };
-                            self.as_mut().rust_mut().rows.drain(at..at + n);
+                            at_step(self.as_mut(), at, from + n);
                             unsafe { self.as_mut().end_remove_rows() };
                         }
-                        Step::Insert { at, keys } => {
-                            let n = keys.len();
+                        Step::Insert { at, from, n } => {
+                            at_step(self.as_mut(), at, from);
                             // SAFETY: the rows are added between the two calls.
                             unsafe { self.as_mut().begin_insert_rows(&root, count(at), count(at + n - 1)) };
-                            self.as_mut().rust_mut().rows.splice(at..at, keys);
+                            at_step(self.as_mut(), at + n, from);
                             unsafe { self.as_mut().end_insert_rows() };
                         }
                     }
+                }
+                // The rows are the entries shown again, in order.
+                if let Some(s) = self.as_mut().rust_mut().stepping.take() {
+                    self.as_mut().rust_mut().rows = s.after;
                 }
             }
             None => {
@@ -371,8 +405,6 @@ impl qobject::LogTrail {
                 unsafe { self.as_mut().end_reset_model() };
             }
         }
-        // The rows are the entries shown again, in order.
-        self.as_mut().rust_mut().place = None;
         self.counted();
     }
 

@@ -217,6 +217,91 @@ fn a_run_joined_again_numbers_its_lines_anew_and_every_one_is_held() {
     assert_eq!(t.lasts(0), std::collections::BTreeMap::from([("plant".to_string(), 2)]));
     assert_eq!(t.lasts(1), std::collections::BTreeMap::from([("plant".to_string(), 7)]));
     assert_eq!(t.lasts(2), std::collections::BTreeMap::new());
+    // A later run's line read in the same millisecond as its log's earlier run's, fetched below
+    // its own run's next line: after the earlier run's line all the same, as a later line of its
+    // log (C-255's thirteenth refute round).
+    let mut s = Trail::default();
+    s.arrive([line("plant", 4, 5, "a4", &[])]);
+    s.arrive([Line { run: 1, ..line("plant", 2, 6, "b2", &[]) }]);
+    s.fill([Line { run: 1, ..line("plant", 1, 5, "b1", &[]) }]);
+    assert_eq!(texts(&s), ["plant#4 a4", "plant#1 b1", "plant#2 b2"]);
+}
+
+/// A small generator of numbers, the same from one run of the tests to the next.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % n
+    }
+}
+
+#[test]
+fn an_arrival_s_lines_land_where_each_would_arriving_alone() {
+    // Two logs read over the same milliseconds, each log's batch on its stream: every line in
+    // arrival order, a millisecond's lines by log, each log's in its order.
+    let mut t = Trail::default();
+    t.arrive((0..6).map(|i| line("plant", i, 100 + i as i64 / 2, &format!("p{i}"), &[])));
+    t.arrive((0..6).map(|i| line("line", i, 100 + i as i64 / 2, &format!("l{i}"), &[])));
+    let order = ["line#0 l0", "line#1 l1", "plant#0 p0", "plant#1 p1", "line#2 l2", "line#3 l3", "plant#2 p2", "plant#3 p3", "line#4 l4", "line#5 l5", "plant#4 p4", "plant#5 p5"];
+    assert_eq!(texts(&t), order);
+    // Batches of several logs and runs, numbers that jump (a gap), lines held already or older
+    // than their log's newest, stamps gone back, fetches, a pause: the lines of each arrival land
+    // as they do arriving one by one (C-255's thirteenth refute round: an arrival's lines are
+    // placed together).
+    let logs = ["a", "b", "c"];
+    for seed in 0..2_000_u64 {
+        let mut dice = Dice(seed * 7_919 + 1);
+        let (mut whole, mut alone) = (Trail::with_capacity(1_000), Trail::with_capacity(1_000));
+        let mut next: std::collections::HashMap<(usize, u32), u64> = Default::default();
+        let mut runs = [0_u32; 3];
+        let mut ms = 0_i64;
+        for _ in 0..12 {
+            let mut batch = Vec::new();
+            for _ in 0..1 + dice.below(8) {
+                let s = dice.below(3) as usize;
+                if dice.below(20) == 0 {
+                    runs[s] += 1;
+                }
+                let stream = (s, runs[s]);
+                let high = next.get(&stream).copied().unwrap_or(0);
+                let seq = if dice.below(10) == 0 {
+                    // Held already, or older than its log's newest.
+                    if high == 0 { 0 } else { dice.below(high) }
+                } else {
+                    let seq = high + if dice.below(6) == 0 { 1 + dice.below(4) } else { 0 };
+                    next.insert(stream, seq + 1);
+                    seq
+                };
+                ms += match dice.below(12) {
+                    0 => -1 - dice.below(5) as i64,
+                    1..=3 => 0,
+                    _ => dice.below(3) as i64,
+                };
+                batch.push(Line { run: runs[s], ..line(logs[s], seq, ms, "", &[]) });
+            }
+            if dice.below(5) == 0 {
+                // A fetch is taken by its numbers.
+                whole.fill(batch.clone());
+                batch.sort_by_key(|l| l.seq);
+                for l in batch {
+                    alone.fill([l]);
+                }
+            } else {
+                whole.arrive(batch.clone());
+                for l in batch {
+                    alone.arrive([l]);
+                }
+            }
+            if dice.below(15) == 0 {
+                whole.pause();
+                alone.pause();
+            }
+            assert_eq!(whole.entries(), alone.entries(), "seed {seed}");
+            assert_eq!(whole.unseen(), alone.unseen(), "seed {seed}");
+        }
+    }
 }
 
 #[test]
@@ -396,6 +481,40 @@ fn case_set_aside_folds_every_character_as_unicode_s_simple_case_folding() {
 }
 
 #[test]
+fn case_set_aside_joins_only_what_unicode_s_simple_case_folding_joins() {
+    use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, HirKind};
+    // The other direction (C-255's thirteenth refute round): characters folded alike here are
+    // characters the regex engine's table of simple case folding joins (`ı` is not `i`, nor `ß`
+    // an `s`). Its table is of an earlier Unicode than Rust's own: a character unassigned in it is
+    // left out.
+    let unassigned = match regex_syntax::parse(r"\p{Cn}").expect("the class of unassigned characters").kind() {
+        HirKind::Class(Class::Unicode(c)) => c.clone(),
+        other => panic!("{other:?}"),
+    };
+    let ranges: Vec<(char, char)> = unassigned.iter().map(|r| (r.start(), r.end())).collect();
+    let known = |c: char| {
+        let i = ranges.partition_point(|&(_, end)| end < c);
+        ranges.get(i).is_none_or(|&(start, _)| c < start)
+    };
+    let mut alike: std::collections::HashMap<String, Vec<char>> = std::collections::HashMap::new();
+    for c in (0..=0x10_FFFF_u32).filter_map(char::from_u32).filter(|&c| known(c)) {
+        alike.entry(folded(&c.to_string())).or_default().push(c);
+    }
+    let mut groups = 0;
+    for chars in alike.values().filter(|v| v.len() > 1) {
+        let mut class = ClassUnicode::new([ClassUnicodeRange::new(chars[0], chars[0])]);
+        class.case_fold_simple();
+        for &d in &chars[1..] {
+            assert!(class.iter().any(|r| r.start() <= d && d <= r.end()), "U+{:04X} and U+{:04X} folded alike, apart to Unicode's simple case folding", chars[0] as u32, d as u32);
+        }
+        groups += 1;
+    }
+    assert!(groups > 1_400, "{groups} groups of characters folded alike");
+    assert_ne!(folded("ı"), folded("i"));
+    assert_ne!(folded("ß"), folded("s"));
+}
+
+#[test]
 fn a_log_is_picked_by_its_whole_id() {
     let mut t = Trail::default();
     t.arrive([line("plc", 0, 0, "one", &[]), line("plc-2", 0, 1, "two", &[]), line("pl", 0, 2, "three", &[])]);
@@ -424,6 +543,21 @@ fn at_capacity_an_arrival_reads_no_held_line_again() {
     assert_eq!((t.counts(), t.left(), t.shown_count()), ((CAPACITY, 0), 100, CAPACITY));
     assert_eq!(texts(&t).last().map(String::as_str), Some("plant#50099 late 99 conveyor"));
     assert!(took < std::time::Duration::from_secs(2), "100 one-line arrivals at capacity took {took:?}");
+    // Two logs read over the same milliseconds (written at once), ten thousand lines each, each
+    // log's batch on its own stream: the second's lines land among the first's, all placed in one
+    // pass over the rows after the first of them, not one a line (C-255's thirteenth round).
+    let mut two = Trail::default();
+    two.arrive((0..CAPACITY as u64).map(|i| line("old", i, i as i64, "old", &[])));
+    let at = |log: &str, i: u64| line(log, i, 1_000_000 + i as i64 / 10, log, &[]);
+    two.arrive((0..10_000).map(|i| at("plant", i)));
+    let start = std::time::Instant::now();
+    two.arrive((0..10_000).map(|i| at("line", i)));
+    let took = start.elapsed();
+    let arrivals: Vec<(i64, String)> = two.entries().iter().filter_map(|e| if let Entry::Line(l) = e { Some((l.arrival_ms, l.source.clone())) } else { None }).collect();
+    assert_eq!(arrivals.len(), CAPACITY);
+    assert!(arrivals.windows(2).all(|w| w[0] <= w[1]), "every line in arrival order, a millisecond's by log");
+    assert_eq!(arrivals[CAPACITY - 20_000..CAPACITY - 19_980].iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>(), [["line"; 10], ["plant"; 10]].concat());
+    assert!(took < std::time::Duration::from_millis(500), "a log's 10 000 lines landing among another's took {took:?}");
     // The rules offered are those of the lines held: a rule whose lines are all let go is none.
     let mut r = Trail::with_capacity(2);
     r.arrive([line("a", 0, 0, "temp=1 item=A", &["readings"]), line("a", 1, 1, "x", &[]), line("a", 2, 2, "y", &[])]);
