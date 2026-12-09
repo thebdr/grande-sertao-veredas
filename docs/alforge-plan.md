@@ -120,7 +120,10 @@ release leaves out is data at its commit, never a session's state:
   (optional or not: failing safe where cargo would build less, C-295's eleventh round) or a file it
   compiles by path (ábaco compiles core's `schema.rs`, C-290's fortieth round). A release lists what
   its components may build. Qt and KDDockWidgets are listed, and carried, only while a listed
-  component links Qt: a release leaving Oficina out carries none. On 2026-12-09 the bench (maquinar) uses aranha, so aranha is in a release while
+  component links Qt: a release leaving Oficina out carries none. With them the ICU Qt loads, which
+  the bundle carries beside it in `lib/qt/lib` and Qt's own documents name as a library of its own:
+  the recipe's `[builder.qt] icu` names its version (73.2 for Qt 6.12.0), the list names it, and the
+  cut refuses a staged Qt loading another ICU (C-295's twelfth round). On 2026-12-09 the bench (maquinar) uses aranha, so aranha is in a release while
   the bench is, at a version that names its inputs. So is a name that is no component at the
   commit.
 - **Coming back:** a component that resumes leaves the list, and comes back into the next release

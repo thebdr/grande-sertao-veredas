@@ -80,6 +80,24 @@ fn sums_cover_every_file_and_name_every_disagreement() {
     );
 }
 
+/// The ICU a staged Qt loads (`libicuuc.so.<major>`) is the one the recipe names, or the cut is
+/// refused, the component list naming it (C-295's twelfth round).
+#[test]
+fn the_staged_qt_loads_the_icu_the_recipe_names() {
+    let d = tempfile::tempdir().unwrap();
+    let lib = d.path().join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(lib.join("libQt6Core.so.6"), "").unwrap();
+    std::fs::write(lib.join("libicuuc.so.73"), "").unwrap();
+    std::fs::write(lib.join("libicui18n.so.73"), "").unwrap();
+    assert_eq!(cut::icu_differs(Some("73.2"), &lib), None);
+    assert_eq!(cut::icu_differs(Some("74.1"), &lib), Some("the staged Qt loads ICU 73 and the recipe names ICU 74.1 (`[builder.qt] icu`): the component list would name another".to_string()));
+    assert_eq!(cut::icu_differs(None, &lib), Some("the staged Qt loads ICU 73, which the recipe names not (`[builder.qt] icu`): the component list would not name it".to_string()));
+    std::fs::remove_file(lib.join("libicuuc.so.73")).unwrap();
+    assert_eq!(cut::icu_differs(Some("73.2"), &lib), Some("the recipe names ICU 73.2 (`[builder.qt] icu`), which the staged Qt does not load".to_string()));
+    assert_eq!(cut::icu_differs(None, &lib), None);
+}
+
 #[test]
 fn the_manifest_a_cut_writes_reads_back_as_written() {
     let components = vec![
@@ -126,6 +144,9 @@ fn the_recipe_is_read_through_cores_header_and_refused_by_key() {
     // The sources of Qt's licences' texts (docs/questions.md Q450): each an https archive with its
     // SHA-256, and some there.
     let q = r.builder.qt.as_ref().unwrap();
+    // The ICU Qt loads, listed with it (C-295's twelfth round), a version of dotted digits.
+    assert_eq!(q.icu.as_deref(), Some("73.2"));
+    assert_eq!(refused("icu = \"73.2\"", "icu = \"v73\""), "a machine recipe: `builder.qt.icu` is `v73`, not a version of dotted digits");
     assert_eq!(q.licences.iter().map(|s| s.file_name()).collect::<Vec<_>>(), ["qtbase-everywhere-src-6.12.0.tar.xz", "qtdeclarative-everywhere-src-6.12.0.tar.xz", "icu4c-73_2-src.tgz"]);
     assert_eq!(
         refused("{ url = \"https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase", "{ url = \"http://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase"),

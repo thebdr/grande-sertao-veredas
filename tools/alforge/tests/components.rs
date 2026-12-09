@@ -299,7 +299,7 @@ fn qt_is_listed_only_while_a_listed_component_links_it() {
     let c = r.commit("the window listed");
     let doc: Value = serde_json::from_str(&alforge::components::list(r.path(), &c, None).unwrap()).unwrap();
     let q = alforge::machine::Recipe::load_file(&root.join("tools/alforge/maquina/maquina.toml")).unwrap().builder.qt.unwrap();
-    let both = vec![format!("pkg:generic/kddockwidgets@{}", q.kddockwidgets), format!("pkg:generic/qt@{}", q.version)];
+    let both = vec![format!("pkg:generic/icu@{}", q.icu.clone().unwrap()), format!("pkg:generic/kddockwidgets@{}", q.kddockwidgets), format!("pkg:generic/qt@{}", q.version)];
     assert_eq!(generic(&doc), both);
     assert_eq!(release_depends(&doc, &c), serde_json::json!(both));
     // The window left out: neither, and no entry says the release depends on anything carried.
@@ -369,10 +369,19 @@ fn this_repositorys_head_lists_every_component_and_every_crate_its_versions_name
         assert!(!listed.iter().any(|c| c["name"] == gone), "{gone} is compiled by no build of the target");
     }
     assert_eq!(qt["licenses"], serde_json::json!([{ "expression": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only" }]));
+    // The ICU Qt loads, carried beside it (C-295's twelfth round): listed at the recipe's version,
+    // with its CPE and ICU's own terms, Qt depending on it.
+    let icu_version = q.icu.clone().unwrap();
+    let icu = listed.iter().find(|c| c["name"] == "icu").unwrap();
+    assert_eq!((icu["version"].as_str(), icu["purl"].as_str()), (Some(icu_version.as_str()), Some(format!("pkg:generic/icu@{icu_version}").as_str())));
+    assert_eq!(icu["cpe"], format!("cpe:2.3:a:unicode:international_components_for_unicode:{icu_version}:*:*:*:*:*:*:*"));
+    assert_eq!(icu["licenses"], serde_json::json!([{ "license": { "name": "the package's own file LICENSE" } }]));
+    let qt_on = doc["dependencies"].as_array().unwrap().iter().find(|d| d["ref"] == format!("pkg:generic/qt@{}", q.version)).unwrap();
+    assert_eq!(qt_on["dependsOn"], serde_json::json!([format!("pkg:generic/icu@{icu_version}")]));
     let kdd = listed.iter().find(|c| c["name"] == "kddockwidgets").unwrap();
     assert_eq!((kdd["version"].as_str(), kdd["licenses"].clone()), (Some(q.kddockwidgets.as_str()), serde_json::json!([{ "expression": "GPL-2.0-only OR GPL-3.0-only" }])));
     let release = doc["dependencies"].as_array().unwrap().iter().find(|d| d["ref"] == format!("veredas@{head}")).unwrap();
-    assert_eq!(release["dependsOn"], serde_json::json!([format!("pkg:generic/kddockwidgets@{}", q.kddockwidgets), format!("pkg:generic/qt@{}", q.version)]));
+    assert_eq!(release["dependsOn"], serde_json::json!([format!("pkg:generic/icu@{}", q.icu.clone().unwrap()), format!("pkg:generic/kddockwidgets@{}", q.kddockwidgets), format!("pkg:generic/qt@{}", q.version)]));
     // Ábaco uses the IronCalc fork kept in the tree, by path.
     assert!(listed.iter().any(|c| c["properties"].as_array().is_some_and(|p| p.iter().any(|x| x["value"] == "forks/ironcalc/base"))));
     // Every package cargo's own build of the components compiles for the target, and every edge

@@ -62,6 +62,23 @@ fn refused(what: impl Into<String>) -> CutError {
     CutError::Refused(what.into())
 }
 
+/// Why the ICU a staged Qt loads (`libicuuc.so.<major>` in `lib`) is not the one the recipe names
+/// (`[builder.qt] icu`, which the component list names), or none when they agree: a major version
+/// apart, one staged and none named, or one named and none staged.
+pub fn icu_differs(named: Option<&str>, lib: &Path) -> Option<String> {
+    let staged: Option<String> = std::fs::read_dir(lib).ok().and_then(|d| {
+        d.filter_map(|e| e.ok()).filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_prefix("libicuuc.so.")).map(|m| m.split('.').next().unwrap_or(m).to_string())).min()
+    });
+    let major = named.map(|v| v.split('.').next().unwrap_or(v).to_string());
+    match (major, staged) {
+        (Some(m), Some(s)) if m == s => None,
+        (None, None) => None,
+        (Some(_), Some(s)) => Some(format!("the staged Qt loads ICU {s} and the recipe names ICU {} (`[builder.qt] icu`): the component list would name another", named.unwrap_or_default())),
+        (None, Some(s)) => Some(format!("the staged Qt loads ICU {s}, which the recipe names not (`[builder.qt] icu`): the component list would not name it")),
+        (Some(_), None) => Some(format!("the recipe names ICU {} (`[builder.qt] icu`), which the staged Qt does not load", named.unwrap_or_default())),
+    }
+}
+
 /// The manifest's text for a cut leaving nothing out, keys in the reference's order.
 pub fn manifest_text(release: &semver::Version, commit: &str, target: &str, toolchain: &str, components: &[(String, String, Vec<String>)], suite: &str) -> String {
     manifest_text_leaving_out(release, commit, target, toolchain, components, &[], suite)
@@ -295,6 +312,14 @@ pub fn after_build(
         Some((qt, _)) if built.out.join("qt").is_dir() => crate::licences::qt_documents(&qt.join("sbom"), &built.out.join("qt"))?,
         _ => Vec::new(),
     };
+    // The ICU the staged Qt loads is the one the recipe names, as the component list says
+    // (C-295's twelfth round).
+    if let Some(q) = recipe.builder.qt.as_ref()
+        && built.out.join("qt").is_dir()
+        && let Some(why) = icu_differs(q.icu.as_deref(), &built.out.join("qt/lib"))
+    {
+        return Err(refused(why));
+    }
     // And the text of every licence those documents name, from Qt's source archives and ICU's
     // release (Q450, ruled 2026-12-08 "Every licence text"), fetched before the build.
     let qt_texts = match recipe.builder.qt.as_ref() {

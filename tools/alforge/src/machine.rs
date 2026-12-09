@@ -63,6 +63,12 @@ pub struct Builder {
 pub struct Qt {
     pub version: String,
     pub kddockwidgets: String,
+    /// The ICU this Qt loads and the bundle carries beside it in `lib/qt/lib` (its `libicu*.so.<major>`),
+    /// which Qt's own documents name as a library of its own: listed with Qt (C-295's twelfth
+    /// round), the cut holding the staged libraries to its major version. A recipe from before
+    /// names none.
+    #[serde(default)]
+    pub icu: Option<String>,
     /// Where the texts of the licences Qt's own documents name come from (docs/questions.md Q450,
     /// ruled 2026-12-08 "Every licence text"): Qt's source archives and ICU's release, each
     /// downloaded once into the cache and refused unless it matches its pinned SHA-256; their
@@ -135,7 +141,7 @@ impl Recipe {
                 return Err(RecipeError::Invalid(format!("`builder.qt.licences`' {} has no SHA-256 of 64 lowercase hexadecimal characters", s.file_name())));
             }
         }
-        let qt = r.builder.qt.iter().flat_map(|q| [("builder.qt.version", &q.version), ("builder.qt.kddockwidgets", &q.kddockwidgets)]);
+        let qt = r.builder.qt.iter().flat_map(|q| [("builder.qt.version", &q.version), ("builder.qt.kddockwidgets", &q.kddockwidgets)].into_iter().chain(q.icu.iter().map(|v| ("builder.qt.icu", v))));
         for (key, v) in [("base.glibc", &r.base.glibc), ("base.glibcxx", &r.base.glibcxx), ("base.cxxabi", &r.base.cxxabi)].into_iter().chain(qt) {
             if !v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
                 return Err(RecipeError::Invalid(format!("`{key}` is `{v}`, not a version of dotted digits")));

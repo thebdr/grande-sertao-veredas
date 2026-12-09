@@ -436,7 +436,7 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
     );
     let icu = make("icu", &[("LICENSE", "ICU's terms\n"), ("source/x.c", "int z;\n")], "icu4c-1-src.tgz", "-czf");
     let source = |p: &std::path::Path| alforge::machine::Source { url: format!("file://{}", p.display()), sha256: alforge::cache::sha256(p).unwrap() };
-    let q = alforge::machine::Qt { version: "1.0".into(), kddockwidgets: "2.0".into(), licences: vec![source(&qt), source(&icu)] };
+    let q = alforge::machine::Qt { version: "1.0".into(), kddockwidgets: "2.0".into(), icu: None, licences: vec![source(&qt), source(&icu)] };
     let cache = d.path().join("cache");
     let texts = alforge::cache::qt_licence_texts_in(&cache, &q).unwrap();
     let mut taken: Vec<String> = Vec::new();

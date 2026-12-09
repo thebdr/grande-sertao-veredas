@@ -336,6 +336,7 @@ pub fn source_of(name: &str, version: &str) -> String {
     match name {
         "qt" => format!("https://download.qt.io/official_releases/qt/{minor}/{version}/single/qt-everywhere-src-{version}.tar.xz"),
         "kddockwidgets" => format!("https://github.com/KDAB/KDDockWidgets/releases/tag/v{version}"),
+        "icu" => format!("https://github.com/unicode-org/icu/releases/tag/release-{}", version.replace('.', "-")),
         _ => String::new(),
     }
 }
@@ -429,6 +430,13 @@ pub fn assemble(sbom: &str, root: &Path, commit: &str, vendored: &Path, kdd_doc:
                 }
                 std::fs::copy(from.join(&f), at)?;
                 files.push(format!("crates/{folder}/{f}"));
+            }
+        } else if name == "icu" && c["purl"].as_str().is_some_and(|p| p.starts_with("pkg:generic/")) {
+            // The ICU Qt loads (C-295's twelfth round): its terms are among Qt's texts, taken from
+            // ICU's own release (Q450), named here where they lie.
+            source = source_of(name, version);
+            if qt_texts.iter().any(|(rel, _)| rel == "icu/LICENSE") {
+                files.push("qt/icu/LICENSE".to_string());
             }
         } else {
             // Qt or KDDockWidgets, which the bundle carries in `lib/qt/`.

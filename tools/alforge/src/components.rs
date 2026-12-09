@@ -507,6 +507,17 @@ pub fn list(root: &Path, commit: &str, release: Option<&str>) -> Result<String, 
             depends.entry(bom_ref.clone()).or_default();
             carried.push(bom_ref);
         }
+        // The ICU Qt loads, carried beside it in `lib/qt/lib`, which Qt's own documents name as a
+        // library of its own (C-295's twelfth round): its terms ICU's own file, Qt depending on it.
+        if let Some(icu) = &q.icu {
+            let bom_ref = format!("pkg:generic/icu@{icu}");
+            let properties = vec![("veredas:carried".to_string(), "lib/qt/lib".to_string())];
+            let cpe = Some(format!("cpe:2.3:a:unicode:international_components_for_unicode:{icu}:*:*:*:*:*:*:*"));
+            entries.insert(bom_ref.clone(), Entry { bom_ref: bom_ref.clone(), kind: "library", name: "icu".to_string(), version: icu.clone(), licence: Licence::File("LICENSE".to_string()), purl: Some(bom_ref.clone()), cpe, sha256: None, properties });
+            depends.entry(bom_ref.clone()).or_default();
+            depends.entry(format!("pkg:generic/qt@{}", q.version)).or_default().insert(bom_ref.clone());
+            carried.push(bom_ref);
+        }
     }
     let version = release.map(str::to_string).unwrap_or_else(|| commit.to_string());
     let components: Vec<Value> = entries

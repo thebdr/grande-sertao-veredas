@@ -37,6 +37,8 @@ packages = [
 [builder.qt]
 version = "6.12.0"
 kddockwidgets = "2.5.1"
+# The ICU that Qt loads, carried beside it in `lib/qt/lib` and listed with it.
+icu = "73.2"
 # The texts of the licences Qt's own documents name, and ICU's terms (docs/questions.md Q450, ruled
 # 2026-12-08 "Every licence text"): Qt's source archives of the modules the window loads and ICU's
 # release of the ICU Qt carries, downloaded once into the cache and held to these digests.
