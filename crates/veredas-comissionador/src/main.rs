@@ -14,7 +14,8 @@
 //! sound or the run passed; 1 the file has problems or the run failed; 2 the command line is wrong;
 //! 3 the run was aborted; 4 the run was refused before it started (its folder cannot be made, the
 //! project or its session cannot start, a log's history is not in the store, the engine refuses
-//! it, a replay's window opening before the store holds a table it reads among its refusals),
+//! it, a replay's window opening before the store holds a table it reads and a replay over a
+//! project whose store keeps only a window among its refusals),
 //! nothing run, nothing kept and the folders made for it removed; 5 the run ran, its verdict
 //! printed, but could not be kept.
 //!
