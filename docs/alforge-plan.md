@@ -169,12 +169,23 @@ release leaves out is data at its commit, never a session's state:
    commits compare without a build, and a refusal names each input that differs. So a change to
    core bumps core and every component using it, a `Cargo.lock` update every component it reaches,
    a profile's setting every component, and a new member or a test nothing else. It then
-   runs the whole suite there (`cargo nextest run --workspace`, the gate of `CLAUDE.md`, built
-   first behind the engine's lock and run behind the suite's lock, its temporary files in the
-   cache), and refuses a red one; then **each component's own tests, built alone** (Q444, ruled
-   "Alone, and tested alone"): `cargo nextest run -p <component>@<version>` with the features its
-   executables need (Q443), each built first behind the engine's lock and run behind the suite's
-   lock, on the development machine, where the suite runs. The engine's lock
+   runs the whole suite there and refuses a red one: built first behind the engine's lock
+   (`cargo nextest run --workspace --profile default --no-run`), then run through the commit's own
+   gate, `tools/gate.sh --workspace --profile default` (contract C-300: its build of the same
+   selection compiles nothing, then the tests `.config/nextest.toml` puts in no test group run with
+   no lock and the grouped ones, `timed` and `browser`, behind the suite's lock, both passes always
+   and every failing test named), its temporary files in the cache. Then **each component's own
+   tests, built alone** (Q444, ruled "Alone, and tested alone"): the selection `-p
+   <component>@<version> --profile default` with the features its executables need (Q443), each
+   built first behind the engine's lock and run through the gate the same way, on the development
+   machine, where the suite runs. A commit that holds no `tools/gate.sh` is refused before its
+   suite. **Through the gate rather than one command behind the lock** (the orchestrator's question
+   of 2026-12-09, answered by the release member): the two passes' filters cover the profile
+   whole, so the tests and the verdict are the single command's, and the suite's lock is held for
+   the grouped tests alone (13 minutes of a whole-suite run against 31, measured that day), the
+   shape every member's gate has. The manifest records it (`suite = "tools/gate.sh --workspace
+   --profile default; then tools/gate.sh -p <component>@<version> ..."`); 2.0.0-alpha.1's records
+   the single command it was cut with. The engine's lock
    (`/tmp/veredas-engine.lock`) lets one compilation of the database engine run on the machine at
    a time, as the builder machine's build holds it too (step 3); a cut's tree builds the engine
    static, as shipped, so each of its builds may compile it. Built
@@ -212,7 +223,7 @@ release leaves out is data at its commit, never a session's state:
    `git fetch origin && git checkout --detach origin/main`, then
    `cargo run --locked -p alforge -- cut <release>`: the tool that cuts is the commit's own, built
    in the tree it cuts, and the run takes the machine's locks itself (the engine's for each build,
-   the builder's included, the suite's for each run of tests), so it is started bare, never under
+   the builder's included; the suite's through the gate, for the grouped tests), so it is started bare, never under
    `flock` (the builder's lock would wait on its own caller). The manifest it writes into
    `releases/` is committed there and pushed (`git push origin HEAD:main`, rebased onto
    `origin/main` if refused: the manifest names the commit it was cut from, which no rebase of the

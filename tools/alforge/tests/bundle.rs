@@ -3,8 +3,8 @@
 //! the manifest the cut writes read back by the reader; the recipe file read and refused by key;
 //! the cut refusing a tree that differs from HEAD and a release already cut, a cargo configuration
 //! that changes the suite's build, and an executable loading a library by path or the engine; the run together
-//! refused for every way the plant is not running, each named; a real cut's suite run seen through
-//! stand-ins for `cargo nextest` and `flock`. The run of a real bundle is `tests/cut.rs` (feature
+//! refused for every way the plant is not running, each named; a real cut's suite run through the
+//! commit's gate, seen through stand-ins for `cargo nextest` and `flock`. The run of a real bundle is `tests/cut.rs` (feature
 //! `corte`).
 
 use std::path::{Path, PathBuf};
@@ -229,7 +229,7 @@ fn the_manifest_a_cut_writes_reads_back_as_written() {
     );
     let got: Vec<(String, String, Vec<String>)> = m.components.iter().map(|c| (c.name.clone(), c.version.to_string(), c.bins.clone())).collect();
     assert_eq!(got, components);
-    assert_eq!((m.tested.suite.as_str(), m.tested.together.as_str()), ("cargo nextest run --workspace", "the bundle's bench and supervisão on its plant"));
+    assert_eq!((m.tested.suite.as_str(), m.tested.together.as_str()), ("tools/gate.sh --workspace --profile default", "the bundle's bench and supervisão on its plant"));
     let trial = manifest::load(&cut::manifest_text(&release, commit, "x86_64-unknown-linux-gnu", "rustc 1", &components, cut::NOT_RUN)).unwrap();
     assert_eq!(trial.tested.suite, "not run: a trial cut");
     // The components the commit leaves out (docs/questions.md Q451): named, read back; none, no key.
@@ -791,8 +791,41 @@ fn cut_with_suite(r: &Repo, cache: &Path, build_exit: u8, run: &str, args: &[&st
     (out, lines)
 }
 
+/// The repository's own gate (`tools/gate.sh`, contract C-300) written into `r` as it stands here,
+/// executable; the suite's lock it takes moved to `lock` when one is given, so a test runs it with
+/// the real `flock` without waiting on the machine's.
+fn with_gate(r: &Repo, lock: Option<&Path>) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut text = std::fs::read_to_string(repo_root().join("tools/gate.sh")).unwrap();
+    if let Some(l) = lock {
+        assert_eq!(text.matches("flock /tmp/veredas-suite.lock ").count(), 1, "the gate takes the suite's lock once");
+        text = text.replace("flock /tmp/veredas-suite.lock ", &format!("flock '{}' ", l.display()));
+    }
+    r.write("tools/gate.sh", &text);
+    std::fs::set_permissions(r.dir.path().join("tools/gate.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// What the stand-ins log of a run of the gate on `selection` after its build: its tests in no
+/// group with no lock, then its grouped tests behind the suite's lock, each with every test run and
+/// a selection without tests passing.
+fn gate_passes(selection: &str, env: &str) -> [String; 3] {
+    [
+        format!("{selection} --no-fail-fast --no-tests=pass -E group(@global){env}"),
+        format!("flock /tmp/veredas-suite.lock {selection} --no-fail-fast --no-tests=pass -E not group(@global)"),
+        format!("{selection} --no-fail-fast --no-tests=pass -E not group(@global){env}"),
+    ]
+}
+
+/// What the stand-ins log of a real cut's run of `selection`: built behind the engine's lock, then
+/// through the gate, whose own build of the same selection compiles nothing, and its two passes.
+fn gated(selection: &str, env: &str) -> Vec<String> {
+    let mut log = vec![format!("flock /tmp/veredas-engine.lock {selection} --no-run"), format!("{selection} --no-run{env}"), format!("{selection} --no-run{env}")];
+    log.extend(gate_passes(selection, env));
+    log
+}
+
 #[test]
-fn a_real_cuts_suite_is_the_whole_default_profile_behind_the_lock_and_the_tree_judged_after_it() {
+fn a_real_cuts_suite_is_the_whole_default_profile_through_the_commits_gate_and_the_tree_judged_after_it() {
     let r = Repo { dir: tempfile::tempdir().unwrap() };
     r.git(&["init", "-q", "-b", "main"]);
     r.write(".gitignore", "/target/\n");
@@ -810,28 +843,38 @@ fn a_real_cuts_suite_is_the_whole_default_profile_behind_the_lock_and_the_tree_j
     let cache = tempfile::tempdir().unwrap();
     let work = r.dir.path().join("target/alforge/2.0.1");
     let manifest = r.dir.path().join("releases/2.0.1.toml");
-    // The suite the manifest names is the one run: built first behind the engine's lock, then run
-    // behind the suite's lock, the default profile both times, none of the shell's steering, its temporary files in the cache.
-    let env = format!(" | TMPDIR={} NEXTEST_PROFILE=unset CARGO_TARGET_DIR=unset", cache.path().join("tmp").display());
-    let engine = format!("flock /tmp/veredas-engine.lock {} --profile default --no-run", cut::SUITE);
-    let built = format!("{} --profile default --no-run{env}", cut::SUITE);
-    let locked = format!("flock /tmp/veredas-suite.lock {} --profile default", cut::SUITE);
-    let ran = format!("{} --profile default{env}", cut::SUITE);
     let stderr = |o: &std::process::Output| String::from_utf8_lossy(&o.stderr).into_owned();
-    let start = |at: &str| format!("alforge: the whole suite at {at}, behind the machine's lock\n");
 
-    // A suite that does not build: refused, the lock never taken, nothing built, no manifest.
+    // A commit holding no gate: refused before anything runs, the suite having no other shape.
+    let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(stderr(&out), format!("commit {commit} holds no tools/gate.sh: a real cut runs the suite through the commit's own gate\n"));
+    assert_eq!(log, Vec::<String>::new());
+    assert!(!work.exists() && !manifest.exists());
+    with_gate(&r, None);
+    let commit = r.commit("the gate");
+
+    // The suite the manifest names is the one run: built first behind the engine's lock, then
+    // through the commit's gate (its build compiling nothing, its tests in no group with no lock,
+    // its grouped ones behind the suite's lock), the default profile each time, none of the shell's
+    // steering, its temporary files in the cache.
+    let env = format!(" | TMPDIR={} NEXTEST_PROFILE=unset CARGO_TARGET_DIR=unset", cache.path().join("tmp").display());
+    let whole = "cargo nextest run --workspace --profile default";
+    let suite = gated(whole, &env);
+    let start = |at: &str| format!("alforge: the whole suite at {at}, through its tools/gate.sh\n");
+
+    // A suite that does not build: refused, the gate never run, nothing built, no manifest.
     let (out, log) = cut_with_suite(&r, cache.path(), 1, "exit 0", &[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(stderr(&out), format!("{}the suite does not build at {commit} (exit status: 1): no release is cut from it\n", start(&commit)));
-    assert_eq!(log, [engine.clone(), built.clone()]);
+    assert_eq!(log, suite[..2]);
     assert!(!work.exists() && !manifest.exists());
 
-    // A red suite.
+    // A red suite: both of the gate's passes run, and the cut is refused.
     let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 1", &[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(stderr(&out), format!("{}the suite is not green at {commit} (exit status: 1): no release is cut from it\n", start(&commit)));
-    assert_eq!(log, [engine.clone(), built.clone(), locked.clone(), ran.clone()]);
+    assert_eq!(log, suite);
     assert!(!work.exists() && !manifest.exists());
 
     // A green suite while a file was added: the tree it tested is not the commit's.
@@ -841,7 +884,7 @@ fn a_real_cuts_suite_is_the_whole_default_profile_behind_the_lock_and_the_tree_j
         stderr(&out),
         format!("{}while the suite ran, the tree differs from HEAD ({commit}); a release is cut from a commit:\n?? stray\n\n", start(&commit))
     );
-    assert_eq!(log, [engine.clone(), built.clone(), locked.clone(), ran.clone()]);
+    assert_eq!(log, suite);
     assert!(!work.exists() && !manifest.exists());
     std::fs::remove_file(r.dir.path().join("stray")).unwrap();
 
@@ -851,29 +894,26 @@ fn a_real_cuts_suite_is_the_whole_default_profile_behind_the_lock_and_the_tree_j
     assert_ne!(moved, commit);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(stderr(&out), format!("{}while the suite ran, HEAD is {moved}, not {commit}: a release is cut from one commit\n", start(&commit)));
-    assert_eq!(log, [engine.clone(), built.clone(), locked.clone(), ran.clone()]);
+    assert_eq!(log, suite);
     assert!(!work.exists() && !manifest.exists());
 
     // Each component's own tests, built alone after the suite (docs/questions.md Q444): built
-    // first behind the engine's lock, then run behind the suite's lock, in the suite's environment; a red one refuses.
-    let alone = "cargo nextest run -p veredas-core@2.0.0 --profile default --no-tests=pass";
-    let alone_engine = format!("flock /tmp/veredas-engine.lock {alone} --no-run");
-    let alone_built = format!("{alone} --no-run{env}");
-    let alone_locked = format!("flock /tmp/veredas-suite.lock {alone}");
-    let alone_ran = format!("{alone}{env}");
+    // first behind the engine's lock, then through the gate, in the suite's environment; a red one
+    // refuses.
+    let alone = [suite.clone(), gated("cargo nextest run -p veredas-core@2.0.0 --profile default", &env)].concat();
     let (out, log) = cut_with_suite(&r, cache.path(), 0, "case \" $* \" in *' -p '*) exit 1;; esac; exit 0", &[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         stderr(&out),
         format!("{}alforge: veredas-core's own tests, built alone\nveredas-core's own tests, built alone, are not green at {moved} (exit status: 1): no release is cut from it\n", start(&moved))
     );
-    assert_eq!(log, [engine.clone(), built.clone(), locked.clone(), ran.clone(), alone_engine.clone(), alone_built.clone(), alone_locked.clone(), alone_ran.clone()]);
+    assert_eq!(log, alone);
     assert!(!work.exists() && !manifest.exists());
 
     // A green suite, the tree untouched: the cut goes on to the builder (whose first download, from
     // an address nothing answers, fails here), still without a manifest.
     let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &[]);
-    assert_eq!(log, [engine, built, locked, ran, alone_engine, alone_built, alone_locked, alone_ran]);
+    assert_eq!(log, alone);
     assert_eq!(out.status.code(), Some(2));
     let text = stderr(&out);
     assert!(text.starts_with(&start(&moved)), "{text}");
@@ -899,6 +939,7 @@ fn a_real_cut_refuses_a_cargo_configuration_that_changes_its_suites_build() {
     let recipe = std::fs::read_to_string(repo_root().join("tools/alforge/maquina/maquina.toml")).unwrap();
     let recipe: String = recipe.lines().map(|l| if l.starts_with("url = ") { "url = \"https://127.0.0.1:9/alforge-stub.qcow2\"\n".to_string() } else { format!("{l}\n") }).collect();
     r.write("tools/alforge/maquina/maquina.toml", &recipe);
+    with_gate(&r, None);
     let commit = r.commit("core 2.0.0");
     let cache = tempfile::tempdir().unwrap();
     let root = r.dir.path().canonicalize().unwrap();
@@ -922,29 +963,16 @@ fn a_real_cut_refuses_a_cargo_configuration_that_changes_its_suites_build() {
     // Linked while the suite ran: refused once the components' tests ran too, before the builder.
     std::fs::remove_file(root.join(".cargo/config.toml")).unwrap();
     let env = format!(" | TMPDIR={} NEXTEST_PROFILE=unset CARGO_TARGET_DIR=unset", cache.path().join("tmp").display());
-    let alone = "cargo nextest run -p veredas-core@2.0.0 --profile default --no-tests=pass";
     let link = format!("ln -sf '{}' .cargo/config.toml; exit 0", shared.display());
     let (out, log) = cut_with_suite(&r, cache.path(), 0, &link, &[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         stderr(&out),
         format!(
-            "alforge: the whole suite at {commit}, behind the machine's lock\nalforge: veredas-core's own tests, built alone\nwhile the suite and the components' tests ran, {why}{found}\n"
+            "alforge: the whole suite at {commit}, through its tools/gate.sh\nalforge: veredas-core's own tests, built alone\nwhile the suite and the components' tests ran, {why}{found}\n"
         )
     );
-    assert_eq!(
-        log,
-        [
-            format!("flock /tmp/veredas-engine.lock {} --profile default --no-run", cut::SUITE),
-            format!("{} --profile default --no-run{env}", cut::SUITE),
-            format!("flock /tmp/veredas-suite.lock {} --profile default", cut::SUITE),
-            format!("{} --profile default{env}", cut::SUITE),
-            format!("flock /tmp/veredas-engine.lock {alone} --no-run"),
-            format!("{alone} --no-run{env}"),
-            format!("flock /tmp/veredas-suite.lock {alone}"),
-            format!("{alone}{env}"),
-        ]
-    );
+    assert_eq!(log, [gated("cargo nextest run --workspace --profile default", &env), gated("cargo nextest run -p veredas-core@2.0.0 --profile default", &env)].concat());
     assert!(!work.exists());
 }
 
@@ -2147,7 +2175,7 @@ fn round_twenty_one_what_rustc_does_not_read_is_in_no_dep_info() {
 
 /// Each component's own tests built alone (docs/questions.md Q444): portal's test holds only when
 /// another member turns a feature of core's on, as the whole suite's build does, and fails built
-/// alone, as portal ships; the real cargo and nextest run it.
+/// alone, as portal ships; the real cargo, nextest, `flock` and the commit's gate run it.
 #[test]
 fn a_components_tests_are_run_built_alone_and_a_feature_only_another_member_turns_on_is_missed() {
     let r = Repo { dir: tempfile::tempdir().unwrap() };
@@ -2160,20 +2188,24 @@ fn a_components_tests_are_run_built_alone_and_a_feature_only_another_member_turn
     r.write("crates/veredas-maquinar/src/lib.rs", "\n");
     r.write("crates/veredas-portal/Cargo.toml", "[package]\nname = \"veredas-portal\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nveredas-core = { path = \"../veredas-core\" }\n");
     r.write("crates/veredas-portal/src/main.rs", "fn main() {}\n#[test]\nfn loud() { assert!(veredas_core::loud()); }\n");
-    let commit = r.commit("a test that holds only with another member's feature");
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("lock");
     let engine = tmp.path().join("engine.lock");
+    // The commit's gate, run by the real `flock` on a lock of the test's own.
+    with_gate(&r, Some(&lock));
+    let commit = r.commit("a test that holds only with another member's feature");
     // The whole suite: green, the feature turned on by the bench.
     let whole = cut::suite_command(r.dir.path(), tmp.path(), &["cargo", "nextest", "run", "--workspace", "--no-tests=pass"], std::env::vars_os()).output().unwrap();
     assert!(whole.status.success(), "{}", String::from_utf8_lossy(&whole.stderr));
     // Each alone: portal's red.
     let held = alforge::manifest::components_at(r.dir.path(), &commit, &mut Vec::new()).unwrap();
-    match cut::tests_alone(r.dir.path(), tmp.path(), &commit, &held, &lock.display().to_string(), &engine.display().to_string()) {
+    match cut::tests_alone(r.dir.path(), tmp.path(), &commit, &held, &engine.display().to_string()) {
         Err(CutError::Refused(e)) => assert_eq!(e, format!("veredas-portal's own tests, built alone, are not green at {commit} (exit status: 100): no release is cut from it")),
         other => panic!("not refused: {other:?}"),
     }
     // Without portal, every other component's tests alone are green.
     let rest: std::collections::BTreeMap<String, alforge::manifest::Held> = held.into_iter().filter(|(n, _)| n != "veredas-portal").collect();
-    cut::tests_alone(r.dir.path(), tmp.path(), &commit, &rest, &lock.display().to_string(), &engine.display().to_string()).unwrap();
+    cut::tests_alone(r.dir.path(), tmp.path(), &commit, &rest, &engine.display().to_string()).unwrap();
+    // The gate took its lock: the file it locks is there.
+    assert!(lock.is_file());
 }
