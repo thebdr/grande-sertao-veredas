@@ -772,9 +772,10 @@ const CONFIG_ENV: &[&str] = &["QMAKE", "SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS", "VE
 
 /// What a cargo configuration may not hold, the first named: a top-level key that may patch or
 /// replace crates, a rustc or a wrapper in rustc's place (but the machine's compile cache in one of
-/// `homes`, the cargo homes in play), compiler flags setting a `cfg`, an alias giving cargo a
-/// configuration of its own, an `[env]` key not reviewed.
-fn config_refusal(t: &toml::Table, homes: &[PathBuf]) -> Option<String> {
+/// `homes`, the cargo homes in play), compiler flags setting a `cfg`, a build script overridden by
+/// its `links` key (one of `links`, those of Ábaco's graph), an alias giving cargo a configuration of
+/// its own, an `[env]` key not reviewed.
+fn config_refusal(t: &toml::Table, homes: &[PathBuf], links: &BTreeSet<String>) -> Option<String> {
     let foreign: Vec<&String> = t.keys().filter(|k| !CONFIG_KEYS.contains(&k.as_str())).collect();
     if !foreign.is_empty() {
         return Some(format!("{foreign:?} (a key that may patch or replace crates)"));
@@ -802,6 +803,14 @@ fn config_refusal(t: &toml::Table, homes: &[PathBuf]) -> Option<String> {
     for (triple, table) in t.get("target").and_then(|t| t.as_table()).into_iter().flatten() {
         if flags(table.get("rustflags")) {
             return Some(format!("target.{triple}.rustflags sets a cfg"));
+        }
+        // and no build script of Ábaco's graph is stood in for: cargo takes a `target.<triple>.<name>`
+        // table in place of the build script of the package whose `links` is `<name>`, its libraries,
+        // cfgs and environment with it, no manifest, feature or lock showing it (2026-12-09, portal's
+        // engine linked so in development trees). This cargo ignores the table under a `cfg(…)` key;
+        // it is refused there too, and one for a crate outside the graph (portal's `duckdb`) is left.
+        if let Some(name) = table.as_table().into_iter().flat_map(|t| t.keys()).find(|k| links.contains(k.as_str())) {
+            return Some(format!("target.{triple}.{name} stands in the build script of a crate of Ábaco's graph (links = \"{name}\")"));
         }
     }
     if let Some(at) = profile_flags_set_cfg(t) {
@@ -1023,9 +1032,10 @@ fn no_crate_is_patched_or_replaced_by_any_route() {
             .is_some_and(|t| t.get("toolchain").and_then(|c| c.get("path")).is_some());
         assert!(!by_path, "{}: chooses a toolchain by its path", file.display());
     }
+    let links = graph_links();
     for config in configs.iter().filter(|c| c.is_file()) {
         let t: toml::Table = toml::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
-        if let Some(why) = config_refusal(&t, &homes) {
+        if let Some(why) = config_refusal(&t, &homes, &links) {
             panic!("{}: {why}", config.display());
         }
     }
@@ -1055,7 +1065,7 @@ fn no_crate_is_patched_or_replaced_by_any_route() {
 fn a_configuration_s_env_and_the_loader_s_variables_are_held_to_what_was_reviewed() {
     // the round at 444cead9: cargo hands a configuration's `[env]` to every rustc it starts, and
     // `LD_PRELOAD` there had rustc compile a copy of an engine source holding a socket
-    let config = |text: &str| config_refusal(&toml::from_str(text).unwrap(), &[]);
+    let config = |text: &str| config_refusal(&toml::from_str(text).unwrap(), &[], &BTreeSet::new());
     assert_eq!(config("[build]\njobs = 16\n[env]\nVEREDAS_BROWSER = \"/x\"\nQMAKE = \"/y\"\n"), None);
     for key in ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "RUSTC_WRAPPER", "CARGO_BUILD_RUSTC"] {
         assert!(config(&format!("[env]\n{key} = \"/x\"\n")).is_some_and(|w| w.contains(key)), "{key}");
@@ -1107,6 +1117,75 @@ fn a_configuration_s_env_and_the_loader_s_variables_are_held_to_what_was_reviewe
     assert_eq!(config("[alias]\nt = \"test -p veredas-abaco\"\n"), None);
 }
 
+/// The `links` keys of the packages in Ábaco's graph, on every platform and of every kind (normal,
+/// build, dev), and in the fork's workspace, whose suite this test builds: the names a
+/// configuration's `target.<triple>.<name>` table would stand in a build script for.
+fn graph_links() -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for manifest in ["Cargo.toml", "forks/ironcalc/Cargo.toml"] {
+        let run = Command::new(env!("CARGO"))
+            .args(["metadata", "--format-version", "1", "--locked", "--offline", "--manifest-path"])
+            .arg(root().join(manifest))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "cargo metadata on {manifest}: {}", String::from_utf8_lossy(&run.stderr));
+        let meta: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+        let packages: BTreeMap<&str, &serde_json::Value> = meta["packages"].as_array().unwrap().iter().map(|p| (p["id"].as_str().unwrap(), p)).collect();
+        let deps: BTreeMap<&str, Vec<&str>> = meta["resolve"]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| (n["id"].as_str().unwrap(), n["deps"].as_array().unwrap().iter().map(|d| d["pkg"].as_str().unwrap()).collect()))
+            .collect();
+        // from Ábaco in the suite's workspace, from every member in the fork's
+        let mut stack: Vec<&str> = if manifest == "Cargo.toml" {
+            packages.values().filter(|p| p["name"] == "veredas-abaco").map(|p| p["id"].as_str().unwrap()).collect()
+        } else {
+            meta["workspace_members"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect()
+        };
+        assert!(!stack.is_empty(), "{manifest}: no package to start from");
+        let mut seen = BTreeSet::new();
+        while let Some(id) = stack.pop() {
+            if seen.insert(id) {
+                stack.extend(deps[id].iter().copied());
+            }
+        }
+        out.extend(seen.iter().filter_map(|id| packages[id]["links"].as_str()).map(str::to_string));
+    }
+    out
+}
+
+#[test]
+fn no_configuration_stands_in_a_build_script_of_its_graph() {
+    // what declares `links` in Ábaco's graph and the fork's, measured 2026-12-09: nothing on the
+    // suite's two targets, `wasm-bindgen-shared` on wasm; a crate that joins with one is named here,
+    // and refused below whatever it is
+    let links = graph_links();
+    assert_eq!(links, BTreeSet::from(["wasm_bindgen".to_string()]));
+    let config = |text: &str, links: &BTreeSet<String>| config_refusal(&toml::from_str(text).unwrap(), &[], links);
+    let z = BTreeSet::from(["z".to_string()]);
+    // portal's engine linked as a shared library in its development trees: a crate outside the
+    // graph, left
+    let portal = "[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-link-lib = [\"duckdb\"]\nrustc-link-search = [\"/x/lib\"]\nrustc-env = { DUCKDB_LIB_DIR = \"/x/lib\" }\n";
+    assert_eq!(config(portal, &links), None);
+    assert_eq!(config(portal, &z), None);
+    // one of the graph's: under either suite target, another triple, a cfg key, by dotted keys, beside
+    // the target's own keys
+    for refused in [
+        "[target.x86_64-unknown-linux-gnu.z]\nrustc-link-lib = [\"z\"]\n",
+        "[target.x86_64-pc-windows-msvc.z]\nrustc-link-search = [\"C:/x\"]\n",
+        "[target.aarch64-apple-darwin.z]\nrustc-cfg = [\"x\"]\n",
+        "[target.'cfg(unix)'.z]\nrustc-env = { X = \"1\" }\n",
+        "target.x86_64-unknown-linux-gnu.z.rustc-link-lib = [\"z\"]\n",
+        "[target.x86_64-unknown-linux-gnu]\nlinker = \"cc\"\n[target.x86_64-unknown-linux-gnu.z]\n",
+    ] {
+        assert!(config(refused, &z).is_some_and(|w| w.contains(".z stands in the build script") && w.contains("links = \"z\"")), "{refused}");
+    }
+    assert!(config("[target.wasm32-unknown-unknown.wasm_bindgen]\nrustc-link-lib = [\"x\"]\n", &links).is_some(), "the graph's own, as measured");
+    // a target's own keys are no build script's
+    assert_eq!(config("[target.x86_64-unknown-linux-gnu]\nlinker = \"cc\"\nrunner = \"x\"\nrustflags = [\"-C\", \"target-cpu=native\"]\n", &z), None);
+}
+
 #[test]
 fn the_machine_s_compile_cache_alone_stands_in_rustc_s_place_and_keeps_to_the_machine() {
     // the architect, 2026-12-09: sccache in front of every compile on the development machine, by
@@ -1132,7 +1211,7 @@ fn the_machine_s_compile_cache_alone_stands_in_rustc_s_place_and_keeps_to_the_ma
     let homes = [home.clone()];
 
     // in a configuration (a literal TOML string: a Windows path's backslashes kept)
-    let config = |text: String, homes: &[PathBuf]| config_refusal(&toml::from_str(&text).unwrap(), homes);
+    let config = |text: String, homes: &[PathBuf]| config_refusal(&toml::from_str(&text).unwrap(), homes, &BTreeSet::new());
     let wrapper = |p: &Path| format!("[build]\nrustc-wrapper = '{}'\n", p.display());
     assert_eq!(config(wrapper(&sccache), &homes), None);
     assert!(config(wrapper(&sccache), &[]).is_some_and(|w| w.contains("build.rustc-wrapper")), "no cargo home in play");
