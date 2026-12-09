@@ -227,6 +227,24 @@ account is the last section of `.zen/evidence/C-206.md`):
   `docs/bench-schema.md`, which does not state that the bench stops when its input closes; the
   executable's header and `docs/maquinar-plan.md` do.
 
+## C-200, comissionador as a component: verified again 2026-12-09 after thirteen rounds, the shared instance's guard among them
+
+Rounds 12 and 13 found the sources right and the guard short. Left from round 13 (its account in
+`.zen/evidence/C-200.md`), each a plain edit the guard passes, none in the sources:
+
+- **A `loaded` bound by a pattern in `main.rs`** (`if let Some(loaded) = Some(&live)`) reaches the
+  session's store through the `loaded.store` exemption: the read of `/etc/hostname` through the
+  store measured. Holding the exemption to `loaded.store` as the scrutinee of `if let Store::..`, or
+  refusing any binding of `loaded` but the one `let`, would hold it.
+- **The run's disarm skipped by an early return in `set_armed`** (a call of the instance's state
+  before the hold, returning when any member holds), `armed` still named once: the hold stays to
+  the plant's drop after the run is kept. Holding the `.arm(` call as the body's only statement
+  under `if let Some(m) = &self.membership`, or a test reading the instance after `run()` returns
+  and before the plant is dropped, would hold it.
+- **A second plant joining another file** through `InstancePlant` renamed in an import, or
+  `Self::join` inside `plant.rs`: its writes stay gated by that instance's switch. Refusing the
+  rename and `Self::join` would hold it.
+
 ## C-200, comissionador as a component: verified 2026-12-09 after eleven rounds
 
 Rounds 10 and 11 found gaps in the guard only, the sources right. Left from round 11 (its account
