@@ -1,24 +1,49 @@
 {
   "clause": "C-073",
-  "command": "cargo test -p veredas-core --test features",
+  "command": "cargo nextest run --profile no-browser -p leis -p abaco-oracle -p alforge -p mestres -p veredas-aranha -p veredas-comissionador -p veredas-controlador -p veredas-core -p veredas-maquinar -p veredas-oficina -p veredas-portal -p veredas-supervisao -E package(veredas-core) & binary(features)",
   "commandArgv": [
     "cargo",
-    "test",
+    "nextest",
+    "run",
+    "--profile",
+    "no-browser",
+    "-p",
+    "leis",
+    "-p",
+    "abaco-oracle",
+    "-p",
+    "alforge",
+    "-p",
+    "mestres",
+    "-p",
+    "veredas-aranha",
+    "-p",
+    "veredas-comissionador",
+    "-p",
+    "veredas-controlador",
     "-p",
     "veredas-core",
-    "--test",
-    "features"
+    "-p",
+    "veredas-maquinar",
+    "-p",
+    "veredas-oficina",
+    "-p",
+    "veredas-portal",
+    "-p",
+    "veredas-supervisao",
+    "-E",
+    "package(veredas-core) & binary(features)"
   ],
   "exitCode": 0,
-  "outputSha": "a13da45a4a01baeeebcf83cc854b9b3b59700656ff506ecc07bb78a18f2daa98",
-  "outputTail": "test the_compiler_sees_each_layer_where_its_feature_puts_it has been running for over 60 seconds\ntest the_library_compiles_without_its_default_features_and_with_the_masters_alone has been running for over 60 seconds\ntest the_slim_layer_behaves_the_same_in_every_form has been running for over 60 seconds\ntest the_library_compiles_without_its_default_features_and_with_the_masters_alone ... ok\ntest each_form_holds_the_layers_it_promises ... ok\ntest the_slim_layer_behaves_the_same_in_every_form ... ok\ntest the_compiler_sees_each_layer_where_its_feature_puts_it ... ok\n\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1200.62s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n   Compiling veredas-core v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/core-cbd060/crates/veredas-core)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.97s\n     Running tests/features.rs (target/debug/build/veredas-core/de8cd57a6f986205/out/features-de8cd57a6f986205)",
-  "ranAt": "2026-11-26T23:48:46.356Z",
-  "headCommit": "fc6646d274a99ec258dc0abe0b12d4815ed3d94e",
+  "outputSha": "5d50267c446b9f8f881d087b482eedc94ada7c95f1e9e1b687985af6e71ec16f",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.47s\n────────────\n Nextest run ID 097969ca-2eaf-4b35-9bab-75395473f4ea with nextest profile: no-browser\n    Starting 8 tests across 1 binary (138 binaries skipped)\n        PASS [   0.026s] (1/8) veredas-core::features the_default_holds_the_plant_facing_layers_and_each_master_is_its_own\n        PASS [   0.119s] (2/8) veredas-core::features every_feature_gate_is_where_it_belongs\n        PASS [   0.653s] (3/8) veredas-core::features a_consumer_without_the_default_features_reads_stamps_states_and_draws\n        PASS [   2.009s] (4/8) veredas-core::features without_its_default_features_core_stands_on_serde_toml_and_thiserror_alone\n        PASS [  13.116s] (5/8) veredas-core::features each_form_holds_the_layers_it_promises\n        PASS [  13.219s] (6/8) veredas-core::features the_library_compiles_without_its_default_features_and_with_the_masters_alone\n        PASS [ 137.097s] (7/8) veredas-core::features the_slim_layer_behaves_the_same_in_every_form\n        SLOW [>300.000s] (───) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n        PASS [ 444.854s] (8/8) veredas-core::features the_compiler_sees_each_layer_where_its_feature_puts_it\n────────────\n     Summary [ 444.855s] 8 tests run: 8 passed (1 slow), 0 skipped",
+  "ranAt": "2026-12-09T07:08:36.615Z",
+  "headCommit": "c2116410606448fee003644c19d30d8714e9511a",
   "tests": [
     {
       "name": "crates/veredas-core/tests/features.rs",
       "file": "crates/veredas-core/tests/features.rs",
-      "fileSha": "3c777cbe95165518a84ca22c59691826975f08488522b766bf203b57c4e7b274"
+      "fileSha": "8fb999be2b9b4a77088da4c7fa66edbb6cced4019fd290c2ddeabce06862140f"
     }
   ]
 }
