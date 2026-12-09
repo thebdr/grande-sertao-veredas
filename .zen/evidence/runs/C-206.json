@@ -1,24 +1,27 @@
 {
   "clause": "C-206",
-  "command": "cargo nextest run --workspace -E package(veredas-comissionador) & binary(conveyor)",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test conveyor",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
-    "--workspace",
-    "-E",
-    "package(veredas-comissionador) & binary(conveyor)"
+    "--profile",
+    "no-browser",
+    "-p",
+    "veredas-comissionador",
+    "--test",
+    "conveyor"
   ],
   "exitCode": 0,
-  "outputSha": "baecbeb65014066c008500490525dd4976fe6343f713494c267398fc0d9313db",
-  "outputTail": "   Compiling ironcalc_base v0.9.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/comissionador-e490bd/forks/ironcalc/base)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n   Compiling ironcalc v0.9.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/comissionador-e490bd/forks/ironcalc/xlsx)\n   Compiling veredas-abaco v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/comissionador-e490bd/crates/veredas-abaco)\n   Compiling abaco-oracle v0.1.0 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/comissionador-e490bd/tools/abaco-oracle)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.11s\n────────────\n Nextest run ID 498dbc6b-9c12-4783-a17b-4db9adb7c089 with nextest profile: default\n    Starting 1 test across 1 binary (158 binaries skipped)\n        PASS [   7.431s] (1/1) veredas-comissionador::conveyor the_tester_s_conveyor_runs_as_its_page_says\n────────────\n     Summary [   7.432s] 1 test run: 1 passed, 0 skipped",
-  "ranAt": "2026-12-08T22:09:42.519Z",
-  "headCommit": "e0b93d56d2859399fa93569c0a79f93f2a466825",
+  "outputSha": "155008c4fd2b52b8e5bb434de867799825df9d2447f61226fd4527344503316c",
+  "outputTail": "    Blocking waiting for file lock on package cache\n   Compiling veredas-comissionador v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/comissionador-e490bd/crates/veredas-comissionador)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.20s\n────────────\n Nextest run ID 08318a25-5abf-4e7d-b6ba-bef621ba8898 with nextest profile: no-browser\n    Starting 1 test across 1 binary\n        PASS [   7.536s] (1/1) veredas-comissionador::conveyor the_tester_s_conveyor_runs_as_its_page_says\n────────────\n     Summary [   7.537s] 1 test run: 1 passed, 0 skipped",
+  "ranAt": "2026-12-09T08:44:50.288Z",
+  "headCommit": "63c722b785e05704e3efa436b1dc2141672d940b",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/conveyor.rs",
       "file": "crates/veredas-comissionador/tests/conveyor.rs",
-      "fileSha": "7ef589fceb065b452c9a4fc3a386afbf83bf6b3dc33d1f86dae37d084bc74250"
+      "fileSha": "0f8a3f80ac40d3dda92a4610565a3120f9e23f0365e21823b3a3652656b884c6"
     }
   ]
 }
