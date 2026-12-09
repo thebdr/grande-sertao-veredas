@@ -13,15 +13,15 @@
     "conveyor"
   ],
   "exitCode": 0,
-  "outputSha": "c03db197e498a5cf0939b10eb974de614ba2352696db90048257fdbb37781b1d",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n────────────\n Nextest run ID f63eef58-8427-474b-99ff-8c07b2ee84f3 with nextest profile: no-browser\n    Starting 1 test across 1 binary\n        PASS [   6.628s] (1/1) veredas-comissionador::conveyor the_tester_s_conveyor_runs_as_its_page_says\n────────────\n     Summary [   6.629s] 1 test run: 1 passed, 0 skipped",
-  "ranAt": "2026-12-09T16:00:22.439Z",
-  "headCommit": "f43d416cfd82fa8827f6050b93f1b1e63c28e3df",
+  "outputSha": "b6035c330bb9ff71a3222a09e6e9b663c1ec6c486faf7b09f36ab5c5d8049881",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID 25afe747-bdfc-4451-8a9e-c4e4efb231d6 with nextest profile: no-browser\n    Starting 1 test across 1 binary\n        PASS [  41.958s] (1/1) veredas-comissionador::conveyor the_tester_s_conveyor_runs_as_its_page_says\n────────────\n     Summary [  41.958s] 1 test run: 1 passed, 0 skipped",
+  "ranAt": "2026-12-09T17:20:48.361Z",
+  "headCommit": "fab927a6e88a5a9d23aded7f64750327761888fb",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/conveyor.rs",
       "file": "crates/veredas-comissionador/tests/conveyor.rs",
-      "fileSha": "c545ca22a986145c750e14d37644e6788dd633340f527d1a562f62e6976555b9"
+      "fileSha": "738811c0a5dda69a1aa3f28c01dcfa3adba59c827fed33c46ba9c4aa2ecd22ca"
     }
   ]
 }
