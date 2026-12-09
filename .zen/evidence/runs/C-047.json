@@ -14,15 +14,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "0143347714526108a020f77541fd112fc05226c5eda68d6788ba84eaaecfaafc",
-  "outputTail": "test the_crate_compiles_in_no_file_from_outside_itself ... ok\ntest every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\ntest the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.93s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.71s\n     Running tests/real_tree.rs (target/debug/build/leis/117a5df71b7d7818/out/real_tree-117a5df71b7d7818)\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)",
-  "ranAt": "2026-12-09T20:53:15.888Z",
-  "headCommit": "6770ca49e2a9a4f382b9b81a3e1235d89861cb61",
+  "outputSha": "af92afc55386608d02c90418f3752b0c4938e1374981264dff04e84536c9af72",
+  "outputTail": "test an_entry_git_reads_other_than_from_the_working_tree_is_refused ... ok\ntest its_own_dependencies_are_core_portal_and_the_servers_crates ... ok\ntest supervisao_is_one_library_and_one_executable_named_for_it ... ok\ntest every_file_the_crate_compiles_is_one_read_here ... ok\ntest the_crate_compiles_in_no_file_from_outside_itself ... ok\ntest every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\ntest no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.24s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/real_tree.rs (target/debug/build/leis/117a5df71b7d7818/out/real_tree-117a5df71b7d7818)\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)",
+  "ranAt": "2026-12-09T23:41:56.510Z",
+  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "fileSha": "726b4e2f4dd8b817a95bae50e5d94e03e416a4a9db26e29e010e7b5b710884f4"
+      "fileSha": "68f2880531664a817a63707c93a0ee569844ea6e57ea36261ff1196245dd7b70"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",

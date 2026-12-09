@@ -1,13 +1,13 @@
 {
   "clause": "C-047",
   "verdict": "holds",
-  "ranAt": "2026-12-09T20:55:01.129Z",
-  "headCommit": "6770ca49e2a9a4f382b9b81a3e1235d89861cb61",
+  "ranAt": "2026-12-09T23:54:54.800Z",
+  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "symbolSha": "726b4e2f4dd8b817a95bae50e5d94e03e416a4a9db26e29e010e7b5b710884f4"
+      "symbolSha": "68f2880531664a817a63707c93a0ee569844ea6e57ea36261ff1196245dd7b70"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
@@ -15,5 +15,5 @@
       "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
   ],
-  "clearedBy": "the critic's holds; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: the pinned normal dependencies gain schemars and the list of test files gains description; recorded again after the component test's three linter warnings were cleared (c007e105), C-047's parts alone: its sharp s case made to write a sharp s, a compiled build's tuple given a type; recorded again after C-056 (a page left open, 25875ff4) added `long_run` to the component test's list of test files, C-056's part alone"
+  "clearedBy": "the critic's holds; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: the pinned normal dependencies gain schemars and the list of test files gains description; recorded again after the component test's three linter warnings were cleared (c007e105), C-047's parts alone: its sharp s case made to write a sharp s, a compiled build's tuple given a type; recorded again after C-056 (a page left open, 25875ff4) added `long_run` to the component test's list of test files, C-056's part alone; recorded again after C-057 (the ready line, 3d34e9e4) added `ready` to the component test's list of test files, C-057's part alone"
 }

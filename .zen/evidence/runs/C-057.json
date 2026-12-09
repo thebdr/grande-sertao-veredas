@@ -1,0 +1,25 @@
+{
+  "clause": "C-057",
+  "command": "cargo nextest run -p veredas-supervisao --test ready",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-supervisao",
+    "--test",
+    "ready"
+  ],
+  "exitCode": 0,
+  "outputSha": "176c225052930ac9c115760cec23d112786f88c720886a71d70f88c8aa334dd6",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 8ac4e6ce-3367-4d49-881c-09870113858e with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.007s] (1/4) veredas-supervisao::ready the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.014s] (2/4) veredas-supervisao::ready the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.217s] (3/4) veredas-supervisao::ready no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   0.851s] (4/4) veredas-supervisao::ready the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n────────────\n     Summary [   0.851s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-09T23:41:52.613Z",
+  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
+  "tests": [
+    {
+      "name": "crates/veredas-supervisao/tests/ready.rs",
+      "file": "crates/veredas-supervisao/tests/ready.rs",
+      "fileSha": "102a870af0d58972842c5878e699862a7528be2c4145408b17afa81fee5e7f6e"
+    }
+  ]
+}

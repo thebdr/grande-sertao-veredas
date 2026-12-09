@@ -11,15 +11,15 @@
     "files"
   ],
   "exitCode": 0,
-  "outputSha": "055218c73472975361fd3c077a19c83ddc08db3f26b0511f833fe2b4720610d5",
-  "outputTail": "        PASS [   0.209s] (13/25) veredas-supervisao::files the_rest_of_the_refusals_name_their_place\n        PASS [   0.221s] (14/25) veredas-supervisao::files the_edges_the_types_and_every_kind_of_source_and_column\n        PASS [   0.230s] (15/25) veredas-supervisao::files the_refusals_of_a_kind_of_series_a_panel_and_a_number_name_their_place\n        PASS [   0.286s] (16/25) veredas-supervisao::files every_element_refusal_holds_at_every_place_and_through_no_entity\n        PASS [   0.310s] (17/25) veredas-supervisao::files a_binding_refuses_what_it_cannot_light_up_by_its_place\n        PASS [   0.371s] (18/25) veredas-supervisao::files every_pair_of_types_merges_and_every_base_table_carries_portal_s_reserved_columns\n        PASS [   0.435s] (19/25) veredas-supervisao::files every_range_is_held_at_both_ends_and_every_refusal_on_every_key_it_covers\n        PASS [   0.761s] (20/25) veredas-supervisao::files a_drawing_saved_as_inkscape_saves_it_loads_its_editor_dropped\n        PASS [   0.859s] (21/25) veredas-supervisao::files every_refusal_over_a_set_runs_on_every_member_of_it\n        PASS [   1.139s] (22/25) veredas-supervisao::files every_way_of_showing_every_kind_of_series_and_every_marker_element_as_the_reader_owns_them\n        PASS [   1.692s] (23/25) veredas-supervisao::files every_series_type_under_every_way_of_showing_and_in_every_kind_naming_objects\n        PASS [   3.045s] (24/25) veredas-supervisao::files two_sessions_never_open_one_database_file\n        PASS [  16.707s] (25/25) veredas-supervisao::files the_reader_refuses_a_drawing_the_page_does_not_draw_by_its_own_lists\n────────────\n     Summary [  16.722s] 25 tests run: 25 passed, 0 skipped",
-  "ranAt": "2026-12-09T16:16:47.385Z",
-  "headCommit": "528c3ea7a70f37c7101eda05764e58e98dc67991",
+  "outputSha": "6ba7f404939f491a76168def6a9729a08226dea1a3a7a444fca5401b785be008",
+  "outputTail": "        PASS [   0.187s] (13/25) veredas-supervisao::files the_rest_of_the_refusals_name_their_place\n        PASS [   0.213s] (14/25) veredas-supervisao::files the_edges_the_types_and_every_kind_of_source_and_column\n        PASS [   0.264s] (15/25) veredas-supervisao::files every_element_refusal_holds_at_every_place_and_through_no_entity\n        PASS [   0.293s] (16/25) veredas-supervisao::files a_binding_refuses_what_it_cannot_light_up_by_its_place\n        PASS [   0.310s] (17/25) veredas-supervisao::files the_refusals_of_a_kind_of_series_a_panel_and_a_number_name_their_place\n        PASS [   0.324s] (18/25) veredas-supervisao::files every_range_is_held_at_both_ends_and_every_refusal_on_every_key_it_covers\n        PASS [   0.338s] (19/25) veredas-supervisao::files every_pair_of_types_merges_and_every_base_table_carries_portal_s_reserved_columns\n        PASS [   0.648s] (20/25) veredas-supervisao::files a_drawing_saved_as_inkscape_saves_it_loads_its_editor_dropped\n        PASS [   0.777s] (21/25) veredas-supervisao::files every_refusal_over_a_set_runs_on_every_member_of_it\n        PASS [   1.128s] (22/25) veredas-supervisao::files every_way_of_showing_every_kind_of_series_and_every_marker_element_as_the_reader_owns_them\n        PASS [   2.198s] (23/25) veredas-supervisao::files every_series_type_under_every_way_of_showing_and_in_every_kind_naming_objects\n        PASS [   2.759s] (24/25) veredas-supervisao::files two_sessions_never_open_one_database_file\n        PASS [  19.728s] (25/25) veredas-supervisao::files the_reader_refuses_a_drawing_the_page_does_not_draw_by_its_own_lists\n────────────\n     Summary [  19.733s] 25 tests run: 25 passed, 0 skipped",
+  "ranAt": "2026-12-09T23:42:16.781Z",
+  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/files.rs",
       "file": "crates/veredas-supervisao/tests/files.rs",
-      "fileSha": "282ec1869a672e07d59dd792b4651509ae0c743344bf836ab1815194f0acde98"
+      "fileSha": "eb538df01d270925aa200725f12a846a4a1f70285be90d5fd7ce57e5d475fd97"
     }
   ]
 }

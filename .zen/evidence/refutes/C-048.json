@@ -1,15 +1,15 @@
 {
   "clause": "C-048",
   "verdict": "holds",
-  "ranAt": "2026-12-09T16:17:48.834Z",
-  "headCommit": "528c3ea7a70f37c7101eda05764e58e98dc67991",
+  "ranAt": "2026-12-09T23:54:54.857Z",
+  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/files.rs",
       "file": "crates/veredas-supervisao/tests/files.rs",
-      "symbolSha": "282ec1869a672e07d59dd792b4651509ae0c743344bf836ab1815194f0acde98"
+      "symbolSha": "eb538df01d270925aa200725f12a846a4a1f70285be90d5fd7ce57e5d475fd97"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 29 and 30 found gaps in the tests only, the code right; round 29's answered by tests (d92b1c1b), round 30's left in .zen/residuals.md; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: a supervisão file with no `session` refused as the missing key, `session = []` by the reader's words, and the reference's copy saying range is two numbers, an empty key refused, a column's rule naming no other series"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 29 and 30 found gaps in the tests only, the code right; round 29's answered by tests (d92b1c1b), round 30's left in .zen/residuals.md; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: a supervis\u00e3o file with no `session` refused as the missing key, `session = []` by the reader's words, and the reference's copy saying range is two numbers, an empty key refused, a column's rule naming no other series; recorded again after C-057 (the ready line, 3d34e9e4) changed the usage line its test holds to name `--ready json`, C-057's part alone"
 }
