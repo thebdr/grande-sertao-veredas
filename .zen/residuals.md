@@ -191,6 +191,15 @@ the critic's mutants and their exact edits are named there):
   for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
   no test drives that answer.
 
+## C-210, note and sign from the command line: verified 2026-12-09 at its fourth round
+
+Round 4 held. Left, the tests alone:
+
+- **The change made though refused after a failed wait on the folder's names** is stated and probed
+  (an error injected with strace), not tested.
+- **A further signature on a signed report** is checked by its kind `signed`, not by the record's
+  words.
+
 ## C-208, the gated writes for a program: verified 2026-12-09 at its first round
 
 Round 1 held. Left, the tests alone:
