@@ -81,7 +81,10 @@ A Rust workspace; each component is a crate with a version of its own. Read this
   orchestrator for a second, twenty numbers from C-400 on: aranha C-400.
 - Before a push a member runs the laws and every test its change can reach, except supervisão's
   browser tests, which supervisão alone runs before its own pushes:
-  `cargo nextest run --workspace --profile no-browser -E 'rdeps(veredas-<nome>) | package(leis)'`.
+  `cargo nextest run --profile no-browser -p leis -p <each package of its reach>`, its reach being
+  `cargo tree -i veredas-<nome> --workspace -e normal,build,dev --prefix none` (its crate and what
+  depends on it). Never `--workspace` with a filter: that links all 190 test executables of the
+  suite (14.5 GB written, 2026-12-09) to run a few.
   The orchestrator runs the whole suite on `main` as pushes land and names the push that turned
   a test red. A run that holds a test that measures time or drives a browser (maquinar's and
   supervisão's plans name them) goes one at a time on the machine, built first so the lock is
