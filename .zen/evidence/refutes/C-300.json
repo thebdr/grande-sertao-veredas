@@ -1,13 +1,15 @@
 {
   "clause": "C-300",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T08:41:58.278Z",
-  "headCommit": "be8aa56823d4de6b435b78edbb3882ae8424afb3",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T08:45:12.991Z",
+  "headCommit": "41d0c91e02da22037ac3f29e11b7ce66a72d3bca",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
       "file": "tools/leis/tests/gate.rs",
-      "symbolSha": "d3b0731e3e372c0c81870d49ad94fa34fbef3befc986f11ea09264b6e0bdf413"
+      "symbolSha": "690aa94ddeb3357ede802e66eb7e05661dd7af7b202c93f65cbd5daa9212a8d2"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log): rounds 2 and 3 found the script and the runner's file right and gaps in the test only; round 3's are in .zen/residuals.md"
 }

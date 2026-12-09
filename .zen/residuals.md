@@ -102,3 +102,21 @@ the last section of `.zen/evidence/C-203.md`):
   emulation: a plant whose `now_ms` runs 300 ms ahead) the same assertion held in 3 runs of 12,
   so a green run does not show the wait is there. A wrapping plant recording the store's present at
   its first reading, at least the window's end and the settle, would hold it.
+
+## C-300, a gate in two passes: verified 2026-12-09 after three rounds
+
+Round 1 found the script wrong (a caller's filter behind another short flag), rounds 2 and 3 the
+script and the runner's file right and gaps in the test only. Left from round 3 (its account is
+the last section of `.zen/evidence/C-300.md`; the mutants are in the critic's replay folder):
+
+- **The script's list of what it takes is read arm by arm, not whole.** The test sees an arm of
+  the `case` only where the pattern ends its line with `)`. An arm on one line, one with a comment
+  after its pattern, one made by a command substitution, or a line before the loop that runs the
+  caller's arguments unchecked would pass. The critic's answer: hold the script's whole body, from
+  its first line after the header comment, against a copy kept in the test.
+- **A grouped override that names a test no longer in the tree says nothing, and nothing notices.**
+  Oficina's second timed test was renamed and ran outside the group `timed` until 0eb02b1b. No
+  test holds that every `test(...)` a grouped override names is a test of the tree.
+- **That the list of timed tests is complete** is held by no test, as before the gate: a member
+  names its timed tests in its plan and they are given the group.
+
