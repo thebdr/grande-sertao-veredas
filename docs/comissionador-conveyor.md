@@ -70,7 +70,8 @@ reactions = [
 ```
 
 Saved as `bench.toml` in the folder that will hold the project, the test and its function file,
-the bench is started first and left running (`docs/bench-schema.md`):
+the bench is started first, in a terminal of its own, and left running there (it stops when that
+terminal's input closes, so not in the background of a script; `docs/bench-schema.md`):
 
 ```sh
 veredas-maquinar bench.toml

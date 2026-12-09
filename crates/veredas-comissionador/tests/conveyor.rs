@@ -37,15 +37,30 @@ fn the_tester_s_conveyor_runs_as_its_page_says() {
     for said in ["the trunk runs within 300 ms and a parcel breaks the scanner's barrier at 800 ms for 200 ms", "a line every 200 ms each", "Saved as `bench.toml`"] {
         assert!(prose.contains(said), "the page no longer says: {said}");
     }
-    for (tag, then) in [
-        ("t1_running", "[ { after_ms = 100, set = \"true\" } ]"),
-        ("t2_running", "[ { after_ms = 200, set = \"true\" } ]"),
-        ("t3_running", "[ { after_ms = 300, set = \"true\" } ]"),
-        ("pe_scan", "[ { after_ms = 800, set = \"true\" }, { after_ms = 1000, set = \"false\" } ]"),
-    ] {
-        assert!(toml[0].contains(&format!("{{ on_write = \"cmd\", equals = \"1\", tag = \"{tag}\", then = {then} }}")), "{tag}: the bench block no longer does what the page says");
-    }
-    assert_eq!(toml[0].matches("interval_ms = 200\n").count(), 2, "both logs a line every 200 ms");
+    // Refute round 2: held by the bench's own reading of its block, so a line commented out, a
+    // second reaction for one tag or a third log cannot stand beside the page's numbers.
+    let spec = veredas_maquinar::bench::load(&toml[0], dir.path()).unwrap();
+    let (_, line) = spec.servers.iter().find(|(name, _)| name == "transporte").unwrap();
+    let mut started: Vec<(String, Vec<(u64, String)>)> = line
+        .reactions
+        .iter()
+        .filter(|r| r.on_write == "cmd" && r.equals.as_deref() == Some("1"))
+        .map(|r| (r.tag.clone().unwrap_or_default(), r.then.iter().map(|s| (s.after_ms, s.set.clone())).collect()))
+        .collect();
+    started.sort();
+    let at = |ms: u64, set: &str| (ms, set.to_string());
+    assert_eq!(
+        started,
+        [
+            ("pe_scan".to_string(), vec![at(800, "true"), at(1000, "false")]),
+            ("state".to_string(), vec![at(100, "1")]),
+            ("t1_running".to_string(), vec![at(100, "true")]),
+            ("t2_running".to_string(), vec![at(200, "true")]),
+            ("t3_running".to_string(), vec![at(300, "true")]),
+        ],
+        "the bench block no longer does what the page says"
+    );
+    assert_eq!(spec.emitters.iter().map(|e| (e.name.as_str(), e.interval_ms)).collect::<Vec<_>>(), [("scanner", 200), ("outfeed", 200)], "both logs a line every 200 ms");
     std::fs::write(dir.path().join("bench.toml"), &bench_text).unwrap();
     let bench = veredas_maquinar::bench::Bench::start(veredas_maquinar::bench::load_file(&dir.path().join("bench.toml")).unwrap()).unwrap();
     // The page's node ids are the bench's own.
