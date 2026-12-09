@@ -288,6 +288,7 @@ fn a_table_of_one_of_several_kinds_is_the_one_its_tag_names_for_its_rows_and_its
     }
     let tag = row(&rows, "dashboard[0].panel[0].kind");
     assert!(tag.missing() && tag.choices == WORDS, "{tag:?}");
+    assert_eq!(tag.takes, format!("one of {}", WORDS.join(", ")), "every word, pointed at too");
     assert_eq!(tag.marks, ["required: its reader refuses the file without it"]);
     let keys: Vec<String> = rows.iter().map(|r| r.path.to_string()).collect();
     assert!(!keys.contains(&"dashboard[0].panel[0].object".to_string()), "{keys:?}");
@@ -346,4 +347,13 @@ fn a_missing_key_is_filled_as_its_kind_into_a_table_with_or_without_values() {
     // A key TOML does not take bare: quoted.
     d.insert(&KeyPath(vec![]), "a b", Scalar::Integer(1)).expect("added");
     assert_eq!(d.text(), "format = \"veredas-channel\"\nversion = 1\n\"a b\" = 1\n\n[keepalive]\nidle_ms = 5\non_connect = false\n\n[link]\nmax_peers = 3\n\n[framing]\nmax_frame = 9\n");
+}
+
+#[test]
+fn a_missing_value_of_several_kinds_is_added_in_the_text() {
+    let d = doc("format = \"veredas-binding\"\nversion = 1\n\n[[object]]\nid = \"o\"\n\n[[object.states]]\nstate = \"on\"\n");
+    let rows = form::rows(&d);
+    let equals = row(&rows, "object[0].states[0].equals");
+    assert!(equals.missing() && equals.takes == "an integer, or a number, or a text", "{equals:?}");
+    assert_eq!(equals.fill, Some(Err("an integer, or a number, or a text is written in the text".to_string())));
 }

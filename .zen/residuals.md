@@ -360,6 +360,12 @@ critic's mutants named there):
   wait's check showing the membership itself, and a press while waiting leaving a membership of
   the project the wait took and the pane has not shown.
 
+## C-258, the form shaped by a format's description: refute rounds under way
+
+- **The tooltip shown when a key is pointed at** (round 3): the key's tooltip holds the
+  description's text and what its reader takes (tested through its `tip`), shown while the key is
+  hovered; the tests' driver has no pointing, so a mutant never showing it stays green.
+
 ## C-255, log trailing: verified 2026-12-09 after eighteen rounds
 
 Rounds 17 and 18 found gaps in the tests only, the code right; round 17's gaps were answered by
