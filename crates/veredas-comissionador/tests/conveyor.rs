@@ -13,7 +13,8 @@ use common::*;
 use veredas_comissionador::record;
 
 fn exe(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).args(args).output().unwrap()
+    // Its home the test's folder: the portal instance it starts is that folder's, never the user's.
+    Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).env("HOME", dir).args(args).output().unwrap()
 }
 
 fn out(o: &Output) -> (i32, Vec<String>, Vec<String>) {
@@ -89,8 +90,11 @@ fn the_tester_s_conveyor_runs_as_its_page_says() {
     // Confirmed by it: every step printed as it ends and passed, the conveyor running and a parcel at
     // the scanner's barrier each met, passed at `summary`, 20 parcels counted, the switch off again,
     // kept.
-    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "conveyor.test", "--project", "project.toml", "--arm", &fp]));
-    assert_eq!((code, stdout.len()), (0, 10), "{stdout:?} {stderr:?}");
+    let (code, mut stdout, stderr) = out(&exe(dir.path(), &["run", "conveyor.test", "--project", "project.toml", "--arm", &fp]));
+    assert_eq!((code, stdout.len()), (0, 11), "{stdout:?} {stderr:?}");
+    // The portal instance the run started for the project, which it joined (C-207), first.
+    let joined = stdout.remove(0);
+    assert!(joined.starts_with("portal instance ") && joined.ends_with(" (started by this run), joined as `comissionador`"), "{joined}");
     for (line, step) in stdout.iter().zip(["start", "running", "scanned", "out", "enough", "off", "stopped", "summary"]) {
         assert!(line.starts_with(&format!("{step} #1 pass: ")), "{stdout:?}");
     }

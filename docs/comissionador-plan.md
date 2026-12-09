@@ -81,9 +81,10 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
   portal's library; every write is portal's OPC UA handle or channel handle, behind portal's
   master switch and whitelist (C-043, C-044). A run arms the switch for itself only once the
   person has confirmed its test's gated writes (their list's fingerprint), by the session's own
-  arming its embedder hands it, and disarms it at its end; a switch it finds armed it leaves as it
-  found it (Q314 (b), the confirmation's form Q320). Its sources name the arming once, in the
-  executable, and a test holds that by reading them.
+  arming its embedder hands it, or through the project's shared instance by a member's hold of its
+  own (C-207), and disarms it at its end; a switch it finds armed it leaves as it found it (Q314
+  (b), the confirmation's form Q320). Its sources name the session's arming once, in the
+  executable, and the hold once, in the instance's plant, and a test holds that by reading them.
 - **The test file is the program.** What a run does is what the file says; the flow chart is a
   view of it, and positions are the one thing the view adds (the `layout` block). Nothing about a
   test lives elsewhere: no hidden settings, no state between runs but the runs folder.

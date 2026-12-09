@@ -1,6 +1,8 @@
 //! The executable (contract: C-205): `veredas-comissionador check | run | replay` from the command
-//! line, against the bench through a portal session the executable starts from a project file, the
-//! verdict in the exit code, every run kept.
+//! line, against the bench through the project's shared portal instance (a live run, C-207) or a
+//! portal session the executable starts from a project file (a replay), the verdict in the exit
+//! code, every run kept. Each run's home is its test's folder, so the instances it finds or starts
+//! are that folder's, never the user's.
 
 mod common;
 
@@ -10,12 +12,27 @@ use std::process::{Command, Output};
 use common::*;
 use veredas_comissionador::record;
 
+/// The executable in `dir`, its home `dir` too.
+fn command(dir: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"));
+    c.current_dir(dir).env("HOME", dir);
+    c
+}
+
 fn exe(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).args(args).output().unwrap()
+    command(dir).args(args).output().unwrap()
 }
 
 fn exe_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir).args(args).envs(env.iter().copied()).output().unwrap()
+    command(dir).args(args).envs(env.iter().copied()).output().unwrap()
+}
+
+/// No instance of `dir`'s home runs any longer (its rendezvous gone): the next project's session
+/// is then the only one at the bench.
+fn settled(dir: &Path) {
+    let folder = dir.join(".local/state/veredas/portal");
+    let none = || std::fs::read_dir(&folder).map(|d| d.filter_map(Result::ok).all(|e| e.path().extension().is_none_or(|x| x != "toml"))).unwrap_or(true);
+    assert!(wait(std::time::Duration::from_secs(15), none), "an instance of {} still runs", dir.display());
 }
 
 /// A project of one log, `plant`, located by `at` (`file = ...`, or a family's `dir` and
@@ -31,9 +48,14 @@ fn stamped(at_ms: i64, temp: &str) -> String {
     format!("{} temp={temp}\n", chrono::DateTime::from_timestamp_millis(at_ms).unwrap().naive_utc().format("%Y-%m-%d %H:%M:%S%.3f"))
 }
 
+/// The exit code, the run's lines on stdout (the lines a live run prints of the instance it joined
+/// first, C-207's to hold, left out) and stderr's.
 fn out(o: &Output) -> (i32, Vec<String>, Vec<String>) {
     let lines = |b: &[u8]| String::from_utf8_lossy(b).lines().map(str::to_string).collect::<Vec<_>>();
-    (o.status.code().unwrap_or(-1), lines(&o.stdout), lines(&o.stderr))
+    let mut stdout = lines(&o.stdout);
+    let instance = stdout.iter().take_while(|l| l.starts_with("portal instance ") || l.starts_with("portal's write switch is armed (")).count();
+    stdout.drain(..instance);
+    (o.status.code().unwrap_or(-1), stdout, lines(&o.stderr))
 }
 
 /// The worked example and its function file written into `dir`.
@@ -168,6 +190,8 @@ fn run_starts_the_session_runs_live_keeps_the_run_and_answers_by_its_verdict() {
     assert!(!dir.path().join("runs/chk-012/0002").exists(), "a refused run is no run");
     let (code, _, stderr) = out(&exe(dir.path(), &["run", "chk-012.test", "--project", "off.toml", "--arm", "0123456789abcdef"]));
     assert_eq!((code, stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off: `0123456789abcdef` confirms no list of this test's")), (4, true), "{stderr:?}");
+    // One project's instance at the bench's machine at a time.
+    settled(dir.path());
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "chk-012.test", "--project", "off.toml", "--arm", &fp]));
     assert_eq!((code, stdout[7].as_str()), (0, "passed at summary: `summary` passed the run"), "{stdout:?} {stderr:?}");
     assert_eq!(stdout[8], format!("kept: {}", Path::new("runs/chk-012/0002").display()));
@@ -699,7 +723,8 @@ fn a_live_run_reads_a_log_s_latest_line_once_its_history_is_read() {
     let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "project.toml"]));
     assert_eq!((code, stdout.get(1).map(String::as_str)), (3, Some("aborted at w: `w` timed out: readings.temp < 20.0 did not hold within 2s")), "{stdout:?} {stderr:?}");
     // Refute round 12: its history not read within the bound, the live run is refused as a
-    // replay is, nothing kept.
+    // replay is, nothing kept: an instance of its own, started fresh (C-207).
+    settled(dir.path());
     let o = exe_env(dir.path(), &["run", "t.test", "--project", "project.toml", "--runs", "refused"], &[("VEREDAS_COMISSIONADOR_READ_IN", "0")]);
     let (code, stdout, stderr) = out(&o);
     assert_eq!((code, stdout.len(), dir.path().join("refused").exists()), (4, 0, false), "{stderr:?}");
@@ -721,22 +746,26 @@ fn a_live_run_reads_a_log_s_latest_line_once_its_history_is_read() {
 }
 
 #[test]
-fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_run_side_by_side() {
+fn replays_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_run_side_by_side() {
     // Refute round 12: a store on the drive named by its session's start, to the second, refused a
     // run started in the second another started (portal refuses a name already taken), and three of
     // four runs started at once. Each takes the next second's name: three in a row and four at once
     // all pass and are kept. A store the project names outright stays refused at its second run.
+    // A live run joins its project's instance, whose store is the instance's (C-207): the sessions
+    // the executable starts for itself are a replay's, which these runs are.
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 1_000, "10.0")).unwrap();
-    let base = log_project("file = \"plant.log\"").replacen("start = { last_hours = 2 }\n", "", 1);
+    let at = veredas_portal::serve::store_now_ms() - 1_000;
+    std::fs::write(dir.path().join("plant.log"), stamped(at, "10.0")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(at - 1_000), veredas_comissionador::eval::time_text(at + 500));
+    let base = log_project("file = \"plant.log\"");
     std::fs::write(dir.path().join("per.toml"), base.replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1)).unwrap();
     std::fs::write(dir.path().join("fixed.toml"), base.replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1)).unwrap();
     std::fs::write(dir.path().join("t.test"), test_of("  step a stop pass\n")).unwrap();
     for _ in 0..3 {
-        let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "per.toml"]));
+        let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "per.toml", "--from", &from, "--to", &to]));
         assert_eq!(code, 0, "{stdout:?} {stderr:?}");
     }
-    let together: Vec<_> = (0..4).map(|_| Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir.path()).args(["run", "t.test", "--project", "per.toml"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
+    let together: Vec<_> = (0..4).map(|_| command(dir.path()).args(["replay", "t.test", "--project", "per.toml", "--from", &from, "--to", &to]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
     for child in together {
         let (code, stdout, stderr) = out(&child.wait_with_output().unwrap());
         assert_eq!(code, 0, "{stdout:?} {stderr:?}");
@@ -749,10 +778,10 @@ fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_ru
     std::fs::write(dir.path().join("rec.toml"), base.replacen("[session]\n", "[session]\nrecord = { dir = \"records\", max_mb = 64, every_s = 1 }\n", 1)).unwrap();
     std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
     for _ in 0..2 {
-        let (code, stdout, stderr) = out(&exe(&dir.path().join("elsewhere"), &["run", "../t.test", "--project", "../rec.toml"]));
+        let (code, stdout, stderr) = out(&exe(&dir.path().join("elsewhere"), &["replay", "../t.test", "--project", "../rec.toml", "--from", &from, "--to", &to]));
         assert_eq!(code, 0, "{stdout:?} {stderr:?}");
     }
-    let together: Vec<_> = (0..3).map(|_| Command::new(env!("CARGO_BIN_EXE_veredas-comissionador")).current_dir(dir.path()).args(["run", "t.test", "--project", "rec.toml"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
+    let together: Vec<_> = (0..3).map(|_| command(dir.path()).args(["replay", "t.test", "--project", "rec.toml", "--from", &from, "--to", &to]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
     for child in together {
         let (code, stdout, stderr) = out(&child.wait_with_output().unwrap());
         assert_eq!(code, 0, "{stdout:?} {stderr:?}");
@@ -760,9 +789,9 @@ fn runs_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_ru
     let records = std::fs::read_dir(dir.path().join("records")).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "duckdb")).count();
     assert_eq!(records, 5);
     assert!(dir.path().join("runs/t/0012/report.toml").exists() && !dir.path().join("elsewhere/runs").exists(), "the runs beside the test");
-    let (code, _, _) = out(&exe(dir.path(), &["run", "t.test", "--project", "fixed.toml"]));
+    let (code, _, _) = out(&exe(dir.path(), &["replay", "t.test", "--project", "fixed.toml", "--from", &from, "--to", &to]));
     assert_eq!(code, 0);
-    let (code, stdout, stderr) = out(&exe(dir.path(), &["run", "t.test", "--project", "fixed.toml"]));
+    let (code, stdout, stderr) = out(&exe(dir.path(), &["replay", "t.test", "--project", "fixed.toml", "--from", &from, "--to", &to]));
     assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
     assert!(stderr[0].starts_with("fixed.toml: the session did not start: the store: open ") && stderr[0].ends_with(": a database already stands there; a session store is fresh, move it or snapshot elsewhere"), "{stderr:?}");
 }
@@ -808,17 +837,18 @@ fn a_store_another_run_is_still_making_is_a_name_taken() {
     let shim = dir.path().join("slowcreate.so");
     let built = Command::new("cc").args(["-shared", "-fPIC", "-O2", "-o"]).arg(&shim).arg(dir.path().join("slowcreate.c")).arg("-ldl").output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
-    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 1_000, "10.0")).unwrap();
-    let base = log_project("file = \"plant.log\"").replacen("start = { last_hours = 2 }\n", "", 1);
+    let at = veredas_portal::serve::store_now_ms() - 1_000;
+    std::fs::write(dir.path().join("plant.log"), stamped(at, "10.0")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(at - 1_000), veredas_comissionador::eval::time_text(at + 500));
+    let base = log_project("file = \"plant.log\"");
     std::fs::write(dir.path().join("per.toml"), base.replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1)).unwrap();
     std::fs::write(dir.path().join("t.test"), test_of("  step a stop pass\n")).unwrap();
     for _ in 0..2 {
         let together: Vec<_> = (0..4)
             .map(|_| {
-                Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
-                    .current_dir(dir.path())
+                command(dir.path())
                     .env("LD_PRELOAD", &shim)
-                    .args(["run", "t.test", "--project", "per.toml"])
+                    .args(["replay", "t.test", "--project", "per.toml", "--from", &from, "--to", &to])
                     .stdout(std::process::Stdio::piped())
                     .stderr(std::process::Stdio::piped())
                     .spawn()
@@ -849,14 +879,16 @@ fn a_store_the_drive_refuses_is_told_at_once_by_its_own_cause() {
     // files. A refusal that is not a name taken is now told at once: a file size limit stands in for
     // a full drive.
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("plant.log"), stamped(veredas_portal::serve::store_now_ms() - 1_000, "10.0")).unwrap();
-    let base = log_project("file = \"plant.log\"").replacen("start = { last_hours = 2 }\n", "", 1);
+    let at = veredas_portal::serve::store_now_ms() - 1_000;
+    std::fs::write(dir.path().join("plant.log"), stamped(at, "10.0")).unwrap();
+    let (from, to) = (veredas_comissionador::eval::time_text(at - 1_000), veredas_comissionador::eval::time_text(at + 500));
+    let base = log_project("file = \"plant.log\"");
     std::fs::write(dir.path().join("fixed.toml"), base.replacen("[session]\n", "[session]\nstore = { disk = \"one.duckdb\" }\n", 1)).unwrap();
     std::fs::write(dir.path().join("per.toml"), base.replacen("[session]\n", "[session]\nstore = { dir = \"stores\" }\n", 1)).unwrap();
     std::fs::write(dir.path().join("t.test"), test_of("  step a stop pass\n")).unwrap();
     let limited = |project: &str| {
-        let line = format!("trap '' XFSZ; ulimit -f 8; exec '{}' run t.test --project {project}", env!("CARGO_BIN_EXE_veredas-comissionador"));
-        out(&Command::new("sh").current_dir(dir.path()).args(["-c", &line]).output().unwrap())
+        let line = format!("trap '' XFSZ; ulimit -f 8; exec '{}' replay t.test --project {project} --from '{from}' --to '{to}'", env!("CARGO_BIN_EXE_veredas-comissionador"));
+        out(&Command::new("sh").current_dir(dir.path()).env("HOME", dir.path()).args(["-c", &line]).output().unwrap())
     };
     let (code, stdout, stderr) = limited("fixed.toml");
     assert_eq!((code, stdout.len(), stderr.len()), (4, 0, 1), "{stderr:?}");
@@ -950,8 +982,7 @@ fn a_stdout_nobody_reads_ends_no_run_and_an_argument_not_utf_8_is_a_wrong_comman
     std::fs::write(dir.path().join("plant.log"), "").unwrap();
     std::fs::write(dir.path().join("project.toml"), project_text(&bench, true, 4)).unwrap();
     // stdout a pipe whose reader is gone: the verdict is still the exit code, the run still kept.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
-        .current_dir(dir.path())
+    let mut child = command(dir.path())
         .args(["run", "chk-012.test", "--project", "project.toml"])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

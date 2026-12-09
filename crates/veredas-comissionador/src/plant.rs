@@ -4,15 +4,20 @@
 //! store's axis, a write of one OPC UA tag, a send of one catalog message; and it reads the write
 //! switch's position, setting it only by the arming its embedder hands it, for a run whose gated
 //! writes the person confirmed (`docs/questions.md` Q314 (b)). [`LivePlant`] answers them over a
-//! portal session held in this process (Q313 (c): in process first); a reach over portal's HTTP
-//! interface would be a second implementation of [`Plant`].
+//! portal session held in this process (Q313 (c): in process first); [`InstancePlant`] answers
+//! them through the project's shared portal instance on this host, joined as a member (C-207), the
+//! second implementation of [`Plant`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 
 use veredas_portal::SeriesType;
+use veredas_portal::peer::{Membership, PeerClient, PeerError, PeerInstance, PeerSnapshot, TablePage};
+use veredas_portal::project::Project;
 use veredas_portal::session::Live;
-use veredas_portal::store::{RowsQuery, TableKind};
+use veredas_portal::shared::OpenOptions;
+use veredas_portal::store::RowsQuery;
 
 use crate::eval::{Row, Value};
 
@@ -257,29 +262,109 @@ impl LivePlant {
     /// A page of `table` newest first, as rows.
     fn page(&self, table: &Table, q: &RowsQuery) -> Result<(Vec<Row>, u64), PlantError> {
         let page = self.live.store.query_rows(&table.name, q).map_err(|e| PlantError::Store(e.to_string()))?;
-        let at = |name: &str| page.columns.iter().position(|c| c.name == name);
-        let (i_index, i_arr, i_src, i_key, i_seq) = (at("index_ms"), at("arrival_ms"), at("source"), at("key"), at("seq"));
-        let mut out = Vec::with_capacity(page.rows.len());
-        for r in &page.rows {
-            let get = |i: Option<usize>| i.and_then(|i| r.get(i));
-            let num = |i: Option<usize>| get(i).and_then(|v| v.as_i64()).unwrap_or(0);
-            let text = |i: Option<usize>| get(i).and_then(|v| v.as_str()).map(str::to_string);
-            let mut columns = Vec::with_capacity(table.columns.len());
-            for c in &table.columns {
-                let v = at(&c.name).and_then(|i| r.get(i)).and_then(|v| cell(v, c.ty));
-                columns.push((c.name.clone(), v));
-            }
-            out.push(Row {
-                table: table.name.clone(),
-                time_ms: num(i_index),
-                arrival_ms: num(i_arr),
-                source: text(i_src).unwrap_or_default(),
-                key: text(i_key),
-                seq: num(i_seq),
-                columns,
-            });
+        let names: Vec<&str> = page.columns.iter().map(|c| c.name.as_str()).collect();
+        Ok((rows_of(table, &names, &page.rows), page.total))
+    }
+}
+
+/// A page's rows as the engine reads them: `names` the page's columns in order, `rows` its cells as
+/// portal serves them, in process or over its interface alike.
+fn rows_of(table: &Table, names: &[&str], rows: &[Vec<serde_json::Value>]) -> Vec<Row> {
+    let at = |name: &str| names.iter().position(|c| *c == name);
+    let (i_index, i_arr, i_src, i_key, i_seq) = (at("index_ms"), at("arrival_ms"), at("source"), at("key"), at("seq"));
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        let get = |i: Option<usize>| i.and_then(|i| r.get(i));
+        let num = |i: Option<usize>| get(i).and_then(|v| v.as_i64()).unwrap_or(0);
+        let text = |i: Option<usize>| get(i).and_then(|v| v.as_str()).map(str::to_string);
+        let mut columns = Vec::with_capacity(table.columns.len());
+        for c in &table.columns {
+            let v = at(&c.name).and_then(|i| r.get(i)).and_then(|v| cell(v, c.ty));
+            columns.push((c.name.clone(), v));
         }
-        Ok((out, page.total))
+        out.push(Row {
+            table: table.name.clone(),
+            time_ms: num(i_index),
+            arrival_ms: num(i_arr),
+            source: text(i_src).unwrap_or_default(),
+            key: text(i_key),
+            seq: num(i_seq),
+            columns,
+        });
+    }
+    out
+}
+
+/// The rows of `table` stamped in `(after, upto]`, oldest first, read a page at a time through
+/// `page` (newest first), `stop` looked at before each page: `None` once it says to stop.
+fn rows_in(page: &dyn Fn(&RowsQuery) -> Result<(Vec<Row>, u64), PlantError>, after: i64, upto: i64, stop: &dyn Fn() -> bool) -> Result<Option<Vec<Row>>, PlantError> {
+    if upto <= after {
+        return Ok(if stop() { None } else { Some(Vec::new()) });
+    }
+    let mut out = Vec::new();
+    let mut offset = 0;
+    loop {
+        if stop() {
+            return Ok(None);
+        }
+        let q = RowsQuery { from_ms: Some(after + 1), to_ms: Some(upto), limit: PAGE, offset };
+        let (rows, total) = page(&q)?;
+        let n = rows.len();
+        out.extend(rows);
+        offset += n;
+        if n == 0 || offset as u64 >= total {
+            break;
+        }
+    }
+    out.reverse();
+    Ok(Some(out))
+}
+
+/// The latest value of `column` stamped at or before `at`, read through `page`: newest first, a
+/// page of 64 rows, each next page twice the last up to portal's largest, so a value near the
+/// moment is found at once and a column empty over the table is read back in a few pages, each
+/// page a query over the table (C-202's trap); `stop` looked at before each.
+fn latest_in(page: &dyn Fn(&RowsQuery) -> Result<(Vec<Row>, u64), PlantError>, column: &str, at: i64, stop: &dyn Fn() -> bool) -> Result<Option<(i64, Value)>, PlantError> {
+    let (mut offset, mut limit) = (0, 64);
+    loop {
+        if stop() {
+            return Err(PlantError::Stopped);
+        }
+        let q = RowsQuery { from_ms: None, to_ms: Some(at), limit, offset };
+        limit = (limit * 2).min(PAGE);
+        let (rows, total) = page(&q)?;
+        for r in &rows {
+            if let Some(Some(v)) = r.field(column) {
+                return Ok(Some((r.time_ms, v)));
+            }
+        }
+        offset += rows.len();
+        if rows.is_empty() || offset as u64 >= total {
+            return Ok(None);
+        }
+    }
+}
+
+/// A table of the catalog a test may read: not the samples table, and holding portal's time column;
+/// its value columns typed, the fixed ones left out.
+fn readable(name: String, kind: &str, columns: &[(&str, &str)]) -> Option<Table> {
+    (kind != "samples" && columns.iter().any(|(c, _)| *c == "index_ms")).then(|| Table {
+        name,
+        columns: columns
+            .iter()
+            .filter(|(c, _)| !FIXED.contains(c))
+            .filter_map(|(c, ty)| cell_type(ty).map(|ty| Column { name: c.to_string(), ty }))
+            .collect(),
+    })
+}
+
+/// A value as the text a tag's write carries: a truth as 1 or 0, a whole number for an integer tag
+/// as an integer; portal coerces it to the tag's type.
+fn write_text(value: &Value, int: bool) -> String {
+    match value {
+        Value::Bool(b) => (if *b { "1" } else { "0" }).to_string(),
+        Value::Float(x) if int && x.fract() == 0.0 => format!("{}", *x as i64),
+        v => v.to_string(),
     }
 }
 
@@ -296,15 +381,9 @@ impl Plant for LivePlant {
         let infos = self.live.store.list_tables().map_err(|e| PlantError::Store(e.to_string()))?;
         Ok(infos
             .into_iter()
-            .filter(|t| t.kind != TableKind::Samples && t.columns.iter().any(|c| c.name == "index_ms"))
-            .map(|t| Table {
-                name: t.name,
-                columns: t
-                    .columns
-                    .iter()
-                    .filter(|c| !FIXED.contains(&c.name.as_str()))
-                    .filter_map(|c| cell_type(&c.data_type).map(|ty| Column { name: c.name.clone(), ty }))
-                    .collect(),
+            .filter_map(|t| {
+                let columns: Vec<(&str, &str)> = t.columns.iter().map(|c| (c.name.as_str(), c.data_type.as_str())).collect();
+                readable(t.name.clone(), t.kind.as_str(), &columns)
             })
             .collect())
     }
@@ -314,26 +393,7 @@ impl Plant for LivePlant {
     }
 
     fn rows_until(&self, table: &Table, after: i64, upto: i64, stop: &dyn Fn() -> bool) -> Result<Option<Vec<Row>>, PlantError> {
-        if upto <= after {
-            return Ok(if stop() { None } else { Some(Vec::new()) });
-        }
-        let mut out = Vec::new();
-        let mut offset = 0;
-        loop {
-            if stop() {
-                return Ok(None);
-            }
-            let q = RowsQuery { from_ms: Some(after + 1), to_ms: Some(upto), limit: PAGE, offset };
-            let (rows, total) = self.page(table, &q)?;
-            let n = rows.len();
-            out.extend(rows);
-            offset += n;
-            if n == 0 || offset as u64 >= total {
-                break;
-            }
-        }
-        out.reverse();
-        Ok(Some(out))
+        rows_in(&|q| self.page(table, q), after, upto, stop)
     }
 
     fn latest(&self, table: &Table, column: &str, at: i64) -> Result<Option<(i64, Value)>, PlantError> {
@@ -341,27 +401,7 @@ impl Plant for LivePlant {
     }
 
     fn latest_until(&self, table: &Table, column: &str, at: i64, stop: &dyn Fn() -> bool) -> Result<Option<(i64, Value)>, PlantError> {
-        // Newest first, a page of 64 rows, each next page twice the last up to portal's largest:
-        // a value near the moment found at once, a column empty over the table read back in a
-        // few pages, each page a query over the table (C-202's trap).
-        let (mut offset, mut limit) = (0, 64);
-        loop {
-            if stop() {
-                return Err(PlantError::Stopped);
-            }
-            let q = RowsQuery { from_ms: None, to_ms: Some(at), limit, offset };
-            limit = (limit * 2).min(PAGE);
-            let (rows, total) = self.page(table, &q)?;
-            for r in &rows {
-                if let Some(Some(v)) = r.field(column) {
-                    return Ok(Some((r.time_ms, v)));
-                }
-            }
-            offset += rows.len();
-            if rows.is_empty() || offset as u64 >= total {
-                return Ok(None);
-            }
-        }
+        latest_in(&|q| self.page(table, q), column, at, stop)
     }
 
     fn armed(&self) -> bool {
@@ -402,11 +442,7 @@ impl Plant for LivePlant {
         let Some((source, raw, ty)) = self.tag(table, column) else {
             return Err(PlantError::Refused(format!("`{table}.{column}` is not a writable tag in this session")));
         };
-        let text = match (value, ty) {
-            (Value::Bool(b), _) => (if *b { "1" } else { "0" }).to_string(),
-            (Value::Float(x), SeriesType::Int) if x.fract() == 0.0 => format!("{}", *x as i64),
-            (v, _) => v.to_string(),
-        };
+        let text = write_text(value, ty == SeriesType::Int);
         let variant = veredas_portal::serve::coerce(&text, ty).map_err(PlantError::Refused)?;
         let handle = self.live.opc_handle(&source).ok_or_else(|| PlantError::Refused(format!("`{source}` is no OPC source of this session")))?;
         let answer = self.runtime.block_on(handle.write_tags(vec![(raw, variant)]));
@@ -426,5 +462,220 @@ impl Plant for LivePlant {
         let handle = self.live.channel_handle(channel).ok_or_else(|| PlantError::Refused(format!("`{channel}` is no channel of this session")))?;
         let fields: HashMap<String, String> = fields.into_iter().collect();
         handle.send(None, message, fields).map_err(|e| PlantError::Refused(e.to_string()))
+    }
+}
+
+/// The name a live run joins its project's shared instance as.
+pub const MEMBER: &str = "comissionador";
+
+/// A project's shared portal instance on this host, joined for a live run as the member [`MEMBER`]
+/// (C-207; `docs/comissionador-plan.md`, "A live run joins the project's shared instance"): the
+/// instance running for the project, or one started from portal's executable. The run reads the
+/// catalog and the rows through it and writes and sends through its switch, which it arms only by a
+/// member's hold of its own; the plant dropped, the run leaves, its hold released with it.
+pub struct InstancePlant {
+    /// Leaving is dropping it, before the runtime its stream runs on.
+    membership: Option<Membership>,
+    client: PeerClient,
+    /// Its one worker reads the membership's stream while the run waits between its reads.
+    runtime: tokio::runtime::Runtime,
+    joined: PeerInstance,
+    started_here: bool,
+    edited: bool,
+    name: String,
+    /// The tags the project marks writable, by table and column: the source, the node id, and
+    /// whether the tag is an integer.
+    tags: BTreeMap<(String, String), (String, String, bool)>,
+    /// Each channel's catalog messages, by channel.
+    messages: BTreeSet<(String, String)>,
+    also: Vec<String>,
+}
+
+/// A refusal of the instance's, in its own words: a call it answered with a status, its text alone.
+fn instance_error(e: PeerError) -> PlantError {
+    match e {
+        PeerError::Status { code: 504, text } => PlantError::Unconfirmed(text),
+        PeerError::Status { text, .. } => PlantError::Refused(text),
+        other => PlantError::Refused(other.to_string()),
+    }
+}
+
+impl InstancePlant {
+    /// Join `project_file`'s shared instance as [`MEMBER`], or start it with `portal_exe` (portal's
+    /// executable of this release) and join it. `project` is the project as the run read it: the
+    /// tags it marks writable and its channels' messages, which the instance does not serve. Refused
+    /// in portal's words: an instance of another release, one running the project as it was before
+    /// an edit unless `join_edited`, one that could not start, none answering, a host with none
+    /// (Windows, portal's P-024).
+    pub fn join(project_file: &Path, project: &Project, portal_exe: &Path, join_edited: bool, also: Vec<String>) -> Result<InstancePlant, PlantError> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("comissionador-portal")
+            .enable_all()
+            .build()
+            .map_err(|e| PlantError::Store(format!("no runtime for the instance: {e}")))?;
+        let mut opts = OpenOptions::new(MEMBER);
+        opts.join_edited = join_edited;
+        let joined = runtime.block_on(veredas_portal::shared::open(project_file, portal_exe, &opts)).map_err(|e| PlantError::Refused(e.to_string()))?;
+        let name = runtime.block_on(joined.client.snapshot()).map_err(|e| PlantError::Store(e.to_string()))?.session_name;
+        let edited = veredas_portal::shared::read_project(project_file).map(|(_, _, digest)| digest != joined.instance.digest).unwrap_or(false);
+        let mut tags = BTreeMap::new();
+        for source in &project.opc {
+            for rule in &source.rules {
+                for tag in rule.tags.iter().filter(|t| t.writable && !t.series.trim().is_empty()) {
+                    tags.insert(
+                        (rule.name.trim().to_string(), tag.series.trim().to_string()),
+                        (source.source_id.trim().to_string(), tag.node_id.trim().to_string(), tag.ty.trim().eq_ignore_ascii_case("int")),
+                    );
+                }
+            }
+        }
+        let messages = project
+            .channels
+            .iter()
+            .flat_map(|ch| ch.catalog.messages.iter().map(|m| (ch.source_id.trim().to_string(), m.name.clone())))
+            .collect();
+        Ok(InstancePlant {
+            membership: Some(joined.membership),
+            client: joined.client,
+            runtime,
+            joined: joined.instance,
+            started_here: joined.started_here,
+            edited,
+            name,
+            tags,
+            messages,
+            also,
+        })
+    }
+
+    /// The instance as it answered when the run joined it.
+    pub fn joined(&self) -> &PeerInstance {
+        &self.joined
+    }
+
+    /// This run started the instance.
+    pub fn started_here(&self) -> bool {
+        self.started_here
+    }
+
+    /// The instance runs the project as it was before an edit, joined by the tester's choice.
+    pub fn edited(&self) -> bool {
+        self.edited
+    }
+
+    /// The instance's state now: its members, its switch and who holds it.
+    pub fn instance(&self) -> Result<PeerInstance, PlantError> {
+        self.runtime.block_on(self.client.instance()).map_err(instance_error)
+    }
+
+    /// The instance's session now, its sources' health as served among it.
+    pub fn snapshot(&self) -> Result<PeerSnapshot, PlantError> {
+        self.runtime.block_on(self.client.snapshot()).map_err(instance_error)
+    }
+
+    /// The membership still holds: the instance beats on it.
+    pub fn is_member(&self) -> bool {
+        self.membership.as_ref().is_some_and(Membership::is_held)
+    }
+
+    /// A page of `table` newest first, as rows.
+    fn page(&self, table: &Table, q: &RowsQuery) -> Result<(Vec<Row>, u64), PlantError> {
+        let p = TablePage { table: &table.name, from_ms: q.from_ms, to_ms: q.to_ms, limit: Some(q.limit), offset: Some(q.offset) };
+        let page = self.runtime.block_on(self.client.table_page(&p)).map_err(|e| PlantError::Store(e.to_string()))?;
+        let names: Vec<&str> = page.columns.iter().map(|c| c.name.as_str()).collect();
+        Ok((rows_of(table, &names, &page.rows), page.total))
+    }
+}
+
+impl Drop for InstancePlant {
+    fn drop(&mut self) {
+        // Leaving: the membership's connection closed, the instance lets the member go and its hold
+        // with it.
+        drop(self.membership.take());
+    }
+}
+
+impl Plant for InstancePlant {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+
+    fn now_ms(&self) -> i64 {
+        // The instance runs on this host: its clock is this one.
+        veredas_portal::serve::store_now_ms()
+    }
+
+    fn tables(&self) -> Result<Vec<Table>, PlantError> {
+        let tables = self.runtime.block_on(self.client.tables()).map_err(|e| PlantError::Store(e.to_string()))?;
+        Ok(tables
+            .into_iter()
+            .filter_map(|t| {
+                let columns: Vec<(&str, &str)> = t.columns.iter().map(|c| (c.name.as_str(), c.ty.as_str())).collect();
+                readable(t.name.clone(), &t.kind, &columns)
+            })
+            .collect())
+    }
+
+    fn rows(&self, table: &Table, after: i64, upto: i64) -> Result<Vec<Row>, PlantError> {
+        Ok(self.rows_until(table, after, upto, &|| false)?.unwrap_or_default())
+    }
+
+    fn rows_until(&self, table: &Table, after: i64, upto: i64, stop: &dyn Fn() -> bool) -> Result<Option<Vec<Row>>, PlantError> {
+        rows_in(&|q| self.page(table, q), after, upto, stop)
+    }
+
+    fn latest(&self, table: &Table, column: &str, at: i64) -> Result<Option<(i64, Value)>, PlantError> {
+        self.latest_until(table, column, at, &|| false)
+    }
+
+    fn latest_until(&self, table: &Table, column: &str, at: i64, stop: &dyn Fn() -> bool) -> Result<Option<(i64, Value)>, PlantError> {
+        latest_in(&|q| self.page(table, q), column, at, stop)
+    }
+
+    /// The switch as the project sets it, under every member's hold: what a run must be confirmed
+    /// for is the project's and the test's alone, never another member's hold, which may go
+    /// mid-run.
+    fn armed(&self) -> bool {
+        self.joined.base_armed
+    }
+
+    fn can_arm(&self) -> bool {
+        true
+    }
+
+    /// The run's own hold, placed or released through the instance's route behind its token.
+    fn set_armed(&self, armed: bool) {
+        if let Some(m) = &self.membership {
+            let _ = self.runtime.block_on(self.client.arm(m.id(), armed));
+        }
+    }
+
+    fn also_armed(&self) -> Vec<String> {
+        self.also.clone()
+    }
+
+    fn writable(&self, table: &str, column: &str) -> bool {
+        self.tags.contains_key(&(table.to_string(), column.to_string()))
+    }
+
+    fn sendable(&self, channel: &str, message: &str) -> bool {
+        self.messages.contains(&(channel.to_string(), message.to_string()))
+    }
+
+    fn write(&self, table: &str, column: &str, value: &Value) -> Result<String, PlantError> {
+        let Some((source, node, int)) = self.tags.get(&(table.to_string(), column.to_string())) else {
+            return Err(PlantError::Refused(format!("`{table}.{column}` is not a writable tag in this session")));
+        };
+        match self.runtime.block_on(self.client.tag_write(source, node, &write_text(value, *int))) {
+            Ok(w) if w.good => Ok(w.status.unwrap_or_default()),
+            Ok(w) => Err(PlantError::Answered(format!("the plant answered {}", w.status.unwrap_or_default()))),
+            Err(e) => Err(instance_error(e)),
+        }
+    }
+
+    fn send(&self, channel: &str, message: &str, fields: Vec<(String, String)>) -> Result<(), PlantError> {
+        let fields: HashMap<String, String> = fields.into_iter().collect();
+        self.runtime.block_on(self.client.send(channel, None, message, &fields)).map_err(instance_error)
     }
 }

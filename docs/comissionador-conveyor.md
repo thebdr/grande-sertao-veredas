@@ -191,7 +191,8 @@ function CountOut(lane: text, parcels: int) -> (counted: int) {
 
 ## Running it
 
-The tester runs it against the project with the executable:
+The tester runs it against the project with the executable, `veredas-portal` of the same release
+beside it (a release ships them together):
 
 ```sh
 veredas-comissionador run conveyor.test --project project.toml
@@ -205,17 +206,23 @@ gated writes (the command, written at `start`, `off` and `halt`) listed with the
 veredas-comissionador run conveyor.test --project project.toml --arm <fingerprint>
 ```
 
-The run arms the switch for itself, prints every step as it ends, and passes at `summary` with 20
-parcels counted; it disarms the switch at its end and keeps the run under `runs/cnv-001/0001/`,
-its acceptance report with the evidence of `transporte` and `outs` over the run's window.
+The run joins the project's portal instance on the host as the member `comissionador`: the one
+running for this project (Oficina's Session pane, say, started it), or one it starts from
+`veredas-portal` when none runs. Its first line says which: ``portal instance <process> (started
+by this run), joined as `comissionador` ``, or `(running)` for one it found. Through it the run holds
+the switch for itself, prints every step as it ends, and passes at `summary` with 20 parcels
+counted; it releases its hold at its end, leaves the instance (which stops a few seconds later when
+the run was its last member), and keeps the run under `runs/cnv-001/0001/`, its acceptance report
+with the evidence of `transporte` and `outs` over the run's window. Anyone else joined to the
+instance sees the run among its members and its hold on the switch while it runs.
 
-The executable starts a fresh portal session for every run, and this project reads no history at
-its start (it has no `[session] start`), so the new session's store holds the controller's tags and
-the logs' lines from that session's start alone: the live run's own window, replayed afterwards
-with the executable, is refused, a tag of `transporte` and the table `outs` each named as held from
-the new session's start (`docs/questions.md` Q313). A replay of a live run's window needs the
-session that ran it, which Oficina and portal's shared instance will hold; for the logs alone, a
-project whose start reads them back (`[session] start = { last_hours = 1 }`) holds their lines.
+A replay starts a portal session of its own from the project, and this project reads no history at
+its start (it has no `[session] start`), so that session's store holds the controller's tags and
+the logs' lines from its own start alone: the live run's window, replayed afterwards with the
+executable, is refused, a tag of `transporte` and the table `outs` each named as held from the
+replay's session's start (`docs/questions.md` Q313). A replay of a live run's window needs the
+store that ran it, the instance's, which a replay does not read yet; for the logs alone, a project
+whose start reads them back (`[session] start = { last_hours = 1 }`) holds their lines.
 
 ## What comes next
 
