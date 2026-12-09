@@ -109,8 +109,8 @@ HH:MM:SS.mmm`:
   plant (`sent`: a replay sends nothing; a write refused before it left is not sent; one whose
   answer never came is), the plant's answer or the refusal in their words, and whether it was done.
 - `step_ended`: its outcome (`pass`, `fail`, `error`, `timeout`; `null` when the run stopped inside
-  it: the tester's stop, a replay's window ending, the run's bound), its detail in words, its two
-  moments.
+  it: the tester's stop, a replay's window ending, the run's bound, a store that stopped answering),
+  its detail in words, its two moments.
 - `criterion`: a check or a branch's decision: its label or its text, the values it read (`name =
   value`, or `name: why` for one that could not be read), and its result: `pass` or `fail`, `error`
   when what it judges could not be evaluated, the arm a branch took, or `no arm` when none of a

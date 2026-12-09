@@ -65,6 +65,14 @@ fn hold(lines: &[Value]) {
                 l[nullable] = block[nullable].clone();
             }
         }
+        // An empty list is a list of the block's kind (a criterion that read nothing, a switch held by
+        // no member).
+        let empty: Vec<String> = l.as_object().unwrap().iter().filter(|(_, v)| v.as_array().is_some_and(Vec::is_empty)).map(|(k, _)| k.clone()).collect();
+        for k in empty {
+            if let Some(b) = block.get(&k) {
+                l[&k] = b.clone();
+            }
+        }
         if name == "refused" {
             // Its writes, replies and fingerprint come with a confirmation alone.
             let mut b = block.clone();
@@ -213,6 +221,26 @@ fn a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind() {
     let person = String::from_utf8_lossy(&exe(dir.path(), &["replay", "two.test", "--project", "project.toml", "--from", &from, "--to", &to]).stderr).to_string();
     let texts: Vec<&str> = lines.last().unwrap()["reasons"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap()).collect();
     assert_eq!(person.trim_end(), format!("the run is refused: {}", texts.join("; ")));
+    // Round 2: an arm a branch took as the criterion's result; a report of a value, one that could not
+    // be evaluated (`name: why`) and a note; a step ending in `error` and one in `timeout`.
+    std::fs::write(
+        dir.path().join("several.test"),
+        test_of("  let k = 3\n  step b branch readings.temp {\n    >= 25 -> h\n    else -> c\n  }\n  step h script {\n    x = 1\n  }\n  step c report k, readings.temp, x, \"plain\"\n  step t wait readings.temp > 99 timeout 300ms\n    on timeout -> e\n  step e check 1 / 0 > 0\n"),
+    )
+    .unwrap();
+    let (code, lines, stderr) = replay("several.test", "project.toml", &from, &to, &[]);
+    assert_eq!(stderr.len(), 0, "{stderr:?}");
+    hold(&lines);
+    let arm = lines.iter().find(|l| l["event"] == "criterion").unwrap();
+    assert_eq!(arm["result"].as_str(), Some("else -> c"), "{arm}");
+    let reports: Vec<(String, bool)> = lines.iter().filter(|l| l["event"] == "reported").map(|l| (l["text"].as_str().unwrap().to_string(), l["note"].as_bool().unwrap())).collect();
+    assert_eq!(reports[0], ("k = 3".to_string(), false));
+    assert_eq!(reports[1], ("readings.temp = 20".to_string(), false));
+    assert!(reports[2].0.starts_with("x: ") && !reports[2].1, "{reports:?}");
+    assert_eq!(reports[3], ("plain".to_string(), true));
+    let outcomes: Vec<&str> = lines.iter().filter(|l| l["event"] == "step_ended").filter_map(|l| l["outcome"].as_str()).collect();
+    assert!(outcomes.contains(&"timeout") && outcomes.contains(&"error"), "{outcomes:?}");
+    assert_eq!(code, 3, "aborted at its error: {lines:?}");
     // Round 1: a failed run, an aborted one with a step cut short (`null`), a criterion in `error`
     // and a branch with `no arm`, a run of no step decided by none; each the page's shapes.
     let early = veredas_comissionador::eval::time_text(t - 30_000);
