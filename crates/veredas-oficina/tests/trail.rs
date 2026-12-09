@@ -124,6 +124,13 @@ impl Trail {
         self.rendezvous("pid").and_then(|v| v.parse().ok())
     }
 
+    /// How many lines the instance keeps of `log`, asked of it with its token.
+    fn kept(&self, log: &str) -> usize {
+        let (address, token) = (self.rendezvous("address").expect("its address"), self.rendezvous("token").expect("its token"));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+        rt.block_on(veredas_portal::peer::PeerClient::new(address).with_token(token).log_lines(log, None, None)).map_or(0, |l| l.lines.len())
+    }
+
     /// The members the instance lists, by name, asked of the instance itself with its token.
     fn members(&self) -> Vec<String> {
         let (address, token) = (self.rendezvous("address").expect("its address"), self.rendezvous("token").expect("its token"));
@@ -596,7 +603,7 @@ fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
     assert_eq!(shell.property("oficina/followButton", "text"), "Pause", "still following");
     // Each log read from its stream's start.
     let until = Instant::now() + Duration::from_secs(20);
-    while streams(&shell) != [("line".to_string(), "-".to_string()), ("plant".to_string(), "-".to_string())] {
+    while streams(&shell) != opened(&[("line", "-", "0"), ("plant", "-", "0")]) {
         assert!(Instant::now() < until, "the streams opened: {:?}", streams(&shell));
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -605,20 +612,36 @@ fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
     let _ = Command::new("kill").args(["-STOP", &pid.to_string()]).status();
     shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(40), |s| s == "the portal instance ended", "the instance taken for ended");
     let _ = Command::new("kill").args(["-CONT", &pid.to_string()]).status();
-    // Trailed again at once: the same instance, joined, its lines already held not held twice.
+    // Two lines written while the window counts the instance ended: the instance reads them.
+    append(&plant, &["four", "five"]);
+    let until = Instant::now() + Duration::from_secs(20);
+    while t.kept("plant") < 5 {
+        assert!(Instant::now() < until, "the instance kept {} of plant's lines", t.kept("plant"));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Paused, then trailed again at once: the same instance, joined, its lines already held not
+    // held twice.
+    shell.click("oficina/followButton");
+    shell.wait_for("oficina/followButton", "text", "Follow");
     let status = trail(&shell);
     assert!(status.ends_with("(joined)"), "{status}");
     assert_eq!(t.instance_pid(), Some(pid));
-    // Each log read on after its last line held (`three`, numbered 2), not from its start; the
-    // one that wrote nothing from its start.
+    // Each log read on after its last line held (`three`, numbered 2), not from its start: the two
+    // lines read meanwhile its kept lines, taken as kept lines and counted as new (C-255's
+    // seventeenth refute round); the log that wrote nothing from its start.
     let until = Instant::now() + Duration::from_secs(20);
-    while streams(&shell) != [("line".to_string(), "-".to_string()), ("plant".to_string(), "2".to_string())] {
+    while streams(&shell) != opened(&[("line", "-", "0"), ("plant", "2", "2")]) {
         assert!(Instant::now() < until, "the streams opened again: {:?}", streams(&shell));
         std::thread::sleep(Duration::from_millis(100));
     }
-    append(&plant, &["four"]);
-    shell.wait_for("oficina/counts", "text", "4 lines, 0 hidden");
-    wait_rows(&shell, &[["line", "plant", "one", ""], ["line", "plant", "two", ""], ["line", "plant", "three", ""], ["line", "plant", "four", ""]]);
+    shell.wait_for("oficina/counts", "text", "5 lines, 0 hidden");
+    shell.wait_for("oficina/unseen", "text", "2 new");
+    shell.click("oficina/followButton");
+    shell.wait_for("oficina/followButton", "text", "Pause");
+    append(&plant, &["six"]);
+    shell.wait_for("oficina/counts", "text", "6 lines, 0 hidden");
+    let rows: Vec<[&str; 4]> = ["one", "two", "three", "four", "five", "six"].iter().map(|l| ["line", "plant", l, ""]).collect();
+    wait_rows(&shell, &rows);
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }
@@ -636,11 +659,23 @@ fn of_two_project_files_the_first_by_name_is_trailed() {
     wait_gone(pid, Duration::from_secs(40));
 }
 
-/// Where each log's line stream last opened: the number read on after (`-` for its start), by log.
-fn streams(shell: &Shell) -> Vec<(String, String)> {
+/// Where each log's reading last started, by log: the number read on after (`-` for its start),
+/// and how many kept lines that read returned before its stream opened.
+fn streams(shell: &Shell) -> Vec<(String, String, String)> {
     shell.invoke("oficina/trailPane", "describeStreams", &[]);
     let v: Vec<String> = serde_json::from_str(&shell.property("oficina/trailPane", "streamsJson")).expect("the streams");
-    v.into_iter().map(|s| s.split_once(' ').map(|(a, l)| (l.to_string(), a.to_string())).expect("a place and a log")).collect()
+    v.into_iter()
+        .map(|s| {
+            let (after, rest) = s.split_once(' ').expect("a place");
+            let (kept, log) = rest.split_once(' ').expect("a count and a log");
+            (log.to_string(), after.to_string(), kept.to_string())
+        })
+        .collect()
+}
+
+/// The streams as `(log, after, kept)`, by log.
+fn opened(of: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
+    of.iter().map(|(l, a, k)| (l.to_string(), a.to_string(), k.to_string())).collect()
 }
 
 /// A log whose id holds a comma, and one that does not.

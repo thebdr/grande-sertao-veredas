@@ -207,6 +207,12 @@ fn a_clock_stepped_back_keeps_each_log_in_its_order() {
         }
         assert_eq!((texts(&j), j.unseen()), (joined.map(String::from).to_vec(), 5), "{n}");
     }
+    // Kept lines count as read: a live line a minute behind the newest of them, its log with
+    // nothing read yet, is after a step back, last (the seventeenth round).
+    let mut k = Trail::default();
+    k.arrive_kept((0..=60).step_by(30).map(|s| at("plant", s as u64 / 30, s)));
+    k.arrive([line("new", 0, t0, "a minute back", &[])]);
+    assert_eq!(texts(&k), ["plant#0 plant0", "plant#1 plant1", "plant#2 plant2", "new#0 a minute back"]);
     // A page fetched of a log with nothing held, stamped a minute back: by its stamp, no step;
     // another log's line read after it goes in its place.
     let mut f = Trail::default();

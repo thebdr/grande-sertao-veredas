@@ -218,11 +218,12 @@ pub struct LogTrailRust {
     /// The instance's logs, by id, and the rules that matched a line held, by name.
     sources: QStringList,
     rules: QStringList,
-    /// Where each log's line stream last opened, for a test to read: the number it read on after
-    /// (`-` for the stream's start), a space, the log's id.
+    /// Where each log's reading last started, for a test to read: the number it read on after
+    /// (`-` for the log's start), a space, how many kept lines that read returned, a space, the
+    /// log's id.
     streams: QStringList,
-    /// Where each log's line stream last opened.
-    opened: std::collections::BTreeMap<String, Option<u64>>,
+    /// Where each log's reading last started, and how many kept lines it read first.
+    opened: std::collections::BTreeMap<String, (Option<u64>, usize)>,
     trailing: bool,
     following: bool,
     unseen: i32,
@@ -530,10 +531,11 @@ impl qobject::LogTrail {
         self.follow_selection();
     }
 
-    /// A log's line stream opened, reading on after `after` (from its start for none).
-    fn stream_opened(mut self: Pin<&mut Self>, log: String, after: Option<u64>) {
-        self.as_mut().rust_mut().opened.insert(log, after);
-        let streams: QStringList = self.opened.iter().map(|(log, after)| qs(&format!("{} {log}", after.map_or("-".to_string(), |a| a.to_string())))).collect();
+    /// A log's reading started after `after` (from its start for none): `kept` kept lines read,
+    /// then its line stream opened after them.
+    fn stream_opened(mut self: Pin<&mut Self>, log: String, after: Option<u64>, kept: usize) {
+        self.as_mut().rust_mut().opened.insert(log, (after, kept));
+        let streams: QStringList = self.opened.iter().map(|(log, (after, kept))| qs(&format!("{} {kept} {log}", after.map_or("-".to_string(), |a| a.to_string())))).collect();
         self.as_mut().set_streams(streams);
     }
 
@@ -640,12 +642,13 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
                         if let Some(last) = kept.lines.last() {
                             after = Some(last.seq);
                         }
+                        let read = kept.lines.len();
                         if !kept.lines.is_empty() {
                             leave(kept.lines, true);
                         }
                         if let Ok(mut stream) = client.log_stream(&log, after).await {
                             let id = log.clone();
-                            let _ = thread.queue(move |t| t.stream_opened(id, from));
+                            let _ = thread.queue(move |t| t.stream_opened(id, from, read));
                             while let Ok(event) = stream.next_lines().await {
                                 if let PeerLineEvent::Lines(lines) = event {
                                     if let Some(last) = lines.last() {
