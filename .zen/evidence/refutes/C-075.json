@@ -1,13 +1,13 @@
 {
   "clause": "C-075",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T07:19:24.781Z",
-  "headCommit": "d31949dcab7cba65d873085f47682d250264afa8",
+  "ranAt": "2026-12-09T08:20:00.080Z",
+  "headCommit": "e748b1f0ff58e3bc2b6a1f0311738a7db7de0332",
   "tests": [
     {
       "name": "crates/veredas-core/tests/form.rs",
       "file": "crates/veredas-core/tests/form.rs",
-      "symbolSha": "911e901167663c8da4d9d2e0de6a47bd4f71b49b909d1f6132876919a4e05d3e"
+      "symbolSha": "adb7ac1abd8bfd2f7e6e8c35014edc5f42c2fd57b56ba6bf559f3c2fe0e3f7b1"
     }
   ]
 }
