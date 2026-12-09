@@ -1,0 +1,36 @@
+{
+  "clause": "C-258",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver --test form --test form_model",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "--profile",
+    "no-browser",
+    "-p",
+    "veredas-oficina",
+    "--features",
+    "veredas-oficina/driver",
+    "--test",
+    "form",
+    "--test",
+    "form_model"
+  ],
+  "exitCode": 0,
+  "outputSha": "777642071998dab1b33bc4c5b9b699d2450778e4297bccabbf90a2accf6e2441",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.81s\n────────────\n Nextest run ID 4783d3fa-9ac1-4b40-9f6e-391c71dc0340 with nextest profile: no-browser\n    Starting 8 tests across 2 binaries\n        PASS [   0.024s] (1/8) veredas-oficina::form_model every_file_of_schemas_is_embedded_read_and_named_for_what_it_states\n        PASS [   0.024s] (2/8) veredas-oficina::form_model a_float_takes_an_integer_as_its_reader_does\n        PASS [   0.025s] (3/8) veredas-oficina::form_model the_keys_a_table_lacks_follow_its_rows_with_their_defaults_and_whether_the_form_adds_them\n        PASS [   0.025s] (4/8) veredas-oficina::form_model a_file_s_stamp_names_its_description_or_says_which_it_lacks\n        PASS [   0.031s] (5/8) veredas-oficina::form_model a_described_file_s_values_carry_what_the_description_says_and_its_reader_s_marks\n        PASS [   0.031s] (6/8) veredas-oficina::form_model a_missing_key_is_added_at_its_table_s_end_in_the_file_s_own_writing\n        PASS [   1.071s] (7/8) veredas-oficina::form a_version_or_a_format_with_no_description_keeps_the_form_of_its_values_and_says_so\n        PASS [   5.091s] (8/8) veredas-oficina::form a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lack\n────────────\n     Summary [   5.092s] 8 tests run: 8 passed, 0 skipped",
+  "ranAt": "2026-12-09T18:34:34.890Z",
+  "headCommit": "2ce4ebb8627d841e028b55241c36adf3aef62e1a",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/form.rs",
+      "file": "crates/veredas-oficina/tests/form.rs",
+      "fileSha": "738d394b422881e44b3e658bf93e341df2719b854d03039e4b0d472a266fe8b9"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/form_model.rs",
+      "file": "crates/veredas-oficina/tests/form_model.rs",
+      "fileSha": "0db4844d1596270201af6936ebd5a0d007054971801566167c9b57bf9f6ce9a6"
+    }
+  ]
+}
