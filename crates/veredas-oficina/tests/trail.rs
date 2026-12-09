@@ -724,3 +724,70 @@ fn at_capacity_the_newest_line_still_shows_as_it_arrives() {
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }
+
+/// One log of a long id, and six rules of long names that all read `E42`.
+const RULES_PROJECT: &str = "\
+format = \"veredas-project\"
+version = 1
+name = \"the wide rules\"
+
+[[log]]
+id = \"plant_conveyor_infeed_and_outfeed_line_two\"
+file = \"plant.log\"
+
+[[rule]]
+name = \"conveyor_infeed_photo_eye_blocked\"
+pattern = \"E(?P<code>\\\\d+)\"
+
+[[rule]]
+name = \"motor_overcurrent_warning_level\"
+pattern = \"E(?P<code>\\\\d+)\"
+
+[[rule]]
+name = \"plc_heartbeat_late_or_missing\"
+pattern = \"E(?P<code>\\\\d+)\"
+
+[[rule]]
+name = \"sorter_divert_confirmation_lost\"
+pattern = \"E(?P<code>\\\\d+)\"
+
+[[rule]]
+name = \"emergency_stop_circuit_opened\"
+pattern = \"E(?P<code>\\\\d+)\"
+
+[[rule]]
+name = \"barcode_reader_no_read_streak\"
+pattern = \"E(?P<code>\\\\d+)\"
+";
+
+#[test]
+fn a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room() {
+    portal();
+    let t = Trail::with_project("project.toml", RULES_PROJECT);
+    let plant = t.log("plant.log");
+    let shell = t.start();
+    shell.wait_for("oficina/trailLogs", "enabled", "true");
+    shell.click("oficina/trailLogs");
+    shell.wait_until("oficina/trailStatus", "text", Duration::from_secs(40), |s| s.starts_with("trailing 1 log (plant_conveyor_infeed_and_outfeed_line_two) of "), "trailing the log");
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    let long = format!("E42 {} END-OF-LINE", (0..30).map(|i| format!("word{i:02}x")).collect::<Vec<_>>().join(" ") + &"y".repeat(60));
+    assert_eq!(long.chars().count(), 315);
+    append(&plant, &["E42 short line", &long]);
+    shell.wait_for("oficina/counts", "text", "2 lines, 0 hidden");
+    let rules = "conveyor_infeed_photo_eye_blocked, motor_overcurrent_warning_level, plc_heartbeat_late_or_missing, sorter_divert_confirmation_lost, emergency_stop_circuit_opened, barcode_reader_no_read_streak";
+    // Each row's log, line and rules drawn whole within the row, each wrapped onto lines below as
+    // it needs, the line given at least two fifths of the row.
+    for (row, text) in [("oficina/trailRow0", "E42 short line"), ("oficina/trailRow1", long.as_str())] {
+        shell.wait_for(row, "drawnText", text);
+        assert_eq!(shell.property(row, "drawnRules"), rules, "{row}");
+        assert_eq!(shell.property(row, "fits"), "true", "{row}: every text within its width and the row's");
+        let share: f64 = shell.property(row, "textShare").parse().expect("a share");
+        assert!(share >= 0.4, "{row}: the line has {share} of the row");
+        let rules_lines: i64 = shell.property(row, "rulesLines").parse().expect("a count");
+        assert!(rules_lines > 1, "{row}: the rules over {rules_lines} lines");
+    }
+    let lines: i64 = shell.property("oficina/trailRow1", "drawnLines").parse().expect("a count");
+    assert!(lines > 1, "the long line over {lines} lines");
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
+}

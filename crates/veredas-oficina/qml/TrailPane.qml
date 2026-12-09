@@ -211,15 +211,19 @@ Rectangle {
                 readonly property string drawnLog: rowLog.text
                 readonly property string drawnRules: rowRules.text
                 readonly property string drawnText: rowText.text
-                // Whether the row's text is drawn whole: not cut, over how many lines, every line
-                // within the text's width, and the row as tall as the lines.
+                // Whether the row's texts are drawn whole: the line's not cut, over how many lines;
+                // the log's, the line's and the rules' each within its own width and the row's,
+                // and the row as tall as the tallest; and the share of the row the line has.
                 readonly property bool truncated: rowText.truncated
                 readonly property int drawnLines: rowText.lineCount
-                readonly property bool fits: rowText.contentWidth <= rowText.width + 0.5 && height + 0.5 >= rowText.contentHeight
+                readonly property int rulesLines: rowRules.lineCount
+                readonly property real textShare: rowText.width / width
+                readonly property bool fits: [rowTime, rowLog, rowText, rowRules].every((t) => t.contentWidth <= t.width + 0.5 && t.x + t.width <= width + 0.5 && height + 0.5 >= t.contentHeight)
                 objectName: "trailRow" + index
                 width: list.width
-                // A line wider than the pane wraps onto the lines below: every character is drawn.
-                height: Math.max(20, rowText.implicitHeight)
+                // A line wider than the pane wraps onto the lines below, and so do a long log id and
+                // many rules within their share of the row: every character is drawn.
+                height: Math.max(20, rowText.implicitHeight, rowLog.implicitHeight, rowRules.implicitHeight)
                 readonly property bool selected: pane.anchorRow >= 0 && index >= Math.min(pane.anchorRow, pane.currentRow < 0 ? pane.anchorRow : pane.currentRow) && index <= Math.max(pane.anchorRow, pane.currentRow < 0 ? pane.anchorRow : pane.currentRow)
                 color: selected ? "#2B2838" : "transparent"
                 RowLayout {
@@ -237,10 +241,13 @@ Rectangle {
                     Text {
                         id: rowLog
                         Layout.alignment: Qt.AlignTop
+                        // At most a sixth of the row, wrapped onto lines below past it.
+                        Layout.maximumWidth: row.width / 6
                         text: row.source
                         textFormat: Text.PlainText
                         color: "#9A9AA3"
                         font.family: "monospace"
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
                     Text {
                         id: rowText
@@ -258,10 +265,14 @@ Rectangle {
                     Text {
                         id: rowRules
                         Layout.alignment: Qt.AlignTop
+                        // At most a quarter of the row, wrapped onto lines below past it: the line
+                        // keeps the rest (C-255's eleventh refute round).
+                        Layout.maximumWidth: row.width / 4
                         text: row.rules
                         textFormat: Text.PlainText
                         color: "#8FB8FF"
                         font.family: "monospace"
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
                 }
                 MouseArea {

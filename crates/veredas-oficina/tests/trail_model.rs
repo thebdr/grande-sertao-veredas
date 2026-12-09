@@ -406,10 +406,11 @@ fn a_log_is_picked_by_its_whole_id() {
 }
 
 #[test]
-fn at_capacity_an_arrival_costs_what_arrived() {
+fn at_capacity_an_arrival_reads_no_held_line_again() {
     // The window's trail full, a filter with case set aside showing every line: an arrival of one
-    // line costs about what that line costs, not what is held (C-255's tenth refute round). Timed:
-    // run behind the machine's lock (docs/oficina-plan.md, "The crate").
+    // line costs that line and one pass over the entries held, no held line's text read (folded)
+    // again (C-255's tenth and eleventh refute rounds). Timed: run behind the machine's lock
+    // (docs/oficina-plan.md, "The crate").
     let mut t = Trail::default();
     t.arrive((0..CAPACITY as u64).map(|i| line("plant", i, i as i64, &format!("fill {i} conveyor"), &[])));
     t.set_filter(Filter { text: "CONVEYOR".into(), ..Filter::default() });

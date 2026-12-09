@@ -546,11 +546,11 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   orchestrator relayed it, 2026-11-22: the lock is for a test that measures time or drives a
   browser). Behind `flock /tmp/veredas-suite.lock`, built first: a test that bounds how soon
   something happens, `test(at_capacity_the_newest_line_still_shows_as_it_arrives)` (tests/trail.rs)
-  and `test(at_capacity_an_arrival_costs_what_arrived)` (tests/trail_model.rs), both of log
+  and `test(at_capacity_an_arrival_reads_no_held_line_again)` (tests/trail_model.rs), both of log
   trailing at its capacity (C-255). Free: every other test, whose waits have deadlines that only
   bound a wait. A run that holds the timed ones (the package's pre-push run, C-255's recorded run, a
   critic's) is built with `--no-run` first, then run behind the lock; a run may leave them out with
-  `-E 'not (test(at_capacity_the_newest_line_still_shows_as_it_arrives) | test(at_capacity_an_arrival_costs_what_arrived))'`
+  `-E 'not (test(at_capacity_the_newest_line_still_shows_as_it_arrives) | test(at_capacity_an_arrival_reads_no_held_line_again))'`
   and go free.
 
 ## The own-shell spike
