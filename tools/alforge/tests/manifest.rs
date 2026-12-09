@@ -1116,9 +1116,16 @@ fn the_executable_checks_a_repositorys_releases_and_says_why_one_is_refused() {
             releases.join("2.0.0.toml").display()
         )
     );
+    let text = "usage: alforge check\n       alforge cut <release> [--trial] [--out <dir>]\n       alforge cut <release> --plan\n       alforge components <commit> [--release <release>]\n       alforge maquina <release>\n       alforge prova <release>\n";
     let usage = Command::new(env!("CARGO_BIN_EXE_alforge")).output().unwrap();
     assert_eq!(usage.status.code(), Some(1));
-    assert_eq!(String::from_utf8(usage.stderr).unwrap(), "usage: alforge check\n       alforge cut <release> [--trial] [--out <dir>]\n       alforge components <commit> [--release <release>]\n       alforge maquina <release>\n       alforge prova <release>\n");
+    assert_eq!(String::from_utf8(usage.stderr).unwrap(), text);
+    // A plan is a real cut's, against `releases/`: with a trial or another folder, a usage error.
+    for args in [&["cut", "2.1.0", "--plan", "--trial"][..], &["cut", "2.1.0", "--out", "elsewhere", "--plan"][..]] {
+        let usage = Command::new(env!("CARGO_BIN_EXE_alforge")).args(args).current_dir(r.path()).output().unwrap();
+        assert_eq!(usage.status.code(), Some(1), "{args:?}");
+        assert_eq!(String::from_utf8(usage.stderr).unwrap(), text, "{args:?}");
+    }
 }
 
 #[test]

@@ -503,7 +503,37 @@ pub fn tests_alone(root: &Path, tmp: &Path, commit: &str, held: &std::collection
     Ok(())
 }
 
-pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
+/// Refuses a cut where cargo's configuration, in the tree, above it or in `CARGO_HOME`, gives the
+/// suite and the components' tests another build than the commit's (portal's development engine,
+/// C-104); `when` opens the refusal.
+fn unconfigured(root: &Path, when: &str) -> Result<(), CutError> {
+    let found = cargo_overrides(root, cargo_home().as_deref());
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(refused(format!("{when}cargo's configuration where the suite runs changes what it builds, so the suite would test what the builder does not build:\n{}", found.join("\n"))))
+}
+
+/// A cut as planned once every check it makes before anything runs has passed.
+struct Planned {
+    commit: String,
+    recipe: Recipe,
+    held: std::collections::BTreeMap<String, manifest::Held>,
+    tmp: PathBuf,
+    rustc: String,
+    toolchain: String,
+    text: String,
+    sbom: String,
+    target_file: PathBuf,
+    /// The commit's gate, for a real cut, whose suite runs through it.
+    gate: Option<String>,
+}
+
+/// Every check a cut makes at HEAD of `root` before anything runs: the tree, cargo's configuration
+/// (a real cut's), the recipe, the components and what they leave out, the manifest checked against
+/// the repository (and, for a real cut, every release already cut), the component list, the
+/// licences, and a real cut's gate.
+fn planned(root: &Path, o: &Options) -> Result<Planned, CutError> {
     let git_text = |args: &[&str]| -> Result<String, CutError> {
         git::text(root, args).map_err(|e| refused(e.to_string()))?.ok_or_else(|| refused(format!("git {} answered no", args.join(" "))))
     };
@@ -512,16 +542,9 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
         return Err(refused(why));
     }
     // The suite and the components' tests run here: no configuration of cargo's, in the tree or
-    // above it, gives them another build than the commit's (portal's development engine, C-104).
-    let unconfigured = |when: &str| -> Result<(), CutError> {
-        let found = cargo_overrides(root, cargo_home().as_deref());
-        if found.is_empty() {
-            return Ok(());
-        }
-        Err(refused(format!("{when}cargo's configuration where the suite runs changes what it builds, so the suite would test what the builder does not build:\n{}", found.join("\n"))))
-    };
+    // above it, gives them another build than the commit's.
     if o.run_suite {
-        unconfigured("")?;
+        unconfigured(root, "")?;
     }
     let releases = root.join("releases");
     if !o.run_suite && o.out.canonicalize().ok().is_some_and(|out| releases.canonicalize().ok() == Some(out)) {
@@ -604,7 +627,7 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
     // The toolchain the suite runs with, read as the suite runs: the manifest's and the builder's.
     let rustc = suite_rustc(root, &tmp, std::env::vars_os())?;
     let toolchain = rustc.split_whitespace().nth(1).ok_or_else(|| refused(format!("rustc printed `{rustc}`")))?.to_string();
-    let target = "x86_64-unknown-linux-gnu";
+    let target = crate::components::TARGET;
     for h in held.values() {
         for b in &h.unshipped {
             eprintln!("alforge: {}'s `{b}` needs a feature only the toolchain its folder names builds: not shipped (docs/questions.md Q449)", h.name);
@@ -646,8 +669,23 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
     if !missing.is_empty() {
         return Err(refused(missing.join("\n")));
     }
-    if o.run_suite {
-        let gate = gate(root, &commit)?;
+    // A real cut's suite runs through the commit's own gate, which the commit must hold.
+    let gate = if o.run_suite { Some(gate(root, &commit)?) } else { None };
+    Ok(Planned { commit, recipe, held, tmp, rustc, toolchain, text, sbom, target_file, gate })
+}
+
+/// Every check a real cut of `release` makes at HEAD of `root` before its suite runs ([`cut`]),
+/// with nothing run but git, `rustc --version` and cargo's reading of the commit, and nothing
+/// written: the manifest such a cut would write if its suite, its builds and its run together
+/// passed, or the first refusal (a manifest's every refusal at once).
+pub fn plan(root: &Path, release: &semver::Version) -> Result<String, CutError> {
+    let o = Options { release: release.clone(), out: root.join("releases"), work: root.join("target/alforge").join(release.to_string()), run_suite: true };
+    Ok(planned(root, &o)?.text)
+}
+
+pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
+    let Planned { commit, recipe, held, tmp, rustc, toolchain, text, sbom, target_file, gate } = planned(root, o)?;
+    if let Some(gate) = gate {
         eprintln!("alforge: the whole suite at {commit}, through its {GATE}");
         // Its temporary files on disk, outside any repository: /tmp is a tmpfs of the machine's
         // memory, and the laws' tests need a folder no git repository holds.
@@ -674,7 +712,7 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
         if let Some(why) = differs_from(root, &commit).map_err(|e| refused(e.to_string()))? {
             return Err(refused(format!("while the components' tests ran alone, {why}")));
         }
-        unconfigured("while the suite and the components' tests ran, ")?;
+        unconfigured(root, "while the suite and the components' tests ran, ")?;
     }
     // Each component built alone, its executables named.
     let builds: Vec<builder::Build> = held
@@ -685,7 +723,7 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
     let built = builder::build(&recipe, root, &commit, &toolchain, &builds, &o.work)?;
     eprintln!("alforge: built under {} on {}", built.toolchain, built.libc);
     let manifest = as_built(root, &o.release, &text)?;
-    let name = format!("veredas-{}-{target}", o.release);
+    let name = format!("veredas-{}-{}", o.release, crate::components::TARGET);
     let (packed, extracted) = after_build(&recipe, root, &commit, &rustc, &built, &name, &held, &text, &sbom, &o.work)?;
     eprintln!("alforge: running the bundle's bench and supervisão together");
     let report = together::run(&extracted, &o.work.join("together"))?;

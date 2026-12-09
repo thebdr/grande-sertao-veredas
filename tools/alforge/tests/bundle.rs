@@ -437,6 +437,11 @@ fn the_cut_refuses_a_version_another_release_pinned_at_other_code_before_buildin
     assert_eq!(log, Vec::<String>::new(), "refused before the suite");
     assert!(!r.dir.path().join("target/alforge/2.0.1").exists(), "refused before anything was run or built");
     assert!(!r.dir.path().join("releases/2.0.1.toml").exists());
+    // Its plan is refused alike, each refusal named, nothing run.
+    let (planned, log) = cut_with_suite(&r, cache.path(), 1, "exit 1", &["--plan"]);
+    assert_eq!(planned.status.code(), Some(2));
+    assert_eq!((planned.stdout.as_slice(), planned.stderr), (&b""[..], got.stderr));
+    assert_eq!(log, Vec::<String>::new());
 }
 
 #[test]
@@ -845,14 +850,33 @@ fn a_real_cuts_suite_is_the_whole_default_profile_through_the_commits_gate_and_t
     let manifest = r.dir.path().join("releases/2.0.1.toml");
     let stderr = |o: &std::process::Output| String::from_utf8_lossy(&o.stderr).into_owned();
 
-    // A commit holding no gate: refused before anything runs, the suite having no other shape.
-    let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &[]);
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(stderr(&out), format!("commit {commit} holds no tools/gate.sh: a real cut runs the suite through the commit's own gate\n"));
-    assert_eq!(log, Vec::<String>::new());
-    assert!(!work.exists() && !manifest.exists());
+    // A commit holding no gate: refused before anything runs, the suite having no other shape; its
+    // plan (`--plan`) alike.
+    let no_gate = format!("commit {commit} holds no tools/gate.sh: a real cut runs the suite through the commit's own gate\n");
+    for args in [&[][..], &["--plan"][..]] {
+        let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(stderr(&out), no_gate, "{args:?}");
+        assert_eq!(log, Vec::<String>::new(), "{args:?}");
+        assert!(!work.exists() && !manifest.exists());
+    }
     with_gate(&r, None);
     let commit = r.commit("the gate");
+
+    // Its plan: every check a real cut makes before its suite passes, so the manifest it would
+    // write is printed, exactly, and nothing is run or written.
+    let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &["--plan"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(stderr(&out), "");
+    assert_eq!(log, Vec::<String>::new());
+    let planned = String::from_utf8(out.stdout).unwrap();
+    let m = manifest::load(&planned).unwrap();
+    let release = semver::Version::parse("2.0.1").unwrap();
+    let components = [("veredas-core".to_string(), "2.0.0".to_string(), Vec::new())];
+    assert_eq!(planned, cut::manifest_text_leaving_out(&release, &commit, alforge::components::TARGET, &m.toolchain, &components, &[], &format!("{}; then {}", cut::SUITE, cut::ALONE)));
+    assert!(m.toolchain.starts_with("rustc 1."), "{}", m.toolchain);
+    assert!(!work.exists() && !manifest.exists() && !r.dir.path().join("target/alforge").exists());
+    assert_eq!(r.git(&["status", "--porcelain", "--ignored"]), "");
 
     // The suite the manifest names is the one run: built first behind the engine's lock, then
     // through the commit's gate (its build compiling nothing, its tests in no group with no lock,
@@ -953,12 +977,14 @@ fn a_real_cut_refuses_a_cargo_configuration_that_changes_its_suites_build() {
     let stderr = |o: &std::process::Output| String::from_utf8_lossy(&o.stderr).into_owned();
     let work = r.dir.path().join("target/alforge/2.0.1");
 
-    // Linked before the cut: refused before anything runs.
-    let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", &[]);
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(stderr(&out), format!("{why}{found}\n"));
-    assert_eq!(log, Vec::<String>::new());
-    assert!(!work.exists());
+    // Linked before the cut: refused before anything runs, and so is its plan.
+    for args in [&[][..], &["--plan"][..]] {
+        let (out, log) = cut_with_suite(&r, cache.path(), 0, "exit 0", args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(stderr(&out), format!("{why}{found}\n"), "{args:?}");
+        assert_eq!(log, Vec::<String>::new(), "{args:?}");
+        assert!(!work.exists());
+    }
 
     // Linked while the suite ran: refused once the components' tests ran too, before the builder.
     std::fs::remove_file(root.join(".cargo/config.toml")).unwrap();

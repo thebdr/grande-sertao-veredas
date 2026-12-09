@@ -228,6 +228,15 @@ release leaves out is data at its commit, never a session's state:
    `releases/` is committed there and pushed (`git push origin HEAD:main`, rebased onto
    `origin/main` if refused: the manifest names the commit it was cut from, which no rebase of the
    commit adding it moves).
+
+   **Whether `main` is ready for a cut** is answered there without a machine:
+   `cargo run --locked -p alforge -- cut <release> --plan` makes every check a real cut makes
+   before its suite (the tree, cargo's configuration, the recipe, the components and what the
+   commit leaves out, the manifest against the repository and every release already cut, the
+   component list, the licences, the commit's gate), runs nothing but git, `rustc --version` and
+   cargo's reading of the commit, writes nothing, and prints the manifest the cut would write, or
+   refuses as the cut would (a manifest's every refusal at once). What it cannot answer is the
+   suite's verdict, the builds and the run together, which the cut itself gives.
 2. The components, their versions and their executables read from the commit as C-290 reads
    them (its tree out of git, asked of `cargo metadata`); the recipe's data
    (`tools/alforge/maquina/maquina.toml`) from git too.

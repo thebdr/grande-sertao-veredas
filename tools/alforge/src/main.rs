@@ -3,11 +3,13 @@
 //! and check each against the repository's history and against each other, printing one line per
 //! manifest.
 //!
-//! `alforge cut <release> [--trial] [--out <dir>]`: cut a suite release from HEAD of the
+//! `alforge cut <release> [--trial] [--out <dir>]` (or `--plan`): cut a suite release from HEAD of the
 //! repository the current folder is in (docs/alforge-plan.md, "How a release is cut"): the whole
 //! suite run first (a trial cut skips it and its manifest says so), the executables built in the
 //! builder machine, the bundle packed under `target/alforge/<release>/` and run together, then the
-//! manifest written into `releases/` (or `--out`).
+//! manifest written into `releases/` (or `--out`). With `--plan`, only every check a real cut makes
+//! before its suite runs, nothing run (but git, `rustc --version` and cargo's reading of the
+//! commit) and nothing written: the manifest such a cut would write printed, or its refusal.
 //!
 //! `alforge components <commit> [--release <release>]`: print the component list of a commit of the
 //! repository the current folder is in, as the cut writes it into a release's bundle
@@ -29,7 +31,7 @@ use std::path::PathBuf;
 
 use alforge::{git, manifest};
 
-const USAGE: &str = "usage: alforge check\n       alforge cut <release> [--trial] [--out <dir>]\n       alforge components <commit> [--release <release>]\n       alforge maquina <release>\n       alforge prova <release>";
+const USAGE: &str = "usage: alforge check\n       alforge cut <release> [--trial] [--out <dir>]\n       alforge cut <release> --plan\n       alforge components <commit> [--release <release>]\n       alforge maquina <release>\n       alforge prova <release>";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -177,11 +179,13 @@ fn prova(release: &str) -> i32 {
 fn cut(args: &[String]) -> i32 {
     let mut release = None;
     let mut trial = false;
+    let mut plan = false;
     let mut out = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--trial" => trial = true,
+            "--plan" => plan = true,
             "--out" => match it.next() {
                 Some(d) => out = Some(PathBuf::from(d)),
                 None => {
@@ -200,6 +204,11 @@ fn cut(args: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return 1;
     };
+    // A plan is a real cut's, against `releases/`: neither a trial nor another folder.
+    if plan && (trial || out.is_some()) {
+        eprintln!("{USAGE}");
+        return 1;
+    }
     let Ok(release) = semver::Version::parse(&release) else {
         eprintln!("`{release}` is not SemVer");
         return 1;
@@ -211,6 +220,18 @@ fn cut(args: &[String]) -> i32 {
             return 2;
         }
     };
+    if plan {
+        return match alforge::cut::plan(&root, &release) {
+            Ok(text) => {
+                print!("{text}");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
+    }
     let options = alforge::cut::Options {
         // A trial's manifest goes beside its bundle, never into releases/.
         out: out.unwrap_or_else(|| if trial { root.join("target/alforge").join(release.to_string()) } else { root.join("releases") }),
