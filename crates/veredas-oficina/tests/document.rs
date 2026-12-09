@@ -667,3 +667,49 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
     shell.wait_for(&ed(2, "save"), "enabled", "false");
     assert_eq!(dock_title(&shell, "editor2"), X::Str("undo.txt".into()));
 }
+
+#[test]
+fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
+    let mac = "format = \"veredas-channel\"\rversion = 1\rport = 7\r";
+    let dir = project(&[("between.txt", b"a\rx\nb\n"), ("two.txt", b"a\n\r\nb\n"), ("mac.toml", mac.as_bytes())]);
+    let shell = start(dir.path());
+    // A line emptied between a CR and a LF, then Ctrl+Z.
+    pick(&shell, "between.txt");
+    shell.wait_for(&ed(0, "textView"), "text", "a\nx\nb\n");
+    select_in_text(&shell, 0, "a\nx\nb\n", "x");
+    shell.key(&ed(0, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(0, "textView"), "text", "a\n\nb\n");
+    shell.wait_for(&ed(0, "save"), "enabled", "true");
+    shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(0, "textView"), "text", "a\nx\nb\n");
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(dock_title(&shell, "editor0"), X::Str("between.txt".into()));
+    // Two line breaks taken away by two Backspaces, then two Ctrl+Z.
+    pick(&shell, "two.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    select_in_text(&shell, 1, "a\n\nb\n", "b");
+    shell.invoke(&ed(1, "textView"), "select", &[X::Int(3), X::Int(3)]);
+    shell.key(&ed(1, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(1, "textView"), "text", "a\nb\n");
+    shell.key(&ed(1, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(1, "textView"), "text", "ab\n");
+    shell.key(&ed(1, "textView"), KEY_Z, CONTROL);
+    shell.key(&ed(1, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    // An old Mac's TOML file, refused, mended by Return over each line's end, saved with LFs.
+    pick(&shell, "mac.toml");
+    let shown = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    shell.wait_for(&ed(2, "textView"), "text", shown);
+    shell.wait_until(&ed(2, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 1, column 27: "), "line 1, column 27");
+    select_in_text(&shell, 2, shown, "version");
+    for (from, line) in [(26, "line 2, column 12: "), (38, "line 3, column 9: "), (47, "")] {
+        shell.invoke(&ed(2, "textView"), "select", &[X::Int(from), X::Int(from + 1)]);
+        shell.key(&ed(2, "textView"), KEY_RETURN, 0);
+        shell.wait_until(&ed(2, "editorError"), "text", Duration::from_secs(10), |e| if line.is_empty() { e.is_empty() } else { e.starts_with(line) }, line);
+    }
+    shell.wait_for(&ed(2, "form"), "count", "3");
+    shell.click(&ed(2, "save"));
+    shell.wait_for(&ed(2, "save"), "enabled", "false");
+    assert_eq!(fs::read_to_string(dir.path().join("mac.toml")).expect("read"), shown);
+}

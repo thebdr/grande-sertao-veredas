@@ -468,9 +468,10 @@ pub struct Document {
     /// Each line's ending, one per line feed of the text: as read, and kept with its line through
     /// every edit.
     ends: Vec<Ending>,
-    /// Where the last edit took line breaks away, and their endings: an edit putting line breaks
-    /// back at that place (its undoing) gives them those endings again.
-    taken: Option<(usize, Vec<Ending>)>,
+    /// Where the edits just before took line breaks away, and their endings, the last taken on
+    /// top: an edit putting line breaks back at the top's place (its undoing) gives them those
+    /// endings again; an edit that neither takes nor puts back line breaks empties it.
+    taken: Vec<(usize, Vec<Ending>)>,
     bom: bool,
     revision: u64,
     /// The file's bytes as last read or saved: what a save expects to find on the disk.
@@ -531,7 +532,7 @@ impl Document {
     }
 
     fn new(body: Body, ends: Vec<Ending>, bom: bool, bytes: &[u8]) -> Document {
-        Document { body, endings: LineEndings::of(&ends), ends, taken: None, bom, revision: 0, disk: bytes.to_vec() }
+        Document { body, endings: LineEndings::of(&ends), ends, taken: Vec::new(), bom, revision: 0, disk: bytes.to_vec() }
     }
 
     /// A TOML file's bytes whether they parse or not: a text that does not parse is held as
@@ -630,18 +631,38 @@ impl Document {
         out.into_bytes()
     }
 
-    /// The file's text as its bytes hold it, each line with its own ending, without the mark.
+    /// The file's text as its bytes hold it, each line with its own ending, without the mark. An
+    /// empty line ended by a LF after a line ended by a CR is written ending by a CR: written
+    /// `\r\n`, the two would read back as one line ended by a CR LF, an empty line lost (C-253's
+    /// fourth refute round). Its own ending is kept: once the line holds anything, or the line
+    /// before ends otherwise, it is written as its own again (the fifth round).
     fn file_text(&self) -> String {
         let text = self.text();
         let mut out = String::with_capacity(text.len() + self.ends.len());
-        let mut from = 0;
+        let (mut from, mut before) = (0, None);
         for (k, (i, _)) in text.match_indices('\n').enumerate() {
             out.push_str(&text[from..i]);
-            out.push_str(self.ends.get(k).copied().unwrap_or(self.endings.usual()).bytes());
+            let mut ending = self.ends.get(k).copied().unwrap_or(self.written_ending());
+            if ending == Ending::Lf && i == from && before == Some(Ending::Cr) {
+                ending = Ending::Cr;
+            }
+            out.push_str(ending.bytes());
+            before = Some(ending);
             from = i + 1;
         }
         out.push_str(&text[from..]);
         out
+    }
+
+    /// How a line break written now ends: as most lines were read; but never by a lone CR in a TOML
+    /// file, which TOML refuses (a file of an old Mac's endings is mended by line breaks written
+    /// over them), there by a CR LF if more lines were read so than by a LF, else by a LF.
+    fn written_ending(&self) -> Ending {
+        match (self.endings.usual(), self.endings) {
+            (Ending::Cr, LineEndings::Mixed { lf, crlf, .. }) if self.is_toml() && crlf > lf => Ending::CrLf,
+            (Ending::Cr, _) if self.is_toml() => Ending::Lf,
+            (usual, _) => usual,
+        }
     }
 
     /// Where a byte of the text falls in a native text view's text, in its UTF-16 units: a piece
@@ -745,13 +766,19 @@ impl Document {
             return unchanged();
         }
         let text = format!("{}{middle}{}", &old[..start], &old[end..]);
-        let back = self.taken.as_ref().filter(|(at, _)| *at == start).map(|(_, e)| e.as_slice());
-        let (ends, gone) = endings_replaced(&self.ends, self.endings.usual(), old, start, end, middle, back);
-        let ends = kept_apart(ends, &text);
+        let back = self.taken.last().filter(|(at, _)| *at == start && middle.contains('\n')).map(|(_, e)| e.clone());
+        let (ends, gone) = endings_replaced(&self.ends, self.written_ending(), old, start, end, middle, back.as_deref());
         if text == old && ends == self.ends {
             return unchanged();
         }
-        self.taken = (!gone.is_empty()).then_some((start, gone));
+        if back.is_some() {
+            self.taken.pop();
+        }
+        if !gone.is_empty() {
+            self.taken.push((start, gone));
+        } else if back.is_none() {
+            self.taken.clear();
+        }
         self.ends = ends;
         self.revision += 1;
         let last = match std::mem::replace(&mut self.body, Body::Plain(String::new())) {
@@ -815,9 +842,8 @@ impl Document {
         if !back.as_ref().is_some_and(|b| same(b, &value)) {
             return Err(bad(format!("the edited text `{new}` reads back as {back:?}")));
         }
-        let (ends, _) = endings_replaced(&self.ends, self.endings.usual(), raw, span.start, span.end, &new, None);
-        self.ends = kept_apart(ends, reparsed.raw());
-        self.taken = None;
+        self.ends = endings_replaced(&self.ends, self.written_ending(), raw, span.start, span.end, &new, None).0;
+        self.taken.clear();
         self.body = Body::Toml(reparsed);
         self.revision += 1;
         Ok(())
@@ -917,19 +943,6 @@ fn endings_replaced(ends: &[Ending], usual: Ending, old: &str, start: usize, end
     out.extend((0..lf(middle)).map(|k| back.and_then(|b| b.get(k)).copied().unwrap_or(usual)));
     out.extend_from_slice(&ends[to..]);
     (out, ends[first..to].to_vec())
-}
-
-/// The endings with no line ended by a lone CR followed by an empty line ended by a LF, which
-/// would be written `\r\n` and read back as one line ended by a CR LF, an empty line lost: that
-/// empty line ends as the one before it, a CR (C-253's fourth refute round).
-fn kept_apart(mut ends: Vec<Ending>, text: &str) -> Vec<Ending> {
-    let breaks: Vec<usize> = text.match_indices('\n').map(|(i, _)| i).collect();
-    for k in 1..ends.len().min(breaks.len()) {
-        if ends[k - 1] == Ending::Cr && ends[k] == Ending::Lf && breaks[k] == breaks[k - 1] + 1 {
-            ends[k] = Ending::Cr;
-        }
-    }
-    ends
 }
 
 /// Write `bytes` to `path` whole or not at all: into a new file beside it, given the old file's
