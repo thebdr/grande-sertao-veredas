@@ -455,21 +455,22 @@ pub fn as_built(root: &Path, release: &semver::Version, text: &str) -> Result<Ma
 
 /// Each component's own tests at `commit` in `root`, built alone with the features its executables
 /// need (docs/questions.md Q444, ruled 2026-11-26 "Alone, and tested alone"): `cargo nextest run -p
-/// <component>`, built first and run behind the machine's lock (`lock`), in the suite's cleaned
+/// <component>`, built first behind the engine's lock (`engine`) and run behind the suite's lock (`lock`), in the suite's cleaned
 /// environment, a component with no test passing. Within one component cargo unifies features as
 /// its executables' build does, its tests' own dependencies added, so what ships is tested as it
 /// is built. A run that does not build or is not green refuses the cut, naming the component.
-pub fn tests_alone(root: &Path, tmp: &Path, commit: &str, held: &std::collections::BTreeMap<String, manifest::Held>, lock: &str) -> Result<(), CutError> {
+pub fn tests_alone(root: &Path, tmp: &Path, commit: &str, held: &std::collections::BTreeMap<String, manifest::Held>, lock: &str, engine: &str) -> Result<(), CutError> {
     for h in held.values() {
         let features: Vec<String> = h.features.iter().cloned().collect();
         let spec = format!("{}@{}", h.name, h.version);
         let mut argv: Vec<String> = ["cargo", "nextest", "run", "-p", spec.as_str(), "--profile", "default", "--no-tests=pass"].iter().map(|s| s.to_string()).collect();
         argv.extend(builder::feature_args(&h.name, &features));
         eprintln!("alforge: {}'s own tests, built alone", h.name);
-        let mut first = argv.clone();
-        first.push("--no-run".to_string());
-        let words: Vec<&str> = first.iter().map(String::as_str).collect();
-        let built = suite_command(root, tmp, &words, std::env::vars_os()).status().map_err(|source| VmError::Spawn { program: "cargo nextest --no-run".into(), source })?;
+        // A build that may compile the database engine holds the engine's lock, as the builder's does.
+        let mut words: Vec<&str> = vec!["flock", engine];
+        words.extend(argv.iter().map(String::as_str));
+        words.push("--no-run");
+        let built = suite_command(root, tmp, &words, std::env::vars_os()).status().map_err(|source| VmError::Spawn { program: "flock cargo nextest --no-run".into(), source })?;
         if !built.success() {
             return Err(refused(format!("{}'s own tests do not build alone at {commit} ({built}): no release is cut from it", h.name)));
         }
@@ -630,10 +631,12 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
         eprintln!("alforge: the whole suite at {commit}, behind the machine's lock");
         // Its temporary files on disk, outside any repository: /tmp is a tmpfs of the machine's
         // memory, and the laws' tests need a folder no git repository holds.
-        // Built first, so the machine's lock is held for the tests alone (CLAUDE.md).
-        let built = suite_command(root, &tmp, &["cargo", "nextest", "run", "--workspace", "--profile", "default", "--no-run"], std::env::vars_os())
+        // Built first behind the engine's lock (one compilation of the database engine at a time on
+        // the machine, the builder's included), so the suite's lock is held for the tests alone
+        // (CLAUDE.md).
+        let built = suite_command(root, &tmp, &["flock", vm::ENGINE_LOCK, "cargo", "nextest", "run", "--workspace", "--profile", "default", "--no-run"], std::env::vars_os())
             .status()
-            .map_err(|source| VmError::Spawn { program: "cargo nextest --no-run".into(), source })?;
+            .map_err(|source| VmError::Spawn { program: "flock cargo nextest --no-run".into(), source })?;
         if !built.success() {
             return Err(refused(format!("the suite does not build at {commit} ({built}): no release is cut from it")));
         }
@@ -647,7 +650,7 @@ pub fn cut(root: &Path, o: &Options) -> Result<Cut, CutError> {
         if let Some(why) = differs_from(root, &commit).map_err(|e| refused(e.to_string()))? {
             return Err(refused(format!("while the suite ran, {why}")));
         }
-        tests_alone(root, &tmp, &commit, &held, "/tmp/veredas-suite.lock")?;
+        tests_alone(root, &tmp, &commit, &held, "/tmp/veredas-suite.lock", vm::ENGINE_LOCK)?;
         if let Some(why) = differs_from(root, &commit).map_err(|e| refused(e.to_string()))? {
             return Err(refused(format!("while the components' tests ran alone, {why}")));
         }

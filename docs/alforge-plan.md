@@ -170,10 +170,14 @@ release leaves out is data at its commit, never a session's state:
    core bumps core and every component using it, a `Cargo.lock` update every component it reaches,
    a profile's setting every component, and a new member or a test nothing else. It then
    runs the whole suite there (`cargo nextest run --workspace`, the gate of `CLAUDE.md`, built
-   first and run behind the machine's lock, its temporary files in the cache), and refuses a red
-   one; then **each component's own tests, built alone** (Q444, ruled "Alone, and tested alone"):
-   `cargo nextest run -p <component>@<version>` with the features its executables need (Q443), each built
-   first and run behind the machine's lock, on the development machine, where the suite runs. Built
+   first behind the engine's lock and run behind the suite's lock, its temporary files in the
+   cache), and refuses a red one; then **each component's own tests, built alone** (Q444, ruled
+   "Alone, and tested alone"): `cargo nextest run -p <component>@<version>` with the features its
+   executables need (Q443), each built first behind the engine's lock and run behind the suite's
+   lock, on the development machine, where the suite runs. The engine's lock
+   (`/tmp/veredas-engine.lock`) lets one compilation of the database engine run on the machine at
+   a time, as the builder machine's build holds it too (step 3); a cut's tree builds the engine
+   static, as shipped, so each of its builds may compile it. Built
    alone, a component's features unify within its own inputs and its tests' dependencies, as its
    executables are built, so what ships is tested as it is built, not only with every member's
    features turned on together. A red one refuses the cut, naming the component. "Tested together"
@@ -187,12 +191,32 @@ release leaves out is data at its commit, never a session's state:
    2026-12-09): cargo reads its configuration from `.cargo/config.toml` (and `.cargo/config`) in the
    folder it runs in and in every folder above it, from `CARGO_HOME`, and from what those include,
    and git sees none of it above the tree. A file there holding a `links` override (any table under
-   `target.<x>`: portal's development engine is one, linked into each member's tree to build the
-   engine once as a shared library), a `[patch]` or `paths` refuses a real cut by its file, before
-   the suite and again after the components' tests; so does one that does not read. The builder
-   machine reads none (its own `CARGO_HOME`), and the bundle refuses an executable or a library of
-   `lib/qt/` whose `NEEDED` names the engine, or any library by a path, which the tester machine
-   cannot have (step 4).
+   `target.<x>`: portal's development engine is one, linked once above every member's worktree, at
+   `.claude/worktrees/.cargo/config.toml` in the main checkout, to build the engine once as a
+   shared library), a `[patch]` or `paths` refuses a real cut by its file, before the suite and
+   again after the components' tests; so does one that does not read. The builder machine reads
+   none (its own `CARGO_HOME`), and the bundle refuses an executable or a library of `lib/qt/`
+   whose `NEEDED` names the engine, or any library by a path, which the tester machine cannot have
+   (step 4).
+
+   **Where a cut runs** (the orchestrator's note of 2026-12-09, 380d9773): never in the release
+   member's worktree, which stands under that link (its development builds link the engine shared,
+   and a real cut there is refused before its suite, naming the link). A cut has a git worktree of
+   its own, `~/.cache/veredas/alforge/corte/`, outside `.claude/worktrees/`, with no cargo
+   configuration in it or above it but `~/.cargo/config.toml` (no override; nothing links the
+   engine's table under `~/.cache/veredas/alforge*`, and nothing may). It is kept from cut to cut
+   with its `target/`, so the suite's build there is incremental, and each cut's bundle stays in
+   it, under `target/alforge/<release>/`, as do the machine and its proof (`alforge maquina` and
+   `alforge prova` read the bundle there). Made once, from any tree of the repository:
+   `git worktree add --detach ~/.cache/veredas/alforge/corte origin/main`. Each cut, in that folder:
+   `git fetch origin && git checkout --detach origin/main`, then
+   `cargo run --locked -p alforge -- cut <release>`: the tool that cuts is the commit's own, built
+   in the tree it cuts, and the run takes the machine's locks itself (the engine's for each build,
+   the builder's included, the suite's for each run of tests), so it is started bare, never under
+   `flock` (the builder's lock would wait on its own caller). The manifest it writes into
+   `releases/` is committed there and pushed (`git push origin HEAD:main`, rebased onto
+   `origin/main` if refused: the manifest names the commit it was cut from, which no rebase of the
+   commit adding it moves).
 2. The components, their versions and their executables read from the commit as C-290 reads
    them (its tree out of git, asked of `cargo metadata`); the recipe's data
    (`tools/alforge/maquina/maquina.toml`) from git too.
@@ -657,8 +681,10 @@ passed on 2026-11-23.
 ### What a cut and a machine cost in disk, and what is kept
 Measured on release 2.0.0-alpha.1 (2026-11-22):
 - **Kept across cuts, in the cache** (`~/.cache/veredas/alforge/`, outside the repository): the base
-  image (435 MB, once) and the builder machine's disk (1.6 GB, once per toolchain).
-- **During a cut**, under `target/alforge/<release>/`: the commit's tree and its vendored
+  image (435 MB, once), the builder machine's disk (1.6 GB, once per toolchain) and the cut's own
+  tree, `corte/` ("Where a cut runs": the checkout 35 MB, the tool's build 0.6 GB, and the suite's
+  test build once a cut has run there, about 10 GB as a member's worktree holds it).
+- **During a cut**, under the cut's tree's `target/alforge/<release>/`: the commit's tree and its vendored
   dependencies (about 0.7 GB, and their tar stream as much), the builder's copy-on-write disk while
   it builds and the output disk (sparse); all removed once the executables are out.
 - **Kept after a cut**: the bundle (48 MB), its extracted check (161 MB) and the executables as
