@@ -1,0 +1,24 @@
+{
+  "clause": "C-104",
+  "command": "cargo test -p veredas-portal --test engine",
+  "commandArgv": [
+    "cargo",
+    "test",
+    "-p",
+    "veredas-portal",
+    "--test",
+    "engine"
+  ],
+  "exitCode": 0,
+  "outputSha": "b468ab1691fea6069886f475628bb324791092f6213f7f9f4974b644f8c291d7",
+  "outputTail": "\nrunning 1 test\ntest the_engine_linked_is_the_release_the_lock_names ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n   Compiling veredas-aranha v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-aranha)\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n   Compiling veredas-maquinar v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-maquinar)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.13s\n     Running tests/engine.rs (target/debug/build/veredas-portal/70d12be737c46017/out/engine-70d12be737c46017)",
+  "ranAt": "2026-12-09T05:40:56.040Z",
+  "headCommit": "c64504c281435b84e03fb19559fd753a07aa45d6",
+  "tests": [
+    {
+      "name": "crates/veredas-portal/tests/engine.rs",
+      "file": "crates/veredas-portal/tests/engine.rs",
+      "fileSha": "896cdc6b2d3aa6b6db5c32859d4b740ac1f6b0c6edd466934cd252aa2a1d67a5"
+    }
+  ]
+}
