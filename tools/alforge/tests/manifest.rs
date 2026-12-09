@@ -3445,3 +3445,105 @@ fn a_members_dependency_its_lock_does_not_pin_at_a_version_it_allows_is_refused(
         assert_eq!(held["veredas-b"].inputs, Err(want.to_string()), "{deps}");
     }
 }
+
+/// `cargo generate-lockfile --offline` in `r`, as cargo itself writes a workspace's lock.
+fn lock_by_cargo(r: &Repo) {
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())).args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn the_lock_repairs_first_round_a_failing_resolve_git_and_star_a_patched_member_a_raised_minimum_and_forks() {
+    let b_manifest = |deps: &str| format!("[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\n{deps}");
+    let inputs = |r: &Repo, c: &str, name: &str| manifest::components_at(r.path(), c, &mut Vec::new()).unwrap()[name].inputs.clone();
+    let not_pinned = |dep: &str, member: &str, req: &str| Err(format!("its Cargo.lock pins no `{dep}` meeting {member}'s requirement `{req}`: the lock file is not this workspace's"));
+
+    // A lockless commit where cargo fails to resolve (a bin requiring a feature itoa does not
+    // have): cargo writes the lock all the same, and it is taken away all the same. Both members are
+    // read with no lock to pin itoa.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\", \"crates/veredas-b\"]\n");
+    r.write(
+        "crates/veredas-a/Cargo.toml",
+        "[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nitoa = \"1\"\n\n[[bin]]\nname = \"veredas-a\"\npath = \"src/main.rs\"\nrequired-features = [\"itoa/std\"]\n",
+    );
+    r.write("crates/veredas-a/src/main.rs", "fn main() {}\n");
+    r.write("crates/veredas-b/Cargo.toml", &b_manifest("itoa = \"1\"\n"));
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    let c = r.commit("no lock, a feature itoa lacks");
+    let held = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap();
+    assert_eq!(held["veredas-a"].never.get("veredas-a").map(String::as_str), Some("itoa/std"));
+    for name in ["veredas-a", "veredas-b"] {
+        assert_eq!(held[name].inputs, Err(format!("{name} depends on `itoa` and the commit holds no Cargo.lock to pin it")), "{name}");
+    }
+
+    // A dependency of git, stated without a version (`*`) after the lock was written: refused.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", &b_manifest("gitdep = { git = \"https://example.invalid/gitdep\" }\nitoa = \"1\"\n"));
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write(
+        "Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"itoa\"\nversion = \"1.0.19\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4\"\n\n[[package]]\nname = \"veredas-b\"\nversion = \"2.0.0\"\ndependencies = [\n \"itoa\",\n]\n",
+    );
+    let c = r.commit("a git dependency after the lock");
+    assert_eq!(inputs(&r, &c, "veredas-b"), not_pinned("gitdep", "veredas-b", "*"));
+
+    // One crate stated twice, its library's at `1` and its build's at `1.0.10`, one entry of the
+    // lock cargo wrote meeting both: read, the crate charged.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", &b_manifest("itoa = \"1\"\n\n[build-dependencies]\nitoa = \"1.0.10\"\n"));
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write("crates/veredas-b/build.rs", "fn main() {}\n");
+    lock_by_cargo(&r);
+    let c = r.commit("one entry meeting two requirements");
+    let read = inputs(&r, &c, "veredas-b").unwrap();
+    assert!(read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa 1.0.")), "{read:?}");
+
+    // A member the lock puts in place of a crate (`[patch]`), not reached by path: judged as every
+    // member is, its dependency stated after the lock was written refused in the component that
+    // reaches it.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\", \"crates/itoa\"]\n\n[patch.crates-io]\nitoa = { path = \"crates/itoa\" }\n");
+    r.write("crates/veredas-b/Cargo.toml", &b_manifest("itoa = \"1\"\n"));
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write("crates/itoa/Cargo.toml", "[package]\nname = \"itoa\"\nversion = \"1.0.99\"\nedition = \"2021\"\n\n[dependencies]\nryu = \"1\"\n");
+    r.write("crates/itoa/src/lib.rs", "\n");
+    lock_by_cargo(&r);
+    let c = r.commit("a member patched in for itoa");
+    assert!(inputs(&r, &c, "veredas-b").unwrap().0.keys().any(|k| k.starts_with("Cargo.lock: ryu ")));
+    r.write("crates/itoa/Cargo.toml", "[package]\nname = \"itoa\"\nversion = \"1.0.99\"\nedition = \"2021\"\n\n[dependencies]\nryu = \"1\"\nbitflags = \"2\"\n");
+    let c = r.commit("the patched member states bitflags after the lock");
+    assert_eq!(inputs(&r, &c, "veredas-b"), not_pinned("bitflags", "itoa", "^2"));
+
+    // A minimum raised within one major after the lock was written (the lock pins 1.0.17, the
+    // member now asks 1.0.18): refused.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", &b_manifest("itoa = \"=1.0.17\"\n"));
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    lock_by_cargo(&r);
+    r.commit("itoa 1.0.17 locked");
+    r.write("crates/veredas-b/Cargo.toml", &b_manifest("itoa = \"1.0.18\"\n"));
+    let c = r.commit("its minimum raised");
+    assert_eq!(inputs(&r, &c, "veredas-b"), not_pinned("itoa", "veredas-b", "^1.0.18"));
+
+    // A package by path the workspace excludes, with no workspace of its own: no member, read as its
+    // entry in the lock cargo wrote stands (its optional `bytes`, which nothing turns on, in no
+    // entry and refusing nothing). Not excluded, the same folder is a member cargo adds by itself:
+    // its entry names `bytes` too, and it is read as a member.
+    for (exclude, bytes) in [("exclude = [\"libs\"]\n", false), ("", true)] {
+        let r = Repo::new();
+        r.write("Cargo.toml", &format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\n{exclude}"));
+        r.write("crates/veredas-b/Cargo.toml", &b_manifest("helper = { path = \"../../libs/helper\" }\n"));
+        r.write("crates/veredas-b/src/lib.rs", "\n");
+        r.write("libs/helper/Cargo.toml", "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nbytes = { version = \"1\", optional = true }\nitoa = \"1\"\n");
+        r.write("libs/helper/src/lib.rs", "\n");
+        lock_by_cargo(&r);
+        let c = r.commit("a helper by path");
+        let read = inputs(&r, &c, "veredas-b").unwrap();
+        assert!(read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{exclude}: {read:?}");
+        assert_eq!(read.0.keys().any(|k| k.starts_with("Cargo.lock: bytes ")), bytes, "{exclude}: {read:?}");
+    }
+}
