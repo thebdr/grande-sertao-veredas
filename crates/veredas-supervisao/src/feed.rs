@@ -61,6 +61,16 @@ struct KeyHold {
 /// keys of one marker's bound and of this interval.
 const WEIGH_EVERY_MS: i64 = 1000;
 
+/// A series' keys weighed against what reads them (`KeyHold`), once `WEIGH_EVERY_MS` has passed
+/// since the last weighing, or at once when the clock has gone back past it: a key no object or
+/// rule names is dropped once no marker would show it, by the same bound `view` forgets it by.
+fn weigh(s: &mut SeriesSeen, hold: Option<&KeyHold>, now_ms: i64) {
+    if now_ms - s.weighed_ms >= WEIGH_EVERY_MS || now_ms < s.weighed_ms {
+        s.weighed_ms = now_ms;
+        s.by_key.retain(|k, seen| hold.is_some_and(|h| h.named.contains(k) || h.shown_ms.is_some_and(|w| now_ms - seen.arrived_ms <= w)));
+    }
+}
+
 /// Whether a sample at `index_ms` with the ingest's count `n` comes after one held: a newer stamp,
 /// or the same stamp with a higher count (a later line under it, never the same sample again).
 fn after(held: &Seen, index_ms: i64, n: u64) -> bool {
@@ -191,6 +201,14 @@ impl Fold {
         self.series.values().map(|s| s.by_key.len()).sum()
     }
 
+    /// Every series' keys weighed (`weigh`), whether or not a sample of it came: what the feed
+    /// does each tick, through `poll`.
+    pub fn weigh_keys(&mut self, now_ms: i64) {
+        for (k, s) in self.series.iter_mut() {
+            weigh(s, self.holds.get(k), now_ms);
+        }
+    }
+
     /// One numeric sample from a frame, `n` the ingest's count of the series with it. A series
     /// typed text or time is not taken from frames (portal frames a time as its epoch
     /// milliseconds): it arrives through the cache alone, as the ingest renders it, so it reads one
@@ -214,12 +232,9 @@ impl Fold {
             if s.by_key.get(key).is_none_or(|prev| after(prev, index_ms, n)) {
                 s.by_key.insert(key.to_string(), seen);
             }
-            // Keys that come and go leave nothing behind: a key no object or rule names is dropped
-            // once no marker would show it (the same bound `view` forgets it by).
-            if now_ms - s.weighed_ms >= WEIGH_EVERY_MS {
-                s.weighed_ms = now_ms;
-                s.by_key.retain(|k, seen| hold.is_some_and(|h| h.named.contains(k) || h.shown_ms.is_some_and(|w| now_ms - seen.arrived_ms <= w)));
-            }
+            // Keys that come and go leave nothing behind, weighed as they come and on every tick
+            // (`weigh_keys`), so a series gone silent keeps none either.
+            weigh(s, hold, now_ms);
         }
     }
 
@@ -370,13 +385,14 @@ fn away_sources(live: &Live) -> BTreeSet<String> {
 
 impl Fold {
     /// The session's series cache folded in, every series through `cached` with the cache's
-    /// count: what the feed does each tick.
+    /// count, then every series' keys weighed (`weigh_keys`): what the feed does each tick.
     pub fn poll(&mut self, live: &Live, now_ms: i64) {
         if let Ok(cache) = live.series.read() {
             for s in cache.values() {
                 self.cached(s.series.source.as_str(), s.series.series.as_ref(), s.last_index_ms, &s.last_value, s.keys, s.count, now_ms);
             }
         }
+        self.weigh_keys(now_ms);
     }
 }
 

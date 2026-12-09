@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use common::*;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
 use veredas_supervisao::binding::Binding;
 use veredas_supervisao::feed::{Fold, Item};
 use veredas_supervisao::state::{Reading, StateClass};
@@ -461,6 +463,81 @@ fn keys_that_come_and_go_leave_nothing_behind() {
     f.sample("plc", "fill1", Some("X2"), 3, 40.0, 3, now + 13_000);
     assert_eq!(f.keys_held(), 1 + 3);
     assert_eq!(f.view(o("outlet-9"), true, now + 13_000).value, Some(Reading::Num(40.0)));
+    // A series gone silent keeps none either: the tick weighs every series, a sample of it or not.
+    f.weigh_keys(now + 11_000 + 5_000);
+    assert_eq!(f.keys_held(), 1 + 3, "M within the bound");
+    f.weigh_keys(now + 11_000 + 10_001);
+    assert_eq!(f.keys_held(), 3, "only the named, M past the bound");
+    // The clock gone back weighs at once, never waits for it to catch up: a key from before the
+    // step (Z, at 200 s) reads as younger and is held, the keys after it weighed each second.
+    let mut g = Fold::new(&b);
+    g.sample("sorter", "at", Some("Z"), 1, 1.0, 1, 200_000);
+    for i in 0..21 {
+        g.sample("sorter", "at", Some(&format!("S{i}")), 2 + i, 1.0, 2 + i as u64, 100_000 + i * 1_000);
+    }
+    assert_eq!(g.keys_held(), 11 + 1, "S10 to S20, and Z");
+}
+
+/// Which keys a series holds is set by the markers that show its keys (those bound to no key) and
+/// the longest of their bounds, whatever their order: every arrangement of two and of three markers
+/// on one keyed series, each bound to no key or to one, its bound under the default, past it or
+/// none. A marker bound to one key holds that key, read whatever its age, and no other.
+#[test]
+fn every_arrangement_of_a_series_markers_holds_the_keys_its_keyless_markers_show() {
+    use veredas_supervisao::binding::KEY_FORGET_MS;
+    let kinds: Vec<(bool, Option<i64>)> = [false, true].into_iter().flat_map(|keyed| [None, Some(4_000), Some(30_000)].map(|b| (keyed, b))).collect();
+    let mut arrangements: Vec<Vec<(bool, Option<i64>)>> = Vec::new();
+    for a in &kinds {
+        for b in &kinds {
+            arrangements.push(vec![*a, *b]);
+            for c in &kinds {
+                arrangements.push(vec![*a, *b, *c]);
+            }
+        }
+    }
+    assert_eq!(arrangements.len(), 36 + 216);
+    let bound = |b: &Option<i64>| b.unwrap_or(KEY_FORGET_MS as i64);
+    let now = 99_000;
+    let within = |w: i64| (0..100i64).filter(|i| now - i * 1_000 <= w).map(|i| format!("K{i}")).collect::<Vec<_>>();
+    for arr in &arrangements {
+        let mut ex = example();
+        ex.project.push_str("\n[[rule]]\nname = \"positions\"\npattern = \"POS item=(?P<item>\\\\w+) at=(?P<at>[0-9.]+)\"\nscope = \"sorter\"\ntypes = { at = \"float\" }\nkey = \"item\"\n");
+        let objects: String = arr
+            .iter()
+            .enumerate()
+            .map(|(i, (keyed, b))| {
+                let key = if *keyed { ", key = \"K0\"" } else { "" };
+                let stale = b.map(|b| format!("stale_after_ms = {b}\n")).unwrap_or_default();
+                format!("\n[[object]]\nid = \"m{i}\"\nlabel = \"M{i}\"\nvalue = {{ source = \"sorter\", series = \"at\"{key} }}\nshow = \"move\"\npath = \"loop\"\n{stale}")
+            })
+            .collect();
+        ex.binding = ex.binding.replacen("\n[[dashboard]]", &format!("{objects}\n[[dashboard]]"), 1);
+        ex.svg = ex.svg.replacen("</svg>", "  <circle id=\"m0\" r=\"4\" />\n  <circle id=\"m1\" r=\"4\" />\n  <circle id=\"m2\" r=\"4\" />\n</svg>", 1);
+        let binding = binding_of(&ex);
+        let mut f = Fold::new(&binding);
+        // A hundred keys a second apart, K0 the oldest.
+        for i in 0..100i64 {
+            f.sample("sorter", "at", Some(&format!("K{i}")), 1 + i, i as f64, 1 + i as u64, i * 1_000);
+        }
+        let longest = arr.iter().filter(|(keyed, _)| !keyed).map(|(_, b)| bound(b)).max();
+        let mut held: BTreeSet<String> = longest.map(within).unwrap_or_default().into_iter().collect();
+        if arr.iter().any(|(keyed, _)| *keyed) {
+            held.insert("K0".to_string());
+        }
+        assert_eq!(f.keys_held(), held.len(), "{arr:?}");
+        for (i, (keyed, b)) in arr.iter().enumerate() {
+            let v = f.view(b_obj(&binding, &format!("m{i}")), true, now);
+            if *keyed {
+                assert_eq!((v.value.clone(), v.items.len()), (Some(Reading::Num(0.0)), 0), "{arr:?}: m{i} reads K0 alone");
+            } else {
+                assert_eq!(v.items.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), within(bound(b)), "{arr:?}: m{i} shows its own bound's keys");
+            }
+        }
+    }
+}
+
+fn b_obj<'a>(b: &'a Binding, id: &str) -> &'a veredas_supervisao::binding::Object {
+    b.objects.iter().find(|o| o.id == id).unwrap()
 }
 
 fn snapshot(addr: std::net::SocketAddr) -> Value {
@@ -620,6 +697,14 @@ fn the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream() {
     let tr = binding.objects.iter().find(|o| o.id == "tracked").unwrap();
     let kv = kc.view(tr, true, 3_000);
     assert_eq!((kv.place, kv.items.len(), live.series.read().unwrap().get("sorter|at").map(|e| e.keys)), (None, 0, Some(2)));
+    // Each poll weighs every series' keys: a key nobody names, its series silent since, is gone
+    // once the markers' longest bound (10 s) has passed, at the first poll a second after the last
+    // weighing.
+    kc.sample("sorter", "at", Some("Z1"), 1, 5.0, 1, 3_000);
+    kc.poll(&live, 3_000 + 10_000);
+    assert_eq!(kc.keys_held(), 1, "at the bound");
+    kc.poll(&live, 3_000 + 11_000);
+    assert_eq!(kc.keys_held(), 0, "past it");
 
     // A feed whose receiver lagged (two frames lost before it read) reads on: the next frame lands,
     // a frame sent after it lands too, and the statuses keep coming.
