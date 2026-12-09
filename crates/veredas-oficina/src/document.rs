@@ -558,11 +558,18 @@ impl Document {
     /// The file's bytes: the text with its mark put back, and each line with its own ending, as
     /// read for a line read and as the line it was written in for a line added.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let text = self.text();
-        let mut out = String::with_capacity(text.len() + self.crlf.len() + 4);
+        let mut out = String::with_capacity(self.text().len() + self.crlf.len() + 4);
         if self.bom {
             out.push_str(BOM);
         }
+        out.push_str(&self.file_text());
+        out.into_bytes()
+    }
+
+    /// The file's text as its bytes hold it, each line with its own ending, without the mark.
+    fn file_text(&self) -> String {
+        let text = self.text();
+        let mut out = String::with_capacity(text.len() + self.crlf.len());
         let added = self.endings.written();
         let mut from = 0;
         for (k, (i, _)) in text.match_indices('\n').enumerate() {
@@ -575,7 +582,13 @@ impl Document {
             from = i + 1;
         }
         out.push_str(&text[from..]);
-        out.into_bytes()
+        out
+    }
+
+    /// Where a byte of the text falls in a native text view's text, in its UTF-16 units: a piece
+    /// the view reads as one character (a CR LF, [`Document::set_view_text`]) counts one.
+    pub fn view_offset(&self, byte: usize) -> usize {
+        viewed(self.text()).iter().take_while(|u| u.start < byte).map(|u| u.shown.len_utf16()).sum()
     }
 
     /// The text the views show, as written, whether it parses or not: LF endings, no mark.
@@ -600,9 +613,10 @@ impl Document {
         self.revision
     }
 
-    /// The file's stamp, read by core's one header reader.
+    /// The file's stamp, read by core's one header reader from the file's own text, each line
+    /// with its own ending.
     pub fn stamp(&self) -> Result<Stamp, HeaderError> {
-        schema::stamp(self.text(), "a TOML file")
+        schema::stamp(&self.file_text(), "a TOML file")
     }
 
     /// Every scalar of the file, in the order the text writes them: the form's fields; while the
@@ -831,36 +845,85 @@ fn endings_replaced(crlf: &[bool], read: LineEndings, old: &str, start: usize, e
     out
 }
 
-/// Write `bytes` to `path` whole or not at all: into a file beside it, flushed to the disk, given
-/// the old file's permissions, then renamed over it, so a cut in the middle leaves the old file as
-/// it was.
+/// Write `bytes` to `path` whole or not at all: into a new file beside it, given the old file's
+/// permissions, flushed to the disk, then renamed over it, so a cut in the middle leaves the old
+/// file as it was. The file beside is made new under a name nothing holds: a link or a file left
+/// there (a cloned repository may carry one) is never followed, written or removed.
 fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut beside = path.as_os_str().to_owned();
-    beside.push(".oficina-new");
-    let beside = std::path::PathBuf::from(beside);
+    let (beside, mut f) = new_beside(path)?;
     let written = (|| {
-        let mut f = std::fs::File::create(&beside)?;
         f.write_all(bytes)?;
+        if let Ok(meta) = std::fs::symlink_metadata(path)
+            && meta.is_file()
+        {
+            f.set_permissions(meta.permissions())?;
+        }
         f.sync_all()?;
         drop(f);
-        if let Ok(meta) = std::fs::metadata(path) {
-            std::fs::set_permissions(&beside, meta.permissions())?;
-        }
         std::fs::rename(&beside, path)
     })();
-    // Nothing left beside the file when the write did not go through.
+    // Nothing of this save left beside the file when the write did not go through.
     if written.is_err() {
         let _ = std::fs::remove_file(&beside);
     }
     written
 }
 
+/// A new file beside `path`, `<name>.oficina-new` or, that name taken, `<name>.oficina-new-<n>`,
+/// made by this call alone (never one that was there, a link included).
+fn new_beside(path: &Path) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+    for n in 0..64 {
+        let mut name = path.as_os_str().to_owned();
+        name.push(if n == 0 { ".oficina-new".to_string() } else { format!(".oficina-new-{n}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&name) {
+            Ok(f) => return Ok((name.into(), f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "every name beside the file is taken"))
+}
+
+/// The text parsed as TOML, or where it fails. A CR left before a line's end (the file's
+/// `\r\r\n`) is held as a CR, then the line's LF: TOML would read that pair as a line's end, where
+/// the file's own text holds a CR followed by a CR, which TOML refuses (C-253's third refute
+/// round). It is refused where it stands, in TOML's own words, unless the text fails before it.
 fn parse(text: String) -> Result<Parsed, ParseError> {
-    Parsed::parse(text.clone()).map_err(|e| {
+    let refused = |text: &str, e: toml_edit::TomlError| {
         let offset = e.span().map_or(0, |s| s.start);
-        let (line, column) = position(&text, offset);
+        let (line, column) = position(text, offset);
         ParseError { message: e.message().to_string(), line, column, offset }
-    })
+    };
+    let stray = |cr: usize| {
+        // What TOML says of the text up to that CR followed by anything but a LF.
+        let probe = format!("{}x", &text[..=cr]);
+        match Parsed::parse(probe.clone()) {
+            Err(e) => {
+                // At the CR itself, where TOML says the character after it.
+                let offset = refused(&probe, e.clone()).offset.min(cr);
+                let (line, column) = position(&text, offset);
+                ParseError { message: e.message().to_string(), line, column, offset }
+            }
+            Ok(_) => {
+                let (line, column) = position(&text, cr);
+                ParseError { message: "carriage return must be followed by newline, expected newline".into(), line, column, offset: cr }
+            }
+        }
+    };
+    let cr = text.find("\r\n");
+    match Parsed::parse(text.clone()) {
+        Ok(parsed) => match cr {
+            None => Ok(parsed),
+            Some(cr) => Err(stray(cr)),
+        },
+        Err(e) => {
+            let e = refused(&text, e);
+            match cr {
+                Some(cr) if cr < e.offset => Err(stray(cr)),
+                _ => Err(e),
+            }
+        }
+    }
 }
 
 /// The line and the UTF-16 column, both from 1, of a byte in `text`.

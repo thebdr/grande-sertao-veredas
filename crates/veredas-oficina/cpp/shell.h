@@ -17,8 +17,9 @@ class QString;
 void oficina_set_clipboard(const QString &text);
 
 // Have a QML text edit say where Qt makes each change of its text: its text document's
-// `contentsChange` sets the `editAt`, `editRemoved` and `editAdded` properties the edit declares,
-// before the edit's `textChanged`. A view's text alone cannot tell a no-break space typed over
-// with a space from no change, nor which of two like line feeds went (C-253's second refute
-// round). False if `edit` is null or holds no text document.
+// `contentsChange`, narrowed to the characters it changed (Qt reports a layout's or an input
+// method's change the same way), sets the `editAt`, `editRemoved` and `editAdded` properties the
+// edit declares, before the edit's `textChanged`. A view's text alone cannot tell a no-break space
+// typed over with a space from no change, nor which of two like line feeds went (C-253's second
+// refute round). False if `edit` is null or holds no text document.
 bool oficina_watch_edits(QObject *edit);

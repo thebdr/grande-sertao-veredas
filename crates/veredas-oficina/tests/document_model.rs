@@ -700,3 +700,51 @@ fn a_save_writes_a_new_file_and_renames_it_over_the_old() {
     assert_eq!(std::fs::read_to_string(&other).expect("read"), "a = 1\n", "the old file untouched");
     assert_ne!(std::fs::metadata(&file).expect("its metadata").ino(), before, "a new file in its place");
 }
+
+#[test]
+fn a_cr_left_before_a_line_s_end_is_refused_in_toml_where_it_stands() {
+    // A file converted twice: its first line ends CR CR LF. TOML refuses the CR not followed by a
+    // LF, as core's reader does: the document holds the text as written, marked there.
+    let text = "format = \"veredas-channel\"\r\r\nversion = 1\r\nport = 7\r\n";
+    let mut d = Document::toml_from_bytes(text.as_bytes()).expect("opens as its text");
+    let e = d.unparsed().cloned().expect("refused");
+    assert_eq!((e.line, e.column, e.offset, e.message.as_str()), (1, 27, 26, "carriage return must be followed by newline, expected newline"));
+    assert_eq!(d.view_offset(e.offset), 26, "the view draws the CR LF as one line break, after the line");
+    assert_eq!((d.fields(), d.modified()), (Vec::new(), false));
+    assert!(d.stamp().is_err(), "core's reader refuses the file's own text too");
+    assert_eq!(d.to_bytes(), text.as_bytes(), "kept as written");
+    // An error before the CR is the one said.
+    let earlier = Document::toml_from_bytes(b"a = = 1\r\r\nb = 2\r\n").expect("opens");
+    assert_eq!(earlier.unparsed().map(|e| (e.line, e.column)), Some((1, 5)));
+    // Mended in the view: the line break the view draws removed, and typed again.
+    let viewed = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    let at = |at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added });
+    let joined = "format = \"veredas-channel\"version = 1\nport = 7\n";
+    d.set_view_text(joined, at(26, 1, 0)).expect_err("two keys on one line");
+    d.set_view_text(viewed, at(26, 0, 1)).expect("mended");
+    assert_eq!(d.to_bytes(), b"format = \"veredas-channel\"\r\nversion = 1\r\nport = 7\r\n");
+    assert_eq!(d.stamp().map(|s| (s.format, s.version)), Ok(("veredas-channel".to_string(), 1)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_makes_its_file_beside_new_and_never_writes_through_what_lies_there() {
+    let dir = scratch();
+    let file = dir.path().join("a.toml");
+    std::fs::write(&file, "a = 1\n").expect("written");
+    // A link and a file left where a save writes beside (a cloned repository may carry them).
+    let victim = dir.path().join("victim.txt");
+    std::fs::write(&victim, "theirs\n").expect("written");
+    std::os::unix::fs::symlink(&victim, dir.path().join("a.toml.oficina-new")).expect("a link");
+    std::fs::write(dir.path().join("a.toml.oficina-new-1"), "left\n").expect("written");
+    let mut d = Document::read(&file).expect("opens");
+    d.set(&path("a"), Scalar::Integer(2)).expect("an edit");
+    d.save(&file).expect("saved");
+    assert_eq!(std::fs::read_to_string(&victim).expect("read"), "theirs\n", "nothing written through the link");
+    assert_eq!(std::fs::read_link(dir.path().join("a.toml.oficina-new")).expect("still a link"), victim);
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.toml.oficina-new-1")).expect("read"), "left\n");
+    assert!(std::fs::symlink_metadata(&file).expect("its metadata").is_file(), "the saved file a file");
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "a = 2\n");
+    assert_eq!(names(dir.path()), ["a.toml", "a.toml.oficina-new", "a.toml.oficina-new-1", "victim.txt"]);
+    assert_eq!(Document::read(&file).expect("opens again").text(), "a = 2\n");
+}

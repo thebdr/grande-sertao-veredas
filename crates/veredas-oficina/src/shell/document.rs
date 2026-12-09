@@ -201,10 +201,10 @@ impl qobject::EditorDocument {
         self.as_mut().set_text(text);
         self.as_mut().set_revision(revision);
         self.as_mut().set_modified(modified);
-        // Where the text held fails to parse, if it does: the offset in UTF-16 units, as the text
-        // view counts it (a character the view reads otherwise counts the same there).
+        // Where the text held fails to parse, if it does: the offset in UTF-16 units of the text
+        // view's text, as the view counts it (a CR LF it reads as one line break counts one).
         let (stale, error, line, column, offset) = match self.doc.as_ref().and_then(|d| d.unparsed().map(|e| (d, e))) {
-            Some((d, e)) => (true, qs(&e.to_string()), e.line, e.column, d.text().get(..e.offset).map_or(0, |b| b.encode_utf16().count())),
+            Some((d, e)) => (true, qs(&e.to_string()), e.line, e.column, d.view_offset(e.offset)),
             None => (false, QString::default(), 0, 0, 0),
         };
         let int = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);

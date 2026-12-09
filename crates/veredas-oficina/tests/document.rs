@@ -553,3 +553,73 @@ fn a_typed_edit_is_written_where_it_was_made() {
     shell.wait_for(&ed(2, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("blank.toml")).expect("read"), b"x = 1\r\n\ny = 2\n");
 }
+
+#[test]
+fn a_click_into_the_text_changes_nothing() {
+    // Many lines, each holding characters the view draws otherwise: no-break spaces; lone CRs
+    // ending lines with line separators in them; a TOML value with a no-break space.
+    let nbsp: String = (0..60).map(|i| format!("k{i}\u{a0}v\n")).collect::<String>() + "end\n";
+    let lone: String = (0..60).map(|i| format!("a{i}\u{2028}b\r")).collect::<String>() + "end\r";
+    let toml: String = (0..60).map(|i| format!("k{i} = \"x\u{a0}y\"\n")).collect::<String>() + "end = 1\n";
+    let dir = project(&[("many.txt", nbsp.as_bytes()), ("lone.txt", lone.as_bytes()), ("values.toml", toml.as_bytes())]);
+    let shell = start(dir.path());
+    for (n, name, text) in [(0, "many.txt", &nbsp), (1, "lone.txt", &lone), (2, "values.toml", &toml)] {
+        pick(&shell, name);
+        let shown = text.replace(['\r', '\u{2028}'], "\n");
+        wait_viewed(&shell, n, &shown);
+        // Clicked into the text, on a line of it: nothing typed, nothing changed.
+        let until = Instant::now() + Duration::from_secs(10);
+        while shell.property(&ed(n, "textView"), "activeFocus") != "true" {
+            shell.click(&ed(n, "textScroll"));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(Instant::now() < until, "{name}: the text never took the focus");
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let at: i64 = shell.property(&ed(n, "textView"), "cursorPosition").parse().expect("a place");
+        assert!(at > 0 && (at as usize) < shown.encode_utf16().count() - 4, "{name}: the click on a line of the text, at {at}");
+        assert_eq!(shell.property(&ed(n, "save"), "enabled"), "false", "{name}: nothing to save");
+        assert_eq!(dock_title(&shell, &format!("editor{n}")), X::Str(name.into()), "{name}: no mark");
+        // Typed at its end and saved: every other character as the file has it.
+        let end = shown.rfind("end").expect("the last line");
+        let start16 = shown[..end].encode_utf16().count() as i64;
+        shell.invoke(&ed(n, "textView"), "select", &[X::Int(start16), X::Int(start16 + 3)]);
+        shell.wait_for(&ed(n, "textView"), "selectedText", "end");
+        shell.type_text(&ed(n, "textView"), "END");
+        shell.wait_for(&ed(n, "save"), "enabled", "true");
+        shell.click(&ed(n, "save"));
+        shell.wait_for(&ed(n, "save"), "enabled", "false");
+        let saved = String::from_utf8(fs::read(dir.path().join(name)).expect("read")).expect("UTF-8");
+        let at_end = text.rfind("end").expect("the last line");
+        assert_eq!(saved, format!("{}END{}", &text[..at_end], &text[at_end + 3..]), "{name}: kept as written but the word typed");
+    }
+}
+
+#[test]
+fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
+    let text = "format = \"veredas-channel\"\r\r\nversion = 1\r\nport = 7\r\n";
+    let dir = project(&[("twice.toml", text.as_bytes())]);
+    let shell = start(dir.path());
+    pick(&shell, "twice.toml");
+    let shown = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    shell.wait_for(&ed(0, "textView"), "text", shown);
+    shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 1, column 27: "), "line 1, column 27");
+    shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
+    let marker = format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
+    assert_eq!(marker, rect_at(&shell, 0, 26), "the marker where the line ends");
+    assert_eq!(shell.property(&ed(0, "form"), "enabled"), "false");
+    assert_eq!(shell.property(&ed(0, "form"), "count"), "0");
+    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false");
+    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(true));
+    // Mended: the line break removed and typed again.
+    select_in_text(&shell, 0, shown, "\nversion");
+    shell.invoke(&ed(0, "textView"), "select", &[X::Int(26), X::Int(27)]);
+    shell.key(&ed(0, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(0, "textView"), "text", "format = \"veredas-channel\"version = 1\nport = 7\n");
+    shell.key(&ed(0, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(0, "editorError"), "text", "");
+    shell.wait_for(&ed(0, "form"), "count", "3");
+    shell.wait_for(&ed(0, "stamp"), "text", "veredas-channel 1");
+    shell.click(&ed(0, "save"));
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("twice.toml")).expect("read"), b"format = \"veredas-channel\"\r\nversion = 1\r\nport = 7\r\n");
+}

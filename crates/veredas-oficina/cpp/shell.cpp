@@ -1,5 +1,6 @@
 #include "veredas-oficina/cpp/shell.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
 #include <QQuickTextDocument>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QVariant>
 
@@ -54,6 +56,17 @@ private:
     QObject *m_window;
 };
 
+// The characters of a text document from `from` to `to`, as Qt holds them: a no-break space and a
+// line separator kept, a block's end as U+2029. The last block's end is no character of the text.
+QString heldText(QTextDocument *doc, int from, int to)
+{
+    const int end = doc->characterCount() - 1;
+    QTextCursor c(doc);
+    c.setPosition(std::clamp(from, 0, end));
+    c.setPosition(std::clamp(to, 0, end), QTextCursor::KeepAnchor);
+    return c.selectedText();
+}
+
 } // namespace
 
 void oficina_set_clipboard(const QString &text)
@@ -70,11 +83,42 @@ bool oficina_watch_edits(QObject *edit)
     if (!doc)
         return false;
     // The text document reports the change before its `contentsChanged`, which the edit turns
-    // into `textChanged`: the place is set when QML reads the text.
-    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit](int at, int removed, int added) {
-        edit->setProperty("editAt", at);
-        edit->setProperty("editRemoved", removed);
-        edit->setProperty("editAdded", added);
+    // into `textChanged`: the place is set when QML reads the text. Qt reports a layout's or a
+    // format's change the same way (an input method's, on a click into the text: the caret's
+    // whole block), so the report is narrowed to the characters it changed, against a copy of
+    // the text kept here; one that changed none says an empty change at its place (C-253's third
+    // refute round).
+    auto held = std::make_shared<QString>(heldText(doc, 0, doc->characterCount()));
+    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held](int at, int removed, int added) {
+        const int oldLen = int(held->size());
+        const int newLen = doc->characterCount() - 1;
+        // The range within the text: past its end is the last block's end, no character.
+        const int from = std::clamp(at, 0, oldLen);
+        const int oldTo = std::clamp(at + removed, from, oldLen);
+        const int newTo = std::clamp(at + added, from, std::max(from, newLen));
+        if (oldLen - (oldTo - from) + (newTo - from) != newLen) {
+            // The copy no longer matches the report: kept anew, the place not said.
+            *held = heldText(doc, 0, doc->characterCount());
+            edit->setProperty("editAt", -1);
+            return;
+        }
+        const QString before = held->mid(from, oldTo - from);
+        const QString after = heldText(doc, from, newTo);
+        int p = 0;
+        while (p < before.size() && p < after.size() && before[p] == after[p])
+            ++p;
+        int s = 0;
+        while (s < before.size() - p && s < after.size() - p && before[before.size() - 1 - s] == after[after.size() - 1 - s])
+            ++s;
+        // A character of two UTF-16 units is never split.
+        if (p > 0 && before[p - 1].isHighSurrogate())
+            --p;
+        if (s > 0 && before[before.size() - s].isLowSurrogate())
+            --s;
+        held->replace(from, oldTo - from, after);
+        edit->setProperty("editAt", from + p);
+        edit->setProperty("editRemoved", int(before.size()) - p - s);
+        edit->setProperty("editAdded", int(after.size()) - p - s);
     });
     return true;
 }
