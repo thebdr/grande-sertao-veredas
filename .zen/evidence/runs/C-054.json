@@ -12,10 +12,10 @@
     "component"
   ],
   "exitCode": 0,
-  "outputSha": "61d50b930b48cced193c54e626eff36da7e3b92d7edff02e275c6b87037ae796",
-  "outputTail": "\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.48s\n\n\nrunning 4 tests\ntest before_any_status_every_action_is_off_and_posts_nothing ... ok\ntest every_answer_portal_gives_a_write_is_said_as_it_means ... ok\ntest a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are ... ok\ntest a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_armed ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 55.59s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)\n     Running tests/writes.rs (target/debug/build/veredas-supervisao/220826bc16c6fbc2/out/writes-220826bc16c6fbc2)",
-  "ranAt": "2026-12-09T19:50:10.449Z",
-  "headCommit": "1f6ce7cb9127b90c85c36fbe73329e0a45698b3a",
+  "outputSha": "93ace725b8b2aa11135d0e433166710dd61b38c1b4b42fb70f68c36b92a0db09",
+  "outputTail": "running 4 tests\ntest before_any_status_every_action_is_off_and_posts_nothing ... ok\ntest every_answer_portal_gives_a_write_is_said_as_it_means ... ok\ntest a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are ... ok\ntest a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_armed ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 55.02s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.94s\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)\n     Running tests/writes.rs (target/debug/build/veredas-supervisao/220826bc16c6fbc2/out/writes-220826bc16c6fbc2)",
+  "ranAt": "2026-12-09T20:54:21.758Z",
+  "headCommit": "6770ca49e2a9a4f382b9b81a3e1235d89861cb61",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/writes.rs",
@@ -25,7 +25,7 @@
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "fileSha": "822d8537b8ba5a55181dcdf4b8fe5ddb82d60043e07e1f6c2b778a7279a74002"
+      "fileSha": "726b4e2f4dd8b817a95bae50e5d94e03e416a4a9db26e29e010e7b5b710884f4"
     }
   ]
 }
