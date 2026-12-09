@@ -17,10 +17,10 @@
     "trail_model"
   ],
   "exitCode": 0,
-  "outputSha": "00d167df4306c535f530221afe5567b6fb0fbaed217d776c7e6ab3f5e5a0f836",
-  "outputTail": "        PASS [   0.876s] (15/27) veredas-oficina::trail_model an_arrival_s_lines_land_where_each_would_arriving_alone\n        PASS [   6.281s] (16/27) veredas-oficina::trail of_two_project_files_the_first_by_name_is_trailed\n        PASS [  12.301s] (17/27) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n        PASS [   0.723s] (18/27) veredas-oficina::trail_model at_capacity_an_arrival_reads_no_held_line_again\n        PASS [   0.013s] (19/27) veredas-oficina::trail_model missing_numbers_are_a_gap_until_their_lines_fill_it\n        PASS [   0.013s] (20/27) veredas-oficina::trail_model times_are_written_in_utc_to_the_millisecond\n        PASS [   0.013s] (21/27) veredas-oficina::trail_model the_oldest_lines_leave_at_capacity_and_wait_while_paused\n        PASS [   0.013s] (22/27) veredas-oficina::trail_model the_new_lines_counted_are_those_the_filter_shows_now\n        PASS [   0.019s] (23/27) veredas-oficina::trail_model paused_lines_are_counted_and_resume_goes_to_the_newest\n        PASS [   0.019s] (24/27) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   0.019s] (25/27) veredas-oficina::trail_model copy_gives_the_text_exactly_or_with_its_time_and_source\n        PASS [   0.260s] (26/27) veredas-oficina::trail_model case_set_aside_folds_every_character_as_unicode_s_simple_case_folding\n        PASS [   0.588s] (27/27) veredas-oficina::trail_model case_set_aside_joins_only_what_unicode_s_simple_case_folding_joins\n────────────\n     Summary [  33.187s] 27 tests run: 27 passed, 0 skipped",
-  "ranAt": "2026-12-09T09:48:40.435Z",
-  "headCommit": "fa23e3d45e4d5ec9989f1aee9a76137a6105912c",
+  "outputSha": "e1b2597c9c7aa0045245fb9266989d6e5accb65b00c5b052f0cc30fa5abb650f",
+  "outputTail": "        PASS [   2.817s] (15/27) veredas-oficina::trail_model an_arrival_s_lines_land_where_each_would_arriving_alone\n        PASS [   6.274s] (16/27) veredas-oficina::trail of_two_project_files_the_first_by_name_is_trailed\n        PASS [  12.263s] (17/27) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n        PASS [   0.936s] (18/27) veredas-oficina::trail_model at_capacity_an_arrival_reads_no_held_line_again\n        PASS [   0.012s] (19/27) veredas-oficina::trail_model times_are_written_in_utc_to_the_millisecond\n        PASS [   0.012s] (20/27) veredas-oficina::trail_model the_new_lines_counted_are_those_the_filter_shows_now\n        PASS [   0.012s] (21/27) veredas-oficina::trail_model missing_numbers_are_a_gap_until_their_lines_fill_it\n        PASS [   0.012s] (22/27) veredas-oficina::trail_model the_oldest_lines_leave_at_capacity_and_wait_while_paused\n        PASS [   0.016s] (23/27) veredas-oficina::trail_model copy_gives_the_text_exactly_or_with_its_time_and_source\n        PASS [   0.016s] (24/27) veredas-oficina::trail_model paused_lines_are_counted_and_resume_goes_to_the_newest\n        PASS [   0.017s] (25/27) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   0.346s] (26/27) veredas-oficina::trail_model case_set_aside_folds_every_character_as_unicode_s_simple_case_folding\n        PASS [   0.383s] (27/27) veredas-oficina::trail_model case_set_aside_joins_only_what_unicode_s_simple_case_folding_joins\n────────────\n     Summary [  33.120s] 27 tests run: 27 passed, 0 skipped",
+  "ranAt": "2026-12-09T10:34:30.678Z",
+  "headCommit": "8116dfe61be6b381eb1489b36a459ca128783ed0",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/trail.rs",
@@ -30,7 +30,7 @@
     {
       "name": "crates/veredas-oficina/tests/trail_model.rs",
       "file": "crates/veredas-oficina/tests/trail_model.rs",
-      "fileSha": "eeb1073dc06b47a74136daaabac17804f9b8502af10439ddcf2396a4bfcfc114"
+      "fileSha": "f41b42dc73b8370b31e68fb4d34b54fd92b72829d917818a7c132201c4da1d51"
     }
   ]
 }
