@@ -145,11 +145,13 @@ fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
     use veredas_portal::store::Residency;
     let at = chrono::NaiveDateTime::default();
     let mut opened: Vec<(PathBuf, &str, String)> = Vec::new();
-    // Each database's write-ahead log, which the engine keeps beside it (`<file>.wal`). Its
-    // temporary files are not compared: portal keeps them in the database's own folder, shared by
-    // every database there. DECISION PENDING (Q192): a folder of each database's own, asked of
-    // portal.
-    let mut logs: Vec<(PathBuf, &str, String)> = Vec::new();
+    // The files the engine keeps beside each database, each named by its suffix on the database's
+    // path (the bundled engine's `StorageManager::GetWALPath`: its write-ahead log, the log a
+    // checkpoint writes and removes, the log a replay recovers to), each with its place, its session,
+    // what it is kept beside, its name and its suffix. Its temporary files are not compared: portal
+    // keeps them in the database's own folder, shared by every database there. DECISION PENDING
+    // (Q192): a folder of each database's own, asked of portal.
+    let mut kept: Vec<(PathBuf, &str, String, &str, &str)> = Vec::new();
     for s in sessions {
         let cfg = s.project.session_config(at);
         let name = s.project.name.trim();
@@ -169,7 +171,7 @@ fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
             // ruled 2026-11-26: "Refuse it by name"): the host places plain paths alone.
             if engine_reads_otherwise(&file) {
                 return Err(ConfigError::Invalid(format!(
-                    "session `{}`: {what} is at {}, a path whose first part holds a colon or which begins with `~`, which the database engine may read otherwise than as a file here (a database's type, another file system, a URL, the home folder): give the supervisão file and the project a plain path",
+                    "session `{}`: {what} is at {}, a path whose first part holds a colon, which begins with `~` or which holds a `?`, which the database engine may read otherwise than as a file here (a database's type, another file system, a URL or its query, the home folder): give the supervisão file and the project a plain path",
                     s.name,
                     file.display(),
                 )));
@@ -182,22 +184,25 @@ fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
             if let Some((_, other, theirs)) = opened.iter().find(|(k, _, _)| *k == at) {
                 return Err(ConfigError::Invalid(format!("session `{}`: {what} is the database file session `{other}` opens for {}: {tail}", s.name, short(theirs))));
             }
-            if let Some((_, other, theirs)) = logs.iter().find(|(k, _, _)| *k == at) {
-                return Err(ConfigError::Invalid(format!("session `{}`: {what} is the write-ahead log the engine keeps beside the database file session `{other}` opens for {} (`.wal`): {tail}", s.name, short(theirs))));
+            if let Some((_, other, theirs, name, suffix)) = kept.iter().find(|(k, ..)| *k == at) {
+                return Err(ConfigError::Invalid(format!("session `{}`: {what} is {name} the engine keeps beside the database file session `{other}` opens for {} (`{suffix}`): {tail}", s.name, short(theirs))));
             }
-            let mut log = file.clone().into_os_string();
-            log.push(".wal");
-            if let Some(wal) = same_place(Path::new(&log)) {
-                if let Some((_, other, theirs)) = opened.iter().find(|(k, _, _)| *k == wal) {
-                    return Err(ConfigError::Invalid(format!("session `{}`: the write-ahead log the engine keeps beside {what} (`.wal`) is the database file session `{other}` opens for {}: {tail}", s.name, short(theirs))));
+            let mut mine: Vec<(PathBuf, &str, &str)> = Vec::new();
+            for (suffix, name) in ENGINE_KEEPS {
+                let mut beside = file.clone().into_os_string();
+                beside.push(suffix);
+                let Some(k) = same_place(Path::new(&beside)) else { continue };
+                if let Some((_, other, theirs)) = opened.iter().find(|(o, _, _)| *o == k) {
+                    return Err(ConfigError::Invalid(format!("session `{}`: {name} the engine keeps beside {what} (`{suffix}`) is the database file session `{other}` opens for {}: {tail}", s.name, short(theirs))));
                 }
-                // And another session's log (a log made a link to another's): two engines writing
-                // one log.
-                if let Some((_, other, theirs)) = logs.iter().find(|(k, _, _)| *k == wal) {
-                    return Err(ConfigError::Invalid(format!("session `{}`: the write-ahead log the engine keeps beside {what} (`.wal`) is the write-ahead log the engine keeps beside the database file session `{other}` opens for {}: {tail}", s.name, short(theirs))));
+                // And one another session's engine keeps (a file made a link to another's): two
+                // engines writing, or one removing, one file.
+                if let Some((_, other, theirs, their_name, their_suffix)) = kept.iter().find(|(o, ..)| *o == k) {
+                    return Err(ConfigError::Invalid(format!("session `{}`: {name} the engine keeps beside {what} (`{suffix}`) is {their_name} the engine keeps beside the database file session `{other}` opens for {} (`{their_suffix}`): {tail}", s.name, short(theirs))));
                 }
-                logs.push((wal, &s.name, what.clone()));
+                mine.push((k, name, suffix));
             }
+            kept.extend(mine.into_iter().map(|(k, name, suffix)| (k, s.name.as_str(), what.clone(), name, suffix)));
             opened.push((at, &s.name, what));
         }
     }
@@ -258,11 +263,18 @@ fn same_place(p: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Whether the database engine may read a file's path otherwise than as a file here (Q190, DECISION
-/// PENDING): read as its bytes, a path whose first part holds a colon (DuckDB reads what stands before
-/// a path's first colon as a database's type, `duckdb:` its own and any other an extension's, and a
-/// `scheme://` as another file system's or a URL's; a one-letter drive on Windows apart), or which
-/// begins with `~` (the engine's home folder).
+/// The files the engine keeps beside a database, by the suffix it puts on the database's path, and
+/// their names: the bundled engine's (libduckdb-sys 1.10504.0, `StorageManager::GetWALPath` and its
+/// two callers with a suffix of their own).
+const ENGINE_KEEPS: [(&str, &str); 3] = [(".wal", "the write-ahead log"), (".wal.checkpoint", "the checkpoint's write-ahead log"), (".wal.recovery", "the recovery's write-ahead log")];
+
+/// Whether the database engine may read a file's path otherwise than as a file here (Q190, ruled
+/// 2026-11-26: "Refuse it by name"): read as its bytes, a path whose first part holds a colon (DuckDB
+/// reads what stands before a path's first colon as a database's type, `duckdb:` its own and any
+/// other an extension's, and a `scheme://` as another file system's or a URL's; a one-letter drive on
+/// Windows apart), which begins with `~` (the engine's home folder), or which holds a `?` (a URL's
+/// query, before which the engine puts the suffix of every file it keeps beside the database,
+/// `Path::AddSuffixToPath`: they would stand elsewhere than beside it).
 fn engine_reads_otherwise(p: &Path) -> bool {
     #[cfg(unix)]
     let bytes = { use std::os::unix::ffi::OsStrExt; p.as_os_str().as_bytes().to_vec() };
@@ -270,7 +282,7 @@ fn engine_reads_otherwise(p: &Path) -> bool {
     let bytes = p.to_string_lossy().into_owned().into_bytes();
     let first = &bytes[..bytes.iter().position(|&c| c == b'/' || (cfg!(windows) && c == b'\\')).unwrap_or(bytes.len())];
     let drive = cfg!(windows) && first.len() == 2 && first[0].is_ascii_alphabetic() && first[1] == b':';
-    bytes.first() == Some(&b'~') || (first.contains(&b':') && !drive)
+    bytes.first() == Some(&b'~') || (first.contains(&b':') && !drive) || bytes.contains(&b'?')
 }
 
 /// Read a supervisão file from disk; its folder is where its references live.

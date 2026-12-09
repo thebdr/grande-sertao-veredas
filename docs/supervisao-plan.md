@@ -84,10 +84,11 @@ the gateway, the desktop, the supervision app) each did.
   and store through portal's library, and its page writes by posting to portal's own write routes
   under `/s/<name>/portal/`, where the switch and the whitelist answer. There is no write path in
   supervisão's code; the switch is armed by the project, never over the wire.
-- **No two sessions of a host open one database file**, nor one write-ahead log, however their
-  paths are written; a path the database engine may read otherwise than as a file here (a
-  database's type, another file system, a URL, the home folder) is refused by name, never read as
-  the engine would (Q190, ruled 2026-11-26, "Refuse it by name"). The engine's temporary files,
+- **No two sessions of a host open one database file**, nor one of the write-ahead logs the engine
+  keeps beside a database (`.wal`, `.wal.checkpoint`, `.wal.recovery`, the bundled engine's), however
+  their paths are written; a path the database engine may read otherwise than as a file here (a
+  database's type, another file system, a URL or its query, the home folder) is refused by name,
+  never read as the engine would (Q190, ruled 2026-11-26, "Refuse it by name"). The engine's temporary files,
   which portal keeps in each database's own folder, are shared by two databases in one folder and
   not compared (Q192, open: supervisão asks portal for a folder of each database's own). The
   supervisão file's reference is `docs/binding-schema.md`.

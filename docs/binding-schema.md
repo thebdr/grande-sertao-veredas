@@ -267,10 +267,13 @@ No two sessions of one file open one database file: a store pinned to one file, 
 each run's own or a record kept in one folder by projects whose names portal writes as one file
 name (each file named from the project's name, its letters, digits, `-` and `_` kept and every other
 character written `_`, and the host's start, the same instant for every session), is refused when
-the file loads, naming both sessions; so is a database's write-ahead log (`<file>.wal`, the engine's
-own beside it) that is another session's file or log. A path the database engine may read otherwise
-than as a file here (its first part holding a colon, a one-letter drive on Windows apart, or
-beginning with `~`) is refused by name, for every file a session opens (Q190). A place is one however its path is written: made absolute and
+the file loads, naming both sessions; so is a file the engine keeps beside a database (its
+write-ahead logs `<file>.wal`, `<file>.wal.checkpoint` and `<file>.wal.recovery`, the bundled
+engine's) that is another session's file or one the engine keeps beside another's. A path the
+database engine may read otherwise than as a file here (its first part holding a colon, a one-letter
+drive on Windows apart, beginning with `~`, or holding a `?`, before which the engine would put the
+names of the files it keeps beside the database) is refused by name, for every file a session opens
+(Q190). A place is one however its path is written: made absolute and
 read part by part as the drive reads it, a part that is a link followed to where it leads whether
 or not that stands yet, and on Windows without case (Unicode's lowercase). Another folder, or a name portal writes as another
 file name, for one of them loads. The engine's temporary files are not compared: portal keeps a

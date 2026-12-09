@@ -629,10 +629,11 @@ fn two_sessions_never_open_one_database_file() {
         let dir = tempfile::tempdir().unwrap();
         let (cwd, home) = (dir.path().join("cwd"), dir.path().join("home"));
         std::fs::create_dir_all(&home).unwrap();
-        let otherwise = "a path whose first part holds a colon or which begins with `~`, which the database engine may read otherwise than as a file here (a database's type, another file system, a URL, the home folder): give the supervisão file and the project a plain path";
+        let otherwise = "a path whose first part holds a colon, which begins with `~` or which holds a `?`, which the database engine may read otherwise than as a file here (a database's type, another file system, a URL or its query, the home folder): give the supervisão file and the project a plain path";
         // (A first part holding its colon at its end, and in its middle: `sqlite:dbs` is the engine's
-        // type `sqlite` and the path `dbs`.)
-        for first in ["~", "~x", "duckdb:", "DuckDB:", "file:", "sqlite:", "sqlite3:", "my_ext:", "md:", "s3:", "http:", "c:", "sqlite:dbs", "ab:cd", "duckdb:x"] {
+        // type `sqlite` and the path `dbs`. And a `?`, alone or inside a part, before which the engine
+        // would put the suffix of every file it keeps beside the database.)
+        for first in ["~", "~x", "duckdb:", "DuckDB:", "file:", "sqlite:", "sqlite3:", "my_ext:", "md:", "s3:", "http:", "c:", "sqlite:dbs", "ab:cd", "duckdb:x", "?", "a?b"] {
             for after in ["", "/b", "//b", "///b"] {
                 let given = format!("{first}{after}/supervisao.toml");
                 lay(&cwd.join(std::path::Path::new(&format!("{first}{after}"))), "store = { disk = \"../one.duckdb\" }", "store = \"ram\"", "the hall");
@@ -654,7 +655,7 @@ fn two_sessions_never_open_one_database_file() {
             };
             kinds.insert(kind);
             let (text, what) = if matches!(kind, "ram" | "window") { (format!("{store}\nrecord = {{ dir = \"../records\", max_mb = 5 }}"), "its record (") } else { (store.to_string(), "its store (") };
-            for first in ["duckdb:", "sqlite:dbs", "~"] {
+            for first in ["duckdb:", "sqlite:dbs", "~", "a?b"] {
                 let given = format!("{first}/b/supervisao.toml");
                 lay(&cwd.join(format!("{first}/b")), &text, "store = \"ram\"", "the hall");
                 let (code, err) = check(&cwd, &home, std::ffi::OsStr::new(&given));
@@ -667,7 +668,7 @@ fn two_sessions_never_open_one_database_file() {
         // first part, refused by name all the same: the drive's reading of the path is not the
         // engine's (`~` its home folder, `duckdb:` its own type, `sqlite:` another's). Under a plain
         // first part the same files load, the chain's start no place and so not its end's.
-        for first in ["b", "~", "duckdb:", "sqlite:dbs"] {
+        for first in ["b", "~", "duckdb:", "sqlite:dbs", "a?b"] {
             let root = cwd.join(format!("{first}/b"));
             lay(&root, "store = { disk = \"../chain/l1.duckdb\" }", "store = { disk = \"../chain/a.duckdb\" }", "the hall");
             chain_in(&root, "chain", "a.duckdb");
@@ -686,6 +687,11 @@ fn two_sessions_never_open_one_database_file() {
         lay(&cwd.join("b").join("x:y"), "store = { disk = \"../one.duckdb\" }", &format!("store = {{ disk = \"{}/b/x:y/one.duckdb\" }}", cwd.display()), "the hall");
         let (code, err) = check(&cwd, &home, std::ffi::OsStr::new("b/x:y/supervisao.toml"));
         assert!(code == Some(2) && err.contains(&tail("store")), "a colon past the first part, a plain path: {code:?} {err}");
+        // A `?` past the first part is no plain path: refused by name.
+        lay(&cwd.join("b").join("x?y"), "store = { disk = \"../one.duckdb\" }", "store = \"ram\"", "the hall");
+        let (code, err) = check(&cwd, &home, std::ffi::OsStr::new("b/x?y/supervisao.toml"));
+        assert!(code == Some(2) && err.contains("session `loop`: its store (") && err.contains(otherwise), "a `?` past the first part: {code:?} {err}");
+        std::fs::remove_dir_all(cwd.join("b").join("x?y")).unwrap();
         // A path that is no UTF-8, read as its bytes: the supervisão file under `\xff/`, a store
         // pinned through a link to that folder, one file for both.
         {
@@ -696,33 +702,51 @@ fn two_sessions_never_open_one_database_file() {
             let (code, err) = check(&cwd, &home, std::path::Path::new(odd).join("supervisao.toml").as_os_str());
             assert!(code == Some(2) && err.contains(&tail("store")), "a path that is no UTF-8: {code:?} {err}");
         }
-        // The write-ahead log the engine keeps beside each database (`<file>.wal`): a store pinned to
-        // another's log refused, either way round, and one pinned to a record's log.
-        let wal = |what: &str| format!(" is the write-ahead log the engine keeps beside the database file session `loop` opens for its {what} (`.wal`): two sessions of one host open no file alike");
-        let got = refused(two("store = { disk = \"../one.duckdb\" }", "store = { disk = \"../one.duckdb.wal\" }", "the hall"));
-        assert!(got.contains(&wal("store")), "a store pinned to another's log: {got}");
-        let got = refused(two("store = { disk = \"../one.duckdb.wal\" }", "store = { disk = \"../one.duckdb\" }", "the hall"));
-        assert!(got.contains("the write-ahead log the engine keeps beside its store (") && got.contains("(`.wal`) is the database file session `loop` opens for its store: two sessions of one host open no file alike"), "a store whose log is another's file: {got}");
-        let got = refused(two("store = \"ram\"\nrecord = { dir = \"../records\", max_mb = 5 }", "store = { disk = \"../records/the_loop-19700101-000000.record.duckdb.wal\" }", "the hall"));
-        assert!(got.contains(&wal("record")), "a store pinned to a record's log: {got}");
-        // And two logs alike: each session's own file, the hall's log a link to the loop's log, its
-        // target not made yet and standing, refused naming both sessions (two engines would write one
-        // log).
-        for made in [false, true] {
-            let link = move |root: &std::path::Path| {
-                let stores = root.join("stores");
-                std::fs::create_dir_all(&stores).unwrap();
-                if made {
-                    std::fs::write(stores.join("one.duckdb.wal"), b"").unwrap();
+        // The files the engine keeps beside each database, by the suffix it puts on the database's
+        // path: the bundled engine's (libduckdb-sys 1.10504.0, `StorageManager::GetWALPath` with its
+        // default and its two callers' own; the version held below), each with its name. For each, a
+        // store pinned to another's refused, either way round, and one pinned to a record's; and
+        // every two of them alike through a link (the hall's a link to the loop's, its target not made
+        // yet and standing), refused naming both sessions: two engines writing one file, or one
+        // removing what the other writes (a checkpoint removes its log as it begins).
+        const KEPT: [(&str, &str); 3] = [(".wal", "the write-ahead log"), (".wal.checkpoint", "the checkpoint's write-ahead log"), (".wal.recovery", "the recovery's write-ahead log")];
+        let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).unwrap();
+        let engine = lock.split("[[package]]").find(|p| p.contains("\nname = \"libduckdb-sys\"\n")).and_then(|p| p.lines().find_map(|l| l.strip_prefix("version = \"")).map(|v| v.trim_end_matches('"').to_string()));
+        assert_eq!(engine.as_deref(), Some("1.10504.0"), "the bundled engine moved: read again the files it keeps beside a database (`StorageManager::GetWALPath` and its callers, `Path::AddSuffixToPath`) into `ENGINE_KEEPS` and this test");
+        let tail_all = ": two sessions of one host open no file alike";
+        for (suffix, name) in KEPT {
+            let got = refused(two("store = { disk = \"../one.duckdb\" }", &format!("store = {{ disk = \"../one.duckdb{suffix}\" }}"), "the hall"));
+            assert!(got.starts_with("session `hall`: its store (") && got.contains(&format!(" is {name} the engine keeps beside the database file session `loop` opens for its store (`{suffix}`){tail_all}")), "a store pinned to another's {suffix}: {got}");
+            let got = refused(two(&format!("store = {{ disk = \"../one.duckdb{suffix}\" }}"), "store = { disk = \"../one.duckdb\" }", "the hall"));
+            assert!(got.starts_with(&format!("session `hall`: {name} the engine keeps beside its store (")) && got.contains(&format!("(`{suffix}`) is the database file session `loop` opens for its store{tail_all}")), "a store whose {suffix} is another's file: {got}");
+            let got = refused(two("store = \"ram\"\nrecord = { dir = \"../records\", max_mb = 5 }", &format!("store = {{ disk = \"../records/the_loop-19700101-000000.record.duckdb{suffix}\" }}"), "the hall"));
+            assert!(got.contains(&format!(" is {name} the engine keeps beside the database file session `loop` opens for its record (`{suffix}`){tail_all}")), "a store pinned to a record's {suffix}: {got}");
+        }
+        for (mine, my_name) in KEPT {
+            for (theirs, their_name) in KEPT {
+                for made in [false, true] {
+                    let link = move |root: &std::path::Path| {
+                        let stores = root.join("stores");
+                        std::fs::create_dir_all(&stores).unwrap();
+                        if made {
+                            std::fs::write(stores.join(format!("one.duckdb{theirs}")), b"").unwrap();
+                        }
+                        std::os::unix::fs::symlink(format!("one.duckdb{theirs}"), stores.join(format!("two.duckdb{mine}"))).unwrap();
+                    };
+                    let got = refused(two_by("store = { disk = \"../stores/one.duckdb\" }", "store = { disk = \"../stores/two.duckdb\" }", "the hall", false, &link));
+                    assert!(
+                        got.starts_with(&format!("session `hall`: {my_name} the engine keeps beside its store (")) && got.contains(&format!("(`{mine}`) is {their_name} the engine keeps beside the database file session `loop` opens for its store (`{theirs}`){tail_all}")),
+                        "the hall's {mine} a link to the loop's {theirs}, its target {}: {got}",
+                        if made { "standing" } else { "not made yet" }
+                    );
                 }
-                std::os::unix::fs::symlink("one.duckdb.wal", stores.join("two.duckdb.wal")).unwrap();
-            };
-            let got = refused(two_by("store = { disk = \"../stores/one.duckdb\" }", "store = { disk = \"../stores/two.duckdb\" }", "the hall", false, &link));
-            assert!(
-                got.starts_with("session `hall`: the write-ahead log the engine keeps beside its store (") && got.contains("(`.wal`) is the write-ahead log the engine keeps beside the database file session `loop` opens for its store: two sessions of one host open no file alike"),
-                "two logs alike, the link's target {}: {got}",
-                if made { "standing" } else { "not made yet" }
-            );
+            }
+        }
+        // A `?` in a store's own name refused by name, either way round: the engine would keep the
+        // loop's log at the hall's file (`q?x.duckdb`'s log is `q.wal?x.duckdb`), never beside it.
+        for (a, b) in [("q?x.duckdb", "q.wal?x.duckdb"), ("q.wal?x.duckdb", "q?x.duckdb")] {
+            let got = refused(two(&format!("store = {{ disk = \"../{a}\" }}"), &format!("store = {{ disk = \"../{b}\" }}"), "the hall"));
+            assert!(got.starts_with("session `loop`: its store (") && got.contains(otherwise), "a `?` in {a} beside {b}: {got}");
         }
     }
     // One file written relative and absolute, the supervisão file read by a path relative to the
@@ -1382,10 +1406,13 @@ No two sessions of one file open one database file: a store pinned to one file, 
 each run's own or a record kept in one folder by projects whose names portal writes as one file
 name (each file named from the project's name, its letters, digits, `-` and `_` kept and every other
 character written `_`, and the host's start, the same instant for every session), is refused when
-the file loads, naming both sessions; so is a database's write-ahead log (`<file>.wal`, the engine's
-own beside it) that is another session's file or log. A path the database engine may read otherwise
-than as a file here (its first part holding a colon, a one-letter drive on Windows apart, or
-beginning with `~`) is refused by name, for every file a session opens (Q190). A place is one however its path is written: made absolute and
+the file loads, naming both sessions; so is a file the engine keeps beside a database (its
+write-ahead logs `<file>.wal`, `<file>.wal.checkpoint` and `<file>.wal.recovery`, the bundled
+engine's) that is another session's file or one the engine keeps beside another's. A path the
+database engine may read otherwise than as a file here (its first part holding a colon, a one-letter
+drive on Windows apart, beginning with `~`, or holding a `?`, before which the engine would put the
+names of the files it keeps beside the database) is refused by name, for every file a session opens
+(Q190). A place is one however its path is written: made absolute and
 read part by part as the drive reads it, a part that is a link followed to where it leads whether
 or not that stands yet, and on Windows without case (Unicode's lowercase). Another folder, or a name portal writes as another
 file name, for one of them loads. The engine's temporary files are not compared: portal keeps a
