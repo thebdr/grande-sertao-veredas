@@ -44,7 +44,11 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
 - **Local, no accounts** (Q20): whoever runs a test types the name the report carries.
 - **Sessions in process** (Q19, supervisão's ruling, followed here meanwhile): comissionador's
   executable starts the plant's portal session from its project file in its own process, as
-  supervisão does (Q313 asks whether it should reach a portal over HTTP instead, or as well).
+  supervisão does (Q313 asks whether it should reach a portal over HTTP instead, or as well). A
+  live run is to join the project's shared portal instance instead (C-099; the decisions log of
+  2026-12-09, "who joins the shared instance"); until that join is on `main`, a run is a second
+  session on the same plant, with a write switch of its own, unseen by the instance's users
+  (Oficina's Session pane, a supervisão page).
 
 ## Scope
 - **The test language** (`lex`, `parse`, `model`; `docs/test-schema.md`): the test file
@@ -66,7 +70,9 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
   in the exit code, for a commissioning laptop and for a pipeline with no Oficina.
 - **For Oficina, later**: the edits the flow view makes, written back into the text with
   everything else kept byte for byte (below, "What the engine offers Oficina").
-- **Later, named, no code now**: a reach to a portal over HTTP (Q313); a replay from a run's kept
+- **Next** (the decisions log of 2026-12-09): a live run joins the project's shared portal
+  instance (C-099) over its HTTP interface, behind the same `Plant` (Q313 (c)).
+- **Later, named, no code now**: a replay from a run's kept
   evidence once its session is gone (it needs a stored window portal can open read only); a
   `sign` setting for safety tests that need a witness (Q312).
 
@@ -226,8 +232,9 @@ veredas_comissionador
    tester machine's conveyor contract (`docs/alforge-plan.md`), copied from its page and run with
    the executable against the bench in the suite. Clause C-206.
 
-Each phase ends with `cargo nextest run --workspace -E 'rdeps(veredas-comissionador) |
-package(leis)'` green, its clauses recorded, refuted and verified, and a push.
+Each phase ends with `tools/gate.sh --profile no-browser -p leis -p veredas-comissionador` green
+(its reach: `cargo tree -i veredas-comissionador --workspace -e normal,build,dev --prefix none`),
+its clauses recorded, refuted and verified, and a push.
 
 ## Questions
 Asked in `docs/questions.md`; Q310 to Q319 decided by the architect on 2026-11-25, Q320 and Q321
@@ -239,7 +246,10 @@ on 2026-11-26:
   frozen, and a test may name the roles that must sign, its report awaiting them until they have
   ((e), built: C-204).
 - **Q313** how the engine reaches portal: in process now, over portal's HTTP interface once the
-  link between two portals exists (P-019), behind the one `Plant` ((c)).
+  link between two portals exists (P-019), behind the one `Plant` ((c)). For a live run on the
+  host of the project's shared instance the link is C-099's, which needs no P-019: the run joins
+  it (the decisions log of 2026-12-09). Until that join is on `main`, a run is a second session on
+  the same plant, with a write switch of its own, unseen by the instance's users.
 - **Q314** who arms portal's write switch for a run: the run, once the person has confirmed its
   test's gated writes, disarming it at its end ((b)).
 - **Q315** what a write does in a replay: not sent, noted.
