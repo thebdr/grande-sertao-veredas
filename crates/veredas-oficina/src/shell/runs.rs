@@ -92,6 +92,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "runAsItRuns"]
         fn run_as_it_runs(self: Pin<&mut TestRuns>);
+        /// A run refused `edited_hold`: restart the project's instance on the saved files (the
+        /// window's own membership left, its other members' leaving waited for) and run again
+        /// with the confirmation it was given.
+        #[qinvokable]
+        #[cxx_name = "restartAndRun"]
+        fn restart_and_run(self: Pin<&mut TestRuns>);
+        /// Stop waiting for the instance to end.
+        #[qinvokable]
+        #[cxx_name = "stopWaiting"]
+        fn stop_waiting(self: Pin<&mut TestRuns>);
         /// Stop the run as a signal does: what it made so far is shown.
         #[qinvokable]
         fn stop(self: Pin<&mut TestRuns>);
@@ -125,6 +135,8 @@ pub struct TestRunsRust {
     child: Arc<Mutex<Option<u32>>>,
     /// The fingerprint the last run was confirmed with, for the same run on an edited instance.
     armed: Option<String>,
+    /// Each wait's number: a wait stops when another begins or a person stops it.
+    waits: Arc<std::sync::atomic::AtomicU64>,
     phase: QString,
     status: QString,
     project: QString,
@@ -156,6 +168,7 @@ impl Default for TestRunsRust {
             run: Run::default(),
             child: Arc::default(),
             armed: None,
+            waits: Arc::default(),
             phase: qs("idle"),
             status: qs("no project open"),
             project: QString::default(),
@@ -502,6 +515,13 @@ impl qobject::TestRuns {
                 self.as_mut().set_status(qs("the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends"));
                 return;
             }
+            // Refused because the run would hold the switch over an instance running an earlier
+            // version: the restart on the saved files offered, then the run again.
+            if reasons.iter().any(|r| r.kind == "edited_hold") {
+                self.as_mut().set_phase(qs("held"));
+                self.as_mut().set_status(qs("the run would hold the switch over an instance running an earlier version of the project's files: restart it on the saved files and run"));
+                return;
+            }
             // Refused for its confirmation (the test edited since, among others): the writes as the
             // run lists them, to confirm again.
             if let Some(w) = confirm.clone() {
@@ -532,6 +552,69 @@ impl qobject::TestRuns {
             None => format!("the run stopped before its end (exit {code})"),
         };
         self.as_mut().set_status(qs(&status));
+    }
+
+    fn restart_and_run(mut self: Pin<&mut Self>) {
+        if self.phase.to_string() != "held" {
+            return;
+        }
+        let (Ok(runtime), project) = (link::runtime(), PathBuf::from(self.project.to_string())) else { return };
+        let armed = self.armed.clone();
+        let mine = self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let waits = Arc::clone(&self.waits);
+        // The window's own membership of the project's instance left first, as the Session pane's
+        // restart does (C-254); the others' leaving waited for.
+        if link::held().is_some_and(|l| l.project == project) {
+            link::leave();
+        }
+        self.as_mut().set_phase(qs("waiting"));
+        self.as_mut().set_status(qs("waiting for the instance running the earlier version to end"));
+        let thread = self.qt_thread();
+        runtime.spawn(async move {
+            loop {
+                if waits.load(std::sync::atomic::Ordering::SeqCst) != mine {
+                    return;
+                }
+                let look = link::peek(&project).await;
+                let earlier = look.instance.as_ref().filter(|i| look.files.as_ref().is_ok_and(|d| d != &i.digest));
+                match earlier {
+                    // Gone, or running the saved files: the run again, as confirmed.
+                    None => {
+                        let armed = armed.clone();
+                        let _ = thread.queue(move |mut s| {
+                            if s.waits.load(std::sync::atomic::Ordering::SeqCst) == mine {
+                                s.as_mut().rust_mut().armed = armed.clone();
+                                s.start_run(armed, false);
+                            }
+                        });
+                        return;
+                    }
+                    Some(i) => {
+                        let members: Vec<String> = i.members.iter().map(|m| m.name.clone()).collect();
+                        let line = if members.is_empty() {
+                            "waiting for the instance running the earlier version to end".to_string()
+                        } else {
+                            format!("waiting for the instance running the earlier version to end: its members {}", members.join(", "))
+                        };
+                        let _ = thread.queue(move |mut s| {
+                            if s.waits.load(std::sync::atomic::Ordering::SeqCst) == mine {
+                                s.as_mut().set_status(qs(&line));
+                            }
+                        });
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        });
+    }
+
+    fn stop_waiting(mut self: Pin<&mut Self>) {
+        if self.phase.to_string() != "waiting" {
+            return;
+        }
+        self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.as_mut().set_phase(qs("held"));
+        self.as_mut().set_status(qs("stopped waiting: the run would hold the switch over an instance running an earlier version of the project's files"));
     }
 
     fn stop(self: Pin<&mut Self>) {

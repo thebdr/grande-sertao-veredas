@@ -333,20 +333,10 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     assert_eq!((r[0][1].as_str(), r[0][4].as_str()), ("hold", "stopped"), "{r:?}");
     let status = shell.property(&item("runStatus"), "text");
     assert!(status.starts_with("the run stopped before its end (exit "), "{status}");
-    // The project edited while its instance runs: a writing test confirmed is refused
-    // `edited_hold` (the switch it would hold lets that version's replies through), nothing
-    // offered; a test holding no switch is refused `edited`, then run on the instance as it runs,
-    // by the person's choice.
+    // The project edited while its instance runs. A test holding no switch: refused `edited`, then
+    // run on the instance as it runs, by the person's choice.
     let mut f = std::fs::OpenOptions::new().append(true).open(t.dir.path().join("project.toml")).expect("the project");
     std::io::Write::write_all(&mut f, b"# edited while its instance runs\n").expect("an edit");
-    check(&shell, "w.test");
-    phase(&shell, "confirm", Duration::from_secs(30));
-    reveal(&shell, "confirmRun");
-    shell.click(&item("confirmRun"));
-    phase(&shell, "refused", Duration::from_secs(60));
-    let refusals = shell.property(&item("runRefusals"), "text");
-    assert!(refusals.starts_with("edited_hold: "), "{refusals}");
-    assert!(!shell.visible(&item("runAsItRuns")), "no run on it offered");
     check(&shell, "none.test");
     phase(&shell, "ready", Duration::from_secs(30));
     reveal(&shell, "startRun");
@@ -354,6 +344,7 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "edited", Duration::from_secs(60));
     assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends");
     assert!(shell.property(&item("runRefusals"), "text").starts_with("edited: "));
+    assert!(!shell.visible(&item("restartAndRun")));
     reveal(&shell, "runAsItRuns");
     shell.click(&item("runAsItRuns"));
     phase(&shell, "ended", Duration::from_secs(90));
@@ -362,7 +353,31 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
         shell.property(&item("runInstance"), "text"),
         format!("instance process {}, joined, running an earlier version of the project's files, its switch held by supervisao", other.pid())
     );
+    // A writing test confirmed: refused `edited_hold` (the switch it would hold lets that version's
+    // replies through), no run on it offered but the restart on the saved files; pressed, the pane
+    // waits for the instance's other member to leave, then runs on a fresh instance.
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "held", Duration::from_secs(60));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "the run would hold the switch over an instance running an earlier version of the project's files: restart it on the saved files and run");
+    let refusals = shell.property(&item("runRefusals"), "text");
+    assert!(refusals.starts_with("edited_hold: "), "{refusals}");
+    assert!(!shell.visible(&item("runAsItRuns")), "no run on it offered");
+    let old = other.pid();
+    reveal(&shell, "restartAndRun");
+    shell.click(&item("restartAndRun"));
+    phase(&shell, "waiting", Duration::from_secs(10));
+    shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(shell.property(PANE, "phase"), "waiting", "nothing run while the old instance runs");
     drop(other);
+    phase(&shell, "ended", Duration::from_secs(90));
+    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
+    let instance = shell.property(&item("runInstance"), "text");
+    assert!(instance.ends_with(", started by the run") && !instance.contains(&old.to_string()), "a fresh instance on the saved files: {instance}");
+    assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
 }
 
 /// The TOML blocks of a reference in `docs/`, in order.

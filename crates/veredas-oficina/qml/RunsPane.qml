@@ -190,8 +190,22 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
+            // Refused because the run would hold the switch over an instance running an earlier
+            // version (`edited_hold`): the instance restarted on the saved files, then the run.
+            Button {
+                objectName: "restartAndRun"
+                visible: runs.phase === "held"
+                text: qsTr("Restart the instance on the saved files and run")
+                onClicked: runs.restartAndRun()
+            }
+            Button {
+                objectName: "stopWaiting"
+                visible: runs.phase === "waiting"
+                text: qsTr("Stop waiting")
+                onClicked: runs.stopWaiting()
+            }
             // Refused for an instance running an earlier version of the project's files, the run
-            // holding no switch (one that would is refused `edited_hold` by comissionador).
+            // holding no switch (`edited`): run on it as it runs.
             Button {
                 objectName: "runAsItRuns"
                 visible: runs.phase === "edited"
