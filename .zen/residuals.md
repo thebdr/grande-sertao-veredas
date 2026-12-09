@@ -120,3 +120,30 @@ the last section of `.zen/evidence/C-300.md`; the mutants are in the critic's re
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
 
+## C-053, tables and series over portal's REST: verified 2026-12-09 by the stopping rule
+
+Rounds 25 and 26 found gaps in the tests only, the code right; round 25's were answered by tests
+(50eb9cdd). Left from round 26 (its account is the last round's section of `.zen/evidence/C-053.md`;
+the critic's mutants and their exact edits are named there):
+
+- **A read made by a way the source's reading takes for another.** `read_ways()` refuses an unknown
+  way by name only on a line naming `onclick`, `addEventListener`, `setTimeout` or `setInterval`;
+  any other (an `on<event>` property, `requestAnimationFrame`, a microtask, an observer, a promise's
+  callback) is read as a call inside the method above it, dropped without a word in a constructor,
+  and `main.ts` is read for one `void <view>.<m>()` anywhere. A page asked on a key, its refusal
+  drawn with no words (M1), stayed green. The suggested hold: any `this.<method>(` inside a closure
+  but the three buttons' refused by name, and every view call of `main.ts` on `route()`'s own lines.
+- **A read refused before the page holds a status.** Every refusal kind is driven with the session's
+  now held; the page with no status drives none. A window refused after the clock came left on its
+  wait (M3) and a page asked with no status left unsaid when refused (M4) stayed green. The suggested
+  hold: the refusal kinds over the page with no status too (a page picked, a series picked while
+  waiting and then given the clock).
+- **A refusal whose body is no JSON.** The kinds driven are a 404 or a 500 with a JSON body, a 200
+  with none and a redirect; a refusal of another status with no JSON body (a 400 in plain text, as the
+  routes' query extractors answer, the window past the 64-bit range among them) is never driven. Such
+  an answer taken for data (M2) stayed green. The suggested hold: a kind "a refusal with no JSON",
+  expected as `Error: 400 Bad Request`, or the extractors' rejection read among the statuses.
+- **Two limits the clause could state:** the read ways are read from the source's literal text (a
+  read under another name, an alias or a bound method, is seen by no reading of text), as it states
+  for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
+  no test drives that answer.
