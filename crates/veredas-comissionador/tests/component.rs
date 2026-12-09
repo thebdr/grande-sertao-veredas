@@ -94,7 +94,7 @@ fn comissionador_is_one_library_and_one_executable_named_for_it() {
     assert_eq!(lib.len(), 1);
     assert_eq!(lib[0].0, "veredas_comissionador");
     assert!(!t.iter().any(|(_, k, _)| k.iter().any(|k| k == "custom-build")), "no build script: {t:?}");
-    assert_eq!(pkg["version"], "2.0.0-alpha.1");
+    assert_eq!(pkg["version"], "2.0.0-alpha.2");
 }
 
 #[test]

@@ -4635,7 +4635,7 @@ dependencies = [
 
 [[package]]
 name = "veredas-comissionador"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "chrono",
  "proc-macro2",
