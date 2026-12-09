@@ -200,6 +200,11 @@ Rectangle {
                     Layout.fillWidth: true
                     Text {
                         objectName: "key"
+                        // What its key says when pointed at: the description's text and what its
+                        // reader takes there.
+                        readonly property string hint: fieldRow.help + (fieldRow.takes.length > 0 ? (fieldRow.help.length > 0 ? "\n" : "") + fieldRow.takes : "")
+                        // Its font's slant as drawn, for a test to read.
+                        readonly property bool italic: font.italic
                         text: fieldRow.path + (fieldRow.mandatory ? " *" : "")
                         textFormat: Text.PlainText
                         color: fieldRow.missing ? "#5F6068" : "#7F8088"
@@ -207,13 +212,15 @@ Rectangle {
                         font.italic: fieldRow.missing
                         Layout.preferredWidth: form.width * 0.4
                         elide: Text.ElideMiddle
-                        ToolTip.visible: keyHover.hovered && fieldRow.help.length > 0
-                        ToolTip.text: fieldRow.help + (fieldRow.takes.length > 0 ? "\n" + fieldRow.takes : "")
+                        ToolTip.visible: keyHover.hovered && hint.length > 0
+                        ToolTip.text: hint
                         HoverHandler { id: keyHover }
                     }
                     TextField {
                         objectName: "field" + fieldRow.index
-                        visible: fieldRow.choices.length === 0 || fieldRow.stamp
+                        // A value of another kind than its words keeps its field (a value keeps its
+                        // kind, C-253: a word is written in the text).
+                        visible: !choice.visible
                         text: fieldRow.value
                         // The default shown in a key the file lacks.
                         placeholderText: fieldRow.missing ? (fieldRow.fallback.length > 0 ? fieldRow.fallback : (fieldRow.mandatory ? qsTr("required") : "")) : ""
@@ -230,7 +237,7 @@ Rectangle {
                     ComboBox {
                         id: choice
                         objectName: "choice" + fieldRow.index
-                        visible: fieldRow.choices.length > 0 && !fieldRow.stamp
+                        visible: fieldRow.choices.length > 0 && !fieldRow.stamp && (fieldRow.missing || fieldRow.kind === "string")
                         enabled: !fieldRow.missing || fieldRow.fillable
                         model: fieldRow.choices
                         currentIndex: fieldRow.missing ? -1 : fieldRow.choices.indexOf(fieldRow.value)
@@ -240,6 +247,14 @@ Rectangle {
                             if (fieldRow.missing || fieldRow.choices[i] !== fieldRow.value)
                                 doc.setField(fieldRow.index, fieldRow.choices[i]);
                         }
+                    }
+                    // A value's default, where the description says one.
+                    Text {
+                        objectName: "fallback"
+                        text: !fieldRow.missing && fieldRow.fallback.length > 0 ? qsTr("default %1").arg(fieldRow.fallback) : ""
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        color: "#6F7078"
                     }
                     Text {
                         objectName: "comment"

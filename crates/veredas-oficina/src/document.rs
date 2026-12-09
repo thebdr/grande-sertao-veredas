@@ -490,6 +490,8 @@ pub struct TableAt {
     pub keys: Vec<String>,
     pub written: Written,
     pub end: usize,
+    /// Where it begins: its header, or its first value (the top at 0).
+    pub start: usize,
 }
 
 /// What a file holds: TOML, read as a document both views edit; a TOML text that does not parse,
@@ -739,6 +741,15 @@ impl Document {
     /// with its own ending.
     pub fn stamp(&self) -> Result<Stamp, HeaderError> {
         schema::stamp(&self.file_text(), "a TOML file")
+    }
+
+    /// The stamp of the text the form shows: the text's own, or, while it does not parse, the last
+    /// parsed text's; none for a file that is not TOML or never parsed, or that states none.
+    pub fn form_stamp(&self) -> Option<Stamp> {
+        match &self.body {
+            Body::Toml(parsed) | Body::Unparsed { last: Some(parsed), .. } => schema::stamp(parsed.raw(), "a TOML file").ok(),
+            _ => None,
+        }
     }
 
     /// Every scalar of the file, in the order the text writes them: the form's fields; while the
@@ -1309,12 +1320,13 @@ fn scalar_text(value: &Scalar) -> Result<String, String> {
 /// The tables under `t` (itself first), each with the keys written in it, how it is written, and
 /// where its rows end.
 fn walk_tables(t: &Table, written: Written, path: &mut Vec<Segment>, out: &mut Vec<TableAt>) {
-    let header = match written {
-        Written::Header => t.span().map_or(0, |s| s.end),
-        _ => 0,
+    let (header, start) = match written {
+        Written::Header => t.span().map_or((0, 0), |s| (s.end, s.start)),
+        Written::Dotted => (0, values_start(t)),
+        _ => (0, 0),
     };
     let at = out.len();
-    out.push(TableAt { path: KeyPath(path.clone()), keys: t.iter().map(|(k, _)| k.to_string()).collect(), written, end: header.max(values_end(t)) });
+    out.push(TableAt { path: KeyPath(path.clone()), keys: t.iter().map(|(k, _)| k.to_string()).collect(), written, end: header.max(values_end(t)), start });
     for (k, item) in t.iter() {
         path.push(Segment::Key(k.to_string()));
         match item {
@@ -1340,11 +1352,12 @@ fn walk_tables(t: &Table, written: Written, path: &mut Vec<Segment>, out: &mut V
         }
         path.pop();
     }
-    // An implicit table's rows end where its first table begins.
+    // An implicit table has no rows of its own: where its first table begins.
     if written == Written::Implicit
-        && let Some(first) = out[at + 1..].iter().filter(|s| s.end > 0).map(|s| s.end).min()
+        && let Some(first) = out[at + 1..].iter().filter(|s| s.start > 0).map(|s| s.start).min()
     {
         out[at].end = first;
+        out[at].start = first;
     }
 }
 
@@ -1352,8 +1365,9 @@ fn walk_tables(t: &Table, written: Written, path: &mut Vec<Segment>, out: &mut V
 fn walk_inline(v: &Value, path: &mut Vec<Segment>, out: &mut Vec<TableAt>) {
     match v {
         Value::InlineTable(t) => {
-            let end = t.iter().filter_map(|(_, e)| e.span()).map(|s| s.end).max().or(v.span().map(|s| s.start)).unwrap_or(0);
-            out.push(TableAt { path: KeyPath(path.clone()), keys: t.iter().map(|(k, _)| k.to_string()).collect(), written: Written::Inline, end });
+            let start = v.span().map_or(0, |s| s.start);
+            let end = t.iter().filter_map(|(_, e)| e.span()).map(|s| s.end).max().unwrap_or(start);
+            out.push(TableAt { path: KeyPath(path.clone()), keys: t.iter().map(|(k, _)| k.to_string()).collect(), written: Written::Inline, end, start });
             for (k, e) in t.iter() {
                 path.push(Segment::Key(k.to_string()));
                 walk_inline(e, path, out);
@@ -1369,6 +1383,18 @@ fn walk_inline(v: &Value, path: &mut Vec<Segment>, out: &mut Vec<TableAt>) {
         }
         _ => {}
     }
+}
+
+/// Where a table's own values begin in the text, its dotted tables' with them.
+fn values_start(t: &Table) -> usize {
+    t.iter()
+        .filter_map(|(_, item)| match item {
+            Item::Value(v) => v.span().map(|s| s.start),
+            Item::Table(sub) if sub.is_dotted() => Some(values_start(sub)),
+            _ => None,
+        })
+        .min()
+        .unwrap_or(0)
 }
 
 /// Where a table's own values end in the text, its dotted tables' with them (they sit in its body).

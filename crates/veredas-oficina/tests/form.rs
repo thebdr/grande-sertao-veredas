@@ -12,6 +12,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::{CONTROL, KEY_A, KEY_RETURN, Shell, X};
+use veredas_oficina::document::Document;
+use veredas_oficina::form;
 
 /// A channel file: a value not among its words, a bound broken, a key the table does not name, an
 /// entry of an array of tables, a table written inline; lines ended with CR LF.
@@ -130,6 +132,14 @@ fn a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lac
     assert_eq!(prop(&shell, row(&shell, "framing.colour"), "marks", "text"), "veredas-channel 1 does not name this key: its reader refuses it");
     // Within bounds: no mark drawn.
     assert_eq!(prop(&shell, row(&shell, "link.max_peers"), "marks", "visible"), "false");
+    // A present value's default drawn beside it; its key upright, and pointed at, the
+    // description's text and what its reader takes.
+    assert_eq!(prop(&shell, max, "fallback", "text"), "default 65536");
+    assert_eq!(prop(&shell, max, "key", "italic"), "false");
+    let model = form::rows(&Document::toml_from_bytes(CHANNEL.as_bytes()).expect("opens"));
+    let described = model.iter().find(|r| r.path.to_string() == "framing.max_frame").expect("described");
+    assert!(!described.text.is_empty());
+    assert_eq!(prop(&shell, max, "key", "hint"), format!("{}\n{}", described.text, described.takes));
     // The keys a table lacks, after its rows: their defaults shown, the form's to fill or not.
     let all = keys(&shell);
     let at = |k: &str| all.iter().position(|x| x.trim_end_matches(" *") == k).unwrap_or_else(|| panic!("{k}: {all:?}"));
@@ -140,6 +150,9 @@ fn a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lac
     assert_eq!(prop(&shell, timeout, &field, "text"), "");
     assert_eq!(prop(&shell, timeout, &field, "placeholderText"), "2000");
     assert_eq!(prop(&shell, timeout, &field, "readOnly"), "false");
+    // A key the file lacks: in italics, its default in its field, not beside it.
+    assert_eq!(prop(&shell, timeout, "key", "italic"), "true");
+    assert_eq!(prop(&shell, timeout, "fallback", "visible"), "false");
     // A key of a table written inline: shown, not added by the form, saying why.
     let inline = row(&shell, "keepalive.on_connect");
     assert_eq!(prop(&shell, inline, &format!("field{inline}"), "readOnly"), "true");
@@ -186,4 +199,37 @@ fn a_version_or_a_format_with_no_description_keeps_the_form_of_its_values_and_sa
     shell.wait_for("oficina/editor1/formSchema", "text", "no description of veredas-example 1: the form of the file's values");
     pick(&shell, "c-plain.toml");
     shell.wait_for("oficina/editor2/formSchema", "visible", "false");
+}
+
+#[test]
+fn a_value_of_another_kind_keeps_its_field_and_a_tagged_table_is_the_one_its_tag_names() {
+    let odd = "format = \"veredas-channel\"\nversion = 1\n\n[framing]\nbyte_order = 1\n";
+    let panels = "format = \"veredas-binding\"\nversion = 1\n\n[[dashboard]]\nname = \"d\"\n\n[[dashboard.panel]]\nkind = \"table\"\ntable = \"t\"\n";
+    let dir = project(&[("a-odd.toml", odd.as_bytes()), ("b-panels.toml", panels.as_bytes())]);
+    let shell = start(dir.path());
+    // A word's row holding a number: its field kept (a value keeps its kind), its mark drawn.
+    pick(&shell, "a-odd.toml");
+    let order = row(&shell, "framing.byte_order");
+    assert_eq!(prop(&shell, order, &format!("field{order}"), "visible"), "true");
+    assert_eq!(prop(&shell, order, &format!("field{order}"), "text"), "1");
+    assert_eq!(prop(&shell, order, &format!("choice{order}"), "visible"), "false");
+    assert_eq!(prop(&shell, order, "marks", "text"), "its reader takes one of little, big here");
+    // A table panel: its tag unmarked, its own missing keys, none of another kind's.
+    pick(&shell, "b-panels.toml");
+    let ed1 = |item: &str| format!("oficina/editor1/{item}");
+    shell.wait_for(&ed1("formSchema"), "text", "veredas-binding 1, as its reader describes it");
+    let until = Instant::now() + Duration::from_secs(10);
+    let keys = loop {
+        let keys: Vec<String> = (0..)
+            .map_while(|i| shell.visible(&ed1(&format!("fieldRow{i}"))).then(|| shell.property(&ed1(&format!("fieldRow{i}/key")), "text")))
+            .collect();
+        if keys.iter().any(|k| k.starts_with("dashboard[0].panel[0].limit")) || Instant::now() > until {
+            break keys;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let kind = keys.iter().position(|k| k.trim_end_matches(" *") == "dashboard[0].panel[0].kind").unwrap_or_else(|| panic!("{keys:?}"));
+    assert_eq!(shell.property(&ed1(&format!("fieldRow{kind}/marks")), "visible"), "false", "{keys:?}");
+    assert!(keys.iter().any(|k| k == "dashboard[0].panel[0].limit"), "{keys:?}");
+    assert!(!keys.iter().any(|k| k.starts_with("dashboard[0].panel[0].spread")), "{keys:?}");
 }

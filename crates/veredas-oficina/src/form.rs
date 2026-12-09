@@ -5,6 +5,7 @@
 //! where the file says what its reader would refuse or set aside. A file of a format or version
 //! with no description keeps the form of its values alone (C-253). The model alone, with no Qt.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use veredas_core::form::{Description, Field as Described, Kind as Shape, Table};
@@ -45,7 +46,8 @@ impl Which {
         if !doc.is_toml() {
             return Which::Unstamped;
         }
-        let Ok(stamp) = doc.stamp() else { return Which::Unstamped };
+        // The stamp of the text the form shows (the last that parsed, while the text does not).
+        let Some(stamp) = doc.form_stamp() else { return Which::Unstamped };
         let all = descriptions();
         if let Some(d) = all.iter().find(|d| d.format == stamp.format && d.version == stamp.version) {
             return Which::Described(d);
@@ -117,19 +119,6 @@ enum Spot<'d> {
     Free,
 }
 
-/// The table a kind holds for a key: itself, or the one of several tables that names the key (the
-/// first of them when none does).
-fn table_for<'d>(kind: &'d Shape, key: &str) -> Option<&'d Table> {
-    match kind {
-        Shape::Table(t) => Some(t),
-        Shape::OneOf { options } => {
-            let tables: Vec<&Table> = options.iter().filter_map(|o| if let Shape::Table(t) = o { Some(t) } else { None }).collect();
-            tables.iter().find(|t| t.fields.iter().any(|f| f.key == key)).or(tables.first()).copied()
-        }
-        _ => None,
-    }
-}
-
 /// The kind an index of a list holds: a list's item, or the first list among several kinds.
 fn item_of(kind: &Shape) -> Option<&Shape> {
     match kind {
@@ -139,68 +128,119 @@ fn item_of(kind: &Shape) -> Option<&Shape> {
     }
 }
 
-/// Walk `path` down a description from its top table.
-fn spot<'d>(top: &'d Table, path: &[Segment]) -> Spot<'d> {
-    let mut table: Option<&'d Table> = Some(top);
-    let mut here: Option<(&'d Described, &'d Shape)> = None;
-    for seg in path {
-        match seg {
-            Segment::Key(k) => {
-                // Under a map, any key is the map's value.
-                if let Some((f, Shape::Map { value })) = here {
-                    here = Some((f, value));
-                    table = None;
-                    continue;
-                }
-                if let Some((_, Shape::Any)) = here {
-                    return Spot::Free;
-                }
-                let t = match (table, here) {
-                    (Some(t), None) => t,
-                    (_, Some((_, kind))) => match table_for(kind, k) {
-                        Some(t) => t,
-                        None => return Spot::Astray,
-                    },
-                    (None, None) => return Spot::Astray,
-                };
-                match t.fields.iter().find(|f| &f.key == k) {
-                    Some(f) => here = Some((f, &f.kind)),
-                    None => return Spot::Unknown { closed: t.closed },
-                }
-                table = None;
-            }
-            Segment::Index(_) => match here {
-                Some((_, Shape::Any)) => return Spot::Free,
-                Some((f, kind)) => match item_of(kind) {
-                    Some(item) => here = Some((f, item)),
-                    None => return Spot::Astray,
-                },
-                None => return Spot::Astray,
-            },
-        }
-    }
-    match here {
-        Some((field, kind)) => Spot::Value { field, kind },
-        None => Spot::Astray,
-    }
+fn tables_of(options: &[Shape]) -> impl Iterator<Item = &Table> {
+    options.iter().filter_map(|o| if let Shape::Table(t) = o { Some(t) } else { None })
 }
 
-/// The table a table of the file is, by its path: the description's top for the file's top.
-fn table_at<'d>(top: &'d Table, path: &[Segment], keys: &[String]) -> Option<&'d Table> {
-    if path.is_empty() {
-        return Some(top);
+/// A description read against one file: the file's tables' keys and its scalars, so a table
+/// written as one of several tables is the one it is, for its rows and its missing keys alike.
+struct Shaper<'d> {
+    top: &'d Table,
+    keys: HashMap<KeyPath, Vec<String>>,
+    values: HashMap<KeyPath, Scalar>,
+}
+
+impl<'d> Shaper<'d> {
+    fn new(top: &'d Table, doc: &Document) -> Shaper<'d> {
+        let keys = doc.tables().into_iter().map(|t| (t.path, t.keys)).collect();
+        let values = doc.fields().into_iter().map(|f| (f.path, f.value)).collect();
+        Shaper { top, keys, values }
     }
-    match spot(top, path) {
-        Spot::Value { kind, .. } => match kind {
+
+    /// Of several tables, the one the file's table at `at` is: the one whose tag (a key of one
+    /// word) the file writes with that word, not one whose tag it writes otherwise; then the one
+    /// naming the most of the file's keys and the fewest it does not name; the first among equals.
+    fn choose(&self, at: &[Segment], options: &'d [Shape]) -> Option<&'d Table> {
+        let at = KeyPath(at.to_vec());
+        let keys = self.keys.get(&at).map(Vec::as_slice).unwrap_or(&[]);
+        let score = |t: &Table| {
+            let mut tag = 0i64;
+            for f in &t.fields {
+                if let Shape::Text { choices, .. } = &f.kind
+                    && choices.len() == 1
+                {
+                    let mut p = at.clone();
+                    p.0.push(Segment::Key(f.key.clone()));
+                    match self.values.get(&p) {
+                        Some(Scalar::String(s)) if s == &choices[0] => tag += 1,
+                        Some(_) => tag -= 1,
+                        None => {}
+                    }
+                }
+            }
+            let named = keys.iter().filter(|k| t.fields.iter().any(|f| &f.key == *k)).count() as i64;
+            (tag, named - (keys.len() as i64 - named), named)
+        };
+        let mut best: Option<(&'d Table, (i64, i64, i64))> = None;
+        for t in tables_of(options) {
+            let s = score(t);
+            if best.as_ref().is_none_or(|(_, b)| s > *b) {
+                best = Some((t, s));
+            }
+        }
+        best.map(|(t, _)| t)
+    }
+
+    /// The table a kind holds for the file's table at `at`.
+    fn table_of(&self, kind: &'d Shape, at: &[Segment]) -> Option<&'d Table> {
+        match kind {
             Shape::Table(t) => Some(t),
-            // One of several tables: the one naming the most of the file's keys.
-            Shape::OneOf { options } => options
-                .iter()
-                .filter_map(|o| if let Shape::Table(t) = o { Some(t) } else { None })
-                .max_by_key(|t| keys.iter().filter(|k| t.fields.iter().any(|f| &f.key == *k)).count()),
+            Shape::OneOf { options } => self.choose(at, options),
             _ => None,
-        },
-        _ => None,
+        }
+    }
+
+    /// Walk `path` down the description from its top table.
+    fn spot(&self, path: &[Segment]) -> Spot<'d> {
+        let mut here: Option<(&'d Described, &'d Shape)> = None;
+        for (i, seg) in path.iter().enumerate() {
+            match seg {
+                Segment::Key(k) => {
+                    // Under a map, any key is the map's value.
+                    if let Some((f, Shape::Map { value })) = here {
+                        here = Some((f, value));
+                        continue;
+                    }
+                    if let Some((_, Shape::Any)) = here {
+                        return Spot::Free;
+                    }
+                    let t = match here {
+                        None => self.top,
+                        Some((_, kind)) => match self.table_of(kind, &path[..i]) {
+                            Some(t) => t,
+                            None => return Spot::Astray,
+                        },
+                    };
+                    match t.fields.iter().find(|f| &f.key == k) {
+                        Some(f) => here = Some((f, &f.kind)),
+                        None => return Spot::Unknown { closed: t.closed },
+                    }
+                }
+                Segment::Index(_) => match here {
+                    Some((_, Shape::Any)) => return Spot::Free,
+                    Some((f, kind)) => match item_of(kind) {
+                        Some(item) => here = Some((f, item)),
+                        None => return Spot::Astray,
+                    },
+                    None => return Spot::Astray,
+                },
+            }
+        }
+        match here {
+            Some((field, kind)) => Spot::Value { field, kind },
+            None => Spot::Astray,
+        }
+    }
+
+    /// The table a table of the file is, by its path: the description's top for the file's top.
+    fn table_at(&self, path: &[Segment]) -> Option<&'d Table> {
+        if path.is_empty() {
+            return Some(self.top);
+        }
+        match self.spot(path) {
+            Spot::Value { kind, .. } => self.table_of(kind, path),
+            _ => None,
+        }
     }
 }
 
@@ -300,13 +340,14 @@ pub fn rows(doc: &Document) -> Vec<Row> {
         return doc.fields().into_iter().enumerate().map(|(i, f)| plain(f, i)).collect();
     };
     let what = format!("{} {}", d.format, d.version);
+    let shaper = Shaper::new(&d.body, doc);
     let mut rows: Vec<Row> = Vec::new();
     for (start, f) in doc.fields_placed() {
         let mut row = plain(f, 0);
         row.at = (start, 0);
         let field = row.field.as_ref().map(|f| (f.path.clone(), f.value.clone()));
         if let Some((path, value)) = field {
-            match spot(&d.body, &path.0) {
+            match shaper.spot(&path.0) {
                 Spot::Value { field, kind } => {
                     describe(&mut row, field, kind);
                     if let Some(why) = refused(kind, &value) {
@@ -323,7 +364,7 @@ pub fn rows(doc: &Document) -> Vec<Row> {
     }
     // Each key a table of the file lacks, after that table's rows.
     for (n, t) in doc.tables().into_iter().enumerate() {
-        let Some(table) = table_at(&d.body, &t.path.0, &t.keys) else { continue };
+        let Some(table) = shaper.table_at(&t.path.0) else { continue };
         for (k, f) in table.fields.iter().enumerate().filter(|(_, f)| !t.keys.contains(&f.key)) {
             rows.push(missing(&t, f, (t.end, 1 + n * 4096 + k)));
         }

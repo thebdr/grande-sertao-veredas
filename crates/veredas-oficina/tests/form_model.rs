@@ -210,3 +210,112 @@ fn a_missing_key_is_added_at_its_table_s_end_in_the_file_s_own_writing() {
     assert_eq!(row(&rows, "keepalive.on_connect").fill, Some(Err("its table is written inline: it is added in the text".to_string())));
     assert_eq!(row(&rows, "sequence.last").fill, Some(Err("its table is written through dotted keys: it is added in the text".to_string())));
 }
+
+#[test]
+fn each_embedded_file_is_named_for_the_format_and_version_it_states() {
+    for (name, text) in embedded_files() {
+        let d: veredas_core::form::Description = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(*name, format!("{}.v{}.json", d.format, d.version), "{name} states {} {}", d.format, d.version);
+    }
+}
+
+#[test]
+fn versions_known_of_a_format_are_said_together() {
+    let line = Which::OtherVersion { format: "veredas-x".into(), version: 3, known: vec![1, 2] }.line();
+    assert_eq!(line, "veredas-x 3: this Oficina knows versions 1, 2; the form of the file's values");
+}
+
+/// A binding file's panels: one of several tables, each told apart by its `kind`.
+const PANELS: &str = "\
+format = \"veredas-binding\"
+version = 1
+
+[[dashboard]]
+name = \"d\"
+
+[[dashboard.panel]]
+kind = \"table\"
+table = \"t\"
+
+[[dashboard.panel]]
+kind = \"trend\"
+object = \"o\"
+";
+
+#[test]
+fn a_table_of_one_of_several_kinds_is_the_one_its_tag_names_for_its_rows_and_its_missing_keys() {
+    let d = doc(PANELS);
+    let rows = form::rows(&d);
+    let keys: Vec<String> = rows.iter().map(|r| r.path.to_string()).collect();
+    // A table panel: its tag and its keys unmarked, its own missing keys and no other option's.
+    assert!(row(&rows, "dashboard[0].panel[0].kind").marks.is_empty(), "{:?}", row(&rows, "dashboard[0].panel[0].kind"));
+    assert!(row(&rows, "dashboard[0].panel[0].table").marks.is_empty());
+    for k in ["columns", "limit", "sort", "span", "title"] {
+        assert!(row(&rows, &format!("dashboard[0].panel[0].{k}")).missing(), "{k}");
+    }
+    assert_eq!(row(&rows, "dashboard[0].panel[0].limit").default.as_deref(), Some("50"));
+    for k in ["key", "spread", "value", "object", "minutes"] {
+        assert!(!keys.contains(&format!("dashboard[0].panel[0].{k}")), "{k} is no table panel's: {keys:?}");
+    }
+    // A trend panel likewise.
+    assert!(row(&rows, "dashboard[0].panel[1].kind").marks.is_empty());
+    assert_eq!(row(&rows, "dashboard[0].panel[1].minutes").default.as_deref(), Some("60"));
+    for k in ["aggregate", "bucket_minutes", "target", "table"] {
+        assert!(!keys.contains(&format!("dashboard[0].panel[1].{k}")), "{k} is no trend panel's: {keys:?}");
+    }
+    // A tag of no option's word: marked, as its reader refuses it.
+    let odd = doc(&PANELS.replace("kind = \"trend\"", "kind = \"pie\""));
+    let rows = form::rows(&odd);
+    assert!(!row(&rows, "dashboard[0].panel[1].kind").marks.is_empty());
+}
+
+#[test]
+fn the_form_keeps_its_shape_while_the_text_does_not_parse() {
+    let mut d = doc(CHANNEL);
+    let before = form::rows(&d);
+    assert!(d.set_text(&CHANNEL.replace("max_peers = 4", "max_peers = = 4")).is_err());
+    assert!(matches!(Which::of(&d), Which::Described(_)), "the stamp of the text the form shows");
+    assert_eq!(form::rows(&d), before, "the last parsed text's shaped rows");
+}
+
+#[test]
+fn a_table_written_only_through_its_tables_headers_lists_its_missing_keys_before_them() {
+    let d = doc("format = \"veredas-channel\"\nversion = 1\n\n[[framing.envelope]]\nname = \"stx\"\nsize = 1\n");
+    let rows = form::rows(&d);
+    assert!(index(&rows, "framing.max_frame") < index(&rows, "framing.envelope[0].name"), "before the entry's rows");
+    assert_eq!(row(&rows, "framing.max_frame").fill, Some(Err("its table is written only through the headers of its tables: it is added in the text".to_string())));
+    assert!(index(&rows, "framing.envelope[0].size") < index(&rows, "framing.envelope[0].role"));
+}
+
+#[test]
+fn every_mark_is_said_as_the_reader_would_refuse_and_the_texts_are_the_description_s() {
+    let channel = descriptions().iter().find(|d| d.format == "veredas-channel").expect("the channel's");
+    // Another kind; a key under a value; a length out of bounds; a float out of bounds.
+    let d = doc("format = \"veredas-channel\"\nversion = 1\nlink.max_peers.x = 1\n[framing]\nmax_frame = \"big\"\n");
+    let rows = form::rows(&d);
+    assert_eq!(row(&rows, "framing.max_frame").marks, ["its reader takes an integer from 1 to 16777216 here"]);
+    assert_eq!(row(&rows, "link.max_peers.x").marks, ["veredas-channel 1 holds no value here: its reader refuses it"]);
+    let order = form::rows(&doc(CHANNEL));
+    assert_eq!(row(&order, "framing.byte_order").text, channel.field(&["framing", "byte_order"]).expect("described").text);
+    let host = doc(&format!("format = \"veredas-supervisao\"\nversion = 1\n\n[[session]]\nname = \"{}\"\n", "n".repeat(33)));
+    let rows = form::rows(&host);
+    assert_eq!(row(&rows, "session[0].name").marks, ["its reader takes a text of 1 to 32 characters here"]);
+    let bench = doc("format = \"veredas-bench\"\nversion = 1\n\n[[reflexo]]\n\n[[reflexo.conveyor]]\ntolerance = -1.5\n");
+    let rows = form::rows(&bench);
+    assert_eq!(row(&rows, "reflexo[0].conveyor[0].tolerance").marks, ["its reader takes a number of 0 or more here"]);
+}
+
+#[test]
+fn a_missing_key_is_filled_as_its_kind_into_a_table_with_or_without_values() {
+    // A float, and a boolean (never a text): filled as their kinds.
+    let bench = doc("format = \"veredas-bench\"\nversion = 1\n\n[[emitter]]\nname = \"e\"\n\n[[emitter.values]]\nname = \"v\"\nlow = 1\n");
+    assert_eq!(row(&form::rows(&bench), "emitter[0].values[0].high").fill, Some(Ok((path("emitter[0].values[0]"), Kind::Float))));
+    let mut d = doc("format = \"veredas-channel\"\nversion = 1\n\n[keepalive]\nidle_ms = 5\n\n[link]\n\n[framing]\nmax_frame = 9\n");
+    assert_eq!(row(&form::rows(&d), "keepalive.on_connect").fill, Some(Ok((path("keepalive"), Kind::Boolean))));
+    d.insert(&path("keepalive"), "on_connect", Scalar::Boolean(false)).expect("added");
+    // A table with a header and no value: after its header.
+    d.insert(&path("link"), "max_peers", Scalar::Integer(3)).expect("added");
+    // A key TOML does not take bare: quoted.
+    d.insert(&KeyPath(vec![]), "a b", Scalar::Integer(1)).expect("added");
+    assert_eq!(d.text(), "format = \"veredas-channel\"\nversion = 1\n\"a b\" = 1\n\n[keepalive]\nidle_ms = 5\non_connect = false\n\n[link]\nmax_peers = 3\n\n[framing]\nmax_frame = 9\n");
+}

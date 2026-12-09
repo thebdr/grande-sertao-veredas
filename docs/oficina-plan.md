@@ -413,10 +413,12 @@ points 2 and 4) rules:
   alone, as C-253 built it.
 - **The rows.** The file's own scalars first, in the file's order, each with what the description
   says of it: its text, whether required, its kind (a float field takes an integer, as serde
-  reads one), its words as a choice, its default, its bounds. Then, after a table's last row,
-  each key the description allows in that table and the file lacks, empty with its default shown
-  (or `required`); a table of the file read through a list's item, a map's value or one of
-  several tables is that table's description. Filling a missing scalar writes `key = value` at
+  reads one), its words as a choice (a value of another kind keeps its field), its default, its
+  bounds. Then, after a table's last row, each key the description allows in that table and the
+  file lacks, empty with its default shown (or `required`); a table of the file read through a
+  list's item, a map's value or one of several tables is that table's description, of several
+  tables the one its tag names (a key of one word the file writes with that word), else the one
+  naming the most of its keys, for its rows and its missing keys alike. Filling a missing scalar writes `key = value` at
   the end of its table, when the table is the file's top or written under its own header
   (`[x]`, `[[x]]`); in a table written inline or through dotted keys the form says to write it
   in the text.
