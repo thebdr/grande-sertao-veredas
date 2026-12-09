@@ -1,8 +1,8 @@
 {
   "clause": "C-054",
   "verdict": "holds",
-  "ranAt": "2026-12-09T05:56:56.987Z",
-  "headCommit": "70274367031036bf8d3097bf252ec0d9335a2af7",
+  "ranAt": "2026-12-09T06:00:11.298Z",
+  "headCommit": "732980887a80cd5f12a50acedc67502920b63ba1",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/writes.rs",
@@ -12,9 +12,9 @@
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "symbolSha": "78dcfe472de8ef7bdfcb7e597dbcf39c43a05bc77d97ff679977e64682b1a3fa"
+      "symbolSha": "d4d261ea026bb8f100845b6e374b9c729a88440ca88b06a872f0456012eee495"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right; both were answered by tests (255bf55e, 86c40450) before the rule, nothing left in .zen/residuals.md"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right, both answered by tests (255bf55e, 86c40450) before the rule, nothing left in .zen/residuals.md; recorded again after the component test changed in supervis\u00e3o's own version pin alone (2.0.0-alpha.2, aaf60ac6)"
 }

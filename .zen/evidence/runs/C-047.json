@@ -14,15 +14,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "1a0350128d965fe9199ec736fe60b9e393afc174938f3251164fb9b53e223f00",
-  "outputTail": "test an_entry_git_reads_other_than_from_the_working_tree_is_refused ... ok\ntest supervisao_is_one_library_and_one_executable_named_for_it ... ok\ntest its_own_dependencies_are_core_portal_and_the_servers_crates ... ok\ntest every_file_the_crate_compiles_is_one_read_here ... ok\ntest the_crate_compiles_in_no_file_from_outside_itself ... ok\ntest every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\ntest no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.58s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s\n     Running tests/real_tree.rs (target/debug/build/leis/0bd05294ff0ee4c3/out/real_tree-0bd05294ff0ee4c3)\n     Running tests/component.rs (target/debug/build/veredas-supervisao/5b497078cd6426ec/out/component-5b497078cd6426ec)",
-  "ranAt": "2026-12-09T05:40:11.159Z",
-  "headCommit": "1276397b8908151d4cf7a8652298b475da56ef11",
+  "outputSha": "53f7c55db6d872b3e1da6776a3bc6e311990c48004cd41940c9bdf23e8203a9e",
+  "outputTail": "test its_own_dependencies_are_core_portal_and_the_servers_crates ... ok\ntest supervisao_is_one_library_and_one_executable_named_for_it ... ok\ntest an_entry_git_reads_other_than_from_the_working_tree_is_refused ... ok\ntest the_crate_compiles_in_no_file_from_outside_itself ... ok\ntest every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest every_file_the_crate_compiles_is_one_read_here ... ok\ntest the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\ntest no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\n\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.35s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s\n     Running tests/real_tree.rs (target/debug/build/leis/0bd05294ff0ee4c3/out/real_tree-0bd05294ff0ee4c3)\n     Running tests/component.rs (target/debug/build/veredas-supervisao/1c29875c400fd0aa/out/component-1c29875c400fd0aa)",
+  "ranAt": "2026-12-09T05:59:11.085Z",
+  "headCommit": "732980887a80cd5f12a50acedc67502920b63ba1",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
       "file": "crates/veredas-supervisao/tests/component.rs",
-      "fileSha": "78dcfe472de8ef7bdfcb7e597dbcf39c43a05bc77d97ff679977e64682b1a3fa"
+      "fileSha": "d4d261ea026bb8f100845b6e374b9c729a88440ca88b06a872f0456012eee495"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
