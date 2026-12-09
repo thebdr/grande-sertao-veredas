@@ -13,15 +13,15 @@
     "manifest"
   ],
   "exitCode": 0,
-  "outputSha": "8d09129ba447c29ac5b69cf95d8b145a10781a0266277e1ab22ca34b7c85b7e1",
-  "outputTail": "        PASS [   2.245s] (57/69) alforge::manifest round_twenty_seven_a_module_an_include_puts_at_the_top_and_a_nested_packages_tests\n        PASS [   0.189s] (58/69) alforge::manifest round_twenty_two_an_empty_required_features_a_blank_continued_line_and_a_lock_of_another_version\n        PASS [   0.007s] (59/69) alforge::manifest the_components_are_suite_crates_each_once_with_their_executables_once\n        PASS [   2.903s] (60/69) alforge::manifest round_twenty_six_the_resolver_cargo_uses_and_test_folders_a_module_or_a_package_reaches\n        PASS [   1.430s] (61/69) alforge::manifest settings_outside_the_history_change_nothing_that_is_read\n        PASS [  18.001s] (62/69) alforge::manifest every_road_into_a_build_charges_the_components_it_reaches\n        PASS [   0.006s] (63/69) alforge::manifest the_header_is_cores_and_refused_by_name\n        PASS [   0.240s] (64/69) alforge::manifest the_lock_file_is_read_as_cargo_writes_it\n        PASS [   2.295s] (65/69) alforge::manifest the_executable_checks_a_repositorys_releases_and_says_why_one_is_refused\n        PASS [   0.004s] (66/69) alforge::manifest the_plans_example_reads_as_its_keys_say\n        PASS [   0.915s] (67/69) alforge::manifest the_folder_is_judged_whole_and_a_shallow_clone_refused\n        PASS [   1.072s] (68/69) alforge::manifest the_lock_repairs_rounds_a_failing_resolve_git_and_star_a_patched_member_a_raised_minimum_and_packages_by_path\n        PASS [   3.150s] (69/69) alforge::manifest the_executables_are_the_ones_cargo_builds_and_the_members_as_cargo_spells_them\n────────────\n     Summary [  33.537s] 69 tests run: 69 passed, 0 skipped",
-  "ranAt": "2026-12-09T19:18:00.702Z",
-  "headCommit": "179c14b927e9def45381bc9952a2e3467b3a72bf",
+  "outputSha": "2e18e0a84d84c07f88342489dd4c49da2e46e6ebf484fb30fe8151b47f26715a",
+  "outputTail": "        PASS [   1.559s] (58/70) alforge::manifest round_twenty_seven_a_module_an_include_puts_at_the_top_and_a_nested_packages_tests\n        PASS [   0.126s] (59/70) alforge::manifest round_twenty_two_an_empty_required_features_a_blank_continued_line_and_a_lock_of_another_version\n        PASS [   0.007s] (60/70) alforge::manifest the_components_are_suite_crates_each_once_with_their_executables_once\n        PASS [   2.119s] (61/70) alforge::manifest round_twenty_six_the_resolver_cargo_uses_and_test_folders_a_module_or_a_package_reaches\n        PASS [   0.798s] (62/70) alforge::manifest settings_outside_the_history_change_nothing_that_is_read\n        PASS [   0.430s] (63/70) alforge::manifest the_folder_is_judged_whole_and_a_shallow_clone_refused\n        PASS [   0.006s] (64/70) alforge::manifest the_header_is_cores_and_refused_by_name\n        PASS [   1.208s] (65/70) alforge::manifest the_executable_checks_a_repositorys_releases_and_says_why_one_is_refused\n        PASS [   0.254s] (66/70) alforge::manifest the_lock_file_is_read_as_cargo_writes_it\n        PASS [   0.005s] (67/70) alforge::manifest the_plans_example_reads_as_its_keys_say\n        PASS [   1.016s] (68/70) alforge::manifest the_lock_repairs_rounds_a_failing_resolve_git_and_star_a_patched_member_a_raised_minimum_and_packages_by_path\n        PASS [   1.847s] (69/70) alforge::manifest the_executables_are_the_ones_cargo_builds_and_the_members_as_cargo_spells_them\n        PASS [  12.518s] (70/70) alforge::manifest every_road_into_a_build_charges_the_components_it_reaches\n────────────\n     Summary [  25.769s] 70 tests run: 70 passed, 0 skipped",
+  "ranAt": "2026-12-09T19:32:31.941Z",
+  "headCommit": "ea338352b264c61998c8985a8a08c8f5016646be",
   "tests": [
     {
       "name": "tools/alforge/tests/manifest.rs",
       "file": "tools/alforge/tests/manifest.rs",
-      "fileSha": "6698917b92ee86df9107b4394143f351f7c11ffe6be5dbec89f70b7980aa4611"
+      "fileSha": "a962132e18705f3f4bb255783bbe5749e946065f771ab5af415b4e32f6ca18dc"
     }
   ]
 }
