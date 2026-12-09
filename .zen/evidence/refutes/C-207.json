@@ -1,13 +1,13 @@
 {
   "clause": "C-207",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T23:17:54.585Z",
-  "headCommit": "eb1db9910da65916f3fd2718d3bd1f4665bc9170",
+  "ranAt": "2026-12-09T23:26:23.871Z",
+  "headCommit": "873ba573e0912be20996d0084a6c20db41ce9057",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/instance.rs",
       "file": "crates/veredas-comissionador/tests/instance.rs",
-      "symbolSha": "943c7acaa8d37fcec4684c95306077bcb91d5b979bd69187d76aa7304c043857"
+      "symbolSha": "96a80787ef0b1a1602ad0cc7b07577dbe3f0951ea3b93fc2327c16f59f62178a"
     }
   ]
 }
