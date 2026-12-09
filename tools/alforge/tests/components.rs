@@ -1112,3 +1112,67 @@ fn a_pointer_beyond_the_tree_and_a_refusal_naming_it_say_the_same_wherever_the_c
     assert!(text.contains("multiple workspace roots") && text.contains("the tree's top") && !text.contains("alforge-tree-"), "{text}");
     assert!(runs.iter().all(|o| shown(o) == shown(&runs[0])), "{:?}", runs.iter().map(shown).collect::<Vec<_>>());
 }
+
+/// What the list's walk reaches (crate::manifest::packages_outside): below a package cargo cannot
+/// read on its own, which refuses the list by cargo's reason since what lies below it cannot be
+/// judged; and the root's `[patch]` and `[replace]` by path, judged as any package by path. Each the
+/// same with the cache in a folder of its own and where a pointer below lands on a workspace
+/// defining the keys it inherits.
+#[test]
+fn the_walk_reaches_below_what_cargo_cannot_read_and_the_roots_patches_and_replacements() {
+    let shown = |o: &std::process::Output| (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned());
+    let pointer = "workspace = \"../../../../../..\"\n";
+    let pkg = |name: &str, version: &str, extra: &str, deps: &str| format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2021\"\nlicense = \"MIT\"\n{extra}\n[dependencies]\n{deps}");
+    // What a case is: its name, its files beside the component's, and the refusal's words after
+    // the commit.
+    type Case<'a> = (&'a str, Vec<(String, String)>, &'a str);
+    let cases: Vec<Case> = vec![
+        (
+            "a package cargo cannot read on its own, a pointer below it",
+            vec![
+                ("Cargo.toml".into(), "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\", \"tools/x\"]\nexclude = [\"forks\"]\n".into()),
+                ("tools/x/Cargo.toml".into(), pkg("x", "0.1.0", "", "f = { path = \"../../forks/f\" }\n")),
+                ("forks/f/Cargo.toml".into(), format!("{}\n[workspace]\n", pkg("f", "0.1.0", "", "h2 = { path = \"../../libs/h2\" }\n"))),
+                ("libs/h2/Cargo.toml".into(), pkg("h2", "0.1.0", "", "h3 = { path = \"../h3\" }\n")),
+                ("libs/h3/Cargo.toml".into(), pkg("h3", "0.1.0", pointer, "itoa = { workspace = true }\n")),
+            ],
+            ": cargo cannot read the package at libs/h2 on its own, and what lies below it cannot be judged: ",
+        ),
+        (
+            "a patch by path naming its workspace beyond the tree",
+            vec![
+                ("Cargo.toml".into(), "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\", \"tools/x\"]\nexclude = [\"libs\"]\n\n[patch.crates-io]\nitoa = { path = \"libs/itoa\" }\n".into()),
+                ("tools/x/Cargo.toml".into(), pkg("x", "0.1.0", "", "itoa = \"1\"\n")),
+                ("libs/itoa/Cargo.toml".into(), pkg("itoa", "1.0.99", pointer, "ryu = { workspace = true }\n")),
+            ],
+            ": libs/itoa names its workspace outside the commit's tree (`package.workspace = \"../../../../../..\"`)\n",
+        ),
+        (
+            "a replacement by path naming its workspace beyond the tree",
+            vec![
+                ("Cargo.toml".into(), "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\", \"tools/x\"]\nexclude = [\"libs\"]\n\n[replace]\n\"itoa:1.0.99\" = { path = \"libs/itoa\" }\n".into()),
+                ("tools/x/Cargo.toml".into(), pkg("x", "0.1.0", "", "itoa = \"=1.0.99\"\n")),
+                ("libs/itoa/Cargo.toml".into(), pkg("itoa", "1.0.99", pointer, "ryu = { workspace = true }\n")),
+            ],
+            ": libs/itoa names its workspace outside the commit's tree (`package.workspace = \"../../../../../..\"`)\n",
+        ),
+    ];
+    for (what, files, want) in cases {
+        let r = Repo::new();
+        r.write("crates/veredas-a/Cargo.toml", "[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n");
+        r.write("crates/veredas-a/src/lib.rs", "\n");
+        for (path, text) in &files {
+            r.write(path, text);
+            r.write(&path.replace("Cargo.toml", "src/lib.rs"), "\n");
+        }
+        let c = r.commit(what);
+        let list = |cache: &Path| Command::new(env!("CARGO_BIN_EXE_alforge")).args(["components", &c]).current_dir(r.path()).env("ALFORGE_CACHE", cache).output().unwrap();
+        let outer = tempfile::tempdir().unwrap();
+        std::fs::write(outer.path().join("Cargo.toml"), "[workspace]\nmembers = [\"cache/tmp/*/tree/libs/*\"]\n\n[workspace.dependencies]\nitoa = \"1\"\nryu = \"1\"\n").unwrap();
+        let (a, b) = (list(&tempfile::tempdir().unwrap().path().join("cache")), list(&outer.path().join("cache")));
+        assert_eq!(shown(&a), shown(&b), "{what}");
+        let text = String::from_utf8_lossy(&a.stderr).into_owned();
+        assert_eq!(a.status.code(), Some(2), "{what}: {text}");
+        assert!(text.starts_with(&format!("commit {c}{want}")), "{what}: {text}");
+    }
+}

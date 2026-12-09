@@ -272,15 +272,18 @@ pub fn cargo_reason(stderr: &[u8], tree: &Path, sentinel: &Path) -> String {
 /// build ones, transitively, and the root's `[patch]` and `[replace]` by path), each package that is
 /// no member judged by [`workspace_outside`] before cargo looks: the first reason found, or `None`.
 /// Cargo is asked of the members and of each package judged inside the tree with `cargo metadata
-/// --no-deps` ([`reading_command`] at `sysroot`); one it cannot read is left to the resolution's own
-/// refusal.
-pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str) -> std::io::Result<Option<String>> {
+/// --no-deps` ([`reading_command`] at `sysroot`): a package it cannot read on its own is a reason
+/// too, said as cargo says it ([`cargo_reason`], the fence `sentinel` named), as the manifest's
+/// reading refuses such a package for a component that uses it, since what lies below it could not
+/// be judged. The members' own reading failing is left to that reading's refusal.
+pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str, sentinel: &Path) -> std::io::Result<Option<String>> {
     let canonical = tree.canonicalize().unwrap_or_else(|_| tree.to_path_buf());
     let from_tree = |p: &Path| p.strip_prefix(tree).or_else(|_| p.strip_prefix(&canonical)).ok().map(|d| d.display().to_string());
-    let metadata = |manifest: &Path| -> std::io::Result<Option<serde_json::Value>> {
+    let metadata = |manifest: &Path| -> std::io::Result<Result<serde_json::Value, String>> {
         let at = manifest.display().to_string();
         let out = reading_command(tree, tmp, sysroot, &["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", &at]).stdin(std::process::Stdio::null()).output()?;
-        Ok(out.status.success().then(|| serde_json::from_slice(&out.stdout).ok()).flatten())
+        let read: Option<serde_json::Value> = out.status.success().then(|| serde_json::from_slice(&out.stdout).ok()).flatten();
+        Ok(read.ok_or_else(|| cargo_reason(&out.stderr, tree, sentinel)))
     };
     let deps_of = |meta: &serde_json::Value, dev: bool| -> Vec<String> {
         meta["packages"]
@@ -292,7 +295,7 @@ pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str) -> std::io::Resu
             .filter_map(|d| d["path"].as_str().and_then(|p| from_tree(Path::new(p))))
             .collect()
     };
-    let Some(root) = metadata(&tree.join("Cargo.toml"))? else { return Ok(None) };
+    let Ok(root) = metadata(&tree.join("Cargo.toml"))? else { return Ok(None) };
     let members: BTreeSet<String> = root["packages"]
         .as_array()
         .into_iter()
@@ -318,8 +321,9 @@ pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str) -> std::io::Resu
         if let Some(why) = workspace_outside(tree, &dir) {
             return Ok(Some(why));
         }
-        if let Some(meta) = metadata(&tree.join(&dir).join("Cargo.toml"))? {
-            queue.extend(deps_of(&meta, false));
+        match metadata(&tree.join(&dir).join("Cargo.toml"))? {
+            Ok(meta) => queue.extend(deps_of(&meta, false)),
+            Err(why) => return Ok(Some(format!("cargo cannot read the package at {dir} on its own, and what lies below it cannot be judged: {why}"))),
         }
     }
     Ok(None)

@@ -124,7 +124,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     // dev-dependencies among them, which the manifest's reading does not reach), judged before
     // cargo resolves them as that reading judges the ones components use: none read in a
     // workspace outside the tree, whatever lies above the cache.
-    if let Some(why) = manifest::packages_outside(&tree, &parent, &sysroot)? {
+    if let Some(why) = manifest::packages_outside(&tree, &parent, &sysroot, &sentinel)? {
         return Err(refused(format!("commit {commit}: {why}")));
     }
     // Held to its lock file; a commit without one depends on no crate (C-290 refuses one that
