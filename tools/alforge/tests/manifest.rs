@@ -332,6 +332,50 @@ fn a_commit_leaves_components_out_of_a_release_as_its_root_manifest_states() {
     }
 }
 
+/// Round 41's forms of Q451's rule. Left-out components naming each other, and named by no listed
+/// one (as the ORCL crates and controlador do), are accepted: only a listed component's version is
+/// judged. And a refusal names the inputs alone: a used package's `tests/`, which its version
+/// leaves out, is no input and never named.
+#[test]
+fn round_forty_one_left_out_components_may_use_each_other_and_a_refusal_names_inputs_alone() {
+    let r = Repo::new();
+    let workspace = |out: &str| format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n\n[workspace.metadata.veredas]\nleft-out = [{out}]\n");
+    r.write("Cargo.toml", &workspace("\"orcl-front\", \"orcl-std\""));
+    r.write("crates/veredas-core/Cargo.toml", "[package]\nname = \"veredas-core\"\nversion = \"2.0.0\"\nedition = \"2024\"\n");
+    r.write("crates/veredas-core/src/lib.rs", "\n");
+    r.write("crates/orcl-std/Cargo.toml", "[package]\nname = \"orcl-std\"\nversion = \"2.0.0\"\nedition = \"2024\"\n");
+    r.write("crates/orcl-std/src/lib.rs", "\n");
+    r.write("crates/orcl-front/Cargo.toml", "[package]\nname = \"orcl-front\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\norcl-std = { path = \"../orcl-std\" }\n");
+    r.write("crates/orcl-front/src/lib.rs", "\n");
+    r.write("crates/veredas-maquinar/Cargo.toml", "[package]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nedition = \"2024\"\n\n[dependencies]\nveredas-aranha = { path = \"../veredas-aranha\" }\n");
+    r.write("crates/veredas-maquinar/src/main.rs", "fn main() {}\n");
+    r.write("crates/veredas-aranha/Cargo.toml", "[package]\nname = \"veredas-aranha\"\nversion = \"2.0.0\"\nedition = \"2024\"\n");
+    r.write("crates/veredas-aranha/src/lib.rs", "\n");
+    r.write("crates/veredas-aranha/tests/escuta.rs", "#[test]\nfn ouve() {}\n");
+    let c = r.commit("front uses std, both left out");
+    let mut refusals = Vec::new();
+    let (held, out) = manifest::released_at(r.path(), &c, &mut refusals).unwrap().unwrap();
+    assert_eq!(refusals, Vec::<String>::new(), "left-out components may use each other");
+    assert_eq!((held.keys().cloned().collect::<Vec<_>>(), out), (vec!["veredas-aranha".to_string(), "veredas-core".to_string(), "veredas-maquinar".to_string()], vec!["orcl-front".to_string(), "orcl-std".to_string()]));
+    let text = format!(
+        "format = \"veredas-release\"\nversion = 1\nrelease = \"2.0.0\"\ncommit = \"{c}\"\ntarget = \"x86_64-unknown-linux-gnu\"\ntoolchain = \"rustc 1.100.0\"\nleft-out = [\"orcl-front\", \"orcl-std\"]\n\n\
+         [[component]]\nname = \"veredas-aranha\"\nversion = \"2.0.0\"\n\n[[component]]\nname = \"veredas-core\"\nversion = \"2.0.0\"\n\n\
+         [[component]]\nname = \"veredas-maquinar\"\nversion = \"2.1.0\"\nbins = [\"veredas-maquinar\"]\n\n\
+         [tested]\nsuite = \"cargo nextest run --workspace\"\ntogether = \"the bundle's bench and supervisão on its plant\"\n"
+    );
+    assert_eq!(checked(&r, &text), Vec::<String>::new());
+    // Aranha left out too while the bench uses it: refused, its folder named alone, never its
+    // `tests/`.
+    r.write("Cargo.toml", &workspace("\"orcl-front\", \"orcl-std\", \"veredas-aranha\""));
+    let c2 = r.commit("aranha left out, the bench using it");
+    let mut refusals = Vec::new();
+    manifest::released_at(r.path(), &c2, &mut refusals).unwrap().unwrap();
+    assert_eq!(
+        refusals,
+        vec![format!("veredas-maquinar 2.1.0's version names veredas-aranha (crates/veredas-aranha: a dependency, optional or not, or a file compiled by path), which commit {c2} leaves out of a release (`[workspace.metadata.veredas] left-out`): a release lists what its components may build")]
+    );
+}
+
 #[test]
 fn a_version_or_an_executable_that_differs_is_refused() {
     let r = suite();
