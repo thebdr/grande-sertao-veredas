@@ -46,6 +46,11 @@ pub enum Error {
         "the top table has no required `{0}`: a file of the suite states its format and version"
     )]
     NoStamp(&'static str),
+    #[error(
+        "{at}: its default is written as null, which its kind does not take (a float's NaN or \
+         infinity, which JSON cannot write), so a form could not show it"
+    )]
+    NullDefault { at: String },
 }
 
 /// Why a description file could not be written or does not hold what its types give.
@@ -260,13 +265,34 @@ fn joined(heading: Option<&str>, body: Option<&str>) -> Option<String> {
 /// A doc comment's paragraphs as rustdoc shows them: a line blank but for spaces ends one, and a
 /// block comment's decoration (every line that is not blank starting with `*`) is taken off.
 fn paragraphs_of(text: &str) -> Vec<String> {
-    let mut lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let mut written = lines.iter().filter(|l| !l.is_empty()).peekable();
-    if written.peek().is_some() && written.all(|l| l.starts_with('*')) {
-        lines = lines
-            .into_iter()
-            .map(|l| l.strip_prefix('*').unwrap_or(l).trim())
-            .collect();
+    let raw: Vec<&str> = text.lines().collect();
+    // A block comment's decoration, as rustc takes it off. Schemars keeps a block comment's lines as
+    // written (the whole text trimmed), so each line after the first is spaces and a `*`; a `///`
+    // comment's lines each lose their one space, so a list's `* ` items start at the line's start
+    // and are kept. The first line is decorated too when it starts with `*`.
+    let decorated = |l: &&str| {
+        let t = l.trim_start();
+        t.starts_with('*') && t.len() < l.len()
+    };
+    let block = raw.len() > 1 && raw[1..].iter().all(decorated);
+    let mut lines: Vec<&str> = raw
+        .iter()
+        .map(|l| {
+            let t = l.trim();
+            match t.strip_prefix('*') {
+                Some(rest) if block => rest.trim(),
+                _ => t,
+            }
+        })
+        .collect();
+    // A block comment's heading, which schemars does not see behind the decoration: its own
+    // paragraph, as a `///` comment's heading is.
+    if let Some(at) = lines.iter().position(|l| !l.is_empty()).filter(|_| block) {
+        let unmarked = lines[at].trim_start_matches('#');
+        if unmarked.len() < lines[at].len() && unmarked.starts_with(' ') {
+            lines[at] = unmarked.trim();
+            lines.insert(at + 1, "");
+        }
     }
     let mut paragraphs = Vec::new();
     let mut words: Vec<&str> = Vec::new();
@@ -281,6 +307,26 @@ fn paragraphs_of(text: &str) -> Vec<String> {
         }
     }
     paragraphs
+}
+
+/// Whether a field's own schema, not the type it refers to, takes none: a null among its types or
+/// among its choice's options, or nothing said of its value (any value, none among it).
+fn takes_none(property: &Map<String, Value>) -> bool {
+    let null = Value::String("null".to_string());
+    let says_nothing = !["$ref", "type", "anyOf", "oneOf", "enum", "const"]
+        .iter()
+        .any(|word| property.contains_key(*word));
+    let null_type = match property.get("type") {
+        Some(Value::Array(types)) => types.contains(&null),
+        Some(t) => *t == null,
+        None => false,
+    };
+    let null_option = ["anyOf", "oneOf"]
+        .iter()
+        .filter_map(|word| property.get(*word).and_then(Value::as_array))
+        .flatten()
+        .any(|option| option.get("type") == Some(&null));
+    says_nothing || null_type || null_option
 }
 
 /// The text of a schema object: its own, or the one of the type it refers to.
@@ -390,20 +436,20 @@ impl<'a> Reader<'a> {
             None if stamp_key => String::new(),
             None => return Err(Error::NoText { at: at.to_string() }),
         };
+        let (kind, nullable) = self.kind(property, at)?;
         let default = match property.get("default") {
+            // Written as null: none, where the field takes none (an `Option`, any value, a type that
+            // takes null through its reference); on another kind, a value JSON cannot write.
+            Some(Value::Null) if nullable || kind == Kind::Any => None,
+            Some(Value::Null) => return Err(Error::NullDefault { at: at.to_string() }),
             Some(value) => to_toml(value, at)?,
+            // None written: a field that may be left out says so in its own schema; otherwise
+            // schemars dropped its default (its type lacks `Serialize`).
+            None if !required && !takes_none(property) => {
+                return Err(Error::NoDefault { at: at.to_string() });
+            }
             None => None,
         };
-        let (kind, nullable) = self.kind(property, at)?;
-        // A field whose own schema says nothing of its value takes any value, none among them, so
-        // it may be left out like an `Option`. Any value reached through a reference or as one of a
-        // choice's options does not count: a default schemars dropped there stays refused.
-        let says_nothing = !["$ref", "type", "anyOf", "oneOf", "enum", "const"]
-            .iter()
-            .any(|word| property.contains_key(*word));
-        if !required && !nullable && !says_nothing && default.is_none() {
-            return Err(Error::NoDefault { at: at.to_string() });
-        }
         Ok(Field {
             key: key.to_string(),
             text,

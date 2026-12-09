@@ -252,8 +252,11 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   JSON Schema schemars derives on the reader's root type `T` (beside its `Deserialize`, reading
   the same serde attributes) into a description, fixes the top table's `format` and `version` to
   the stamp, and refuses by name what a form could not show truly: a field without a text (its doc
-  comment), a field neither required nor nullable with no default (schemars drops a default whose
-  type lacks `Serialize`: measured, 2026-12-08), a top table without the stamp, and, since round 1
+  comment), a field that may be left out with no default written whose own schema takes no none
+  (schemars drops a default whose type lacks `Serialize`: measured, 2026-12-08; read from the
+  field's own schema since C-075's round 4, so a default dropped behind a reference or on a list is
+  caught), a default written as null on a kind that takes no none (a float's NaN, which JSON
+  writes as null), a top table without the stamp, and, since round 1
   of C-075's critic (2026-12-09), any schema word it does not read. It reads a fixed list per JSON
   type (a list's `items` and count, a text's length and `format`, a number's bounds, a table's
   properties), so nothing the types say of a value is dropped on the way to its form: `allOf`,

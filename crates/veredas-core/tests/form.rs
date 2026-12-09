@@ -1085,6 +1085,40 @@ fn a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them() {
         spaced: u8,
     }
     let d = generate::of::<Block>("veredas-x", 1).unwrap();
+    // A `///` comment's text keeps what starts with `*`: a list's items, an emphasis.
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Lists {
+        format: String,
+        version: u32,
+        /// * `little`: the least significant byte first
+        /// * `big`: the most significant byte first
+        order: String,
+        /// *Required* when the link is on.
+        peer: String,
+    }
+    let lists = generate::of::<Lists>("veredas-x", 1).unwrap();
+    assert_eq!(
+        at(&lists, "order").text,
+        "* `little`: the least significant byte first * `big`: the most significant byte first"
+    );
+    assert_eq!(at(&lists, "peer").text, "*Required* when the link is on.");
+    // A block comment's heading, which schemars does not see, is its own paragraph.
+    /**
+     * # A block heading
+     * The body under it.
+     */
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct BlockHeading {
+        format: String,
+        version: u32,
+    }
+    assert_eq!(
+        generate::of::<BlockHeading>("veredas-x", 1).unwrap().text,
+        "A block heading\n\nThe body under it."
+    );
     // A choice's option of any value (`true`, a variant without a text) is any value.
     #[derive(Deserialize, Serialize, JsonSchema)]
     #[serde(untagged)]
@@ -1115,5 +1149,114 @@ fn a_text_is_its_doc_comments_paragraphs_as_rustdoc_shows_them() {
     assert_eq!(
         at(&d, "spaced").text,
         "First paragraph.\n\nSecond paragraph, after a line of spaces."
+    );
+}
+
+/// What a field's default is, read from what schemars writes: a default written as null is none
+/// where the field takes none, through a reference too, and refused where it does not (a float's
+/// NaN); with no default written, a field may be left out only if its own schema takes none, so a
+/// default schemars dropped behind a reference or on a list stays refused.
+#[test]
+fn a_default_is_what_schemars_wrote_and_a_dropped_one_is_refused_wherever_it_hides() {
+    /// Settings beyond the file's own, none by default.
+    #[derive(Deserialize, Serialize, JsonSchema, Default)]
+    #[allow(dead_code)]
+    struct NullExtra(serde_json::Value);
+    /// A port that may be unset.
+    #[derive(Deserialize, Serialize, JsonSchema, Default)]
+    #[allow(dead_code)]
+    struct UnsetPort(Option<u16>);
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Written {
+        format: String,
+        version: u32,
+        /// More settings, none when absent.
+        #[serde(default)]
+        extra: NullExtra,
+        /// A port, unset when absent.
+        #[serde(default)]
+        port: UnsetPort,
+    }
+    let d = generate::of::<Written>("veredas-x", 1).unwrap();
+    let extra = at(&d, "extra");
+    assert_eq!(
+        (extra.required, &extra.kind, &extra.default),
+        (false, &Kind::Any, &None)
+    );
+    let port = at(&d, "port");
+    assert_eq!(
+        (port.required, &port.kind, &port.default),
+        (false, &integer(Some(0), Some(65535)), &None)
+    );
+
+    fn nan() -> f64 {
+        f64::NAN
+    }
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct NotANumber {
+        format: String,
+        version: u32,
+        /// A ratio, not a number when absent.
+        #[serde(default = "nan")]
+        ratio: f64,
+    }
+    assert_eq!(
+        generate::of::<NotANumber>("veredas-x", 1),
+        Err(Error::NullDefault { at: "ratio".into() })
+    );
+
+    /// A port that may be unset, 502 by default; no `Serialize`, so schemars drops the default.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct MaybePort(Option<u16>);
+    impl Default for MaybePort {
+        fn default() -> Self {
+            MaybePort(Some(502))
+        }
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct DroppedBehindNull {
+        format: String,
+        version: u32,
+        /// A port, 502 when absent.
+        #[serde(default)]
+        port: MaybePort,
+    }
+    assert_eq!(
+        generate::of::<DroppedBehindNull>("veredas-x", 1),
+        Err(Error::NoDefault { at: "port".into() })
+    );
+
+    /// A message; no `Serialize`.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Msg {
+        /// Its id.
+        id: u8,
+    }
+    fn two() -> Vec<Msg> {
+        vec![Msg { id: 1 }, Msg { id: 2 }]
+    }
+    /// Stamped.
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct DroppedList {
+        format: String,
+        version: u32,
+        /// The messages, two when absent.
+        #[serde(default = "two")]
+        messages: Vec<Msg>,
+    }
+    assert_eq!(
+        generate::of::<DroppedList>("veredas-x", 1),
+        Err(Error::NoDefault {
+            at: "messages".into()
+        })
     );
 }
