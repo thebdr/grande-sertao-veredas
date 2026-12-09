@@ -322,6 +322,19 @@ fn the_instance_s_refusals_by_their_kind() {
     assert_eq!((code, stderr.len()), (4, 0), "{stderr:?}");
     hold(&lines);
     assert_eq!(kinds(&lines), ["edited"]);
+    // A confirmed run of a test that writes would hold the switch over the replies the instance
+    // runs: `edited_hold`, with `--join-edited` or without, so a screen offers the restart instead.
+    std::fs::write(dir.path().join("w.test"), test_of("  step w write plc_main.run := 1\n")).unwrap();
+    let o = exe(dir.path(), &["writes", "w.test", "--project", "project.toml", "--json"]);
+    let fp = serde_json::from_slice::<Value>(&o.stdout).unwrap()["fingerprint"].as_str().unwrap().to_string();
+    for flag in [&["--join-edited"][..], &[]] {
+        let mut args = vec!["run", "w.test", "--project", "project.toml", "--arm", &fp, "--json"];
+        args.extend(flag);
+        let (code, lines, stderr) = events(&exe(dir.path(), &args));
+        assert_eq!((code, stderr.len(), lines.len()), (4, 0, 2), "{flag:?} {lines:?} {stderr:?}");
+        hold(&lines);
+        assert_eq!(kinds(&lines), ["edited_hold"], "{flag:?}");
+    }
     // Joined by choice: the instance line says so.
     let (code, lines, stderr) = events(&exe(dir.path(), &["run", "t.test", "--project", "project.toml", "--join-edited", "--json"]));
     assert_eq!((code, lines[1]["event"].as_str(), lines[1]["edited"].clone(), lines[1]["started_here"].clone(), stderr.len()), (0, Some("instance"), Value::Bool(true), Value::Bool(false), 0));

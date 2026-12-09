@@ -11,7 +11,7 @@
 //!   confirms them (the run's own hold on the instance's switch), print every step as it ends and
 //!   the verdict, keep the run under `<folder>/<id>/<nnnn>/` (`runs` beside the test by default),
 //!   and leave. An instance running the project as it was before an edit is joined only with
-//!   `--join-edited`.
+//!   `--join-edited`, and never run through by a run that would hold its switch (`edited_hold`).
 //! - `--json` to `run` or `replay`: the run told to a program, one JSON object a line,
 //!   `veredas-run-events` version 1 (C-209, `docs/comissionador-output.md`): its steps, criteria,
 //!   reports, writes and verdict as the library's events, where it was kept, and a refusal with
@@ -612,10 +612,30 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
             Ok(p) => p,
             Err(e) => return talk.refused("instance", format!("{}: {e}", project.display())),
         };
-        let plant = match InstancePlant::join(project, &loaded, &portal, join_edited, replies) {
+        // A run that holds the switch lets through the replies of the project the instance runs,
+        // and the person confirmed the replies of the files as they are now: such a run never runs
+        // through an instance of the project as it was before an edit, `--join-edited` or not
+        // (C-207, Q321 (a)). Its hold is known before the join when the file leaves the switch
+        // off (the instance's switch counts then for none): portal is asked not to join an edited
+        // instance. When the file arms it, the hold shows once the instance's switch is read, and
+        // the run leaves before any hold.
+        let holds = |armed: bool, also: &[String]| arming_refusal(c, &mode.mode, mode.confirmed.as_deref(), armed, true, also) == Arming::Arm;
+        let holds_before = holds(loaded.writes_armed(), &replies);
+        let edited_hold = || {
+            format!(
+                "{}: the run would hold portal's write switch over an instance running the project as it was before an edit, whose replies are not the ones confirmed: refused before any hold; restart the instance on the saved files (stop its members), or run without a hold",
+                project.display()
+            )
+        };
+        let plant = match InstancePlant::join(project, &loaded, &portal, join_edited && !holds_before, replies) {
             Ok(p) => p,
+            Err(e) if e.edited && holds_before => return talk.refused("edited_hold", edited_hold()),
             Err(e) => return talk.refused(if e.edited { "edited" } else { "instance" }, format!("{}: the run did not join its project's portal instance: {}", project.display(), e.text)),
         };
+        if plant.edited() && holds(plant.armed(), &plant.also_armed()) {
+            drop(plant);
+            return talk.refused("edited_hold", edited_hold());
+        }
         return with_instance(project, c, runs, mode, plant, talk);
     }
     // A store or a record on the drive is named by its session's start, to the second, and portal

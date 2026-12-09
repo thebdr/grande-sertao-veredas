@@ -204,7 +204,20 @@ switch is refused; through an instance such a project's base is armed, which a l
 
 **An edited project.** An instance running the project as it was before an edit is refused by
 name with both digests (portal's `SharedError::Edited`), nothing run and nothing kept; `--join-edited`
-joins it as it runs, the tester's choice, said in the run's output. The run checks its test
+joins it as it runs, the tester's choice, said in the run's output. A run that would hold the
+switch never runs through such an instance, `--join-edited` or not (the orchestrator's repair of
+2026-12-09, inside Q321 (a), from Oficina's C-257 round): the held switch lets through the
+replies of the project the instance runs, while the person confirmed the replies of the files as
+they are now (`writes`, a refusal's `replies`), and the instance does not serve its own. It is
+refused `edited_hold` before any hold: before joining when the file leaves the switch off (the
+hold is then certain, and portal is asked not to join an edited instance), after joining and
+leaving when the file arms the switch and the instance's project does not (the hold shows once the
+instance's switch is read). The person restarts the instance on the saved files, or runs without
+a hold; a run that holds nothing (a test with no gated write, or a switch both the file and the
+instance's project arm) joins as before. Files that no longer read once a run joined by choice
+count as edited. The finer answer, the confirmation listing the replies the instance runs so the
+join is allowed where they agree, needs the instance to serve its reply rules or their digest:
+asked of portal (below). The run checks its test
 against the instance's catalog; which tags are writable and which messages a channel sends it
 compiles from the project file as it reads it (portal's `opc::compile`, each channel's catalog),
 the instance's own digest unless joined edited, where a write the instance does not allow is
@@ -222,13 +235,15 @@ got no answer within it is kept sent, as one that may have reached the plant (C-
 
 **Asked of portal** (through the orchestrator): the writable tags and the channels' messages a
 member may write and send, as the instance runs them; `history_read` typed in the snapshot's
-health (Oficina's ask too).
+health (Oficina's ask too); the reply rules the instance runs, or their digest, so a confirmation
+lists them and a run that holds the switch may join an edited instance where they agree.
 
 **Its tests.** A run and a second member on one instance, one process polling the bench's plant;
 the run's hold seen by the other member while it runs and gone after, the switch left as the
 other holds it; a run that finds the switch held by the other member; an edited project refused
-by name, then joined by choice; a run killed mid-run, its hold and membership released by the
-instance; two runs at once as two members of one instance.
+by name, then joined by choice; a run that would hold the switch over an edited instance
+refused, never joined, or joined and left with no hold, flag or not; a run killed mid-run, its hold
+and membership released by the instance; two runs at once as two members of one instance.
 
 **The one-time cost.** C-205's live-run tests go through an instance and its statement changes;
 C-200's guard holds the join and the hold each in one place; C-206's page and test run through an
@@ -307,7 +322,8 @@ and its `version` in its first object, so a program refuses a version it does no
   load, a store keeping a window, a
   replay over a project arming itself), `instance` (portal's executable missing, another release,
   one that cannot start or none answering), `edited` (the instance runs an edited project: joined
-  with `--join-edited`), `session` (the session of the run's own did not start), `history` (a log's
+  with `--join-edited` by a run that holds no switch), `edited_hold` (a run that would hold the
+  switch over an edited instance, flag or not: restart it on the saved files), `session` (the session of the run's own did not start), `history` (a log's
   history not in the store at the bound), `store` (the store could not be read), `record` (the run
   cannot be kept), and the engine's own (C-202): `session_name`, `mode`, `window`, `binding`,
   `confirmation` (the switch off for unconfirmed writes, the writes and the fingerprint with it),

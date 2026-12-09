@@ -71,7 +71,7 @@ project's shared instance (C-207) says first which it joined:
 ```
 
 `process` the instance's, `started_here` whether this run started it, `edited` whether it runs the
-project as it was before an edit (joined with `--join-edited`), `armed_by_project` whether the
+project as it was before an edit (joined with `--join-edited`, by a run that holds no switch), `armed_by_project` whether the
 project it runs arms its switch, `held_by` the members holding the switch as the run joined. Then the
 library's events (C-202), as the run makes them; moments are the store's axis, `YYYY-MM-DD
 HH:MM:SS.mmm`:
@@ -140,7 +140,8 @@ program"):
 |---|---|
 | `project` | the project does not load; its store keeps only a window; a replay over a project arming itself (Q323) |
 | `instance` | portal's executable not beside this one; an instance of another release, one that cannot start, none answering; its session not answering |
-| `edited` | the instance runs the project as it was before an edit: joined with `--join-edited` |
+| `edited` | the instance runs the project as it was before an edit: joined with `--join-edited` by a run that holds no switch |
+| `edited_hold` | the run would hold portal's write switch (a confirmed test that writes, the switch not armed by both the project file and the project the instance runs) over an instance running the project as it was before an edit, `--join-edited` or not: the replies the held switch lets through are the instance's, not the ones confirmed; refused before any hold, to restart the instance on the saved files or run without a hold |
 | `session` | the session of the run's own did not start (its store refused) |
 | `history` | a log's history not in the store at the bound |
 | `store` | the store could not be read (the catalog, a replay's tables) |

@@ -102,6 +102,16 @@ impl Member {
         self.runtime.block_on(j.client.arm(j.membership.id(), armed)).unwrap();
     }
 
+    /// Its id in the instance, which numbers its members as they join (`m1`, `m2`, ...).
+    fn id(&self) -> String {
+        self.joined.as_ref().unwrap().membership.id().to_string()
+    }
+
+    /// Leaving, others still members.
+    fn quit(mut self) {
+        drop(self.joined.take());
+    }
+
     /// Leaving, and the instance stopped once it was the last member: its rendezvous gone.
     fn leave(mut self, home: &Path) {
         drop(self.joined.take());
@@ -333,6 +343,9 @@ fn a_write_whose_answer_never_came_through_the_instance_is_kept_sent() {
     other.leave(&home);
 }
 
+/// The text of a run refused `edited_hold`.
+const EDITED_HOLD: &str = "project.toml: the run would hold portal's write switch over an instance running the project as it was before an edit, whose replies are not the ones confirmed: refused before any hold; restart the instance on the saved files (stop its members), or run without a hold";
+
 #[test]
 fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_both_arm_it() {
     // Round 1: joined to an edited project by choice, the confirmation followed the instance's own
@@ -341,7 +354,9 @@ fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_bo
     // reached the plant on another member's hold. The switch is the project's only where the file
     // and the instance both arm it: otherwise the run is asked for its confirmation (before joining
     // when the file does not arm it, after joining when the instance does not), whatever another
-    // member holds, and the confirmed run holds the switch itself.
+    // member holds. Oficina's C-257 round: the confirmed run held the switch over the instance's
+    // replies, not the confirmed ones; it is refused `edited_hold` before any hold (before joining
+    // when the file does not arm the switch, after joining and leaving when the instance does not).
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let bench = setup(dir.path());
@@ -361,36 +376,108 @@ fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_bo
     assert!(stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off:"), "{stderr:?}");
     assert!(!dir.path().join("runs/t").exists(), "nothing kept");
     assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
-    // Confirmed, the run holds the switch itself: the other's release mid-run leaves it armed.
+    // Confirmed, the run would hold the switch over the instance's replies: it joined to read the
+    // instance's switch, and leaves before any hold, refused, nothing kept, the tag untouched, the
+    // other's hold left as found.
     std::fs::write(dir.path().join("held.test"), test_of(WRITES)).unwrap();
     let (_, _, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     let fp = stderr[0].split('`').nth(1).unwrap().to_string();
-    let run = Running::start(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]);
-    assert!(wait(Duration::from_secs(20), || members(&other.instance()).1 == vec!["comissionador".to_string(), "oficina".to_string()]));
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]).output().unwrap());
+    assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]));
+    assert!(!dir.path().join("runs/t").exists(), "nothing kept");
+    assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
+    assert!(wait(Duration::from_secs(10), || members(&other.instance()) == (vec!["oficina".to_string()], vec!["oficina".to_string()])), "the run left, the other's hold as found");
     other.arm(false);
-    assert!(other.instance().writes_armed, "armed by the run's own hold");
-    let (code, stdout, stderr) = run.finish(Duration::from_secs(60));
-    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
-    assert_eq!(stdout[2], "w #1 pass: plc_main.run := 1: Good");
-    assert_eq!(members(&other.instance()).1, Vec::<String>::new());
     assert!(!other.instance().writes_armed);
     other.leave(&home);
     // The instance of the project arming its switch; the file then not: asked before joining, and
-    // the confirmed run holds beside the project's arming.
+    // the confirmed run, whose hold the file alone shows, refused before joining: the next member
+    // to join is the instance's second.
     std::fs::write(&path, &on).unwrap();
     let other = Member::join(&path, &home, "oficina", false);
     assert!(other.instance().base_armed);
+    assert_eq!(other.id(), "m1");
     std::fs::write(&path, &off).unwrap();
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     assert_eq!((code, stdout.len()), (4, 0), "{stderr:?}");
     assert!(stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off:"), "{stderr:?}");
     let fp = stderr[0].split('`').nth(1).unwrap().to_string();
-    let run = Running::start(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]);
-    assert!(wait(Duration::from_secs(20), || members(&other.instance()).1 == vec!["comissionador".to_string()]));
-    let (code, stdout, stderr) = run.finish(Duration::from_secs(60));
-    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
-    assert_eq!(stdout[1], "portal's write switch is armed (by the project): left so");
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "held.test", "--project", "project.toml", "--join-edited", "--arm", &fp]).output().unwrap());
+    assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]));
+    let probe = Member::join(&path, &home, "probe", true);
+    assert_eq!(probe.id(), "m2", "the refused run never joined");
+    probe.quit();
+    assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
     other.leave(&home);
+}
+
+#[test]
+fn a_run_that_would_hold_never_runs_through_an_edited_instance_whose_replies_differ() {
+    // Oficina's C-257 round: the replies a confirmation lists are the files' as they are now, the
+    // ones a held switch lets through the instance's, which an edit may have changed. The project's
+    // reply rule answers with destination 4 when the instance starts, then 1 in the file: the
+    // confirmed list names 1, the instance runs the files that named 4. A run that would hold the
+    // switch is refused `edited_hold` before joining, `--join-edited` or not; a run that holds
+    // nothing joins as it runs; restarted on the saved files, the instance takes the confirmed run.
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let bench = setup(dir.path());
+    let path = dir.path().join("project.toml");
+    let writes = |dir: &Path| -> serde_json::Value {
+        let (code, stdout, stderr) = out(&command(dir, &home, &["writes", "w.test", "--project", "project.toml", "--json"]).output().unwrap());
+        assert_eq!((code, stdout.len(), stderr.len()), (0, 1, 0), "{stdout:?} {stderr:?}");
+        serde_json::from_str(&stdout[0]).unwrap()
+    };
+    let other = Member::join(&path, &home, "oficina", false);
+    assert_eq!(other.id(), "m1");
+    let then = writes(dir.path());
+    let (_, _, digest_then) = shared::read_project(&path).unwrap();
+    assert_eq!(other.instance().digest, digest_then, "the instance runs the files as they were");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let edited = text.replacen("{ name = \"dest\", value = 4 }", "{ name = \"dest\", value = 1 }", 1);
+    assert_ne!(text, edited);
+    std::fs::write(&path, &edited).unwrap();
+    let now = writes(dir.path());
+    assert_eq!(then["replies"], serde_json::json!(["sorter: on announce reply answer(item: from item, dest: \"4\", flag: \"1\")"]));
+    assert_eq!(now["replies"], serde_json::json!(["sorter: on announce reply answer(item: from item, dest: \"1\", flag: \"1\")"]));
+    assert_ne!(other.instance().digest, shared::read_project(&path).unwrap().2, "the files read now are not what the instance runs");
+    let fp = now["fingerprint"].as_str().unwrap().to_string();
+    assert_ne!(then["fingerprint"], now["fingerprint"]);
+    // Confirmed, with and without `--join-edited`, for a program and for a person: refused, nothing
+    // joined, nothing kept, nothing at the plant.
+    let o = command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--join-edited", "--arm", &fp, "--json"]).output().unwrap();
+    let (code, stdout, stderr) = out(&o);
+    assert_eq!((code, stdout.len(), stderr.len()), (4, 2, 0), "{stdout:?} {stderr:?}");
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&stdout[1]).unwrap(), serde_json::json!({ "event": "refused", "reasons": [{ "kind": "edited_hold", "text": EDITED_HOLD }] }));
+    for args in [vec!["--join-edited", "--arm", &fp], vec!["--arm", &fp]] {
+        let mut all = vec!["run", "w.test", "--project", "project.toml"];
+        all.extend(args.iter().copied());
+        let (code, stdout, stderr) = out(&command(dir.path(), &home, &all).output().unwrap());
+        assert_eq!((code, stdout, stderr), (4, vec![], vec![EDITED_HOLD.to_string()]), "{args:?}");
+    }
+    // The instance's list as it was confirms nothing: the confirmation is the files' as they are.
+    let was = then["fingerprint"].as_str().unwrap();
+    let (code, _, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--join-edited", "--arm", was]).output().unwrap());
+    assert_eq!(code, 4);
+    assert!(stderr[0].starts_with(&format!("the run is refused: the test writes, and portal's write switch is off: `{was}` confirms no list of this test's")), "{stderr:?}");
+    assert!(!dir.path().join("runs/t").exists(), "nothing kept");
+    assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
+    assert_eq!(members(&other.instance()), (vec!["oficina".to_string()], vec![]));
+    let probe = Member::join(&path, &home, "probe", true);
+    assert_eq!(probe.id(), "m2", "no refused run joined");
+    probe.quit();
+    // A run that holds nothing joins the edited instance by choice, as it runs.
+    std::fs::write(dir.path().join("read.test"), test_of("  step a check plc_main.level < 5\n")).unwrap();
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "read.test", "--project", "project.toml", "--join-edited", "--arm", &fp]).output().unwrap());
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert!(stdout[0].contains("running the project as it was before its last edit"), "{stdout:?}");
+    // Restarted on the saved files, the instance takes the confirmed run.
+    other.leave(&home);
+    let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert!(stdout[0].ends_with(" (started by this run), joined as `comissionador`"), "{stdout:?}");
+    assert_eq!(stdout[1], "w #1 pass: plc_main.run := 1: Good");
+    assert!(wait(Duration::from_secs(15), || no_instance(&home)), "the instance stops after its grace");
 }
 
 /// Comissionador's executable alone in a folder of the build's own (a hard link: the build folder's

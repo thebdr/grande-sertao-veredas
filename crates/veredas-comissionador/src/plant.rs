@@ -543,7 +543,10 @@ impl InstancePlant {
             .block_on(veredas_portal::shared::open(project_file, portal_exe, &opts))
             .map_err(|e| JoinRefused { edited: matches!(e, SharedError::Edited { .. }), text: e.to_string() })?;
         let name = runtime.block_on(joined.client.snapshot()).map_err(|e| refused(e.to_string()))?.session_name;
-        let edited = veredas_portal::shared::read_project(project_file).map(|(_, _, digest)| digest != joined.instance.digest).unwrap_or(false);
+        // Edited when the files read now differ from what the instance runs; files that no longer
+        // read count as edited when portal was let join an edited instance, which it then did not
+        // rule out.
+        let edited = veredas_portal::shared::read_project(project_file).map(|(_, _, digest)| digest != joined.instance.digest).unwrap_or(join_edited);
         let mut tags = BTreeMap::new();
         for source in &project.opc {
             for rule in &source.rules {
