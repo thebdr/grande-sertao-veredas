@@ -1,8 +1,8 @@
 {
   "clause": "C-207",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T23:11:28.133Z",
-  "headCommit": "747a97a5d0b02897a37965b17810c1b627c74df4",
+  "ranAt": "2026-12-09T23:13:50.599Z",
+  "headCommit": "5789417d80020b568d4d429141dd8f64d7b0721e",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/instance.rs",
