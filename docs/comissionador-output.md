@@ -186,7 +186,10 @@ one object:
 Exit 0. A change the report refuses prints `refused` with its kind, exit 4, the folder as it was
 (no file made in it, the change judged before anything is written); one the drive refuses while
 writing (full, or a pipe, a folder or a link where the report is staged) is refused `record`, the
-report as it was and its `report.lock` left, nothing else:
+report as it was and its `report.lock` left, nothing else. One failure is told otherwise: the wait for
+the disk to hold the folder's names comes after the report is moved into place, so when it fails the
+change is made though refused `record`, the reason naming the run's folder itself rather than a file
+in it; a program that meets it reads the report again:
 
 ```json
 {"format": "veredas-record-change", "version": 1, "refused": {"kind": "signed", "reasons": ["runs/t/0001: the report is signed, so it is frozen: a correction is a new run"]}}
