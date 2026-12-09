@@ -1,0 +1,532 @@
+//! The names in the runner's file (contract C-300, with `gate.rs`). An override of
+//! `.config/nextest.toml` places the tests its filter names: behind the machine's lock, in a group,
+//! under a longer limit. A filter that names a test no longer in the tree places nothing and says
+//! nothing: Oficina's second timed test was renamed and ran outside its group until 0eb02b1b.
+//! Here every package, test binary and test an override names is looked for in the tree's own
+//! sources, read as Rust: a test is a function with a `test` attribute, named by its modules from
+//! its binary's root file, as the runner names it.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+/// A filter of the runner's, as far as an override of this repository's uses its language.
+#[derive(Debug, Clone, PartialEq)]
+enum Filter {
+    Or(Vec<Filter>),
+    And(Vec<Filter>),
+    Not(Box<Filter>),
+    /// A set by its word and its argument: `test(a_name)`.
+    Is(String, String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Token {
+    Open,
+    Close,
+    And,
+    Or,
+    Not,
+    Is(String, String),
+}
+
+fn tokens(text: &str) -> Result<Vec<Token>, String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        at += 1;
+        match c {
+            c if c.is_whitespace() => {}
+            '(' => out.push(Token::Open),
+            ')' => out.push(Token::Close),
+            '&' => out.push(Token::And),
+            '|' => out.push(Token::Or),
+            '!' => out.push(Token::Not),
+            c if c.is_ascii_alphabetic() || c == '_' => {
+                let from = at - 1;
+                while at < chars.len() && (chars[at].is_ascii_alphanumeric() || chars[at] == '_') {
+                    at += 1;
+                }
+                let word: String = chars[from..at].iter().collect();
+                match word.as_str() {
+                    "not" => out.push(Token::Not),
+                    "and" => out.push(Token::And),
+                    "or" => out.push(Token::Or),
+                    _ => {
+                        if chars.get(at) != Some(&'(') {
+                            return Err(format!("`{word}` is not read: a set is a word and its argument in brackets"));
+                        }
+                        let close = (at + 1..chars.len()).find(|&i| chars[i] == ')').ok_or(format!("`{word}(` is not closed"))?;
+                        out.push(Token::Is(word, chars[at + 1..close].iter().collect()));
+                        at = close + 1;
+                    }
+                }
+            }
+            other => return Err(format!("`{other}` is not read")),
+        }
+    }
+    Ok(out)
+}
+
+struct Reader {
+    tokens: Vec<Token>,
+    at: usize,
+}
+
+impl Reader {
+    fn take(&mut self, want: &Token) -> bool {
+        let there = self.tokens.get(self.at) == Some(want);
+        if there {
+            self.at += 1;
+        }
+        there
+    }
+
+    fn or(&mut self) -> Result<Filter, String> {
+        let mut all = vec![self.and()?];
+        while self.take(&Token::Or) {
+            all.push(self.and()?);
+        }
+        Ok(if all.len() == 1 { all.remove(0) } else { Filter::Or(all) })
+    }
+
+    fn and(&mut self) -> Result<Filter, String> {
+        let mut all = vec![self.unary()?];
+        while self.take(&Token::And) {
+            all.push(self.unary()?);
+        }
+        Ok(if all.len() == 1 { all.remove(0) } else { Filter::And(all) })
+    }
+
+    fn unary(&mut self) -> Result<Filter, String> {
+        let token = self.tokens.get(self.at).cloned();
+        self.at += 1;
+        match token {
+            Some(Token::Not) => Ok(Filter::Not(Box::new(self.unary()?))),
+            Some(Token::Open) => {
+                let inner = self.or()?;
+                if !self.take(&Token::Close) {
+                    return Err("a `(` is not closed".to_string());
+                }
+                Ok(inner)
+            }
+            Some(Token::Is(word, name)) => Ok(Filter::Is(word, name)),
+            Some(other) => Err(format!("{other:?} stands where a set is expected")),
+            None => Err("the filter ends where a set is expected".to_string()),
+        }
+    }
+}
+
+fn filter(text: &str) -> Result<Filter, String> {
+    let mut reader = Reader { tokens: tokens(text)?, at: 0 };
+    let read = reader.or()?;
+    if reader.at != reader.tokens.len() {
+        return Err(format!("{:?} stands after the filter's end", reader.tokens[reader.at]));
+    }
+    Ok(read)
+}
+
+/// What one way through a filter says is there: tests of these names at once, in this binary, of
+/// this package.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Claim {
+    packages: Vec<String>,
+    binaries: Vec<String>,
+    tests: Vec<String>,
+}
+
+impl Claim {
+    fn add(&mut self, word: &str, name: &str) -> Result<(), String> {
+        // A name as it is written in the sources and in a manifest. The runner's matchers (`=`,
+        // `~`, `/a regex/`, `#a glob`, a glob's own signs in a package's or a binary's name) are
+        // refused: this check reads names.
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ':')) {
+            return Err(format!("`{word}({name})` is a matcher this check does not read: a plain name alone"));
+        }
+        match word {
+            "package" => self.packages.push(name.to_string()),
+            "binary" => self.binaries.push(name.to_string()),
+            "test" => self.tests.push(name.to_string()),
+            _ => return Err(format!("`{word}({name})` is a set this check does not read: `package`, `binary` and `test` alone")),
+        }
+        Ok(())
+    }
+}
+
+/// Every way through `filter`, each with the sets that stand beside it in its conjunctions. What a
+/// `not` takes out is not looked for: a name there that is no test takes nothing out.
+fn claims(filter: &Filter, mut so_far: Claim, out: &mut Vec<Claim>) -> Result<(), String> {
+    match filter {
+        Filter::Is(word, name) => {
+            so_far.add(word, name)?;
+            out.push(so_far);
+        }
+        Filter::And(all) => {
+            for one in all {
+                if let Filter::Is(word, name) = one {
+                    so_far.add(word, name)?;
+                }
+            }
+            let rest: Vec<&Filter> = all.iter().filter(|one| !matches!(one, Filter::Is(..))).collect();
+            if rest.is_empty() {
+                out.push(so_far);
+            } else {
+                for one in rest {
+                    claims(one, so_far.clone(), out)?;
+                }
+            }
+        }
+        Filter::Or(all) => {
+            for one in all {
+                claims(one, so_far.clone(), out)?;
+            }
+        }
+        Filter::Not(_) => {
+            if so_far != Claim::default() {
+                out.push(so_far);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A workspace's members and, for each one asked about, its tests as its sources state them.
+struct Tree {
+    members: BTreeMap<String, PathBuf>,
+    /// A package's test binaries, each with its tests' names.
+    read: BTreeMap<String, Vec<(String, Vec<String>)>>,
+    /// What could not be read, so a test that may be there is never taken as missing in silence.
+    unread: Vec<String>,
+}
+
+impl Tree {
+    fn open(root: &Path) -> Tree {
+        let manifest: toml::Table = toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).unwrap()).unwrap();
+        let mut members = BTreeMap::new();
+        for member in manifest["workspace"]["members"].as_array().unwrap() {
+            let dir = root.join(member.as_str().unwrap());
+            let own: toml::Table = toml::from_str(&fs::read_to_string(dir.join("Cargo.toml")).unwrap()).unwrap();
+            members.insert(own["package"]["name"].as_str().unwrap().to_string(), dir);
+        }
+        Tree { members, read: BTreeMap::new(), unread: Vec::new() }
+    }
+
+    /// The test binaries of a member, as cargo finds them: the library, the executables, every
+    /// file and every folder with a `main.rs` under `tests/`, and a test target the manifest
+    /// places elsewhere.
+    fn binaries(&mut self, package: &str) -> &[(String, Vec<String>)] {
+        if !self.read.contains_key(package) {
+            let dir = self.members[package].clone();
+            let manifest: toml::Table = toml::from_str(&fs::read_to_string(dir.join("Cargo.toml")).unwrap()).unwrap();
+            let mut roots: Vec<(String, PathBuf)> = Vec::new();
+            let library = manifest.get("lib").and_then(|l| l.get("name")).and_then(toml::Value::as_str).map_or(package.replace('-', "_"), str::to_string);
+            roots.push((library, dir.join("src/lib.rs")));
+            roots.push((package.to_string(), dir.join("src/main.rs")));
+            for folder in ["src/bin", "tests"] {
+                let mut entries: Vec<PathBuf> = fs::read_dir(dir.join(folder)).map(|all| all.map(|e| e.unwrap().path()).collect()).unwrap_or_default();
+                entries.sort();
+                for path in entries {
+                    let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+                    if path.extension().is_some_and(|e| e == "rs") {
+                        roots.push((stem, path));
+                    } else {
+                        roots.push((stem, path.join("main.rs")));
+                    }
+                }
+            }
+            for target in manifest.get("test").and_then(toml::Value::as_array).into_iter().flatten() {
+                if let (Some(name), Some(path)) = (target.get("name").and_then(toml::Value::as_str), target.get("path").and_then(toml::Value::as_str)) {
+                    roots.push((name.to_string(), dir.join(path)));
+                }
+            }
+            let mut binaries = Vec::new();
+            for (name, root) in roots {
+                if root.is_file() {
+                    let mut tests = Vec::new();
+                    let below = root.parent().unwrap().to_path_buf();
+                    read_file(&root, &below, &mut Vec::new(), &mut tests, &mut self.unread);
+                    binaries.push((name, tests));
+                }
+            }
+            self.read.insert(package.to_string(), binaries);
+        }
+        &self.read[package]
+    }
+
+    /// Why `claim` names nothing of the tree, if it names nothing.
+    fn fault(&mut self, claim: &Claim) -> Option<String> {
+        let one = |names: &[String]| {
+            let mut names = names.to_vec();
+            names.sort();
+            names.dedup();
+            names
+        };
+        let written = |word: &str, names: &[String]| names.iter().map(|n| format!("`{word}({n})`")).collect::<Vec<_>>().join(" & ");
+        let (packages, binaries) = (one(&claim.packages), one(&claim.binaries));
+        let package = match packages.as_slice() {
+            [] => {
+                let named: Vec<String> = [written("binary", &binaries), written("test", &claim.tests)].into_iter().filter(|w| !w.is_empty()).collect();
+                return Some(format!("{} names no package: a name is looked for in its package's sources", named.join(" & ")));
+            }
+            [package] => package.clone(),
+            _ => return Some(format!("{} are two packages at once", written("package", &packages))),
+        };
+        if !self.members.contains_key(&package) {
+            return Some(format!("`package({package})` is no member of the workspace"));
+        }
+        if binaries.len() > 1 {
+            return Some(format!("{} are two binaries at once", written("binary", &binaries)));
+        }
+        let binary = binaries.first();
+        let there = self.binaries(&package);
+        if let Some(binary) = binary
+            && !there.iter().any(|(name, _)| name == binary)
+        {
+            return Some(format!("`binary({binary})` is no test binary of `{package}`"));
+        }
+        if claim.tests.is_empty() {
+            return None;
+        }
+        let found = there
+            .iter()
+            .filter(|(name, _)| binary.is_none_or(|b| b == name))
+            .flat_map(|(_, tests)| tests)
+            .any(|test| claim.tests.iter().all(|part| test.contains(part.as_str())));
+        if found {
+            return None;
+        }
+        Some(format!("{} names no test of `{package}`{}", written("test", &claim.tests), binary.map_or(String::new(), |b| format!(" in `binary({b})`"))))
+    }
+}
+
+/// The tests of one source file and of the modules it declares, each by its modules' names and its
+/// own. `below` is the folder where a module this file declares without a body keeps its file.
+fn read_file(file: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>) {
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) => return unread.push(format!("{} is not read: {e}", file.display())),
+    };
+    match syn::parse_file(&text) {
+        Ok(parsed) => read_items(&parsed.items, file.parent().unwrap(), below, modules, out, unread),
+        Err(e) => unread.push(format!("{} is not read as Rust: {e}", file.display())),
+    }
+}
+
+fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>) {
+    for item in items {
+        match item {
+            // `#[test]`, and a runtime's own (`#[tokio::test(...)]`): an attribute whose last word
+            // is `test`.
+            syn::Item::Fn(function) if function.attrs.iter().any(|a| a.path().segments.last().is_some_and(|s| s.ident == "test")) => {
+                let mut name = modules.clone();
+                name.push(function.sig.ident.to_string());
+                out.push(name.join("::"));
+            }
+            syn::Item::Mod(module) => {
+                let name = module.ident.to_string();
+                modules.push(name.clone());
+                match &module.content {
+                    Some((_, inner)) => read_items(inner, beside, &below.join(&name), modules, out, unread),
+                    None => {
+                        // A module in a file of its own: where `#[path]` puts it beside this file,
+                        // else `<name>.rs` or `<name>/mod.rs` below. One that is not there (kept
+                        // for another platform, or written by a build) is passed by.
+                        let placed = module.attrs.iter().find(|a| a.path().is_ident("path")).and_then(|a| match &a.meta {
+                            syn::Meta::NameValue(pair) => match &pair.value {
+                                syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(text), .. }) => Some(beside.join(text.value())),
+                                _ => None,
+                            },
+                            _ => None,
+                        });
+                        let found = match placed {
+                            Some(file) => Some((file.clone(), file.parent().unwrap().to_path_buf())),
+                            None => [below.join(format!("{name}.rs")), below.join(&name).join("mod.rs")].into_iter().find(|f| f.is_file()).map(|f| (f, below.join(&name))),
+                        };
+                        if let Some((file, its_below)) = found.filter(|(f, _)| f.is_file()) {
+                            read_file(&file, &its_below, modules, out, unread);
+                        }
+                    }
+                }
+                modules.pop();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What the overrides of a runner's file name that the tree under `root` does not hold: one
+/// finding a line, none when every package, test binary and test named is there.
+fn names_missing(root: &Path, runner: &str) -> Vec<String> {
+    let file: toml::Table = toml::from_str(runner).unwrap();
+    let mut tree = Tree::open(root);
+    let mut out = Vec::new();
+    for (profile, settings) in file["profile"].as_table().unwrap() {
+        let overrides = settings.get("overrides").and_then(toml::Value::as_array).cloned().unwrap_or_default();
+        for (at, one) in overrides.iter().enumerate() {
+            let here = format!("override {at} of `{profile}`");
+            let Some(text) = one.get("filter").and_then(toml::Value::as_str) else {
+                out.push(format!("{here} has no filter"));
+                continue;
+            };
+            let mut all = Vec::new();
+            match filter(text).and_then(|read| claims(&read, Claim::default(), &mut all)) {
+                Ok(()) => out.extend(all.iter().filter_map(|claim| tree.fault(claim)).map(|fault| format!("{here}: {fault}"))),
+                Err(e) => out.push(format!("{here}: {e}")),
+            }
+        }
+    }
+    out.extend(tree.unread);
+    out.dedup();
+    out
+}
+
+#[test]
+fn every_package_binary_and_test_an_override_names_is_in_the_tree() {
+    let text = fs::read_to_string(repo().join(".config/nextest.toml")).unwrap();
+    assert_eq!(
+        names_missing(&repo(), &text),
+        Vec::<String>::new(),
+        "a test renamed or removed is renamed or removed in `.config/nextest.toml` in the same commit, by its member"
+    );
+}
+
+/// A workspace of two members written under the test's own folder: tests at a binary's top, in a
+/// module, in modules in files of their own (beside, in a folder, placed by `#[path]`), in the
+/// library and in an executable, in a test target the manifest places; and what is no test.
+fn planted(name: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("names-{name}"));
+    let _ = fs::remove_dir_all(&root);
+    for (path, text) in [
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/veredas-um\", \"tools/dois\"]\n"),
+        ("crates/veredas-um/Cargo.toml", "[package]\nname = \"veredas-um\"\n\n[[test]]\nname = \"wire\"\nrequired-features = [\"x\"]\n\n[[test]]\nname = \"longe\"\npath = \"outros/longe.rs\"\n"),
+        ("crates/veredas-um/src/lib.rs", "pub fn f() {}\nmod inner;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a_unit_test() {}\n    fn a_helper() {}\n}\n"),
+        ("crates/veredas-um/src/inner.rs", "#[cfg(test)]\nmod tests {\n    #[test]\n    fn deep() {}\n}\n"),
+        (
+            "crates/veredas-um/tests/wire.rs",
+            "mod shared;\n#[test]\nfn top() {}\nmod round_1 {\n    #[test]\n    fn the_delay() {}\n    #[tokio::test(flavor = \"multi_thread\")]\n    async fn waits() {}\n    fn not_a_test() {}\n}\n\
+             mod round_2 {\n    #[test]\n    fn other() {}\n    // #[test] fn commented_out() {}\n    const TEXT: &str = \"#[test] fn in_a_string() {}\";\n}\n",
+        ),
+        ("crates/veredas-um/tests/shared/mod.rs", "#[test]\nfn in_shared() {}\n"),
+        ("crates/veredas-um/tests/folder/main.rs", "mod part;\n#[path = \"elsewhere.rs\"]\nmod placed;\nmod absent;\n"),
+        ("crates/veredas-um/tests/folder/part.rs", "#[test]\nfn in_part() {}\nmod under;\n"),
+        ("crates/veredas-um/tests/folder/part/under.rs", "#[test]\nfn in_under() {}\n"),
+        ("crates/veredas-um/tests/folder/elsewhere.rs", "#[test]\nfn in_placed() {}\n"),
+        ("crates/veredas-um/outros/longe.rs", "#[test]\nfn far() {}\n"),
+        ("tools/dois/Cargo.toml", "[package]\nname = \"dois\"\n"),
+        ("tools/dois/src/main.rs", "fn main() {}\n#[test]\nfn in_main() {}\n"),
+        ("tools/dois/src/bin/outro.rs", "fn main() {}\n#[test]\nfn in_outro() {}\n"),
+    ] {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    root
+}
+
+const NAMED: &str = "[profile.default]\n\
+    [[profile.default.overrides]]\n\
+    filter = 'package(veredas-um) & (test(the_delay) | test(round_1::waits) | (binary(wire) & test(round_2::)) | binary(folder) | (binary(folder) & test(part::) & test(in_part)) | test(placed::in_placed) | test(part::under::in_under) | test(inner::tests::deep) | (binary(veredas_um) & test(a_unit_test)) | (binary(longe) & test(far)) | test(shared::in_shared) | test(top))'\n\
+    threads-required = 'num-cpus'\ntest-group = 'timed'\n\
+    [[profile.default.overrides]]\nfilter = 'package(dois) | (package(dois) and binary(dois) and test(in_main)) or (package(dois) & binary(outro) & !test(gone))'\ntest-group = 'window'\n\
+    [[profile.default.overrides]]\nfilter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago)'\nslow-timeout = '60s'\n\
+    [test-groups]\ntimed = { max-threads = 1 }\nwindow = { max-threads = 2 }\n\
+    [profile.other]\ndefault-filter = 'not binary(nowhere)'\n";
+
+#[test]
+fn a_name_that_is_in_the_tree_is_found_wherever_its_test_is_written() {
+    assert_eq!(names_missing(&planted("found"), NAMED), Vec::<String>::new());
+}
+
+#[test]
+fn a_name_an_override_gives_that_the_tree_does_not_hold_is_named() {
+    let root = planted("missing");
+    let faults = |from: &str, to: &str| {
+        assert!(NAMED.contains(from), "{from}");
+        names_missing(&root, &NAMED.replacen(from, to, 1))
+    };
+    let none = |test: &str| [format!("override 0 of `default`: `test({test})` names no test of `veredas-um`")];
+    // A test renamed, one moved to another module, one that is a module's name alone.
+    assert_eq!(faults("test(the_delay)", "test(the_delai)"), none("the_delai"));
+    assert_eq!(faults("test(round_1::waits)", "test(round_2::waits)"), none("round_2::waits"));
+    assert_eq!(faults("test(placed::in_placed)", "test(part::in_placed)"), none("part::in_placed"));
+    assert_eq!(faults("test(part::under::in_under)", "test(under::part::in_under)"), none("under::part::in_under"));
+    assert_eq!(faults("binary(wire) & test(round_2::)", "binary(wire) & test(round_3::)"), ["override 0 of `default`: `test(round_3::)` names no test of `veredas-um` in `binary(wire)`"]);
+    // What is written like a test and is none: a function with no attribute, a comment, a text.
+    for no_test in ["not_a_test", "a_helper", "commented_out", "in_a_string", "round_2::the_delay"] {
+        assert_eq!(faults("test(the_delay)", &format!("test({no_test})")), none(no_test), "{no_test}");
+    }
+    // A test of another binary, a binary that is none, two names no one test holds at once.
+    assert_eq!(faults("binary(longe) & test(far)", "binary(wire) & test(far)"), ["override 0 of `default`: `test(far)` names no test of `veredas-um` in `binary(wire)`"]);
+    assert_eq!(faults("binary(veredas_um) & test(a_unit_test)", "binary(veredas-um) & test(a_unit_test)"), ["override 0 of `default`: `binary(veredas-um)` is no test binary of `veredas-um`"]);
+    assert_eq!(faults("binary(folder) |", "binary(folders) |"), ["override 0 of `default`: `binary(folders)` is no test binary of `veredas-um`"]);
+    assert_eq!(faults("binary(folder) |", "binary(shared) |"), ["override 0 of `default`: `binary(shared)` is no test binary of `veredas-um`"]);
+    assert_eq!(
+        faults("test(part::) & test(in_part)", "test(part::) & test(in_placed)"),
+        ["override 0 of `default`: `test(part::)` & `test(in_placed)` names no test of `veredas-um` in `binary(folder)`"]
+    );
+    assert_eq!(faults("binary(folder) & test(part::)", "binary(folder) & binary(wire) & test(part::)"), ["override 0 of `default`: `binary(folder)` & `binary(wire)` are two binaries at once"]);
+    // Another package's test, a package that is none, two at once, none at all.
+    assert_eq!(faults("binary(dois) and test(in_main)", "binary(dois) and test(the_delay)"), ["override 1 of `default`: `test(the_delay)` names no test of `dois` in `binary(dois)`"]);
+    assert_eq!(faults("binary(outro) & !test(gone)", "binary(outros) & !test(gone)"), ["override 1 of `default`: `binary(outros)` is no test binary of `dois`"]);
+    assert_eq!(faults("package(dois) |", "package(tres) |"), ["override 1 of `default`: `package(tres)` is no member of the workspace"]);
+    assert_eq!(faults("(package(dois) and binary(dois)", "(package(dois) and package(veredas-um) and binary(dois)"), ["override 1 of `default`: `package(dois)` & `package(veredas-um)` are two packages at once"]);
+    assert_eq!(faults("package(dois) |", "test(in_main) |"), ["override 1 of `default`: `test(in_main)` names no package: a name is looked for in its package's sources"]);
+    // An override that places nothing behind the lock is read like the others.
+    assert_eq!(faults("binary(wire) & not test(gone_long_ago)", "binary(wires) & not test(gone_long_ago)"), ["override 2 of `default`: `binary(wires)` is no test binary of `veredas-um`"]);
+    assert_eq!(faults("filter = 'package(veredas-um) & binary(wire) & not test(gone_long_ago)'\n", ""), ["override 2 of `default` has no filter"]);
+    // An override of another profile too.
+    assert_eq!(
+        faults("default-filter = 'not binary(nowhere)'\n", "[[profile.other.overrides]]\nfilter = 'package(dois) & test(gone)'\nslow-timeout = '60s'\n"),
+        ["override 0 of `other`: `test(gone)` names no test of `dois`"]
+    );
+}
+
+#[test]
+fn a_filter_the_check_cannot_read_is_refused_by_name() {
+    let root = planted("unread");
+    let faults = |from: &str, to: &str| {
+        assert!(NAMED.contains(from), "{from}");
+        names_missing(&root, &NAMED.replacen(from, to, 1))
+    };
+    let matcher = |set: &str| [format!("override 0 of `default`: `{set}` is a matcher this check does not read: a plain name alone")];
+    for to in ["test(=the_delay)", "test(~the_delay)", "test(/the_.*/)", "test(#the_*)", "test(the delay)", "test()"] {
+        assert_eq!(faults("test(the_delay)", to), matcher(to), "{to}");
+    }
+    assert_eq!(faults("package(veredas-um) & (", "package(veredas-*) & ("), matcher("package(veredas-*)"));
+    assert_eq!(faults("binary(folder) |", "binary(fold?r) |"), matcher("binary(fold?r)"));
+    for (to, set) in [("kind(test)", "kind(test)"), ("platform(host)", "platform(host)"), ("group(timed)", "group(timed)"), ("deps(dois)", "deps(dois)"), ("all()", "all()")] {
+        let want = if set == "all()" {
+            "override 0 of `default`: `all()` is a matcher this check does not read: a plain name alone".to_string()
+        } else {
+            format!("override 0 of `default`: `{set}` is a set this check does not read: `package`, `binary` and `test` alone")
+        };
+        assert_eq!(faults("test(the_delay)", to), [want], "{to}");
+    }
+    assert_eq!(faults("test(the_delay) |", "test(the_delay) - test(top) |"), ["override 0 of `default`: `-` is not read"]);
+    assert_eq!(faults("test(the_delay) |", "test(the_delay) + test(top) |"), ["override 0 of `default`: `+` is not read"]);
+    assert_eq!(faults("test(the_delay) |", "the_delay |"), ["override 0 of `default`: `the_delay` is not read: a set is a word and its argument in brackets"]);
+    assert_eq!(faults("test(the_delay) |", "test(the_delay |"), ["override 0 of `default`: `test(the_delay | test(round_1::waits)` is a matcher this check does not read: a plain name alone"]);
+    assert_eq!(faults("| test(top))'", "| test(top)'"), ["override 0 of `default`: a `(` is not closed"]);
+    assert_eq!(faults("| test(top))'", "| test(top)))'"), ["override 0 of `default`: Close stands after the filter's end"]);
+    assert_eq!(faults("| test(top))'", "| test(top) | )'"), ["override 0 of `default`: Close stands where a set is expected"]);
+    assert_eq!(faults("| test(top))'", "| test(top)) &'"), ["override 0 of `default`: the filter ends where a set is expected"]);
+    assert_eq!(faults("| test(top))'", "| test(top'"), ["override 0 of `default`: `test(` is not closed"]);
+}
+
+#[test]
+fn a_source_file_that_is_not_read_is_named_and_its_tests_are_not_taken_as_missing_in_silence() {
+    let root = planted("broken");
+    let file = root.join("crates/veredas-um/tests/folder/part.rs");
+    fs::write(&file, "#[test]\nfn in_part() {\n").unwrap();
+    let faults = names_missing(&root, NAMED);
+    assert_eq!(faults.len(), 3, "{faults:?}");
+    assert_eq!(faults[0], "override 0 of `default`: `test(part::)` & `test(in_part)` names no test of `veredas-um` in `binary(folder)`");
+    assert_eq!(faults[1], "override 0 of `default`: `test(part::under::in_under)` names no test of `veredas-um`");
+    assert!(faults[2].starts_with(&format!("{} is not read as Rust: ", file.display())), "{}", faults[2]);
+}

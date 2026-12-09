@@ -2450,6 +2450,7 @@ version = "0.1.0"
 dependencies = [
  "semver",
  "serde",
+ "syn 3.0.9",
  "toml",
 ]
 

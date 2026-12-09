@@ -183,6 +183,62 @@ fn whatever_is_no_selection_is_refused_before_anything_runs() {
     assert_eq!((run.code, run.calls), (0, green(&kept)));
 }
 
+/// The script below its header comment, to the letter. A line added anywhere in it (before the
+/// loop, in an arm, after the passes) is a change to what a run does that no list of calls could
+/// be sure to show, so the whole text is held: who changes the script changes this copy with it.
+const BODY: &str = r#"set -u
+refuse() {
+    echo "tools/gate.sh: $1" >&2
+    exit 2
+}
+n=$#
+while [ "$n" -gt 0 ]; do
+    a=$1
+    shift
+    n=$((n - 1))
+    case "$a" in
+        -p | --package | --exclude | --test | --bin | -F | --features | -P | --profile)
+            [ "$n" -gt 0 ] || refuse "\`$a\` names nothing"
+            v=$1
+            shift
+            n=$((n - 1))
+            case "$v" in
+                -*) refuse "\`$a\` names nothing (\`$v\` begins with a dash)" ;;
+            esac
+            set -- "$@" "$a" "$v"
+            ;;
+        --package=-* | --exclude=-* | --test=-* | --bin=-* | --features=-* | --profile=-*)
+            refuse "\`$a\` names nothing (its value begins with a dash)"
+            ;;
+        --package=* | --exclude=* | --test=* | --bin=* | --features=* | --profile=*)
+            set -- "$@" "$a"
+            ;;
+        --workspace | --lib | --bins | --tests | --all-targets | --all-features | --no-default-features | --locked | --offline | --frozen)
+            set -- "$@" "$a"
+            ;;
+        *)
+            refuse "\`$a\` is no selection: packages, test binaries, features, a profile and cargo's lock flags alone"
+            ;;
+    esac
+done
+cargo nextest run "$@" --no-run || exit $?
+cargo nextest run "$@" --no-fail-fast --no-tests=pass -E 'group(@global)'
+quiet=$?
+flock /tmp/veredas-suite.lock cargo nextest run "$@" --no-fail-fast --no-tests=pass -E 'not group(@global)'
+locked=$?
+[ "$quiet" -eq 0 ] || exit "$quiet"
+exit "$locked"
+"#;
+
+#[test]
+fn the_script_is_its_header_comment_and_this_body_and_nothing_else() {
+    let script = fs::read_to_string(repo().join("tools/gate.sh")).unwrap();
+    let mut lines = script.split_inclusive('\n');
+    assert_eq!(lines.next(), Some("#!/bin/sh\n"));
+    let header: usize = lines.take_while(|l| l.starts_with('#')).map(str::len).sum();
+    assert_eq!(&script["#!/bin/sh\n".len() + header..], BODY);
+}
+
 /// The script takes what its `case` lists and nothing else, so the list is held to the letter: an
 /// entry added or widened lets through an argument no list of strangers could be sure to offer.
 #[test]

@@ -12,3 +12,7 @@ description = "The suite's laws, machine-enforced: the structural rules of docs/
 semver = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
+
+[dev-dependencies]
+# The tests' sources read as Rust, for the names the runner's file gives (tests/gate_names.rs).
+syn = { workspace = true, features = ["full"] }

@@ -106,8 +106,10 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   `flock /tmp/veredas-suite.lock` when the test is grouped.
 - A test that measures time, drives a browser or otherwise needs the machine to itself is given a
   test group in `.config/nextest.toml` by the orchestrator, on its member's word; its member's
-  plan lists it. A member that renames such a test says so: a filter that names no test says
-  nothing.
+  plan lists it. A member that renames or removes a test an override of that file names changes
+  the name there in the same commit, and nothing else of the file: the laws read every name an
+  override gives against the tree's sources and are red on one that is gone (C-300). A name there
+  is a plain name, never a matcher.
 - A test red at the machine's full width and green alone is sensitive to load. It waits for what
   it reads (a row drawn, a focus taken, a file written), never for a while; a window it opens
   takes no input method of the machine's.

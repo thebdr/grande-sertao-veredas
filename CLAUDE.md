@@ -101,9 +101,10 @@ A Rust workspace; each component is a crate with a version of its own. Read this
   suite to run a few.
   The orchestrator runs the whole suite on `main` as pushes land and names the push that turned
   a test red. A test that measures time or drives a browser (its member's plan names it) is in a
-  test group of `.config/nextest.toml`, kept by the orchestrator on the member's word, and such
-  tests go one run at a time on the machine: the script runs the others with no lock and the
-  grouped ones behind `/tmp/veredas-suite.lock` (C-300). A run of one's own that holds a grouped
+  test group of `.config/nextest.toml`, kept by the orchestrator on the member's word (a member
+  that renames a test named there renames it there, in the same commit), and such tests go one
+  run at a time on the machine: the script runs the others with no lock and the grouped ones
+  behind `/tmp/veredas-suite.lock` (C-300). A run of one's own that holds a grouped
   test is built with `--no-run` first, then run as
   `flock /tmp/veredas-suite.lock cargo nextest run ...` (the lock keeps the exit code).
 

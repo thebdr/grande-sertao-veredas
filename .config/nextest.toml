@@ -56,7 +56,7 @@ test-group = 'timed'
 # a stop meets a computation still running: C-049) runs alone too, so its load lands on no other
 # test's timing (a dashboard asked between two equal computations, a page waited for).
 [[profile.default.overrides]]
-filter = 'test(a_stop_waits_for_a_dashboard_still_computed)'
+filter = 'package(veredas-supervisao) & test(a_stop_waits_for_a_dashboard_still_computed)'
 threads-required = 'num-cpus'
 test-group = 'timed'
 
@@ -83,6 +83,9 @@ test-group = 'timed'
 # override above that gives a test every thread of its run also names this group. Of the whole
 # suite's 31 minutes behind the lock on 2026-12-09, the 206 timed tests took 6; the 2840 others
 # that drive no browser took 6 more with no lock, beside them, and both passes were green.
+# Every package, test binary and test an override of this file names is looked up in the tree's
+# sources by `tools/leis/tests/gate_names.rs`: plain names, no matcher, every test in its package.
+# A test renamed or removed is renamed or removed here in the same commit, by its member.
 [test-groups]
 browser = { max-threads = 2 }
 timed = { max-threads = 1 }

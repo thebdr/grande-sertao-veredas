@@ -131,14 +131,13 @@ Round 1 found the script wrong (a caller's filter behind another short flag), ro
 script and the runner's file right and gaps in the test only. Left from round 3 (its account is
 the last section of `.zen/evidence/C-300.md`; the mutants are in the critic's replay folder):
 
-- **The script's list of what it takes is read arm by arm, not whole.** The test sees an arm of
-  the `case` only where the pattern ends its line with `)`. An arm on one line, one with a comment
-  after its pattern, one made by a command substitution, or a line before the loop that runs the
-  caller's arguments unchecked would pass. The critic's answer: hold the script's whole body, from
-  its first line after the header comment, against a copy kept in the test.
-- **A grouped override that names a test no longer in the tree says nothing, and nothing notices.**
-  Oficina's second timed test was renamed and ran outside the group `timed` until 0eb02b1b. No
-  test holds that every `test(...)` a grouped override names is a test of the tree.
+- Closed on 2026-12-09 (`the_script_is_its_header_comment_and_this_body_and_nothing_else`): the
+  script's list of what it takes was read arm by arm. Its whole body below the header comment is
+  now held against a copy in the test, as round 3's critic proposed.
+- Closed on 2026-12-09 (`tools/leis/tests/gate_names.rs`): a name an override gives that the tree
+  no longer holds. Left of it, stated in the clause's full text: the names are read from the
+  sources and not from a build (a macro's test, a `cfg`), nothing is looked for under a `not`, and
+  a short name is held as long as any test contains it.
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
 
