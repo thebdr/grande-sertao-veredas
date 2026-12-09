@@ -145,9 +145,10 @@ fn full_rows(shell: &Shell) -> Vec<Vec<String>> {
     v.into_iter().map(|r| r.into_iter().map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).collect()).collect()
 }
 
-/// The rows the pane draws: kind, log, text as drawn, rules (the arrival and format checked apart).
+/// The rows the pane draws: kind, log, the text its row draws, rules (the arrival and format
+/// checked apart).
 fn rows(shell: &Shell) -> Vec<[String; 4]> {
-    full_rows(shell).into_iter().map(|r| [r[0].clone(), r[1].clone(), r[2].clone(), r[3].clone()]).collect()
+    full_rows(shell).into_iter().map(|r| [r[0].clone(), r[1].clone(), r[9].clone(), r[3].clone()]).collect()
 }
 
 fn wait_rows(shell: &Shell, expected: &[[&str; 4]]) {
@@ -219,7 +220,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
         // When the line arrived, not its own stamp: between the first write and the last row shown.
         assert!(written_from.as_str() <= arrival.as_str() && arrival.as_str() <= shown_by.as_str(), "{r:?} not within {written_from} to {shown_by}");
         assert_eq!(r[5], PLAIN, "{r:?}");
-        assert_eq!((r[6].as_str(), r[7].as_str(), r[8].as_str()), (&arrival[11..23], r[1].as_str(), r[3].as_str()), "{r:?}");
+        assert_eq!((r[6].as_str(), r[7].as_str(), r[8].as_str(), r[9].as_str()), (&arrival[11..23], r[1].as_str(), r[3].as_str(), r[2].as_str()), "{r:?}");
     }
     // The window joined as `oficina`, the instance's one member, and holds 50 000 lines at most.
     assert_eq!(t.members(), ["oficina"]);
@@ -253,6 +254,9 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     wait_rows(&shell, &[["line", "line", "LINE ok", ""]]);
     pick(&shell, "sourceBox", 0);
     shell.wait_for("oficina/counts", "text", "7 lines, 0 hidden");
+    pick(&shell, "matchedBox", 1);
+    shell.wait_for("oficina/counts", "text", "7 lines, 6 hidden");
+    wait_rows(&shell, &[["line", "plant", "2026-12-09 10:00:00 temp=21.5 item=A", "readings"]]);
     pick(&shell, "matchedBox", 2);
     shell.wait_for("oficina/counts", "text", "7 lines, 1 hidden");
     // One rule, chosen; another rule's first line arrives and the box's list grows: the choice
@@ -267,8 +271,23 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/caseBox", "checked", "true");
     shell.set_property("oficina/caseBox", "checked", "false");
     wait_rows(&shell, &[["line", "plant", "2026-12-09 10:00:00 temp=21.5 item=A", "readings"]]);
+    // A line both rules read: drawn with both, in the project's order, shown under either; each
+    // rule still offered once.
+    append(&plant, &["2026-12-09 10:00:02 temp=22.0 item=B ALARM M2"]);
+    shell.wait_for("oficina/counts", "text", "9 lines, 7 hidden");
+    wait_rows(
+        &shell,
+        &[
+            ["line", "plant", "2026-12-09 10:00:00 temp=21.5 item=A", "readings"],
+            ["line", "plant", "2026-12-09 10:00:02 temp=22.0 item=B ALARM M2", "readings, alarms"],
+        ],
+    );
+    assert_eq!(shell.property("oficina/matchedBox", "count"), "5");
+    pick(&shell, "matchedBox", 3);
+    shell.wait_for("oficina/matchedBox", "currentText", "alarms");
+    wait_rows(&shell, &[["line", "plant", "ALARM M1", "alarms"], ["line", "plant", "2026-12-09 10:00:02 temp=22.0 item=B ALARM M2", "readings, alarms"]]);
     pick(&shell, "matchedBox", 0);
-    shell.wait_for("oficina/counts", "text", "8 lines, 0 hidden");
+    shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
 
     // Copied to the clipboard exactly (the escapes and the no-break space as the log has them),
     // and with each line's arrival (UTC) and log before it; read back by pasting into a field.
@@ -278,7 +297,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "heartbeat\n\u{1b}[31mred\u{1b}[0m \u{9b}31mcsi\n");
     // The row clicked is the one copied: what the sixth row draws.
-    assert_eq!(full_rows(&shell)[5][2], "temp\u{a0}21.5");
+    assert_eq!(full_rows(&shell)[5][9], "temp\u{a0}21.5");
     shell.click("oficina/trailRow5");
     shell.wait_for("oficina/trailPane", "anchorRow", "5");
     shell.click("oficina/copyButton");
@@ -298,11 +317,11 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     // Following, the newest line stays in view as more arrive than the pane shows.
     let fill: Vec<String> = (0..40).map(|i| format!("fill {i}")).collect();
     append(&plant, &fill.iter().map(String::as_str).collect::<Vec<_>>());
-    shell.wait_for("oficina/counts", "text", "48 lines, 0 hidden");
+    shell.wait_for("oficina/counts", "text", "49 lines, 0 hidden");
     shell.wait_for("oficina/trailList", "atYEnd", "true");
     // Following, lines of both logs arriving together, in either order (one log's line may be
     // placed before another's already shown): the newest still in view.
-    let mut held = 48;
+    let mut held = 49;
     for i in 0..6 {
         let (first, second) = if i % 2 == 0 { (&plant, &line) } else { (&line, &plant) };
         append(first, &[&format!("pair {i} a")]);

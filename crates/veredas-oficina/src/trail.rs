@@ -307,14 +307,15 @@ impl Trail {
     }
 
     /// Where a newer line goes: after every line that sorts before it by arrival, source and
-    /// number, searched from the back (lines mostly arrive in order); a gap stays with the line
-    /// after it.
+    /// number, and never before its own log's lines of its run (a clock stepped back between two
+    /// reads stamps a later line earlier), searched from the back (lines mostly arrive in order);
+    /// a gap stays with the line after it.
     fn place_newer(&self, line: &Line) -> usize {
         let k = (line.arrival_ms, line.source.as_str(), line.seq);
         let mut at = self.entries.len();
         while at > 0 {
             match &self.entries[at - 1] {
-                Entry::Line(l) if (l.arrival_ms, l.source.as_str(), l.seq) <= k => break,
+                Entry::Line(l) if (l.source == line.source && l.run == line.run) || (l.arrival_ms, l.source.as_str(), l.seq) <= k => break,
                 _ => at -= 1,
             }
         }

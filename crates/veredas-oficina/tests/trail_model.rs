@@ -88,6 +88,20 @@ fn a_late_batch_of_one_source_goes_in_its_place() {
 }
 
 #[test]
+fn a_clock_stepped_back_keeps_each_log_in_its_order() {
+    // Portal stamps a line's arrival by the wall clock; stepped back between two reads of a log
+    // (an NTP step, a virtual machine's clock set on resume), a later line comes with an earlier
+    // stamp. It still goes after its log's earlier lines, the newest last.
+    let mut t = Trail::default();
+    t.arrive([line("plant", 0, 1_000, "first written", &[])]);
+    t.arrive([line("line", 0, 995, "other log", &[])]);
+    t.arrive([line("plant", 1, 990, "second written", &[])]);
+    assert_eq!(texts(&t), ["line#0 other log", "plant#0 first written", "plant#1 second written"]);
+    t.arrive([line("plant", 2, 980, "third written", &[])]);
+    assert_eq!(texts(&t).last().map(String::as_str), Some("plant#2 third written"));
+}
+
+#[test]
 fn missing_numbers_are_a_gap_until_their_lines_fill_it() {
     let mut t = Trail::default();
     t.arrive([line("s", 3, 100, "s3", &[])]);

@@ -30,7 +30,7 @@ Rectangle {
         for (let i = 0; i < list.count; i++) {
             const item = list.itemAtIndex(i);
             if (item)
-                out.push([item.kind, item.source, item.text, item.rules, item.arrival, item.textFormat, item.drawnTime, item.drawnLog, item.drawnRules]);
+                out.push([item.kind, item.source, item.text, item.rules, item.arrival, item.textFormat, item.drawnTime, item.drawnLog, item.drawnRules, item.drawnText]);
         }
         rowsJson = JSON.stringify(out);
     }
@@ -203,6 +203,7 @@ Rectangle {
                 readonly property string drawnTime: rowTime.text
                 readonly property string drawnLog: rowLog.text
                 readonly property string drawnRules: rowRules.text
+                readonly property string drawnText: rowText.text
                 objectName: "trailRow" + index
                 width: list.width
                 height: 20
