@@ -3232,7 +3232,7 @@ fn round_thirty_seven_a_fork_used_by_path_and_behind_a_crate_of_the_registry_is_
         );
         r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
         r.write("crates/veredas-core/build.rs", "fn main() {}\n");
-        r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+        r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n\n[workspace]\n");
         r.write("forks/foldhash/src/lib.rs", "pub const ARBITRARY0: u64 = 1;\n");
         let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
         assert!(out.status.success(), "{spelled}: {}", String::from_utf8_lossy(&out.stderr));
@@ -3273,7 +3273,7 @@ fn round_thirty_eight_every_reason_a_node_is_refused_is_said_an_unpinned_crate_h
         );
         r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
         r.write("crates/veredas-core/build.rs", "fn main() {}\n");
-        r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+        r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n\n[workspace]\n");
         r.write("forks/foldhash/src/lib.rs", "pub const ARBITRARY0: u64 = 1;\n");
         let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
         assert!(out.status.success(), "{case}: {}", String::from_utf8_lossy(&out.stderr));
@@ -3315,7 +3315,7 @@ fn round_thirty_nine_the_lock_walks_refusal_hides_none_of_the_builders_tree() {
     );
     r.write("crates/veredas-core/src/main.rs", "fn main() {}\n");
     r.write("crates/veredas-core/build.rs", "fn main() {}\n");
-    r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n");
+    r.write("forks/foldhash/Cargo.toml", "[package]\nname = \"foldhash\"\nversion = \"0.1.5\"\nedition = \"2021\"\n\n[workspace]\n");
     r.write("forks/foldhash/src/lib.rs", "pub const ARBITRARY0: u64 = 1;\n");
     let out = cargo().args(["generate-lockfile", "--offline"]).current_dir(r.path()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -3453,7 +3453,7 @@ fn lock_by_cargo(r: &Repo) {
 }
 
 #[test]
-fn the_lock_repairs_first_round_a_failing_resolve_git_and_star_a_patched_member_a_raised_minimum_and_forks() {
+fn the_lock_repairs_rounds_a_failing_resolve_git_and_star_a_patched_member_a_raised_minimum_and_packages_by_path() {
     let b_manifest = |deps: &str| format!("[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\n{deps}");
     let inputs = |r: &Repo, c: &str, name: &str| manifest::components_at(r.path(), c, &mut Vec::new()).unwrap()[name].inputs.clone();
     let not_pinned = |dep: &str, member: &str, req: &str| Err(format!("its Cargo.lock pins no `{dep}` meeting {member}'s requirement `{req}`: the lock file is not this workspace's"));
@@ -3529,21 +3529,45 @@ fn the_lock_repairs_first_round_a_failing_resolve_git_and_star_a_patched_member_
     let c = r.commit("its minimum raised");
     assert_eq!(inputs(&r, &c, "veredas-b"), not_pinned("itoa", "veredas-b", "^1.0.18"));
 
-    // A package by path the workspace excludes, with no workspace of its own: no member, read as its
-    // entry in the lock cargo wrote stands (its optional `bytes`, which nothing turns on, in no
-    // entry and refusing nothing). Not excluded, the same folder is a member cargo adds by itself:
-    // its entry names `bytes` too, and it is read as a member.
-    for (exclude, bytes) in [("exclude = [\"libs\"]\n", false), ("", true)] {
+    // A package by path the workspace excludes, with no workspace of its own: cargo would look for
+    // its workspace above the tree, where the history holds nothing. Refused by name in what uses
+    // it, the same wherever the cache lies: its own place, a folder under a workspace that would
+    // take the package in, a folder inside the repository's working tree.
+    let helper = |extra: &str| format!("[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nbytes = {{ version = \"1\", optional = true }}\nitoa = \"1\"\n{extra}");
+    let with_helper = |exclude: &str| {
         let r = Repo::new();
         r.write("Cargo.toml", &format!("[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\n{exclude}"));
         r.write("crates/veredas-b/Cargo.toml", &b_manifest("helper = { path = \"../../libs/helper\" }\n"));
         r.write("crates/veredas-b/src/lib.rs", "\n");
-        r.write("libs/helper/Cargo.toml", "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nbytes = { version = \"1\", optional = true }\nitoa = \"1\"\n");
+        r.write("libs/helper/Cargo.toml", &helper(""));
         r.write("libs/helper/src/lib.rs", "\n");
         lock_by_cargo(&r);
-        let c = r.commit("a helper by path");
-        let read = inputs(&r, &c, "veredas-b").unwrap();
-        assert!(read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{exclude}: {read:?}");
-        assert_eq!(read.0.keys().any(|k| k.starts_with("Cargo.lock: bytes ")), bytes, "{exclude}: {read:?}");
+        r
+    };
+    let r = with_helper("exclude = [\"libs\"]\n");
+    let c = r.commit("an excluded helper with no workspace of its own");
+    let outside = Err("libs/helper is in no workspace of the tree (the workspaces above it pass it over and it states none of its own): cargo would look for one above the tree, which the history does not hold".to_string());
+    assert_eq!(inputs(&r, &c, "veredas-b"), outside);
+    let outer = tempfile::tempdir().unwrap();
+    std::fs::write(outer.path().join("Cargo.toml"), "[workspace]\nmembers = [\"**/libs/helper\"]\n").unwrap();
+    let in_repo = r.path().join("cache");
+    for parent in [outer.path().join("cache"), in_repo.clone()] {
+        std::fs::create_dir_all(&parent).unwrap();
+        let mut refusals = Vec::new();
+        let held = manifest::components_at_in(r.path(), &c, &parent, &mut refusals).unwrap();
+        assert_eq!(refusals, Vec::<String>::new(), "{}", parent.display());
+        assert_eq!(held["veredas-b"].inputs, outside, "{}", parent.display());
     }
+    std::fs::remove_dir_all(&in_repo).unwrap();
+
+    // Not excluded, the same folder is a member cargo adds by itself: read as one, its entry in the
+    // lock cargo wrote naming its optional `bytes` too, and a dependency it states after the lock
+    // refused.
+    let r = with_helper("");
+    let c = r.commit("a helper cargo makes a member");
+    let read = inputs(&r, &c, "veredas-b").unwrap();
+    assert!(["itoa", "bytes"].iter().all(|n| read.0.keys().any(|k| k.starts_with(&format!("Cargo.lock: {n} ")))), "{read:?}");
+    r.write("libs/helper/Cargo.toml", &helper("bitflags = \"2\"\n"));
+    let c = r.commit("the helper states bitflags after the lock");
+    assert_eq!(inputs(&r, &c, "veredas-b"), not_pinned("bitflags", "helper", "^2"));
 }

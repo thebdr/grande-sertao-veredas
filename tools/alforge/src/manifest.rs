@@ -325,6 +325,12 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // The tree as git stores it, no attribute or filter applied (git::export_tree).
         let tree = scratch.join("tree");
         std::fs::create_dir_all(&tree)?;
+        // Cargo looks for a package's workspace in the folders above it: a package by path the
+        // tree's own workspaces pass over would be read in whatever workspace lies above the cache
+        // (a manifest outside the history), or none. A workspace of no member just above the tree
+        // ends every such search there, the same wherever the cache lies.
+        let sentinel = scratch.join("Cargo.toml");
+        std::fs::write(&sentinel, "[workspace]\n")?;
         match git::export_tree(root, commit, &[], &tree) {
             Ok(_) => {}
             Err(git::ExportError::Refused(why)) => return Ok(Some(format!("commit {commit}: {why}"))),
@@ -468,7 +474,16 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 let out = run(&["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", &at])?;
                 let meta: Option<serde_json::Value> = out.status.success().then(|| serde_json::from_slice(&out.stdout).ok()).flatten();
                 let Some(meta) = meta else {
-                    let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    // Its search for a workspace left the tree and met the one above it.
+                    if stderr.contains(&sentinel.display().to_string()) {
+                        unread.insert(
+                            dir.clone(),
+                            format!("{dir} is in no workspace of the tree (the workspaces above it pass it over and it states none of its own): cargo would look for one above the tree, which the history does not hold"),
+                        );
+                        continue;
+                    }
+                    let why = stderr.replace(&format!("{}/", tree.display()), "");
                     let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
                     let why = format!("cargo cannot read the package at {dir}: {}", reason.join(" / "));
                     unread.insert(dir, why);
@@ -490,7 +505,12 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                     }
                 }
                 let ws = PathBuf::from(meta["workspace_root"].as_str().unwrap_or_default());
-                let found = packages_of(&meta, &from_root(&ws).unwrap_or_default());
+                // Its workspace lies in the tree, or what cargo read of it is no file of the history.
+                let Some(workspace) = from_root(&ws).filter(|_| inside(&ws)) else {
+                    unread.insert(dir.clone(), format!("cargo reads {dir} in a workspace outside the commit's tree"));
+                    continue;
+                };
+                let found = packages_of(&meta, &workspace);
                 if found.iter().all(|m| m.dir != dir) {
                     unread.insert(dir.clone(), format!("cargo names no package at {dir}"));
                 }
