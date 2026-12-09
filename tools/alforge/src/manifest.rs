@@ -248,6 +248,83 @@ pub fn fence(scratch: &Path) -> std::io::Result<PathBuf> {
     Ok(sentinel)
 }
 
+/// Cargo's reason for a refusal of a commit's reading, its lines as cargo printed them joined by
+/// ` / `, the same wherever and whenever the reading runs: the tree's own path taken off its files
+/// and said as "the tree's top" where it stands alone, the fence (`sentinel`, [`fence`]) named as
+/// what it is, and cargo's notice that it waited for another cargo's lock on the package cache left
+/// out. The manifest's reading (C-290) and the component list's (C-295) say cargo's reasons so.
+pub fn cargo_reason(stderr: &[u8], tree: &Path, sentinel: &Path) -> String {
+    let tree_shown = tree.display().to_string();
+    String::from_utf8_lossy(stderr)
+        .replace(&sentinel.display().to_string(), "the workspace of no member above the tree")
+        .replace(&format!("{tree_shown}/"), "")
+        .replace(&tree_shown, "the tree's top")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("Blocking waiting for file lock"))
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+/// Why the whole workspace's resolution of the commit's tree at `tree` would read a package by path
+/// in a workspace outside the tree, as the component list's cargo resolves it (every member's
+/// dependencies by path of every kind, the dev ones among them, then those packages' own normal and
+/// build ones, transitively, and the root's `[patch]` and `[replace]` by path), each package that is
+/// no member judged by [`workspace_outside`] before cargo looks: the first reason found, or `None`.
+/// Cargo is asked of the members and of each package judged inside the tree with `cargo metadata
+/// --no-deps` ([`reading_command`] at `sysroot`); one it cannot read is left to the resolution's own
+/// refusal.
+pub fn packages_outside(tree: &Path, tmp: &Path, sysroot: &str) -> std::io::Result<Option<String>> {
+    let canonical = tree.canonicalize().unwrap_or_else(|_| tree.to_path_buf());
+    let from_tree = |p: &Path| p.strip_prefix(tree).or_else(|_| p.strip_prefix(&canonical)).ok().map(|d| d.display().to_string());
+    let metadata = |manifest: &Path| -> std::io::Result<Option<serde_json::Value>> {
+        let at = manifest.display().to_string();
+        let out = reading_command(tree, tmp, sysroot, &["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", &at]).stdin(std::process::Stdio::null()).output()?;
+        Ok(out.status.success().then(|| serde_json::from_slice(&out.stdout).ok()).flatten())
+    };
+    let deps_of = |meta: &serde_json::Value, dev: bool| -> Vec<String> {
+        meta["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|p| p["dependencies"].as_array().into_iter().flatten())
+            .filter(|d| dev || d["kind"].as_str() != Some("dev"))
+            .filter_map(|d| d["path"].as_str().and_then(|p| from_tree(Path::new(p))))
+            .collect()
+    };
+    let Some(root) = metadata(&tree.join("Cargo.toml"))? else { return Ok(None) };
+    let members: BTreeSet<String> = root["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["manifest_path"].as_str().and_then(|m| Path::new(m).parent().and_then(from_tree)))
+        .collect();
+    let mut queue: Vec<String> = deps_of(&root, true);
+    // The root's patches and replacements by path, which the resolution loads too.
+    if let Some(table) = std::fs::read_to_string(tree.join("Cargo.toml")).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok()) {
+        let by_path = |v: &toml::Value| v.as_table().into_iter().flat_map(|t| t.values()).filter_map(|e| e.get("path").and_then(toml::Value::as_str).map(str::to_string)).collect::<Vec<_>>();
+        for patch in table.get("patch").and_then(toml::Value::as_table).into_iter().flat_map(|t| t.values()) {
+            queue.extend(by_path(patch).into_iter().filter_map(|p| from_tree(&lexical(&tree.join(p)))));
+        }
+        if let Some(replace) = table.get("replace") {
+            queue.extend(by_path(replace).into_iter().filter_map(|p| from_tree(&lexical(&tree.join(p)))));
+        }
+    }
+    let mut seen: BTreeSet<String> = members.clone();
+    while let Some(dir) = queue.pop() {
+        if !seen.insert(dir.clone()) {
+            continue;
+        }
+        if let Some(why) = workspace_outside(tree, &dir) {
+            return Ok(Some(why));
+        }
+        if let Some(meta) = metadata(&tree.join(&dir).join("Cargo.toml"))? {
+            queue.extend(deps_of(&meta, false));
+        }
+    }
+    Ok(None)
+}
+
 /// The suite's toolchain, as rustup picks it where the repository at `root` lies in the suite's own
 /// environment ([`crate::cut::suite_command`], its temporary files in `tmp`): the sysroot rustc
 /// names there. Every command of a commit's reading runs that one ([`reading_command`]). Why not,
@@ -301,7 +378,7 @@ fn lexical(path: &Path) -> PathBuf {
 /// naming its workspace (`package.workspace`, refused outside the tree), or, with none, the search
 /// past the tree; the climb ends, the package its own root, at a folder `target/package`, as
 /// cargo's does. A manifest that does not read is cargo's to refuse.
-fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
+pub fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
     let read = |p: &Path| std::fs::read_to_string(p).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok());
     let manifest = tree.join(dir).join("Cargo.toml");
     let own = read(&manifest)?;
@@ -499,9 +576,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         let out = run(&["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", &root_manifest_path])?;
         if !out.status.success() {
             // Cargo's whole reason, its causes included, the scratch folder's path dropped.
-            let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
-            let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-            return Ok(Some(format!("commit {commit}: cargo cannot read its workspace: {}", reason.join(" / "))));
+            return Ok(Some(format!("commit {commit}: cargo cannot read its workspace: {}", cargo_reason(&out.stderr, &tree, &sentinel))));
         }
         let meta: serde_json::Value = match serde_json::from_slice(&out.stdout) {
             Ok(m) => m,
@@ -603,9 +678,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                         );
                         continue;
                     }
-                    let why = stderr.replace(&format!("{}/", tree.display()), "");
-                    let reason: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-                    let why = format!("cargo cannot read the package at {dir}: {}", reason.join(" / "));
+                    let why = format!("cargo cannot read the package at {dir}: {}", cargo_reason(&out.stderr, &tree, &sentinel));
                     unread.insert(dir, why);
                     continue;
                 };
@@ -691,11 +764,11 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 let spec = format!("{name}@{version}");
                 let argv = ["cargo", "tree", "--offline", "--depth", "0", "-e", "normal", "--prefix", "none", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str(), "--features", f];
                 let out = resolve(&argv).map_err(|e| format!("commit {commit}: cargo tree does not run: {e}"))?;
-                let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
+                let why = cargo_reason(&out.stderr, &tree, &sentinel);
                 match out.status.success() {
                     true => Ok(true),
                     false if why.contains("does not have that feature") || why.contains("does not contain this feature") => Ok(false),
-                    false => Err(format!("commit {commit}: whether cargo builds {name}'s bins requiring `{f}` cannot be told offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / "))),
+                    false => Err(format!("commit {commit}: whether cargo builds {name}'s bins requiring `{f}` cannot be told offline: {why}")),
                 }
             };
             let (mut bins, mut features, mut unshipped, mut never) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeMap::new());
@@ -760,8 +833,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 let locked: Vec<inputs::Locked> = lock_text.as_deref().and_then(|t| inputs::parse_lock(t).ok()).unwrap_or_default();
                 let out = resolve(&argv)?;
                 if !out.status.success() {
-                    let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
-                    refuse(&mut inputs, format!("cargo cannot tree {name}'s executables with what they need offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ")));
+                    refuse(&mut inputs, format!("cargo cannot tree {name}'s executables with what they need offline: {}", cargo_reason(&out.stderr, &tree, &sentinel)));
                 } else {
                     let mut unpinned: BTreeSet<String> = BTreeSet::new();
                     let mut unreached: BTreeSet<String> = BTreeSet::new();
@@ -879,8 +951,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 if out.status.success() {
                     Ok(portal_nodes(&String::from_utf8_lossy(&out.stdout), &tree))
                 } else {
-                    let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
-                    Err(format!("cargo cannot tree {name}'s executables offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ")))
+                    Err(format!("cargo cannot tree {name}'s executables offline: {}", cargo_reason(&out.stderr, &tree, &sentinel)))
                 }
             };
             held.insert(name.clone(), Held { dir, name, version, bins, features, unshipped, never, lib, inputs, packages, portal });

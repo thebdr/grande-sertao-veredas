@@ -1046,20 +1046,69 @@ fn a_workspace_above_the_cache_changes_no_list() {
     assert_eq!(shown(&steered), shown(&plain));
     // And a cache inside the repository's own working tree, whose root manifest defines the key.
     assert_eq!(shown(&list(&r.path().join("cachedir"))), shown(&plain));
-    // The refusal's reason says nothing of where or when the list ran: the tree's path and the
-    // fence's are no part of it, nor cargo's notice that it waited for another cargo's lock on the
-    // package cache (a busy machine's).
+    // The refusal's reason says nothing of where or when the list ran: the tree's path (bare, as
+    // cargo prints a workspace root, or before a file) and the fence's are no part of it, nor
+    // cargo's notice that it waited for another cargo's lock on the package cache.
     let tree = Path::new("/cache/tmp/alforge-list-x/tree");
     let fence = Path::new("/cache/tmp/alforge-list-x/Cargo.toml");
-    let stderr = "    Blocking waiting for file lock on package cache\nerror: failed to parse manifest at `/cache/tmp/alforge-list-x/tree/libs/helper/Cargo.toml`\n\nCaused by:\n  current package believes it's in a workspace when it's not:\n  workspace: /cache/tmp/alforge-list-x/Cargo.toml\n";
+    let stderr = "    Blocking waiting for file lock on package cache\nerror: failed to parse manifest at `/cache/tmp/alforge-list-x/tree/libs/helper/Cargo.toml`\n\nCaused by:\n  current package believes it's in a workspace when it's not:\n  workspace: /cache/tmp/alforge-list-x/Cargo.toml\n  multiple workspace roots found in the same workspace:\n  /cache/tmp/alforge-list-x/tree\n";
     assert_eq!(
-        alforge::components::cargo_reason(stderr.as_bytes(), tree, fence),
-        [
-            "error: failed to parse manifest at `libs/helper/Cargo.toml`",
-            "Caused by:",
-            "current package believes it's in a workspace when it's not:",
-            "workspace: the workspace of no member above the tree",
-        ]
+        alforge::manifest::cargo_reason(stderr.as_bytes(), tree, fence),
+        "error: failed to parse manifest at `libs/helper/Cargo.toml` / Caused by: / current package believes it's in a workspace when it's not: / workspace: the workspace of no member above the tree / multiple workspace roots found in the same workspace: / the tree's top"
     );
     assert_eq!(plain.status.code(), Some(2), "{}", String::from_utf8_lossy(&plain.stderr));
+}
+
+/// A package by path that names its workspace beyond the tree, reached by a member no component is
+/// or by a component's dev-dependency: the list's cargo would follow its pointer wherever it lies,
+/// so the list judges every package by path the whole workspace's resolution loads before cargo
+/// does (crate::manifest::packages_outside). The same refusal with the cache in a folder of its
+/// own and where the pointer lands on a workspace defining the key it inherits. And a refusal of
+/// cargo's naming the tree's top (two workspace roots) the same in two runs and two places.
+#[test]
+fn a_pointer_beyond_the_tree_and_a_refusal_naming_it_say_the_same_wherever_the_cache_lies() {
+    let shown = |o: &std::process::Output| (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned());
+    let helper = "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT\"\nworkspace = \"../../../../../..\"\n\n[dependencies]\nitoa = { workspace = true }\n";
+    for (by_tool, what) in [(true, "a tool's dependency"), (false, "a component's dev-dependency")] {
+        let r = Repo::new();
+        let members = if by_tool { "\"crates/veredas-a\", \"tools/x\"" } else { "\"crates/veredas-a\"" };
+        r.write("Cargo.toml", &format!("[workspace]\nresolver = \"3\"\nmembers = [{members}]\nexclude = [\"libs\"]\n"));
+        let dev = if by_tool { "" } else { "\n[dev-dependencies]\nhelper = { path = \"../../libs/helper\" }\n" };
+        r.write("crates/veredas-a/Cargo.toml", &format!("[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n{dev}"));
+        r.write("crates/veredas-a/src/lib.rs", "\n");
+        if by_tool {
+            r.write("tools/x/Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\nhelper = { path = \"../../libs/helper\" }\n");
+            r.write("tools/x/src/lib.rs", "\n");
+        }
+        r.write("libs/helper/Cargo.toml", helper);
+        r.write("libs/helper/src/lib.rs", "\n");
+        let c = r.commit(what);
+        let list = |cache: &Path| Command::new(env!("CARGO_BIN_EXE_alforge")).args(["components", &c]).current_dir(r.path()).env("ALFORGE_CACHE", cache).output().unwrap();
+        // Six folders up from the list's tree's `libs/helper` is the cache's own parent.
+        let plain = tempfile::tempdir().unwrap();
+        let outer = tempfile::tempdir().unwrap();
+        std::fs::write(outer.path().join("Cargo.toml"), "[workspace]\nmembers = [\"cache/tmp/*/tree/libs/helper\"]\n\n[workspace.dependencies]\nitoa = \"1\"\n").unwrap();
+        let (a, b) = (list(&plain.path().join("cache")), list(&outer.path().join("cache")));
+        assert_eq!(shown(&a), shown(&b), "{what}");
+        assert_eq!(
+            shown(&a),
+            (Some(2), String::new(), format!("commit {c}: libs/helper names its workspace outside the commit's tree (`package.workspace = \"../../../../../..\"`)\n")),
+            "{what}"
+        );
+    }
+    // Two workspace roots (a fork stating its own and not excluded): cargo names the tree's top.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\"]\n");
+    r.write("crates/veredas-a/Cargo.toml", "[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n[dependencies]\ngarfo = { path = \"../../forks/garfo\" }\n");
+    r.write("crates/veredas-a/src/lib.rs", "\n");
+    r.write("forks/garfo/Cargo.toml", "[package]\nname = \"garfo\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlicense = \"MIT\"\n\n[workspace]\n");
+    r.write("forks/garfo/src/lib.rs", "\n");
+    let c = r.commit("a fork's workspace inside the root's");
+    let list = |cache: &Path| Command::new(env!("CARGO_BIN_EXE_alforge")).args(["components", &c]).current_dir(r.path()).env("ALFORGE_CACHE", cache).output().unwrap();
+    let one = tempfile::tempdir().unwrap();
+    let runs = [list(&one.path().join("cache")), list(&one.path().join("cache")), list(&tempfile::tempdir().unwrap().path().join("elsewhere"))];
+    assert_eq!(runs[0].status.code(), Some(2));
+    let text = String::from_utf8_lossy(&runs[0].stderr).into_owned();
+    assert!(text.contains("multiple workspace roots") && text.contains("the tree's top") && !text.contains("alforge-tree-"), "{text}");
+    assert!(runs.iter().all(|o| shown(o) == shown(&runs[0])), "{:?}", runs.iter().map(shown).collect::<Vec<_>>());
 }

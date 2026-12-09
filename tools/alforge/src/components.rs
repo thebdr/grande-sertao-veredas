@@ -120,6 +120,13 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     // commit another way. A configuration putting other sources in place is the manifest's reading's
     // refusal, made before this one, of the same folders.
     let sysroot = manifest::suite_sysroot(root, &parent)?.map_err(|why| refused(format!("commit {commit}: {why}")))?;
+    // Every package by path the whole workspace's resolution loads (members no component is and
+    // dev-dependencies among them, which the manifest's reading does not reach), judged before
+    // cargo resolves them as that reading judges the ones components use: none read in a
+    // workspace outside the tree, whatever lies above the cache.
+    if let Some(why) = manifest::packages_outside(&tree, &parent, &sysroot)? {
+        return Err(refused(format!("commit {commit}: {why}")));
+    }
     // Held to its lock file; a commit without one depends on no crate (C-290 refuses one that
     // would), so cargo's resolve of its packages by path is the whole of it.
     let manifest = tree.join("Cargo.toml").display().to_string();
@@ -129,8 +136,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
     }
     let out = list_cargo(&tree, &parent, &sysroot, &argv).stdin(std::process::Stdio::null()).output()?;
     if !out.status.success() {
-        let reason = cargo_reason(&out.stderr, &tree, &sentinel);
-        return Err(refused(format!("commit {commit}: cargo cannot resolve its packages offline (`cargo fetch --locked` brings them): {}", reason.join(" / "))));
+        return Err(refused(format!("commit {commit}: cargo cannot resolve its packages offline (`cargo fetch --locked` brings them): {}", manifest::cargo_reason(&out.stderr, &tree, &sentinel))));
     }
     let meta: Value = serde_json::from_slice(&out.stdout).map_err(|e| refused(format!("commit {commit}: cargo's metadata does not read: {e}")))?;
     let base = PathBuf::from(meta["workspace_root"].as_str().unwrap_or_default());
@@ -203,8 +209,7 @@ fn resolve_packages(root: &Path, commit: &str, target: &str, components: &[(Stri
         let words: Vec<&str> = run.iter().map(String::as_str).collect();
         let out = list_cargo(&tree, &parent, &sysroot, &words).stdin(std::process::Stdio::null()).output()?;
         if !out.status.success() {
-            let reason = cargo_reason(&out.stderr, &tree, &sentinel);
-            return Err(refused(format!("commit {commit}: cargo cannot tree its packages offline: {}", reason.join(" / "))));
+            return Err(refused(format!("commit {commit}: cargo cannot tree its packages offline: {}", manifest::cargo_reason(&out.stderr, &tree, &sentinel))));
         }
         printed.push(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -334,21 +339,6 @@ fn form_encoded(value: &str) -> String {
             b' ' => "+".to_string(),
             _ => format!("%{b:02X}"),
         })
-        .collect()
-}
-
-/// Cargo's reason for a refusal of the list, its lines as cargo printed them, the same wherever and
-/// whenever the list runs: the tree's own path taken off its files, the fence named as what it is
-/// (its folder a scratch folder of the call's own), and cargo's notice that it waited for another
-/// cargo's lock on the package cache, which says when it ran, left out.
-pub fn cargo_reason(stderr: &[u8], tree: &Path, sentinel: &Path) -> Vec<String> {
-    String::from_utf8_lossy(stderr)
-        .replace(&sentinel.display().to_string(), "the workspace of no member above the tree")
-        .replace(&format!("{}/", tree.display()), "")
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("Blocking waiting for file lock"))
-        .map(str::to_string)
         .collect()
 }
 
