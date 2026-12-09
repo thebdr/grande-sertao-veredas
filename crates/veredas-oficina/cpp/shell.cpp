@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -87,9 +88,18 @@ bool oficina_watch_edits(QObject *edit)
     // format's change the same way (an input method's, on a click into the text: the caret's
     // whole block), so the report is narrowed to the characters it changed, against a copy of
     // the text kept here; one that changed none says an empty change at its place (C-253's third
-    // refute round).
+    // refute round). Qt holds every line's end as one block's end, whatever ends the line in the
+    // file: in an edit Qt recorded on its undo stack (its undo or redo steps moved: an input
+    // method's report moves its revision, not its undo stack), a block's end in the range is never
+    // taken as unchanged, so a line break typed over a line break is the one typed (the fourth
+    // round).
     auto held = std::make_shared<QString>(heldText(doc, 0, doc->characterCount()));
-    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held](int at, int removed, int added) {
+    auto steps = std::make_shared<std::pair<int, int>>(doc->availableUndoSteps(), doc->availableRedoSteps());
+    QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held, steps](int at, int removed, int added) {
+        const std::pair<int, int> now(doc->availableUndoSteps(), doc->availableRedoSteps());
+        const bool recorded = now != *steps;
+        *steps = now;
+        const auto same = [recorded](QChar a, QChar b) { return a == b && !(recorded && a == QChar::ParagraphSeparator); };
         const int oldLen = int(held->size());
         const int newLen = doc->characterCount() - 1;
         // The range within the text: past its end is the last block's end, no character.
@@ -105,10 +115,10 @@ bool oficina_watch_edits(QObject *edit)
         const QString before = held->mid(from, oldTo - from);
         const QString after = heldText(doc, from, newTo);
         int p = 0;
-        while (p < before.size() && p < after.size() && before[p] == after[p])
+        while (p < before.size() && p < after.size() && same(before[p], after[p]))
             ++p;
         int s = 0;
-        while (s < before.size() - p && s < after.size() - p && before[before.size() - 1 - s] == after[after.size() - 1 - s])
+        while (s < before.size() - p && s < after.size() - p && same(before[before.size() - 1 - s], after[after.size() - 1 - s]))
             ++s;
         // A character of two UTF-16 units is never split.
         if (p > 0 && before[p - 1].isHighSurrogate())

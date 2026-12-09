@@ -13,7 +13,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{CONTROL, KEY_A, KEY_BACKSPACE, KEY_RETURN, Shell, X};
+use common::{CONTROL, KEY_A, KEY_BACKSPACE, KEY_RETURN, KEY_Z, Shell, X};
 
 const SAMPLE: &str = "\
 # A channel to the sorter.
@@ -530,14 +530,14 @@ fn a_typed_edit_is_written_where_it_was_made() {
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(dir.path().join("nbsp.toml")).expect("read"), viewed);
-    // A CR left before a line's CR LF: the view draws one line break, and an edit on the next
-    // line keeps both.
+    // A CR left before a line's CR LF: two line breaks, as the view draws them, and an edit on
+    // the next line keeps both.
     pick(&shell, "twice.txt");
-    shell.wait_for(&ed(1, "textView"), "text", "one\ntwo\n");
+    shell.wait_for(&ed(1, "textView"), "text", "one\n\ntwo\n");
     assert_eq!(shell.property(&ed(1, "save"), "enabled"), "false", "opened unmodified");
-    select_in_text(&shell, 1, "one\ntwo\n", "two");
+    select_in_text(&shell, 1, "one\n\ntwo\n", "two");
     shell.type_text(&ed(1, "textView"), "TWO");
-    shell.wait_for(&ed(1, "textView"), "text", "one\nTWO\n");
+    shell.wait_for(&ed(1, "textView"), "text", "one\n\nTWO\n");
     shell.click(&ed(1, "save"));
     shell.wait_for(&ed(1, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("twice.txt")).expect("read"), b"one\r\r\nTWO\n");
@@ -561,11 +561,15 @@ fn a_click_into_the_text_changes_nothing() {
     let nbsp: String = (0..60).map(|i| format!("k{i}\u{a0}v\n")).collect::<String>() + "end\n";
     let lone: String = (0..60).map(|i| format!("a{i}\u{2028}b\r")).collect::<String>() + "end\r";
     let toml: String = (0..60).map(|i| format!("k{i} = \"x\u{a0}y\"\n")).collect::<String>() + "end = 1\n";
-    let dir = project(&[("many.txt", nbsp.as_bytes()), ("lone.txt", lone.as_bytes()), ("values.toml", toml.as_bytes())]);
+    // Lines ended by a CR LF, each with a no-break space, where most lines end by a LF: the
+    // clicked line keeps its characters and its ending. First: Qt's input method reports a change
+    // on the first click into the window's first text view.
+    let mixed: String = (0..60).map(|i| format!("m{i}\u{a0}v\r\n")).collect::<String>() + &(0..70).map(|i| format!("n{i}\n")).collect::<String>() + "end\n";
+    let dir = project(&[("many.txt", nbsp.as_bytes()), ("lone.txt", lone.as_bytes()), ("values.toml", toml.as_bytes()), ("mixed.txt", mixed.as_bytes())]);
     let shell = start(dir.path());
-    for (n, name, text) in [(0, "many.txt", &nbsp), (1, "lone.txt", &lone), (2, "values.toml", &toml)] {
+    for (n, name, text) in [(0, "mixed.txt", &mixed), (1, "many.txt", &nbsp), (2, "lone.txt", &lone), (3, "values.toml", &toml)] {
         pick(&shell, name);
-        let shown = text.replace(['\r', '\u{2028}'], "\n");
+        let shown = text.replace("\r\n", "\n").replace(['\r', '\u{2028}'], "\n");
         wait_viewed(&shell, n, &shown);
         // Clicked into the text, on a line of it: nothing typed, nothing changed.
         let until = Instant::now() + Duration::from_secs(10);
@@ -600,7 +604,8 @@ fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
     let dir = project(&[("twice.toml", text.as_bytes())]);
     let shell = start(dir.path());
     pick(&shell, "twice.toml");
-    let shown = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    // The CR and the CR LF: two line breaks.
+    let shown = "format = \"veredas-channel\"\n\nversion = 1\nport = 7\n";
     shell.wait_for(&ed(0, "textView"), "text", shown);
     shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 1, column 27: "), "line 1, column 27");
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
@@ -610,16 +615,55 @@ fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
     assert_eq!(shell.property(&ed(0, "form"), "count"), "0");
     assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false");
     assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(true));
-    // Mended: the line break removed and typed again.
-    select_in_text(&shell, 0, shown, "\nversion");
+    // Mended: Return typed over the CR's line break.
+    select_in_text(&shell, 0, shown, "version");
     shell.invoke(&ed(0, "textView"), "select", &[X::Int(26), X::Int(27)]);
-    shell.key(&ed(0, "textView"), KEY_BACKSPACE, 0);
-    shell.wait_for(&ed(0, "textView"), "text", "format = \"veredas-channel\"version = 1\nport = 7\n");
     shell.key(&ed(0, "textView"), KEY_RETURN, 0);
     shell.wait_for(&ed(0, "editorError"), "text", "");
     shell.wait_for(&ed(0, "form"), "count", "3");
     shell.wait_for(&ed(0, "stamp"), "text", "veredas-channel 1");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(fs::read(dir.path().join("twice.toml")).expect("read"), b"format = \"veredas-channel\"\r\nversion = 1\r\nport = 7\r\n");
+    assert_eq!(fs::read(dir.path().join("twice.toml")).expect("read"), b"format = \"veredas-channel\"\r\n\r\nversion = 1\r\nport = 7\r\n");
+}
+
+#[test]
+fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
+    let dir = project(&[("lone.txt", b"one\rtwo\rthree\r"), ("between.txt", b"a\rx\nb\n"), ("undo.txt", b"a\r\nb\nc\n")]);
+    let shell = start(dir.path());
+    // Return at the start of `two`: saved, and read again, the empty line is there.
+    pick(&shell, "lone.txt");
+    shell.wait_for(&ed(0, "textView"), "text", "one\ntwo\nthree\n");
+    select_in_text(&shell, 0, "one\ntwo\nthree\n", "two");
+    shell.invoke(&ed(0, "textView"), "select", &[X::Int(4), X::Int(4)]);
+    shell.key(&ed(0, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(0, "textView"), "text", "one\n\ntwo\nthree\n");
+    shell.click(&ed(0, "save"));
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("lone.txt")).expect("read"), b"one\r\rtwo\rthree\r");
+    shell.click(&ed(0, "reopen"));
+    shell.wait_for(&ed(0, "textView"), "text", "one\n\ntwo\nthree\n");
+    // A line emptied between a CR and a LF: saved, and read again, it is there.
+    pick(&shell, "between.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "a\nx\nb\n");
+    select_in_text(&shell, 1, "a\nx\nb\n", "x");
+    shell.key(&ed(1, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    shell.click(&ed(1, "save"));
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("between.txt")).expect("read"), b"a\r\rb\n");
+    shell.click(&ed(1, "reopen"));
+    shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    // Backspace joining two lines, then Ctrl+Z: as read, nothing to save, no mark.
+    pick(&shell, "undo.txt");
+    shell.wait_for(&ed(2, "textView"), "text", "a\nb\nc\n");
+    select_in_text(&shell, 2, "a\nb\nc\n", "b");
+    shell.invoke(&ed(2, "textView"), "select", &[X::Int(2), X::Int(2)]);
+    shell.key(&ed(2, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(2, "textView"), "text", "ab\nc\n");
+    shell.wait_for(&ed(2, "save"), "enabled", "true");
+    shell.key(&ed(2, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(2, "textView"), "text", "a\nb\nc\n");
+    shell.wait_for(&ed(2, "save"), "enabled", "false");
+    assert_eq!(dock_title(&shell, "editor2"), X::Str("undo.txt".into()));
 }

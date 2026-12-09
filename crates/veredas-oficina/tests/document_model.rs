@@ -165,11 +165,11 @@ fn line_endings_and_a_byte_order_mark_come_back_as_they_were_read() {
     assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), crlf.replacen("0x13A4", "0x13A5", 1));
     // Lines ended both ways come back each with its own: the file read is not modified.
     let mixed = doc("a = 1\r\nb = 2\nc = 3\r\n");
-    assert_eq!(mixed.endings(), LineEndings::Mixed { lf: 1, crlf: 2 });
+    assert_eq!(mixed.endings(), LineEndings::Mixed { lf: 1, crlf: 2, cr: 0 });
     assert_eq!(mixed.to_bytes(), b"a = 1\r\nb = 2\nc = 3\r\n");
     assert!(!mixed.modified());
     let tie = doc("a = 1\r\nb = 2\n");
-    assert_eq!(tie.endings(), LineEndings::Mixed { lf: 1, crlf: 1 });
+    assert_eq!(tie.endings(), LineEndings::Mixed { lf: 1, crlf: 1, cr: 0 });
     assert_eq!(tie.to_bytes(), b"a = 1\r\nb = 2\n");
     // One line and no ending, and an empty file, are LF and come back as they were.
     assert_eq!(doc("a = 1").to_bytes(), b"a = 1");
@@ -332,12 +332,16 @@ fn each_line_keeps_its_own_ending_through_edits() {
     // A value written over fewer lines drops its own lines' endings, the others' stay.
     d.set(&path("d"), Scalar::String("z".into())).expect("an edit");
     assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "a = 1\r\nb = 5\nc = 3\r\nd = '''\nz'''\r\n");
-    // A line typed in takes the ending of the line it is typed at; the others keep theirs.
+    // A line typed in ends as most lines were read (LF on a tie, as here); the others keep theirs.
     let mut d = doc(text);
     d.set_text("a = 1\nb = 2\nnew = 4\nc = 3\nd = '''\nx\ny'''\n").expect("a line added");
-    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "a = 1\r\nb = 2\nnew = 4\r\nc = 3\r\nd = '''\nx\ny'''\r\n");
+    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "a = 1\r\nb = 2\nnew = 4\nc = 3\r\nd = '''\nx\ny'''\r\n");
     d.set_text("b = 2\nnew = 4\nc = 3\nd = '''\nx\ny'''\n").expect("a line removed");
-    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "b = 2\nnew = 4\r\nc = 3\r\nd = '''\nx\ny'''\r\n");
+    assert_eq!(String::from_utf8(d.to_bytes()).expect("UTF-8"), "b = 2\nnew = 4\nc = 3\r\nd = '''\nx\ny'''\r\n");
+    // In a file whose lines end by a CR LF, by a CR LF.
+    let mut c = doc("a = 1\r\nb = 2\r\n");
+    c.set_text("a = 1\nnew = 3\nb = 2\n").expect("a line added");
+    assert_eq!(c.to_bytes(), b"a = 1\r\nnew = 3\r\nb = 2\r\n");
 }
 
 #[test]
@@ -653,14 +657,14 @@ fn a_text_view_s_edit_is_written_where_the_view_made_it() {
     assert_eq!(d.revision(), 0);
     d.set_view_text(viewed, at(43, 1, 1)).expect("the space typed over it parses");
     assert_eq!(d.text(), viewed);
-    // A CR left before a line's CR LF (a file converted twice): the view reads the pair as one
-    // line break, and an edit on the next line keeps both.
+    // A CR left before a line's CR LF (a file converted twice): two line breaks, as the view
+    // draws them, and an edit on the next line keeps both.
     let mut d = Document::plain_from_bytes(b"one\r\r\ntwo\n").expect("opens");
-    assert!(!d.modified());
-    d.set_view_text("one\nTWO\n", at(4, 3, 3)).expect("an edit");
+    assert_eq!((d.text(), d.modified()), ("one\n\ntwo\n", false));
+    d.set_view_text("one\n\nTWO\n", at(5, 3, 3)).expect("an edit");
     assert_eq!(d.to_bytes(), b"one\r\r\nTWO\n");
     let mut d = Document::plain_from_bytes(b"one\r\r\ntwo\n").expect("opens");
-    d.set_view_text("one\nTWO\n", None).expect("an edit, its place guessed");
+    d.set_view_text("one\n\nTWO\n", None).expect("an edit, its place guessed");
     assert_eq!(d.to_bytes(), b"one\r\r\nTWO\n");
     // Of two blank lines ended differently, the one removed takes its own ending with it.
     let mut d = doc("x = 1\r\n\r\n\ny = 2\n");
@@ -709,19 +713,17 @@ fn a_cr_left_before_a_line_s_end_is_refused_in_toml_where_it_stands() {
     let mut d = Document::toml_from_bytes(text.as_bytes()).expect("opens as its text");
     let e = d.unparsed().cloned().expect("refused");
     assert_eq!((e.line, e.column, e.offset, e.message.as_str()), (1, 27, 26, "carriage return must be followed by newline, expected newline"));
-    assert_eq!(d.view_offset(e.offset), 26, "the view draws the CR LF as one line break, after the line");
+    assert_eq!(d.view_offset(e.offset), 26, "where the view draws the line's end");
     assert_eq!((d.fields(), d.modified()), (Vec::new(), false));
     assert!(d.stamp().is_err(), "core's reader refuses the file's own text too");
     assert_eq!(d.to_bytes(), text.as_bytes(), "kept as written");
     // An error before the CR is the one said.
     let earlier = Document::toml_from_bytes(b"a = = 1\r\r\nb = 2\r\n").expect("opens");
     assert_eq!(earlier.unparsed().map(|e| (e.line, e.column)), Some((1, 5)));
-    // Mended in the view: the line break the view draws removed, and typed again.
+    // Mended in the view: the CR's line break, the first of the two the view draws, removed.
     let viewed = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
     let at = |at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added });
-    let joined = "format = \"veredas-channel\"version = 1\nport = 7\n";
-    d.set_view_text(joined, at(26, 1, 0)).expect_err("two keys on one line");
-    d.set_view_text(viewed, at(26, 0, 1)).expect("mended");
+    d.set_view_text(viewed, at(26, 1, 0)).expect("mended");
     assert_eq!(d.to_bytes(), b"format = \"veredas-channel\"\r\nversion = 1\r\nport = 7\r\n");
     assert_eq!(d.stamp().map(|s| (s.format, s.version)), Ok(("veredas-channel".to_string(), 1)));
 }
@@ -747,4 +749,58 @@ fn a_save_makes_its_file_beside_new_and_never_writes_through_what_lies_there() {
     assert_eq!(std::fs::read_to_string(&file).expect("read"), "a = 2\n");
     assert_eq!(names(dir.path()), ["a.toml", "a.toml.oficina-new", "a.toml.oficina-new-1", "victim.txt"]);
     assert_eq!(Document::read(&file).expect("opens again").text(), "a = 2\n");
+}
+
+#[test]
+fn a_lone_cr_ends_a_line_and_a_line_break_typed_ends_as_most_lines_do() {
+    let at = |at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added });
+    // A file whose lines end in a lone CR (an old Mac's): each is a line, as the view draws it.
+    let mut d = Document::plain_from_bytes(b"one\rtwo\rthree\r").expect("opens");
+    assert_eq!((d.text(), d.endings(), d.modified()), ("one\ntwo\nthree\n", LineEndings::Cr, false));
+    // Return at the start of `two`: an empty line, ended as most lines are, kept apart.
+    d.set_view_text("one\n\ntwo\nthree\n", at(4, 0, 1)).expect("a line break typed");
+    assert_eq!(d.to_bytes(), b"one\r\rtwo\rthree\r");
+    assert_eq!(Document::plain_from_bytes(&d.to_bytes()).expect("read again").text(), "one\n\ntwo\nthree\n");
+    // A line ended by a CR emptied before a line ended by a LF: written `\r\n`, it would read as
+    // one line ended by a CR LF; the emptied line ends by a CR, apart.
+    let mut d = Document::plain_from_bytes(b"a\rx\nb\n").expect("opens");
+    assert_eq!(d.endings(), LineEndings::Mixed { lf: 2, crlf: 0, cr: 1 });
+    d.set_view_text("a\n\nb\n", at(2, 1, 0)).expect("x taken away");
+    assert_eq!(d.to_bytes(), b"a\r\rb\n");
+    assert_eq!(Document::plain_from_bytes(&d.to_bytes()).expect("read again").text(), "a\n\nb\n");
+    // A line break typed over another, Qt's place said, ends as most lines do: the stray CR of a
+    // TOML file converted twice mended by Return over it.
+    let text = "format = \"veredas-channel\"\r\r\nversion = 1\r\nport = 7\r\n";
+    let mut d = Document::toml_from_bytes(text.as_bytes()).expect("opens");
+    let shown = "format = \"veredas-channel\"\n\nversion = 1\nport = 7\n";
+    assert_eq!(d.text(), shown, "the CR and the CR LF two line breaks, as the view draws them");
+    d.set_view_text(shown, at(26, 1, 1)).expect("Return over the first line break");
+    assert_eq!(d.to_bytes(), b"format = \"veredas-channel\"\r\n\r\nversion = 1\r\nport = 7\r\n");
+    // With no place said, the same text is no change.
+    let mut same = Document::toml_from_bytes(text.as_bytes()).expect("opens");
+    same.set_view_text(shown, None).expect_err("still refused");
+    assert_eq!((same.revision(), same.to_bytes()), (0, text.as_bytes().to_vec()));
+}
+
+#[test]
+fn a_line_break_taken_away_and_put_back_ends_as_it_did() {
+    let at = |at: usize, removed: usize, added: usize| Some(ViewEdit { at, removed, added });
+    // Backspace at the start of `b` joins it to `a`, whose CR LF goes; undone, the line break
+    // comes back at that place with its CR LF, though most lines end by a LF.
+    let mut d = Document::plain_from_bytes(b"a\r\nb\nc\n").expect("opens");
+    d.set_view_text("ab\nc\n", at(1, 1, 0)).expect("joined");
+    assert_eq!(d.to_bytes(), b"ab\nc\n");
+    d.set_view_text("a\nb\nc\n", at(1, 0, 1)).expect("undone");
+    assert_eq!(d.to_bytes(), b"a\r\nb\nc\n");
+    assert!(!d.modified(), "an edit and its undoing: unmodified");
+    // Two lines taken away and put back: both endings, in order.
+    let mut d = Document::plain_from_bytes(b"a\r\nb\rc\nd\n").expect("opens");
+    d.set_view_text("ad\n", at(1, 4, 0)).expect("two lines taken away");
+    d.set_view_text("a\nb\nc\nd\n", at(1, 0, 4)).expect("undone");
+    assert!(!d.modified());
+    // A line break typed elsewhere after it is no undoing: it ends as most lines do.
+    let mut d = Document::plain_from_bytes(b"a\r\nb\nc\n").expect("opens");
+    d.set_view_text("ab\nc\n", at(1, 1, 0)).expect("joined");
+    d.set_view_text("ab\nc\n\n", at(5, 0, 1)).expect("a line added at the end");
+    assert_eq!(d.to_bytes(), b"ab\nc\n\n");
 }

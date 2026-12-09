@@ -13,9 +13,11 @@
 //! taken. Any other text file (a test in comissionador's language, a note) is the text view's
 //! alone.
 //!
-//! The document works on LF text with no byte-order mark, and puts back the mark and each line's
-//! own ending when it writes the file's bytes ([`Document::to_bytes`]): a file whose lines end both
-//! ways comes back byte for byte, and an edit changes the endings of no line it does not write.
+//! The document works on LF text with no byte-order mark, each line's end in the file (a LF, a CR
+//! LF, a lone CR) a LF of the text as the text view draws it, and puts back the mark and each
+//! line's own ending when it writes the file's bytes ([`Document::to_bytes`]): a file whose lines
+//! end more than one way comes back byte for byte, and an edit changes the endings of no line it
+//! does not write.
 //!
 //! The form here is the form of the document's own values (each scalar a field of its own type).
 //! A format's schema gives it its shape later (C-258, the plan's "Answers to portal and core"),
@@ -33,6 +35,26 @@ use veredas_core::schema::{self, HeaderError, Stamp};
 /// The parsed text, with the spans that say where each value sits.
 type Parsed = toml_edit::Document<String>;
 
+/// How one line ends in the file: a LF, a CR LF, or a lone CR (an old Mac's, or a CR left before a
+/// CR LF by a file converted twice: `\r\r\n` is a line ended by a CR, then one ended by a CR LF, as
+/// Qt's text view and any reader read it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    Lf,
+    CrLf,
+    Cr,
+}
+
+impl Ending {
+    fn bytes(self) -> &'static str {
+        match self {
+            Ending::Lf => "\n",
+            Ending::CrLf => "\r\n",
+            Ending::Cr => "\r",
+        }
+    }
+}
+
 /// How the file's lines ended when it was read, and so how they are written back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineEndings {
@@ -40,29 +62,39 @@ pub enum LineEndings {
     Lf,
     /// Every line ends in CR LF.
     Crlf,
-    /// Both, counted. Each line keeps its own ending.
-    Mixed { lf: usize, crlf: usize },
+    /// Every line ends in a lone CR.
+    Cr,
+    /// More than one kind, counted. Each line keeps its own ending.
+    Mixed { lf: usize, crlf: usize, cr: usize },
 }
 
 impl LineEndings {
-    fn of(text: &str) -> LineEndings {
-        let crlf = text.matches("\r\n").count();
-        let lf = text.matches('\n').count() - crlf;
-        match (lf, crlf) {
-            (_, 0) => LineEndings::Lf,
-            (0, _) => LineEndings::Crlf,
-            (lf, crlf) => LineEndings::Mixed { lf, crlf },
+    fn of(ends: &[Ending]) -> LineEndings {
+        let count = |kind: Ending| ends.iter().filter(|e| **e == kind).count();
+        match (count(Ending::Lf), count(Ending::CrLf), count(Ending::Cr)) {
+            (_, 0, 0) => LineEndings::Lf,
+            (0, _, 0) => LineEndings::Crlf,
+            (0, 0, _) => LineEndings::Cr,
+            (lf, crlf, cr) => LineEndings::Mixed { lf, crlf, cr },
         }
     }
 
-    /// The ending most lines were read with, LF on a tie.
-    pub fn written(self) -> &'static str {
+    /// The ending most lines were read with (LF on a tie, then CR LF): how a line break typed or
+    /// written by the form ends.
+    pub fn usual(self) -> Ending {
         match self {
-            LineEndings::Lf => "\n",
-            LineEndings::Crlf => "\r\n",
-            LineEndings::Mixed { lf, crlf } if crlf > lf => "\r\n",
-            LineEndings::Mixed { .. } => "\n",
+            LineEndings::Lf => Ending::Lf,
+            LineEndings::Crlf => Ending::CrLf,
+            LineEndings::Cr => Ending::Cr,
+            LineEndings::Mixed { lf, crlf, cr } if lf >= crlf && lf >= cr => Ending::Lf,
+            LineEndings::Mixed { crlf, cr, .. } if crlf >= cr => Ending::CrLf,
+            LineEndings::Mixed { .. } => Ending::Cr,
         }
+    }
+
+    /// [`LineEndings::usual`] as written.
+    pub fn written(self) -> &'static str {
+        self.usual().bytes()
     }
 }
 
@@ -433,9 +465,12 @@ enum Body {
 pub struct Document {
     body: Body,
     endings: LineEndings,
-    /// Each line's ending, CR LF or not, one per line feed of the text: as read, and kept with its
-    /// line through every edit.
-    crlf: Vec<bool>,
+    /// Each line's ending, one per line feed of the text: as read, and kept with its line through
+    /// every edit.
+    ends: Vec<Ending>,
+    /// Where the last edit took line breaks away, and their endings: an edit putting line breaks
+    /// back at that place (its undoing) gives them those endings again.
+    taken: Option<(usize, Vec<Ending>)>,
     bom: bool,
     revision: u64,
     /// The file's bytes as last read or saved: what a save expects to find on the disk.
@@ -449,42 +484,71 @@ pub fn is_toml_name(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("toml"))
 }
 
-/// A file's bytes as text: UTF-8 with or without a mark, the mark set aside, its lines read as LF,
-/// and each line's ending as read.
-fn decode(bytes: &[u8]) -> Result<(bool, LineEndings, Vec<bool>, String), OpenError> {
+/// A file's bytes as text: UTF-8 with or without a mark, the mark set aside, each line's end (a LF,
+/// a CR LF, a lone CR) read as a LF, and each line's ending as read.
+fn decode(bytes: &[u8]) -> Result<(bool, Vec<Ending>, String), OpenError> {
     let text = std::str::from_utf8(bytes).map_err(|e| OpenError::NotUtf8 { offset: e.valid_up_to() })?;
     let (bom, text) = match text.strip_prefix(BOM) {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    let crlf = text.match_indices('\n').map(|(i, _)| i > 0 && text.as_bytes()[i - 1] == b'\r').collect();
-    Ok((bom, LineEndings::of(text), crlf, text.replace("\r\n", "\n")))
+    let (lines, ends) = lines_of(text);
+    Ok((bom, ends, lines))
+}
+
+/// A text with each line's end (a LF, a CR LF, a lone CR) as a LF, and each line's ending.
+fn lines_of(text: &str) -> (String, Vec<Ending>) {
+    let b = text.as_bytes();
+    let (mut out, mut ends) = (String::with_capacity(text.len()), Vec::new());
+    let (mut from, mut i) = (0, 0);
+    while i < b.len() {
+        let (ending, width) = match (b[i], b.get(i + 1)) {
+            (b'\r', Some(b'\n')) => (Ending::CrLf, 2),
+            (b'\r', _) => (Ending::Cr, 1),
+            (b'\n', _) => (Ending::Lf, 1),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&text[from..i]);
+        out.push('\n');
+        ends.push(ending);
+        i += width;
+        from = i;
+    }
+    out.push_str(&text[from..]);
+    (out, ends)
 }
 
 impl Document {
     /// A TOML file's bytes that parse, as read from the disk: UTF-8 with or without a mark, its
     /// lines ended in LF, CR LF or both.
     pub fn from_bytes(bytes: &[u8]) -> Result<Document, OpenError> {
-        let (bom, endings, crlf, text) = decode(bytes)?;
-        let parsed = parse(text)?;
-        Ok(Document { body: Body::Toml(parsed), endings, crlf, bom, revision: 0, disk: bytes.to_vec() })
+        let (bom, ends, text) = decode(bytes)?;
+        let parsed = parse(text, &ends)?;
+        Ok(Document::new(Body::Toml(parsed), ends, bom, bytes))
+    }
+
+    fn new(body: Body, ends: Vec<Ending>, bom: bool, bytes: &[u8]) -> Document {
+        Document { body, endings: LineEndings::of(&ends), ends, taken: None, bom, revision: 0, disk: bytes.to_vec() }
     }
 
     /// A TOML file's bytes whether they parse or not: a text that does not parse is held as
     /// written, with where it fails ([`Document::unparsed`]), for its text to be mended.
     pub fn toml_from_bytes(bytes: &[u8]) -> Result<Document, OpenError> {
-        let (bom, endings, crlf, text) = decode(bytes)?;
-        let body = match parse(text.clone()) {
+        let (bom, ends, text) = decode(bytes)?;
+        let body = match parse(text.clone(), &ends) {
             Ok(parsed) => Body::Toml(parsed),
             Err(error) => Body::Unparsed { text, error, last: None },
         };
-        Ok(Document { body, endings, crlf, bom, revision: 0, disk: bytes.to_vec() })
+        Ok(Document::new(body, ends, bom, bytes))
     }
 
     /// Any other text file's bytes: the text view's alone.
     pub fn plain_from_bytes(bytes: &[u8]) -> Result<Document, OpenError> {
-        let (bom, endings, crlf, text) = decode(bytes)?;
-        Ok(Document { body: Body::Plain(text), endings, crlf, bom, revision: 0, disk: bytes.to_vec() })
+        let (bom, ends, text) = decode(bytes)?;
+        Ok(Document::new(Body::Plain(text), ends, bom, bytes))
     }
 
     /// The file at `path`, as TOML if its name ends in `.toml` (a text that does not parse held as
@@ -556,9 +620,9 @@ impl Document {
     }
 
     /// The file's bytes: the text with its mark put back, and each line with its own ending, as
-    /// read for a line read and as the line it was written in for a line added.
+    /// read for a line read and as most lines were read for a line break written since.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = String::with_capacity(self.text().len() + self.crlf.len() + 4);
+        let mut out = String::with_capacity(self.text().len() + self.ends.len() + 4);
         if self.bom {
             out.push_str(BOM);
         }
@@ -569,16 +633,11 @@ impl Document {
     /// The file's text as its bytes hold it, each line with its own ending, without the mark.
     fn file_text(&self) -> String {
         let text = self.text();
-        let mut out = String::with_capacity(text.len() + self.crlf.len());
-        let added = self.endings.written();
+        let mut out = String::with_capacity(text.len() + self.ends.len());
         let mut from = 0;
         for (k, (i, _)) in text.match_indices('\n').enumerate() {
             out.push_str(&text[from..i]);
-            out.push_str(match self.crlf.get(k) {
-                Some(true) => "\r\n",
-                Some(false) => "\n",
-                None => added,
-            });
+            out.push_str(self.ends.get(k).copied().unwrap_or(self.endings.usual()).bytes());
             from = i + 1;
         }
         out.push_str(&text[from..]);
@@ -638,12 +697,12 @@ impl Document {
         self.fields().into_iter().find(|f| &f.path == path)
     }
 
-    /// The text view's edit: the whole text, held as written, CR LF read as LF. A TOML text that
-    /// does not parse is held all the same and where it fails returned; the form keeps the last
-    /// text that parsed until the text parses again. What changed is taken to run from the first
-    /// byte that differs to the last.
+    /// The text view's edit: the whole text, held as written, a CR LF and a lone CR read as a line
+    /// break. A TOML text that does not parse is held all the same and where it fails returned; the
+    /// form keeps the last text that parsed until the text parses again. What changed is taken to
+    /// run from the first byte that differs to the last.
     pub fn set_text(&mut self, text: &str) -> Result<(), ParseError> {
-        let text = text.replace("\r\n", "\n");
+        let text = lines_of(text).0;
         let (old, new) = (self.text().as_bytes(), text.as_bytes());
         let mut p = old.iter().zip(new).take_while(|(a, b)| a == b).count();
         while !self.text().is_char_boundary(p) {
@@ -655,32 +714,45 @@ impl Document {
             s -= 1;
         }
         let (end, middle) = (old.len() - s, text[p..new.len() - s].to_string());
-        self.replace(p, end, &middle)
+        self.replace(p, end, &middle, false)
     }
 
     /// The text view's edit as a native text view (Qt's text document) reports it: its whole text,
     /// which reads a no-break space back as a space, a CR LF, a lone CR and a line or paragraph
     /// separator as a line feed; and where the view made the change, when it says
     /// ([`ViewEdit`]). The change is written where the view made it, from the view's text; every
-    /// character of the document outside it stays as the file has it. With no place said, the
+    /// character of the document outside it stays as the file has it, and a line break it writes
+    /// (typed over one included) ends as most lines were read, or, putting back line breaks the
+    /// edit before took away at that place (its undoing), as they did. With no place said, the
     /// change is taken to run from the first character the view reads otherwise to the last.
     pub fn set_view_text(&mut self, view: &str, edit: Option<ViewEdit>) -> Result<(), ParseError> {
         let own = self.text();
         let units = viewed(own);
-        let (start, end, middle) = edit.and_then(|e| placed(own, &units, view, e)).unwrap_or_else(|| guessed(own, &units, view));
+        let placed = edit.and_then(|e| placed(own, &units, view, e));
+        let typed = placed.is_some();
+        let (start, end, middle) = placed.unwrap_or_else(|| guessed(own, &units, view));
         let middle = middle.to_string();
-        self.replace(start, end, &middle)
+        self.replace(start, end, &middle, typed)
     }
 
-    /// The document's text with its bytes `start..end` written `middle`: each line's ending kept
-    /// with its line, and the text parsed again for a TOML file.
-    fn replace(&mut self, start: usize, end: usize, middle: &str) -> Result<(), ParseError> {
+    /// The document's text with its bytes `start..end` written `middle`, `typed` where the view
+    /// said the change was made there (line breaks written over line breaks are then written as
+    /// typed): each line's ending kept with its line, and the text parsed again for a TOML file.
+    fn replace(&mut self, start: usize, end: usize, middle: &str, typed: bool) -> Result<(), ParseError> {
         let old = self.text();
-        if old[start..end] == *middle {
-            return self.unparsed().map_or(Ok(()), |e| Err(e.clone()));
+        let unchanged = || self.unparsed().map_or(Ok(()), |e| Err(e.clone()));
+        if old[start..end] == *middle && !(typed && middle.contains('\n')) {
+            return unchanged();
         }
         let text = format!("{}{middle}{}", &old[..start], &old[end..]);
-        self.crlf = endings_replaced(&self.crlf, self.endings, old, start, end, middle);
+        let back = self.taken.as_ref().filter(|(at, _)| *at == start).map(|(_, e)| e.as_slice());
+        let (ends, gone) = endings_replaced(&self.ends, self.endings.usual(), old, start, end, middle, back);
+        let ends = kept_apart(ends, &text);
+        if text == old && ends == self.ends {
+            return unchanged();
+        }
+        self.taken = (!gone.is_empty()).then_some((start, gone));
+        self.ends = ends;
         self.revision += 1;
         let last = match std::mem::replace(&mut self.body, Body::Plain(String::new())) {
             Body::Plain(_) => {
@@ -690,7 +762,7 @@ impl Document {
             Body::Toml(parsed) => Some(parsed),
             Body::Unparsed { last, .. } => last,
         };
-        match parse(text.clone()) {
+        match parse(text.clone(), &self.ends) {
             Ok(parsed) => {
                 self.body = Body::Toml(parsed);
                 Ok(())
@@ -738,12 +810,14 @@ impl Document {
         let text = format!("{}{new}{}", &raw[..span.start], &raw[span.end..]);
         // The new text parses and holds the value asked for; anything else is this module's bug,
         // said so, and the document is left as it was.
-        let reparsed = parse(text).map_err(|e| bad(format!("the edited text does not parse: {e}")))?;
+        let reparsed = parse(text, &self.ends).map_err(|e| bad(format!("the edited text does not parse: {e}")))?;
         let back = value_at(reparsed.as_item(), path).ok().and_then(Scalar::of);
         if !back.as_ref().is_some_and(|b| same(b, &value)) {
             return Err(bad(format!("the edited text `{new}` reads back as {back:?}")));
         }
-        self.crlf = endings_replaced(&self.crlf, self.endings, raw, span.start, span.end, &new);
+        let (ends, _) = endings_replaced(&self.ends, self.endings.usual(), raw, span.start, span.end, &new, None);
+        self.ends = kept_apart(ends, reparsed.raw());
+        self.taken = None;
         self.body = Body::Toml(reparsed);
         self.revision += 1;
         Ok(())
@@ -831,18 +905,31 @@ fn guessed<'v>(own: &str, units: &[Viewed], view: &'v str) -> (usize, usize, &'v
     (at(p), at(units.len() - s), &view[byte(p)..byte(v.len() - s)])
 }
 
-/// Each line's ending, CR LF or not, once the bytes `start..end` of `old` are written `middle`: a
-/// line the change does not reach keeps its own, a line ending it removes goes, and the line
-/// endings it writes take the ending of the line it begins in.
-fn endings_replaced(crlf: &[bool], read: LineEndings, old: &str, start: usize, end: usize, middle: &str) -> Vec<bool> {
+/// Each line's ending once the bytes `start..end` of `old` are written `middle`, and the endings
+/// the change took away: a line the change does not reach keeps its own, a line ending it removes
+/// goes, and a line break it writes ends `usual`, or as the `back` ones in order (the line breaks
+/// the edit before took away at this place, put back).
+fn endings_replaced(ends: &[Ending], usual: Ending, old: &str, start: usize, end: usize, middle: &str, back: Option<&[Ending]>) -> (Vec<Ending>, Vec<Ending>) {
     let lf = |s: &str| s.bytes().filter(|&b| b == b'\n').count();
-    let first = lf(&old[..start]).min(crlf.len());
-    let gone = (first + lf(&old[start..end])).min(crlf.len());
-    let ending = crlf.get(first).copied().unwrap_or(read.written() == "\r\n");
-    let mut out = crlf[..first].to_vec();
-    out.extend(std::iter::repeat_n(ending, lf(middle)));
-    out.extend_from_slice(&crlf[gone..]);
-    out
+    let first = lf(&old[..start]).min(ends.len());
+    let to = (first + lf(&old[start..end])).min(ends.len());
+    let mut out = ends[..first].to_vec();
+    out.extend((0..lf(middle)).map(|k| back.and_then(|b| b.get(k)).copied().unwrap_or(usual)));
+    out.extend_from_slice(&ends[to..]);
+    (out, ends[first..to].to_vec())
+}
+
+/// The endings with no line ended by a lone CR followed by an empty line ended by a LF, which
+/// would be written `\r\n` and read back as one line ended by a CR LF, an empty line lost: that
+/// empty line ends as the one before it, a CR (C-253's fourth refute round).
+fn kept_apart(mut ends: Vec<Ending>, text: &str) -> Vec<Ending> {
+    let breaks: Vec<usize> = text.match_indices('\n').map(|(i, _)| i).collect();
+    for k in 1..ends.len().min(breaks.len()) {
+        if ends[k - 1] == Ending::Cr && ends[k] == Ending::Lf && breaks[k] == breaks[k - 1] + 1 {
+            ends[k] = Ending::Cr;
+        }
+    }
+    ends
 }
 
 /// Write `bytes` to `path` whole or not at all: into a new file beside it, given the old file's
@@ -884,33 +971,28 @@ fn new_beside(path: &Path) -> std::io::Result<(std::path::PathBuf, std::fs::File
     Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "every name beside the file is taken"))
 }
 
-/// The text parsed as TOML, or where it fails. A CR left before a line's end (the file's
-/// `\r\r\n`) is held as a CR, then the line's LF: TOML would read that pair as a line's end, where
-/// the file's own text holds a CR followed by a CR, which TOML refuses (C-253's third refute
-/// round). It is refused where it stands, in TOML's own words, unless the text fails before it.
-fn parse(text: String) -> Result<Parsed, ParseError> {
+/// The text parsed as TOML, its lines ended as `ends` says, or where it fails. A line ended by a
+/// lone CR is no TOML (a CR is followed by a LF there; a file converted twice holds one before its
+/// CR LF): refused at that line's end, where the CR stands, in TOML's own words, unless the text
+/// fails before it.
+fn parse(text: String, ends: &[Ending]) -> Result<Parsed, ParseError> {
     let refused = |text: &str, e: toml_edit::TomlError| {
         let offset = e.span().map_or(0, |s| s.start);
         let (line, column) = position(text, offset);
         ParseError { message: e.message().to_string(), line, column, offset }
     };
     let stray = |cr: usize| {
-        // What TOML says of the text up to that CR followed by anything but a LF.
-        let probe = format!("{}x", &text[..=cr]);
-        match Parsed::parse(probe.clone()) {
-            Err(e) => {
-                // At the CR itself, where TOML says the character after it.
-                let offset = refused(&probe, e.clone()).offset.min(cr);
-                let (line, column) = position(&text, offset);
-                ParseError { message: e.message().to_string(), line, column, offset }
-            }
-            Ok(_) => {
-                let (line, column) = position(&text, cr);
-                ParseError { message: "carriage return must be followed by newline, expected newline".into(), line, column, offset: cr }
-            }
-        }
+        // What TOML says of the text up to that line's end, a CR there followed by anything but a
+        // LF; said at the CR itself, where TOML says the character after it.
+        let probe = format!("{}\rx", &text[..cr]);
+        let message = match Parsed::parse(probe) {
+            Err(e) => e.message().to_string(),
+            Ok(_) => "carriage return must be followed by newline, expected newline".to_string(),
+        };
+        let (line, column) = position(&text, cr);
+        ParseError { message, line, column, offset: cr }
     };
-    let cr = text.find("\r\n");
+    let cr = ends.iter().position(|e| *e == Ending::Cr).and_then(|k| text.match_indices('\n').nth(k)).map(|(i, _)| i);
     match Parsed::parse(text.clone()) {
         Ok(parsed) => match cr {
             None => Ok(parsed),

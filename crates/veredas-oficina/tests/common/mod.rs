@@ -148,6 +148,7 @@ fn decode(value_body: &str) -> X {
 pub const KEY_A: i64 = 0x41;
 pub const KEY_RETURN: i64 = 0x0100_0004;
 pub const KEY_BACKSPACE: i64 = 0x0100_0003;
+pub const KEY_Z: i64 = 0x5A;
 pub const CONTROL: i64 = 2;
 
 /// The shell, running with no display, and the port its test server listens on.
