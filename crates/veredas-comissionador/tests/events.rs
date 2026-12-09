@@ -354,7 +354,7 @@ fn a_kept_run_says_where_before_its_session_ends() {
         .env("HOME", dir.path())
         .args(["replay", "t.test", "--project", "project.toml", "--from", &from, "--to", &to, "--json"])
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::fs::File::create(dir.path().join("stderr.txt")).unwrap())
         .spawn()
         .unwrap();
     let stdout = child.stdout.take().unwrap();
@@ -386,5 +386,6 @@ fn a_kept_run_says_where_before_its_session_ends() {
     let kept = kept.unwrap_or_else(|| panic!("no `kept` line within 60 s: {lines:?}"));
     assert_eq!(kept["folder"].as_str(), Some(Path::new("runs/t/0001").display().to_string().as_str()));
     assert!(dir.path().join("runs/t/0001/report.toml").exists());
+    assert_eq!(std::fs::read_to_string(dir.path().join("stderr.txt")).unwrap(), "", "nothing on standard error");
     hold(&lines);
 }

@@ -932,8 +932,8 @@ fn event_json(e: &Event) -> serde_json::Value {
 }
 
 /// The test run against `plant`, every step and the verdict told, the run kept: the exit code.
-/// `end` is called once the run is over, before where it was kept is told (the session stopped, or
-/// the instance left).
+/// Where the run was kept (or why not) is told before `end` is called (the session stopped, or the
+/// instance left), so a session whose end waits (a log that is a pipe, portal's) still says it.
 fn run_and_keep<P: Plant>(c: &Checked, plant: P, runs: &Path, mode: &RunOptions, talk: Talk, end: impl FnOnce(P)) -> u8 {
     let result = run(c, &plant, mode, &mut |e| {
         talk.event(|| event_json(e));
