@@ -11,15 +11,15 @@
     "feed"
   ],
   "exitCode": 0,
-  "outputSha": "61e8b32b4ea960ff2f0ed7c6cc44fec9d85c8fef8dd30e7b4b424f97c7551fb9",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 2305ee89-81a8-4c10-973a-351acc0efe22 with nextest profile: default\n    Starting 6 tests across 1 binary\n        PASS [   0.008s] (1/6) veredas-supervisao::feed numbers_read_as_they_are_shown\n        PASS [   0.008s] (2/6) veredas-supervisao::feed a_stream_client_that_lags_gets_a_fresh_snapshot\n        PASS [   0.012s] (3/6) veredas-supervisao::feed a_rule_holds_only_over_its_kind_of_value\n        PASS [   0.054s] (4/6) veredas-supervisao::feed the_fold_reads_every_object_exactly\n        PASS [   0.079s] (5/6) veredas-supervisao::feed keys_that_come_and_go_leave_nothing_behind\n        PASS [  22.856s] (6/6) veredas-supervisao::feed the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream\n────────────\n     Summary [  22.856s] 6 tests run: 6 passed, 0 skipped",
-  "ranAt": "2026-12-09T19:49:11.071Z",
-  "headCommit": "1f6ce7cb9127b90c85c36fbe73329e0a45698b3a",
+  "outputSha": "6dcaf21826928e28c60f80d5307cb5152d751826476b9b54760031420d4c4708",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID fdcc8a08-9a63-4540-9da7-9af1116f57b7 with nextest profile: default\n    Starting 7 tests across 1 binary\n        PASS [   0.008s] (1/7) veredas-supervisao::feed numbers_read_as_they_are_shown\n        PASS [   0.012s] (2/7) veredas-supervisao::feed a_rule_holds_only_over_its_kind_of_value\n        PASS [   0.012s] (3/7) veredas-supervisao::feed a_stream_client_that_lags_gets_a_fresh_snapshot\n        PASS [   0.037s] (4/7) veredas-supervisao::feed the_fold_reads_every_object_exactly\n        PASS [   0.063s] (5/7) veredas-supervisao::feed keys_that_come_and_go_leave_nothing_behind\n        PASS [   3.305s] (6/7) veredas-supervisao::feed every_arrangement_of_a_series_markers_holds_the_keys_its_keyless_markers_show\n        PASS [  22.590s] (7/7) veredas-supervisao::feed the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream\n────────────\n     Summary [  22.590s] 7 tests run: 7 passed, 0 skipped",
+  "ranAt": "2026-12-09T21:46:35.652Z",
+  "headCommit": "8774943f0267baedb0660cd5d38d850d1a8d9366",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/feed.rs",
       "file": "crates/veredas-supervisao/tests/feed.rs",
-      "fileSha": "c517a67625d85d1d33f505b4e0cf0c6745847509444c1d65d55683157fd62173"
+      "fileSha": "9d5d89e1471fe793e9cfccf0eac2f7b96184fd62e2d6dbcf04994dd1d34adf90"
     }
   ]
 }
