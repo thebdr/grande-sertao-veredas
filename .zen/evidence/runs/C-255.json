@@ -17,20 +17,20 @@
     "trail_model"
   ],
   "exitCode": 0,
-  "outputSha": "9617bcd626a329fe3619d9d5cb3a9af12cbe9f19e9e88fa0fc83f02881f45a17",
-  "outputTail": "        PASS [   0.027s] (11/23) veredas-oficina::trail_model a_late_batch_of_one_source_goes_in_its_place\n        PASS [   0.037s] (12/23) veredas-oficina::trail_model a_run_joined_again_numbers_its_lines_anew_and_every_one_is_held\n        PASS [   0.038s] (13/23) veredas-oficina::trail_model missing_numbers_are_a_gap_until_their_lines_fill_it\n        PASS [   0.041s] (14/23) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   0.317s] (15/23) veredas-oficina::trail_model case_set_aside_folds_every_character_as_unicode_s_simple_case_folding\n        PASS [   0.638s] (16/23) veredas-oficina::trail_model at_capacity_an_arrival_costs_what_arrived\n        PASS [   1.057s] (17/23) veredas-oficina::trail a_folder_with_no_project_file_says_so_and_trails_nothing\n        PASS [   6.265s] (18/23) veredas-oficina::trail of_two_project_files_the_first_by_name_is_trailed\n        PASS [   6.273s] (19/23) veredas-oficina::trail a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma\n        PASS [   6.360s] (20/23) veredas-oficina::trail an_instance_already_running_is_joined_and_the_project_file_is_found_by_its_stamp\n        PASS [   7.264s] (21/23) veredas-oficina::trail at_capacity_the_newest_line_still_shows_as_it_arrives\n        PASS [  11.279s] (22/23) veredas-oficina::trail an_instance_stalled_and_joined_again_holds_no_line_twice\n        PASS [  12.293s] (23/23) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n────────────\n     Summary [  12.294s] 23 tests run: 23 passed, 0 skipped",
-  "ranAt": "2026-12-09T07:36:07.356Z",
-  "headCommit": "9d7b61d602efe85c96710d7780e8339445696ce3",
+  "outputSha": "d894d8b3f0cda4ff825b9ffc60ff87ac65ea8cb45ad83f9876cab792bf605273",
+  "outputTail": "        PASS [   0.048s] (12/24) veredas-oficina::trail_model a_log_is_picked_by_its_whole_id\n        PASS [   0.054s] (13/24) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   0.054s] (14/24) veredas-oficina::trail_model times_are_written_in_utc_to_the_millisecond\n        PASS [   0.414s] (15/24) veredas-oficina::trail_model case_set_aside_folds_every_character_as_unicode_s_simple_case_folding\n        PASS [   0.495s] (16/24) veredas-oficina::trail_model at_capacity_an_arrival_reads_no_held_line_again\n        PASS [   1.065s] (17/24) veredas-oficina::trail a_folder_with_no_project_file_says_so_and_trails_nothing\n        PASS [   6.260s] (18/24) veredas-oficina::trail a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma\n        PASS [   6.275s] (19/24) veredas-oficina::trail a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room\n        PASS [   6.275s] (20/24) veredas-oficina::trail of_two_project_files_the_first_by_name_is_trailed\n        PASS [   6.368s] (21/24) veredas-oficina::trail an_instance_already_running_is_joined_and_the_project_file_is_found_by_its_stamp\n        PASS [   8.375s] (22/24) veredas-oficina::trail at_capacity_the_newest_line_still_shows_as_it_arrives\n        PASS [  11.268s] (23/24) veredas-oficina::trail an_instance_stalled_and_joined_again_holds_no_line_twice\n        PASS [  12.273s] (24/24) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n────────────\n     Summary [  12.282s] 24 tests run: 24 passed, 0 skipped",
+  "ranAt": "2026-12-09T08:23:41.055Z",
+  "headCommit": "f4d2aeaab0668efef645b052dfeeb9d2bd93aaff",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/trail.rs",
       "file": "crates/veredas-oficina/tests/trail.rs",
-      "fileSha": "796b8b1dcc65a6cd07d84f9e5cdee4d2c45640e2abcfec36172d6bc8a93973d5"
+      "fileSha": "3c0144cfe1c38e55eb45ff63c1c15db80882de869d848f3f8e289e847d0258da"
     },
     {
       "name": "crates/veredas-oficina/tests/trail_model.rs",
       "file": "crates/veredas-oficina/tests/trail_model.rs",
-      "fileSha": "a2b7e56f32ef85e7a2215997354bbf0bb4a614045d9a4046f3273c82c8fe6717"
+      "fileSha": "a5daf9ec23bc6acf85e757a70ed5371de740e70e1a8277941ae186c739f0add3"
     }
   ]
 }
