@@ -141,6 +141,11 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
 - A critic keeps each mutant's replay file and log as it goes. One killed by a restart is resumed
   and told which mutant was applied; the same critic is resumed for a clause's next rounds, never
   started anew.
+- A slimmed clause is judged whole. Its Description in the contract keeps the intent and says
+  that its limits are in its evidence file; the section "The clause in full" there is the
+  statement, kept true as the clause changes, and the critic's brief names it. A critic given the
+  slim text alone finds the clause claiming more than it delivers (comissionador's C-201, three
+  limits dropped, 2026-12-09).
 - Rounds end by rule: `CLAUDE.md`, "The zen loop here", and `.zen/residuals.md`.
 
 ## Background runs
