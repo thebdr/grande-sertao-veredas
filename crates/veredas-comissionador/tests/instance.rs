@@ -682,12 +682,14 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
     // C-209's round 11, the reverse window: the files change after the run read them, so portal
     // reads A and refuses the instance as edited, while it runs B, what the run read: the run joins
     // it as it runs, without the flag, a run that holds nothing and one that would hold alike (the
-    // latter then refused by its binding, the log-only project having no `plc_main`).
+    // latter then refused by its binding, the log-only project having no `plc_main`). The edit
+    // stays: portal's second open reads A as well (C-207's round 8), so only a join that takes the
+    // instance as it runs gets in, never a second look finding the files alike again.
     let pid = other.instance().pid;
-    served.next(&[b, b, b, &a, &a]);
+    served.next(&[b, b, b, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml"]).output().unwrap());
     assert_eq!((code, stdout[0].clone(), served.queued()), (0, format!("portal instance {pid} (running), joined as `comissionador`"), 0), "{stdout:?} {stderr:?}");
-    served.next(&[b, b, b, &a, &a]);
+    served.next(&[b, b, b, &a, &a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
     assert_eq!((code, stdout, served.queued()), (4, vec![format!("portal instance {pid} (running), joined as `comissionador`")], 0), "{stderr:?}");
     assert!(stderr[0].starts_with("the run is refused: ") && stderr[0].contains("plc_main"), "{stderr:?}");
