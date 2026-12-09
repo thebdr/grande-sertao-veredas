@@ -536,8 +536,10 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
     // A project file that is a link is read from its target's folder, as portal reads it (the files
     // it names, its channels' among them, beside the target), so the load, the digests and the
     // instance name one set of files (C-207's round 12); the run's words then name the target.
-    let target = std::fs::symlink_metadata(project).is_ok_and(|m| m.file_type().is_symlink()).then(|| std::fs::canonicalize(project).ok()).flatten();
-    let project = target.as_deref().unwrap_or(project);
+    let link_target = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()).then(|| std::fs::canonicalize(p).ok()).flatten();
+    let given = project;
+    let target = link_target(given);
+    let project = target.as_deref().unwrap_or(given);
 
     // The files as the run reads them, by the digest an instance is known by (portal's
     // `project_digest`, which reads them apart from the load): for a live run through an instance,
@@ -564,12 +566,13 @@ fn with_session(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, joi
     // A live run through an instance compares the files as it read them with what the instance
     // runs, so files edited while the run joins (an instance it starts loads them seconds later)
     // count as an edit (C-207); `None` when they no longer read. Files that changed while the run
-    // read them (the two digests apart) name no one version: the run is refused, to run again.
+    // read them (the two digests apart, or the project file become a link, or another, since the
+    // rebind above: C-207's round 13) name no one version: the run is refused, to run again.
     let read_digest = match (shared, digest_before) {
         (false, _) => None,
         (true, before) => {
             let after = digest();
-            if before != after
+            if (before != after || link_target(given) != target)
                 && let What::Run(talk) = what
             {
                 return talk.refused("project", format!("{}: the project's files changed while the run read them: run again", project.display()));
