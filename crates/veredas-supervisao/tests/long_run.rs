@@ -269,10 +269,13 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
 /// The bounds on the slopes, an hour, each with room over a measured run (the clause's evidence):
 /// the page's JS heap 1 MiB, its DOM nodes 240 and its listeners 120 (a node left behind at each of
 /// the feed's changes goes far past them; up to twenty left at each dashboard visit, twelve an hour,
-/// do not); the host's heap in use and its resident memory, each less the store's figure, 8 MiB and
-/// 32 MiB.
+/// do not); the host's heap in use, less the store's figure, 8 MiB, the leak's measure; its resident
+/// memory, less the store's figure, 64 MiB: over the session's first hour it grows while glibc's
+/// arenas fill, then holds (a two-hour run of 2026-12-09: 139 MB at 10 minutes, 152 MB at 60, 150
+/// to 153 MB from then to 120), so a half hour's window reads the filling, which this bound allows
+/// and a leak of the resident memory past it does not pass.
 const HEAP_PER_HOUR: f64 = 1_048_576.0;
 const NODES_PER_HOUR: f64 = 240.0;
 const LISTENERS_PER_HOUR: f64 = 120.0;
 const IN_USE_PER_HOUR: f64 = 8.0 * 1_048_576.0;
-const RSS_PER_HOUR: f64 = 32.0 * 1_048_576.0;
+const RSS_PER_HOUR: f64 = 64.0 * 1_048_576.0;
