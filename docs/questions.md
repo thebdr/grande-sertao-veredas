@@ -4526,26 +4526,44 @@ ruling read?", "Each reader's own types (Recommended)", (a).
 
 ## Q50 - May a component reach a member through a crate outside the workspace?
 
-**Raised** 2026-12-09, by the orchestrator, from C-005's third refute round (`.zen/evidence/C-005.md`).
+**Raised** 2026-12-09, by the orchestrator, from C-005's third refute round; **corrected and
+widened** the same day from its sixth (`.zen/evidence/C-005.md`).
 
-Law L5 judges every edge from a component to another member, and C-005 says that "a crate that is
-not a member is not the map's business". So a crate outside the workspace (an excluded folder, as
-`forks/ironcalc` is) that depends on portal, taken by the bench as a path dependency, gives the
-bench portal with every law green; cargo accepts it (the critic tried it). The plan's "the bench and
-the scanner own their sockets and never pull portal" is open that way. No such crate exists: the
-one excluded crate is Ábaco's fork, which depends on no member.
+Law L5 judges every edge from a component to a member the workspace lists, and C-005 says that a
+crate the workspace does not list "is not the map's business". Two routes stay open, each with
+every law green and each accepted by cargo (the critics tried both):
+
+1. An excluded crate (as `forks/ironcalc` is) that depends on portal, taken by the bench as a path
+   dependency.
+2. A crate in the repository that is neither listed nor excluded and sits outside `crates/` and
+   `tools/` (a `shim/` at the root), taken by the bench by path. Cargo then makes it a member of
+   the workspace by itself; the laws read the workspace's list and do not see one.
+
+Either way the plan's "the bench and the scanner own their sockets and never pull portal" is open.
+No component does this today. The crates the workspace does not list are Ábaco's fork
+(`forks/ironcalc` and its two crates, which depend on no member and are taken by ábaco) and
+Oficina's spike (`spikes/oficina`, a workspace of its own whose `model` uses core and whose `shell`
+uses maquinar, taken by no component).
+
+**Corrected**: this entry first said that no crate outside the workspace depends on a member, and
+recommended (c). The spike's two crates do, so (c) as worded would refuse the spike as it stands.
+The recommendation is changed for that reason.
 
 Options:
-- (a) As it is, the limit stated: a crate outside the workspace is not the laws' business, and a
-  review catches one that pulls a member.
-- (b) L5 follows a component's path dependencies into crates outside the workspace that sit in the
-  repository, and counts a member reached through them as the component's own edge.
-- (c) L1 refuses a crate outside the workspace that depends on any member, whoever uses it.
+- (a) As it is, the limit stated in the clause: a crate the workspace does not list is not the
+  laws' business, and a review catches one that pulls a member.
+- (b) L5 follows a component's dependencies into the crates the workspace does not list, through
+  as many of them as it takes, and judges a member reached that way as the component's own edge
+  against its row. Ábaco's fork passes (it reaches no member); the spike is untouched (no
+  component takes it).
+- (c) L1 refuses any crate the workspace does not list that depends on a member, whoever uses it.
+  The spike's two crates would be listed, moved out or dropped with it.
 
-The orchestrator recommends (c): it is one check on the excluded list the law already reads, and
-it closes the way for every component at once; (b) is the same strength with more code.
+The orchestrator recommends (b): it closes both routes for every component and leaves everything
+that exists today green; (c) is simpler to state and costs the spike.
 
-**Taken meanwhile**: (a), nothing changed; C-005's text already states the limit.
+**Taken meanwhile**: (a), the law unchanged; C-005's text states the limit and a test holds it as
+it is (`l5_a_crate_the_workspace_does_not_list_is_not_judged`), so a ruling for (b) or (c) changes
+that test with the law.
 
 **Reversible?** Yes: a check added to a law, with its clause.
-
