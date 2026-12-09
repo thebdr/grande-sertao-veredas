@@ -4686,7 +4686,7 @@ dependencies = [
 
 [[package]]
 name = "veredas-maquinar"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "async-opcua-client",
  "async-opcua-server",
