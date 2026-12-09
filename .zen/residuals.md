@@ -21,3 +21,19 @@ section of `.zen/evidence/C-005.md`; the critic's mutants and layouts are named 
 - **A listed member written `./crates/x` or `crates/x/`.** With `normalize` broken, L5 misses
   that member's edges; L1 goes red on the same tree, so the repository's gate still fails. No L5
   case writes a member's path that way.
+
+## C-290, a release's manifest: verified 2026-12-09 after forty-two rounds
+
+Rounds 41 and 42 found gaps in the tests only, the code right; round 42's finding (the left-out
+lists held equal one way only) was answered by a test (ab5c404c). Left from round 42, named by
+its critic and not counted (its account is the last round's section of `.zen/evidence/C-290.md`):
+
+- **A manifest listing a component its commit leaves out still charges `check_together`.** Such a
+  manifest is refused by `check` anyway; `check_together` adds a pin difference for it against
+  another release. Wording only, no verdict changes; skipping the names `left_out_at` returns
+  there would answer it.
+- **A misspelled key (`left_out` with an underscore) in the root manifest reads as no list.**
+  Nothing is then left out, erring toward listing more; no case holds a refusal of an unknown key
+  in `[workspace.metadata.veredas]`.
+- **`left-out = [1]`** (a number in the list): refused today as "not a list of components'
+  names"; a `filter_map` mutant accepting it would pass every test. No case holds it.

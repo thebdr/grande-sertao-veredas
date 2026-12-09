@@ -1,13 +1,15 @@
 {
   "clause": "C-290",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T00:49:34.416Z",
-  "headCommit": "dc579ef61906664abfab0530ab21c480dd0f3da2",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T03:35:42.264Z",
+  "headCommit": "ff1594d8feebdc4eb0b2ec9b337b43e6cf0ea496",
   "tests": [
     {
       "name": "tools/alforge/tests/manifest.rs",
       "file": "tools/alforge/tests/manifest.rs",
-      "symbolSha": "aff312975ee2a896077c18dba1e8ab14e502314dbbda62f0b7190370e94fc830"
+      "symbolSha": "a50a2103ad00c0dd02e139344f2f87fedb733528976d5f285aecc2cb71c20589"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 41 and 42 found gaps in the tests only, the code right; the residuals are in .zen/residuals.md"
 }
