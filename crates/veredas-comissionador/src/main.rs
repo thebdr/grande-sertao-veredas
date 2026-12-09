@@ -890,7 +890,7 @@ fn portal_beside() -> Result<PathBuf, String> {
 fn with_instance(project: &Path, c: &Checked, runs: &Path, mode: &RunOptions, plant: InstancePlant, talk: Talk) -> u8 {
     let joined = plant.joined();
     let how = if plant.started_here() { "started by this run" } else { "running" };
-    let edited = if plant.edited() { ", running the project as it was before its last edit (`--join-edited`)" } else { "" };
+    let edited = if plant.edited() { ", running other files of the project than this run read (`--join-edited`)" } else { "" };
     talk.line(|| format!("portal instance {} ({how}{edited}), joined as `{MEMBER}`", joined.pid));
     // The switch is armed while the project arms it or a member holds it (C-099).
     let holders: Vec<&str> = joined.members.iter().filter(|m| m.holds_arm).map(|m| m.name.as_str()).collect();

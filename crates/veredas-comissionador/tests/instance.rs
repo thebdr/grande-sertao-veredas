@@ -262,7 +262,7 @@ fn an_instance_of_an_edited_project_is_refused_by_name_and_joined_by_choice() {
     assert!(!dir.path().join("runs/t").exists(), "nothing kept");
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "read.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");
-    assert_eq!(stdout[0], format!("portal instance {pid} (running, running the project as it was before its last edit (`--join-edited`)), joined as `comissionador`"));
+    assert_eq!(stdout[0], format!("portal instance {pid} (running, running other files of the project than this run read (`--join-edited`)), joined as `comissionador`"));
     // `--join-edited` is a live run's, alone.
     let (code, _, _) = out(&command(dir.path(), &home, &["run", "read.test", "--project", "project.toml", "--join-edited", "--join-edited"]).output().unwrap());
     assert_eq!(code, 2);
@@ -372,7 +372,7 @@ fn under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_bo
     std::fs::write(&path, &on).unwrap();
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w1.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     assert_eq!((code, stdout.len()), (4, 2), "{stdout:?} {stderr:?}");
-    assert!(stdout[0].contains("running the project as it was before its last edit") && stdout[1] == "portal's write switch is armed (held by `oficina`): left so", "{stdout:?}");
+    assert!(stdout[0].contains("running other files of the project than this run read") && stdout[1] == "portal's write switch is armed (held by `oficina`): left so", "{stdout:?}");
     assert!(stderr[0].starts_with("the run is refused: the test writes, and portal's write switch is off:"), "{stderr:?}");
     assert!(!dir.path().join("runs/t").exists(), "nothing kept");
     assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
@@ -475,7 +475,7 @@ fn a_run_that_would_hold_never_runs_through_an_edited_instance_whose_replies_dif
     std::fs::write(dir.path().join("read.test"), test_of("  step a check plc_main.level < 5\n")).unwrap();
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "read.test", "--project", "project.toml", "--join-edited", "--arm", &fp]).output().unwrap());
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");
-    assert!(stdout[0].contains("running the project as it was before its last edit"), "{stdout:?}");
+    assert!(stdout[0].contains("running other files of the project than this run read"), "{stdout:?}");
     // Restarted on the saved files, the instance takes the confirmed run.
     other.leave(&home);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "w.test", "--project", "project.toml", "--arm", &fp]).output().unwrap());
@@ -549,6 +549,19 @@ fn files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold() {
     assert_eq!(std::fs::read_to_string(dir.path().join("project.toml")).unwrap(), started, "the instance was started on the edited files");
     assert!(!dir.path().join("runs/t").exists(), "nothing kept");
     assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
+    assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
+    // Round 10: a run that holds nothing, given `--join-edited`, joins the instance it started on
+    // the newer files, and says it runs other files than the run read, not older ones.
+    std::fs::write(dir.path().join("project.toml"), &read).unwrap();
+    std::fs::write(dir.path().join("read.test"), test_of("  step a check plc_main.level < 5\n")).unwrap();
+    let o = Command::new(&exe).current_dir(dir.path()).env("HOME", &home).args(["run", "read.test", "--project", "project.toml", "--join-edited"]).output().unwrap();
+    let (code, stdout, stderr) = out(&o);
+    assert_eq!(code, 0, "{stdout:?} {stderr:?}");
+    assert!(
+        stdout[0].starts_with("portal instance ") && stdout[0].ends_with(" (started by this run, running other files of the project than this run read (`--join-edited`)), joined as `comissionador`"),
+        "{stdout:?}"
+    );
+    assert_eq!(std::fs::read_to_string(dir.path().join("project.toml")).unwrap(), started, "the instance was started on the newer files");
     assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
 }
 
@@ -678,7 +691,7 @@ fn files_changed_between_the_run_s_reading_and_portal_s_are_an_edit() {
     served.next(&[&a, &a, &a]);
     let (code, stdout, stderr) = out(&command(dir.path(), &home, &["run", "t.test", "--project", "project.toml", "--join-edited"]).output().unwrap());
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");
-    assert_eq!(stdout[0], format!("portal instance {} (running, running the project as it was before its last edit (`--join-edited`)), joined as `comissionador`", other.instance().pid));
+    assert_eq!(stdout[0], format!("portal instance {} (running, running other files of the project than this run read (`--join-edited`)), joined as `comissionador`", other.instance().pid));
     // C-209's round 11, the reverse window: the files change after the run read them, so portal
     // reads A and refuses the instance as edited, while it runs B, what the run read: the run joins
     // it as it runs, without the flag, a run that holds nothing and one that would hold alike (the
