@@ -68,6 +68,23 @@ to 50). Left, named by its critic and not counted:
 - **The rest of a configuration** (a `links` table, `[resolver]`, `[env]`, `[net]`, a registry other
   than crates.io) is the environment's, as the statement's Limits say.
 
+## C-295, the list's pinned call, fence and walk: holds after rounds 5 and 6, 2026-12-09
+
+The rounds on the list's reading (`.zen/evidence/C-295.md`, its first to sixth rounds on the pinned
+call) ended with two holding. C-295 itself stays pending for its round 13's deferred answer (Qt's
+and KDDockWidgets' compiled-in third parties, the release's dependencies). Named and not counted:
+
+- **Exit order outside a repository:** `alforge components HEAD --release not-semver` run outside
+  any repository exits 2 ("not inside a git repository"), where a flag in the commit's place exits
+  1 before the repository is looked for; the SemVer check comes after it. The statement's scope is
+  a folder of the repository.
+- **Purls of versions with build metadata** (`toml 1.2.0+spec-1.1.0`) carry the `+` as it is; some
+  purl tooling writes `%2B`. The statement says `pkg:cargo/<name>@<version>` literally, and common
+  parsers read `+` as `+`.
+- **A vendored crate the root patches in from a folder it does not exclude**, with no workspace of
+  its own, is refused (cargo reads it as a patch, yet cannot read it alone), as C-290 refuses such a
+  package for a component that uses it: declared in the statement.
+
 ## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds, its amendment by C-075 after round 28
 
 Rounds 25 and 26 found gaps in the tests only, both answered, and round 27 held: no finding is left
