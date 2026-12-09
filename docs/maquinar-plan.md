@@ -381,10 +381,13 @@ writes the file again; a change to the types and the file go in one commit.
   length, a list's items), is pinned: a file at the bound loads, one past it is refused with its
   reason; and every range and length written beside the types is counted against the pinned, so
   one that looks like a type's own (`range(max = 255)` beside a `u16`) is caught too. `BenchField`
-  is held to `FieldSpec` key for key. Every statement beside the types is one the scans read: no
-  validation attribute, no attribute off its line's start or behind `cfg_attr`, no schema written
-  by hand, no `transform` or `schema_with`, no `extend` word but `"default"`, no `with` but
-  `BenchField`'s, and every file of `src/` that names schemars is a scanned one (C-117's round 2).
+  is held to `FieldSpec` key for key. Every statement beside the types is one the scans read, of
+  the forms the owner states and no other: a range, a length, an inner range or length, one
+  `extend("default" = ...)`, `BenchField`'s `with`; no schemars attribute off its line's start, behind
+  `cfg_attr` or written over lines, no validation attribute, no schema written by hand, and every
+  file of `src/` that names schemars a scanned one (C-117's rounds 2 and 3). Schemars' own copies of
+  serde's words (`rename`, `skip`) and its formats are refused, so the description reads the
+  reader's serde attributes alone.
 - **A bench channel's fields (decided 2026-12-09).** `FieldSpec` is shared with the controller's
   file and holds three sources a bench channel always refuses (`from`, `register`, `decide`). The
   description shows `channel::BenchField`, a schema-only copy without the three
@@ -423,8 +426,8 @@ writes the file again; a change to the types and the file go in one commit.
     chrono formats; a value's `low` is not above its `high`, both finite.
   - OPC UA: a tag's `value` parses as its `type`. A ramp and a draw exclude each other, finite;
     a ramp's `low` is below its `high`, a draw's not above. An int ramp is whole and takes no
-    `decimals`, and a float ramp needs them. A ramp's step is at most its width, and the start
-    value lies in its range. Reactions name tags.
+    `decimals`, and a float ramp needs them. A ramp's step is over 0 and at most its width, and
+    the start value lies in its range. Reactions name tags.
   - Modbus: points fit their table's type and size and do not overlap; `words` only on a
     two-register type.
   - EtherNet/IP: `bind` is a dotted IPv4 address; `revision` is `major.minor`, `product_name`

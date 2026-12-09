@@ -887,3 +887,122 @@ mod round_2 {
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 }
+
+/// C-117's third refute round (2026-12-09): the code right, the test's scans read schemars' own
+/// words as a list of refusals. Every `#[schemars(...)]` is now read against the forms the owner
+/// states (a range, a length, an inner range or length, one `extend("default" = ...)`, `BenchField`'s
+/// `with`), every `schemars(` of the sources opens an attribute the line scans read, and the plan's
+/// list names a ramp's step over 0, which core's kinds cannot carry.
+mod round_3 {
+    use super::*;
+
+    /// The parts of a list written at its top level, split at its commas (a string's, a
+    /// bracket's or a parenthesis's commas aside).
+    fn top_level(list: &str) -> Vec<String> {
+        let (mut out, mut part, mut depth, mut quoted) = (Vec::new(), String::new(), 0i32, false);
+        for c in list.chars() {
+            match c {
+                '"' => quoted = !quoted,
+                '(' | '[' | '{' if !quoted => depth += 1,
+                ')' | ']' | '}' if !quoted => depth -= 1,
+                ',' if !quoted && depth == 0 => {
+                    out.push(std::mem::take(&mut part));
+                    continue;
+                }
+                _ => {}
+            }
+            part.push(c);
+        }
+        if !part.is_empty() {
+            out.push(part);
+        }
+        out
+    }
+
+    /// Whether a range's or a length's list holds numbers under `min`, `max` or `equal` alone.
+    fn bounds_only(inside: &str) -> bool {
+        top_level(inside).iter().all(|item| {
+            ["min=", "max=", "equal="].iter().any(|k| item.strip_prefix(k).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || "-.".contains(c))))
+        })
+    }
+
+    /// R3-P1 (the test's). The scans of round 2 refuse what they name (`transform`, `schema_with`,
+    /// an `extend` word written `"word" =`, `with` but `BenchField`'s, an attribute off its line's
+    /// start or behind `cfg_attr` on that line) and let the rest of schemars' own words through.
+    /// Each of these, written in a `#[schemars(...)]`, changes the description and not the reader,
+    /// and the suite stays green (mutants r3M1 to r3M7, logs/r3_r3M*.run.log):
+    /// - `extend(r#"maximum"# = 255)`: a raw string key has no `"=`;
+    /// - `#[cfg_attr(` over three lines (as rustfmt writes a long one), `schemars(range(...))` on
+    ///   a line of its own;
+    /// - schemars' copies of serde's words, read by schemars alone: `rename`, `rename_all`,
+    ///   `skip` (a key shown that the reader refuses, a choice word serde does not read, a key the
+    ///   reader takes that is not shown);
+    /// - its validation words: `required` (a key shown required that the reader takes absent) and
+    ///   the formats `email`, `url`, `ip`, `ipv4`, `ipv6` (a text shown as an address that the
+    ///   reader takes as any text), none of which the bound test's `Shown` compares.
+    ///
+    /// So every `#[schemars(...)]` is read against what the owner states (a `range`, a `length`,
+    /// an `inner` range or length, an `extend("default" = ...)` of one word, `BenchField`'s
+    /// `with`), and every `schemars(` of the sources, whitespace aside, opens one of the line
+    /// scans' attributes. Passes at 460fc1e9; fails on each mutant.
+    #[test]
+    fn every_schemars_attribute_is_one_the_owner_states() {
+        let mut problems = Vec::new();
+        for a in schemars_attributes() {
+            let inside = a.strip_prefix("#[schemars(").and_then(|r| r.strip_suffix(")]")).unwrap_or_else(|| panic!("{a}"));
+            for item in top_level(inside) {
+                let fine = if let Some(r) = item.strip_prefix("range(").or_else(|| item.strip_prefix("length(")) {
+                    r.strip_suffix(')').is_some_and(bounds_only)
+                } else if let Some(r) = item.strip_prefix("inner(") {
+                    r.strip_suffix(')').is_some_and(|inner| {
+                        inner.strip_prefix("range(").or_else(|| inner.strip_prefix("length(")).and_then(|b| b.strip_suffix(')')).is_some_and(bounds_only)
+                    })
+                } else if let Some(r) = item.strip_prefix("extend(\"default\"=") {
+                    r.strip_suffix(')').is_some_and(|value| top_level(value).len() == 1)
+                } else {
+                    item == "with=\"Vec<BenchField>\""
+                };
+                if !fine {
+                    problems.push(format!("`{item}` in {a}: not a statement the owner pins"));
+                }
+            }
+        }
+        // Every `schemars(` written in the sources opens a `#[schemars(` the line scans read: none
+        // behind a `cfg_attr` written over lines, none whose `#` and `[` are apart.
+        let whole: usize = SOURCES
+            .iter()
+            .map(|s| {
+                let bare: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+                assert_eq!(bare.matches("schemars(").count(), bare.matches("#[schemars(").count(), "a `schemars(` that opens no attribute");
+                bare.matches("#[schemars(").count()
+            })
+            .sum();
+        assert_eq!(whole, schemars_attributes().len(), "an attribute the line scans do not read");
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// R3-P2 (the plan list's, a line of it; the code is right). The reader refuses a ramp's `step`
+    /// of 0 or less at load (`opc::compile`: "the step 0 is not above 0 and at most the range's
+    /// width"), a bound on one field that core's kinds cannot carry (an exclusive one), as a drive's
+    /// rates "over 0" and a conveyor's ratio "not 0", which the plan's list names. The list names
+    /// the ramp's step only as "at most its width", the description shows `step` as any float,
+    /// so Oficina's form neither shows the rule nor is pointed to it. Fails at 460fc1e9.
+    #[test]
+    fn a_ramp_s_step_over_0_is_in_the_plan_s_list() {
+        let d = bench::describe().unwrap();
+        let dir = folder("round3-step");
+        let ramp = |step: &str| format!("[[opc]]\nname = \"o\"\ntags = [ {{ id = \"t\", type = \"float\", ramp = {{ low = 0, high = 1, step = {step}, decimals = 1 }} }} ]\n");
+        if let Err(e) = load(&ramp("0.1"), &dir) {
+            panic!("a step of 0.1 refused: {e}");
+        }
+        for step in ["0", "-0.1"] {
+            let e = load(&ramp(step), &dir).err().unwrap_or_else(|| panic!("a step of {step} taken"));
+            assert!(e.contains("is not above 0"), "{step}: {e}");
+        }
+        assert_eq!(at(&d, "opc.tags.ramp.step").kind, Kind::Float { min: None, max: None });
+        let plan = doc("maquinar-plan.md");
+        let list = plan.split("- **What the description cannot say.**").nth(1).and_then(|r| r.split("- **Limits**").next()).unwrap();
+        let opc = list.split("  - OPC UA:").nth(1).and_then(|r| r.split("\n  - ").next()).unwrap();
+        assert!(opc.contains("over 0") || opc.contains("above 0"), "the plan's OPC UA line names no step over 0:{opc}");
+    }
+}
