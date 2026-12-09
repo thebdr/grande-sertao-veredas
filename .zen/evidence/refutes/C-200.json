@@ -1,20 +1,18 @@
 {
   "clause": "C-200",
-  "verdict": "holds",
-  "ranAt": "2026-12-09T10:12:46.305Z",
-  "headCommit": "351ce26e4f1bb399d2d65cb2e95853f026ddb457",
+  "verdict": "refuted",
+  "ranAt": "2026-12-09T17:05:23.066Z",
+  "headCommit": "567e0981911a03dbda9e204a3e34569940b358fe",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/component.rs",
       "file": "crates/veredas-comissionador/tests/component.rs",
-      "symbolSha": "ac6d13865f95f58270ac72942ddb1f0519ec0eaf1d2f1ccba999dca34e1a8bc3"
+      "symbolSha": "de586e7ceec6d0248ba1e3a5398ff08ae3da90197a5379778d6fc9db3fab55f8"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
       "file": "tools/leis/tests/real_tree.rs",
       "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
-  ],
-  "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log): rounds 10 and 11 found gaps in the guard only, the sources right; the residuals are in .zen/residuals.md"
+  ]
 }
