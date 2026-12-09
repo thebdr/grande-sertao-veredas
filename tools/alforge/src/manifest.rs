@@ -354,6 +354,25 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // the list run them: no toolchain variable of the caller's (`RUSTUP_TOOLCHAIN`, `CARGO`,
         // `RUSTC`) reads the commit another way.
         let run = |argv: &[&str]| crate::cut::suite_command(&tree, &scratch, argv, std::env::vars_os()).stdin(Stdio::null()).output();
+        // Whether the commit holds a lock, read once, before cargo resolves anything: where it holds
+        // none, each `cargo tree` writes one into the tree, which every reading after it (a
+        // member's lock walk, the next `cargo tree`) would take for the commit's.
+        let lock_path = tree.join("Cargo.lock");
+        let commit_locked = lock_path.is_file();
+        // Cargo's resolve of the commit, as every reading below asks it: held to the commit's lock
+        // (`--locked`) where it holds one, and the lock cargo writes where it holds none taken
+        // away again, whatever cargo answered.
+        let resolve = |argv: &[&str]| -> std::io::Result<std::process::Output> {
+            let mut argv = argv.to_vec();
+            if commit_locked {
+                argv.push("--locked");
+            }
+            let out = run(&argv);
+            if !commit_locked && lock_path.exists() {
+                std::fs::remove_file(&lock_path)?;
+            }
+            out
+        };
         let root_manifest_path = tree.join("Cargo.toml").display().to_string();
         let out = run(&["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", &root_manifest_path])?;
         if !out.status.success() {
@@ -530,11 +549,8 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 }
                 // Cargo's own word: its resolve with that feature on, offline, held to the lock.
                 let spec = format!("{name}@{version}");
-                let mut argv = vec!["cargo", "tree", "--offline", "--depth", "0", "-e", "normal", "--prefix", "none", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str(), "--features", f];
-                if tree.join("Cargo.lock").is_file() {
-                    argv.push("--locked");
-                }
-                let out = run(&argv).map_err(|e| format!("commit {commit}: cargo tree does not run: {e}"))?;
+                let argv = ["cargo", "tree", "--offline", "--depth", "0", "-e", "normal", "--prefix", "none", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str(), "--features", f];
+                let out = resolve(&argv).map_err(|e| format!("commit {commit}: cargo tree does not run: {e}"))?;
                 let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
                 match out.status.success() {
                     true => Ok(true),
@@ -599,12 +615,10 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 let passed = crate::builder::feature_args(&name, &features.iter().cloned().collect::<Vec<_>>());
                 let mut argv = vec!["cargo", "tree", "--offline", "--target", crate::components::TARGET, "-e", "normal,build", "--prefix", "depth", "--format", "{p}", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str()];
                 argv.extend(passed.iter().map(String::as_str));
-                let lock_text = std::fs::read_to_string(tree.join("Cargo.lock")).ok();
-                if lock_text.is_some() {
-                    argv.push("--locked");
-                }
+                // The commit's own lock, none where it holds none.
+                let lock_text = if commit_locked { std::fs::read_to_string(&lock_path).ok() } else { None };
                 let locked: Vec<inputs::Locked> = lock_text.as_deref().and_then(|t| inputs::parse_lock(t).ok()).unwrap_or_default();
-                let out = run(&argv)?;
+                let out = resolve(&argv)?;
                 if !out.status.success() {
                     let why = String::from_utf8_lossy(&out.stderr).replace(&format!("{}/", tree.display()), "");
                     refuse(&mut inputs, format!("cargo cannot tree {name}'s executables with what they need offline: {}", why.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ")));
@@ -721,18 +735,7 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
                 let passed = crate::builder::feature_args(&name, &features.iter().cloned().collect::<Vec<_>>());
                 let mut argv = vec!["cargo", "tree", "--offline", "--target", crate::components::TARGET, "-e", "normal", "--prefix", "none", "--format", "{p}|{f}", "--manifest-path", root_manifest_path.as_str(), "-p", spec.as_str()];
                 argv.extend(passed.iter().map(String::as_str));
-                let lock = tree.join("Cargo.lock");
-                let locked = lock.is_file();
-                if locked {
-                    argv.push("--locked");
-                }
-                let out = run(&argv);
-                // Where the commit holds no lock, cargo writes one: taken away again, so what is
-                // read of the tree after this is still the commit's.
-                if !locked && lock.exists() {
-                    std::fs::remove_file(&lock)?;
-                }
-                let out = out?;
+                let out = resolve(&argv)?;
                 if out.status.success() {
                     Ok(portal_nodes(&String::from_utf8_lossy(&out.stdout), &tree))
                 } else {

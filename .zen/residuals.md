@@ -37,15 +37,6 @@ its critic and not counted (its account is the last round's section of `.zen/evi
   in `[workspace.metadata.veredas]`.
 - **`left-out = [1]`** (a number in the list): refused today as "not a list of components'
   names"; a `filter_map` mutant accepting it would pass every test. No case holds it.
-- **A `cargo tree` on a commit that holds no `Cargo.lock` writes one into the scratch tree**
-  (found 2026-12-09 by the portal check's own reading, C-291, which now takes it away again and
-  whose `build_inputs_that_do_not_read_are_refused_where_a_version_is_pinned_twice` went red
-  without that). Two older readings still leave it: `defines` (whether a dependency of the
-  registry or git defines a bin's `dep/feature`) and the builder's tree of a component whose
-  executables need a dependency's feature, each run without `--locked` when no lock is there. The
-  members read after one see a lock the commit does not hold. Reached only where a lockless commit
-  has a bin requiring a dependency's feature; no case holds it. The same three lines as the
-  portal reading's would answer it, with a case of its own.
 
 ## C-291, portal beside the executables that join its instance: holds after two rounds, 2026-12-09
 
