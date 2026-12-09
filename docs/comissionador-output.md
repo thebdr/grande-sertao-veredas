@@ -164,7 +164,8 @@ against its block here, by its keys and the kinds of their values.
 
 ## A record noted or signed: `veredas-record-change` version 1
 
-`veredas-comissionador note <folder> <text> --json` sets the tester's note on a kept run, and
+`veredas-comissionador note <folder> <text> --json` sets the tester's note on a kept run (a text
+that begins with `--` follows `--`: `note <folder> --json -- "--text"`), and
 `veredas-comissionador sign <folder> --role <role> --name <name> --json` signs its report
 (`record::note`, `record::sign`, C-204's rules; C-210): each prints the report as it then stands,
 one object:
@@ -178,9 +179,12 @@ one object:
 - `signatures`: every signature in the order made: its role (`tester` or `witness`), the name as
   typed, the moment on the plant's clock.
 - `awaiting`: the roles the test names to sign that have not signed yet, in the test's order.
-- `standing`: `unsigned`, `awaiting <roles>` or `signed`, as `docs/report-schema.md` says.
+- `standing`: `awaiting <roles>` while a role the test names has not signed (the roles in the test's
+  order, separated by `, `), `signed` once every one has, or once anyone has when the test names
+  none, and `unsigned` before (`docs/report-schema.md`, a report's roles).
 
-Exit 0. A change the report refuses prints `refused` with its kind, the report unchanged, exit 4:
+Exit 0. A change the report refuses prints `refused` with its kind, exit 4, the folder as it was
+(no file made in it, the change judged before anything is written):
 
 ```json
 {"format": "veredas-record-change", "version": 1, "refused": {"kind": "signed", "reasons": ["runs/t/0001: the report is signed, so it is frozen: a correction is a new run"]}}
@@ -190,7 +194,7 @@ Exit 0. A change the report refuses prints `refused` with its kind, the report u
 |---|---|
 | `signed` | the report is signed (frozen to notes and further signatures), or the role has signed already |
 | `signature` | a role that is not `tester` or `witness`, or not one the test names; a name with no letter or digit |
-| `record` | the folder holds no report that can be read |
+| `record` | the folder holds no report that can be read, cannot be opened, or holds a lock that is no file of its own |
 
 For a person, `noted: <folder>` or `signed: <folder>` and the standing on the next line, a refusal
 on standard error. `crates/veredas-comissionador/tests/record_commands.rs` holds this section.

@@ -51,9 +51,9 @@ fn one(o: &Output) -> (i32, Value) {
     (code, serde_json::from_str(&stdout[0]).unwrap())
 }
 
-/// Two runs of a test kept in `dir` (replays over a log read whole), the first test naming no role
-/// to sign, the second `tester` and `witness`: their folders.
-fn kept(dir: &Path) -> (String, String) {
+/// Three runs kept in `dir` (replays over a log read whole), of a test naming no role to sign, one
+/// naming `tester` and `witness`, and one naming `tester` alone: their folders.
+fn kept(dir: &Path) -> (String, String, String) {
     let t = veredas_portal::serve::store_now_ms() - 60_000;
     let at = chrono::DateTime::from_timestamp_millis(t).unwrap().naive_utc().format("%Y-%m-%d %H:%M:%S%.3f");
     std::fs::write(dir.join("plant.log"), format!("{at} temp=20.0\n")).unwrap();
@@ -64,18 +64,20 @@ fn kept(dir: &Path) -> (String, String) {
     .unwrap();
     std::fs::write(dir.join("t.test"), test_of("  step s stop pass\n")).unwrap();
     std::fs::write(dir.join("w.test"), format!("{HEAD}test \"w\" {{\n  id W\n  sign tester, witness\n  step s stop pass\n}}\n")).unwrap();
+    std::fs::write(dir.join("o.test"), format!("{HEAD}test \"o\" {{\n  id O\n  sign tester\n  step s stop pass\n}}\n")).unwrap();
     let (from, to) = (veredas_comissionador::eval::time_text(t + 500), veredas_comissionador::eval::time_text(t + 2_000));
-    for test in ["t.test", "w.test"] {
+    for test in ["t.test", "w.test", "o.test"] {
         let (code, _, stderr) = out(&exe(dir, &["replay", test, "--project", "project.toml", "--from", &from, "--to", &to]));
         assert_eq!(code, 0, "{stderr:?}");
     }
-    (Path::new("runs/t/0001").display().to_string(), Path::new("runs/w/0001").display().to_string())
+    let folder = |id: &str| Path::new("runs").join(id).join("0001").display().to_string();
+    (folder("t"), folder("w"), folder("o"))
 }
 
 #[test]
 fn a_kept_run_is_noted_and_signed_and_then_frozen() {
     let dir = tempfile::tempdir().unwrap();
-    let (t, w) = kept(dir.path());
+    let (t, w, _) = kept(dir.path());
     let (stands, refused) = reference();
     // A note, for a person: the folder, then how the report stands.
     let (code, stdout, stderr) = out(&exe(dir.path(), &["note", &t, "first look"]));
@@ -119,12 +121,103 @@ fn a_kept_run_is_noted_and_signed_and_then_frozen() {
     assert_eq!(got["signatures"].as_array().unwrap().len(), 2);
 }
 
+/// A command run with a deadline, so a regression fails rather than hangs.
+fn within(dir: &Path, args: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
+        .current_dir(dir)
+        .env("HOME", dir)
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            panic!("{args:?} still running after 10 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    child.wait_with_output().unwrap()
+}
+
+/// A folder's names and each file's bytes.
+fn as_is(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap())).collect()
+}
+
+#[test]
+fn a_refused_change_leaves_its_folder_as_it_was_and_a_note_says_anything() {
+    // C-210's refute round 1: a lock that is a pipe held `note` and `sign` for ever; a refused change
+    // made `report.lock` in its folder, a run's or not; a note beginning with `--` could not be set;
+    // a folder that could not be opened refused a signature after writing it.
+    let dir = tempfile::tempdir().unwrap();
+    let (t, w, _) = kept(dir.path());
+    // A refusal makes no file: a folder with no report, a role the test does not name.
+    std::fs::create_dir(dir.path().join("empty")).unwrap();
+    let (code, got) = one(&within(dir.path(), &["note", "empty", "x", "--json"]));
+    assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")));
+    assert!(as_is(&dir.path().join("empty")).is_empty(), "no lock made in a folder with no report");
+    let before = as_is(&dir.path().join(&w));
+    let (code, got) = one(&within(dir.path(), &["sign", &w, "--role", "boss", "--name", "Ana", "--json"]));
+    assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("signature")));
+    assert_eq!(as_is(&dir.path().join(&w)), before, "the run's folder as it was");
+    // Two roles awaited, in the test's order, separated by `, `.
+    let (code, got) = one(&within(dir.path(), &["note", &w, "", "--json"]));
+    assert_eq!((code, got["awaiting"].clone(), got["standing"].as_str()), (0, serde_json::json!(["tester", "witness"]), Some("awaiting tester, witness")));
+    // A lock that is a pipe: refused at once, `record`, the report unchanged.
+    let report = std::fs::read(dir.path().join(&t).join("report.toml")).unwrap();
+    let _ = std::fs::remove_file(dir.path().join(&t).join("report.lock"));
+    assert!(Command::new("mkfifo").arg(dir.path().join(&t).join("report.lock")).status().unwrap().success());
+    for args in [vec!["note", t.as_str(), "x", "--json"], vec!["sign", t.as_str(), "--role", "tester", "--name", "Ana", "--json"]] {
+        let (code, got) = one(&within(dir.path(), &args));
+        assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{args:?}: {got}");
+    }
+    assert_eq!(std::fs::read(dir.path().join(&t).join("report.toml")).unwrap(), report);
+    std::fs::remove_file(dir.path().join(&t).join("report.lock")).unwrap();
+    // A note says anything: after `--` one beginning with `--`, and quotes, line ends, a byte-order
+    // mark's character and letters past ASCII, each read back as given.
+    for text in ["-- see the log", "--json", "a \"quoted\" 'one'\nsecond line\r\nthird", "\u{feff}ü\u{2028}é", ""] {
+        let (code, got) = one(&within(dir.path(), &["note", &t, "--json", "--", text]));
+        assert_eq!((code, got["note"].as_str()), (0, Some(text)), "{text:?}");
+        assert_eq!(record::read(&dir.path().join(&t)).unwrap().note, text);
+    }
+    // A folder that cannot be opened: refused before the report changes.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = dir.path().join(&t);
+        let report = std::fs::read(folder.join("report.toml")).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let o = within(dir.path(), &["sign", &t, "--role", "tester", "--name", "Ana", "--json"]);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (code, got) = one(&o);
+        assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{got}");
+        assert_eq!(std::fs::read(folder.join("report.toml")).unwrap(), report, "nothing written");
+    }
+    // The signatures' values: each role and name, a moment of the report's form, in the order made.
+    let (code, _) = one(&within(dir.path(), &["sign", &w, "--role", "witness", "--name", "Bo Ek", "--json"]));
+    assert_eq!(code, 0);
+    let (code, got) = one(&within(dir.path(), &["sign", &w, "--role", "tester", "--name", "Ana Lima", "--json"]));
+    assert_eq!(code, 0);
+    let signatures = got["signatures"].as_array().unwrap();
+    assert_eq!(signatures.iter().map(|g| (g["role"].as_str().unwrap(), g["name"].as_str().unwrap())).collect::<Vec<_>>(), [("witness", "Bo Ek"), ("tester", "Ana Lima")]);
+    for g in signatures {
+        let at = g["at"].as_str().unwrap();
+        assert!(chrono::NaiveDateTime::parse_from_str(at, "%Y-%m-%d %H:%M:%S%.3f").is_ok() && at.len() == 23, "{at}");
+    }
+    assert!(signatures[0]["at"].as_str() <= signatures[1]["at"].as_str());
+}
+
 #[test]
 fn a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line() {
     let dir = tempfile::tempdir().unwrap();
-    let (t, w) = kept(dir.path());
-    // A role that is none, a role the test does not name, a name with no letter: `signature`.
-    for (folder, role, name) in [(&t, "boss", "Ana"), (&w, "tester", "--"), (&t, "tester", "...")] {
+    let (t, w, o) = kept(dir.path());
+    // A role that is none, a role the test does not name (round 1: `witness` on a test naming
+    // `tester` alone), a name with no letter: `signature`, the folder as it was.
+    for (folder, role, name) in [(&t, "boss", "Ana"), (&w, "tester", "--"), (&t, "tester", "..."), (&o, "witness", "Bo")] {
+        let before = as_is(&dir.path().join(folder));
         let o = exe(dir.path(), &["sign", folder, "--role", role, "--name", name, "--json"]);
         if name == "--" {
             assert_eq!(o.status.code(), Some(2), "a value that looks like an option");
@@ -132,6 +225,7 @@ fn a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line() {
         }
         let (code, got) = one(&o);
         assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("signature")), "{got}");
+        assert_eq!(as_is(&dir.path().join(folder)), before, "{folder}: as it was");
     }
     // A folder that holds no report: `record`.
     std::fs::create_dir(dir.path().join("empty")).unwrap();

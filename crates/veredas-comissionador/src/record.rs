@@ -442,23 +442,47 @@ fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Wait for the disk to hold a folder's names. On Unix only: Windows opens no folder as a file,
 /// and its file system journals a rename's names itself.
 fn sync_folder(path: &Path) -> std::io::Result<()> {
+    open_folder(path)?.sync()
+}
+
+/// A folder opened to wait on its names later, so a folder that cannot be opened refuses a change
+/// before the change is made (C-210's refute round 1).
+struct Folder(#[cfg(unix)] std::fs::File);
+
+impl Folder {
+    fn sync(&self) -> std::io::Result<()> {
+        #[cfg(unix)]
+        self.0.sync_all()?;
+        Ok(())
+    }
+}
+
+fn open_folder(path: &Path) -> std::io::Result<Folder> {
     #[cfg(unix)]
-    std::fs::File::open(path)?.sync_all()?;
+    return Ok(Folder(std::fs::File::open(path)?));
     #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
+    {
+        let _ = path;
+        Ok(Folder())
+    }
 }
 
 /// Write a report into its folder: beside it first, on the disk, then moved into place and the
 /// folder's names on the disk, so a reader never meets half a report, nor a report whose files a
 /// power cut emptied.
 fn write_report(folder: &Path, report: &Report) -> Result<(), RecordError> {
+    let names = open_folder(folder).map_err(io(folder))?;
+    write_report_into(folder, report, &names)
+}
+
+/// The same, the folder opened before: nothing fails past the rename but the wait on its names.
+fn write_report_into(folder: &Path, report: &Report, names: &Folder) -> Result<(), RecordError> {
     let text = toml::to_string(report).map_err(|e| RecordError::NotAReport { path: folder.display().to_string(), reason: e.to_string() })?;
     let tmp = folder.join("report.toml.part");
     write_synced(&tmp, text.as_bytes()).map_err(io(&tmp))?;
     let path = folder.join(REPORT_FILE);
     std::fs::rename(&tmp, &path).map_err(io(&path))?;
-    sync_folder(folder).map_err(io(folder))
+    names.sync().map_err(io(folder))
 }
 
 /// A moment of the Unix clock on the store's axis: the plant's local wall clock at that moment, as
@@ -470,14 +494,27 @@ fn on_store_axis(unix_ms: i64) -> i64 {
 }
 
 /// Change a report under its folder's lock: read, judged by `change`, written; a second change
-/// waits for the first to be written.
-fn changed(folder: &Path, change: impl FnOnce(&mut Report) -> Result<(), RecordError>) -> Result<Report, RecordError> {
+/// waits for the first to be written. The change is judged once before anything is made, so a
+/// change refused, or a folder that holds no report or cannot be opened, leaves the folder as it
+/// was, no lock file made (C-210's refute round 1); a lock file that is no file of its own (a pipe
+/// opened to write waits for a reader) is refused at once, never waited on.
+fn changed(folder: &Path, change: impl Fn(&mut Report) -> Result<(), RecordError>) -> Result<Report, RecordError> {
+    change(&mut read(folder)?)?;
+    let names = open_folder(folder).map_err(io(folder))?;
     let path = folder.join(LOCK_FILE);
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(io(&path))?;
+    let mut open = std::fs::OpenOptions::new();
+    open.create(true).truncate(false).write(true);
+    #[cfg(target_os = "linux")]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, 0o4000);
+    let lock = open.open(&path).map_err(io(&path))?;
+    if !lock.metadata().map_err(io(&path))?.is_file() {
+        return Err(RecordError::NotAReport { path: path.display().to_string(), reason: "not a file (a folder, a pipe or a device)".to_string() });
+    }
     lock.lock().map_err(io(&path))?;
+    // Read and judged again under the lock: another change may have been written meanwhile.
     let mut r = read(folder)?;
     change(&mut r)?;
-    write_report(folder, &r)?;
+    write_report_into(folder, &r, &names)?;
     Ok(r)
 }
 

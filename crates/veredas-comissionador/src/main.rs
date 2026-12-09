@@ -16,7 +16,7 @@
 //!   `veredas-run-events` version 1 (C-209, `docs/comissionador-output.md`): its steps, criteria,
 //!   reports, writes and verdict as the library's events, where it was kept, and a refusal with
 //!   its kind; a person's lines and standard error are then left empty.
-//! - `note <folder> <text> [--json]` and `sign <folder> --role <tester|witness> --name <name>
+//! - `note <folder> <text> [--json]` (a text beginning with `--` after `--`) and `sign <folder> --role <tester|witness> --name <name>
 //!   [--json]`: the tester's note set, or the report signed, on a kept run (C-210, C-204's rules: a
 //!   signed report frozen); for a person the folder and how the report stands, for a program one
 //!   object, `veredas-record-change` version 1; a change the report refuses exits 4.
@@ -71,7 +71,7 @@ macro_rules! tell {
 
 const USAGE: &str = "usage: veredas-comissionador check <file.test | file.fn>
        veredas-comissionador writes <file.test> --project <project.toml> [--json]
-       veredas-comissionador note <run folder> <text> [--json]
+       veredas-comissionador note <run folder> [--json] <text | -- text>
        veredas-comissionador sign <run folder> --role <tester | witness> --name <name> [--json]
        veredas-comissionador run <file.test> --project <project.toml> [--runs <folder>] [--arm <fingerprint>] [--join-edited] [--json]
        veredas-comissionador replay <file.test> --project <project.toml> --from <moment> --to <moment> [--runs <folder>] [--json]";
@@ -383,7 +383,13 @@ fn change(args: &[String]) -> ExitCode {
                 name = Some(v);
                 i += 2;
             }
-            // A note's text: the one word after the folder, which may be empty (a note cleared).
+            // A note's text: the one word after the folder, which may be empty (a note cleared); one
+            // that begins with `--` follows a `--`, after which no option is read.
+            "--" if !signing && text.is_none() => {
+                let Some(t) = args.get(i + 1) else { return usage() };
+                text = Some(t.clone());
+                i += 2;
+            }
             t if !signing && text.is_none() && !t.starts_with("--") => {
                 text = Some(t.to_string());
                 i += 1;
