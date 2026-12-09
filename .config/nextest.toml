@@ -14,6 +14,14 @@ slow-timeout = { period = "120s", terminate-after = 10 }
 filter = 'package(alforge) & (binary(maquina) | binary(prova))'
 slow-timeout = { period = "300s", terminate-after = 18 }
 
+# Core's `features` compiles core in each of its forms, in the development and the release profile,
+# in a build folder its tests share. When the forms rebuild (a dependency or a feature moved, a
+# profile changed) its slowest test took 1274 s on 2026-11-26 (C-073, `the_compiler_sees_each_layer_
+# where_its_feature_puts_it`), past twenty minutes; 380 to 630 s when only core moved. Forty at most.
+[[profile.default.overrides]]
+filter = 'package(veredas-core) & binary(features)'
+slow-timeout = { period = "300s", terminate-after = 8 }
+
 # A test that measures the host's timer (the draws' and the ramps' counts, a stall's phase) runs
 # with the machine to itself: under the whole suite's parallel processes a 20 ms tick landed every
 # 31 ms, which is the load's doing, not the code's (docs/maquinar-plan.md, "Traps"; questions Q13).
