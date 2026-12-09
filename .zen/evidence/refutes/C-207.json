@@ -1,13 +1,15 @@
 {
   "clause": "C-207",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T16:37:00.889Z",
-  "headCommit": "992915ee874ec5e3e3d32876a3e71811e3c66a89",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T16:53:01.075Z",
+  "headCommit": "3a432ba44916a0f867e5420e90118b8686fb5885",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/instance.rs",
       "file": "crates/veredas-comissionador/tests/instance.rs",
-      "symbolSha": "8004048dd6cbf131fd74b9b7efee3ec1b566367885527c325a98ee838c58f63e"
+      "symbolSha": "ef460b84586a0a2241b80b014cfeac96c9e2db48975f8c36830a7fbb4e5fc73c"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md): rounds 3 and 4 found the code right, round 3 a gap of the tests (answered in f218570f), round 4 the plan's switch rule (answered in the plan); rounds 1 and 2 found the code wrong and were answered in it; the residuals are in .zen/residuals.md"
 }
