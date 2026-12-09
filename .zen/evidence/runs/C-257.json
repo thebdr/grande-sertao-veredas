@@ -17,15 +17,15 @@
     "run_model"
   ],
   "exitCode": 0,
-  "outputSha": "86a4e2284db05fcf9b3fe23472fc84032a0b4799a92cc7db1f535571dfcfccc4",
-  "outputTail": " Nextest run ID c1191dc8-f851-4208-9258-e089ca9a1c6c with nextest profile: no-browser\n    Starting 11 tests across 2 binaries\n        PASS [   0.014s] ( 1/11) veredas-oficina::run_model a_step_begun_and_not_ended_is_under_way_and_one_stopped_inside_says_so\n        PASS [   0.014s] ( 2/11) veredas-oficina::run_model the_reference_s_record_change_reads_as_changed_and_refused\n        PASS [   0.014s] ( 3/11) veredas-oficina::run_model the_reference_s_run_events_fold_into_the_rows_a_person_follows\n        PASS [   0.017s] ( 4/11) veredas-oficina::run_model a_kept_report_s_standing_is_its_own_by_the_report_s_rule\n        PASS [   0.018s] ( 5/11) veredas-oficina::run_model an_event_out_of_the_reference_s_shape_stops_the_reading_there\n        PASS [   0.018s] ( 6/11) veredas-oficina::run_model the_reference_s_gated_writes_read_as_listed_problems_and_a_refusal\n        PASS [   0.019s] ( 7/11) veredas-oficina::run_model another_format_or_version_is_refused_and_a_shape_out_of_the_reference_too\n        PASS [   1.053s] ( 8/11) veredas-oficina::runs the_session_s_replies_are_listed_and_a_project_arming_its_switch_runs_with_no_confirmation\n        PASS [   2.081s] ( 9/11) veredas-oficina::runs a_run_s_output_out_of_its_reference_is_said_after_it_ends_and_a_record_not_kept_says_why\n        PASS [   2.196s] (10/11) veredas-oficina::runs a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signed\n        PASS [   3.198s] (11/11) veredas-oficina::runs problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_told_as_the_run_tells_them\n────────────\n     Summary [   3.199s] 11 tests run: 11 passed, 0 skipped",
-  "ranAt": "2026-12-09T21:46:45.458Z",
-  "headCommit": "79a137cfb771f68c035504bca4a9bba10fa56c19",
+  "outputSha": "162b81e1e3df019177a0e88b0c44650a28de2f88aece102ee0454a3f7047a133",
+  "outputTail": " Nextest run ID 84ef9e6d-3056-4263-82fe-9ba58287fb6f with nextest profile: no-browser\n    Starting 11 tests across 2 binaries\n        PASS [   0.015s] ( 1/11) veredas-oficina::run_model the_reference_s_gated_writes_read_as_listed_problems_and_a_refusal\n        PASS [   0.015s] ( 2/11) veredas-oficina::run_model a_step_begun_and_not_ended_is_under_way_and_one_stopped_inside_says_so\n        PASS [   0.015s] ( 3/11) veredas-oficina::run_model an_event_out_of_the_reference_s_shape_stops_the_reading_there\n        PASS [   0.018s] ( 4/11) veredas-oficina::run_model another_format_or_version_is_refused_and_a_shape_out_of_the_reference_too\n        PASS [   0.018s] ( 5/11) veredas-oficina::run_model the_reference_s_run_events_fold_into_the_rows_a_person_follows\n        PASS [   0.019s] ( 6/11) veredas-oficina::run_model the_reference_s_record_change_reads_as_changed_and_refused\n        PASS [   0.019s] ( 7/11) veredas-oficina::run_model a_kept_report_s_standing_is_its_own_by_the_report_s_rule\n        PASS [   1.048s] ( 8/11) veredas-oficina::runs the_session_s_replies_are_listed_and_a_project_arming_its_switch_runs_with_no_confirmation\n        PASS [   2.153s] ( 9/11) veredas-oficina::runs a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signed\n        PASS [   3.087s] (10/11) veredas-oficina::runs a_run_s_output_out_of_its_reference_is_said_after_it_ends_and_a_record_not_kept_says_why\n        PASS [   3.226s] (11/11) veredas-oficina::runs problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_told_as_the_run_tells_them\n────────────\n     Summary [   3.226s] 11 tests run: 11 passed, 0 skipped",
+  "ranAt": "2026-12-09T21:55:19.362Z",
+  "headCommit": "99aeb2d5b3ba793303b00e2b18d2d01a15c80fe5",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/runs.rs",
       "file": "crates/veredas-oficina/tests/runs.rs",
-      "fileSha": "27011d46c99f3dc8db2a9b9820b0df87b86164f030a2167c1febc1d002be44f6"
+      "fileSha": "7c92e027e2f04153c3c63651181252bf8bcb2ac06c7e09cd518238578c9f3419"
     },
     {
       "name": "crates/veredas-oficina/tests/run_model.rs",
