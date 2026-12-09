@@ -37,3 +37,12 @@ its critic and not counted (its account is the last round's section of `.zen/evi
   in `[workspace.metadata.veredas]`.
 - **`left-out = [1]`** (a number in the list): refused today as "not a list of components'
   names"; a `filter_map` mutant accepting it would pass every test. No case holds it.
+
+## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds
+
+Rounds 25 and 26 found gaps in the tests only, both answered, and round 27 held: no finding is left
+from them (`.zen/evidence/C-073.md`, its last section). Left unattacked:
+
+- **The OPC UA server's form** (`opc-server` without the demo plant, controlador's), added to the
+  clause and to `features.rs` with C-074 (fc6646d2, 2026-11-27), after round 27. The test holds the
+  feature, its direct dependencies, its gate and its layer; no critic has tried those lines.

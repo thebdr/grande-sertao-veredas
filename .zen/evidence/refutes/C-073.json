@@ -1,13 +1,15 @@
 {
   "clause": "C-073",
   "verdict": "holds",
-  "ranAt": "2026-11-26T12:57:39.032Z",
-  "headCommit": "c78403e279af875cf5f844f2d526c9f3c4a97890",
+  "ranAt": "2026-12-09T03:36:58.915Z",
+  "headCommit": "9ed92d41b551e5955fd010a7319d37ed412df708",
   "tests": [
     {
       "name": "crates/veredas-core/tests/features.rs",
       "file": "crates/veredas-core/tests/features.rs",
-      "symbolSha": "617bc82b626d14d5fd05d748b32abf40c680d4a1b05015e6f14679754eca194b"
+      "symbolSha": "3c777cbe95165518a84ca22c59691826975f08488522b766bf203b57c4e7b274"
     }
-  ]
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only and round 27 held, core's code right in all three; the opc-server form added after them (fc6646d2, C-074) was attacked by no round; the residuals are in .zen/residuals.md"
 }
