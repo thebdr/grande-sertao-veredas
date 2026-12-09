@@ -1040,6 +1040,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Evidence:** .zen/evidence/C-255.md
 - **Status:** implemented
 
+## C-300: A gate in two passes: the machine's lock held only for the tests the runner's file groups
+- **Date:** 2026-12-09
+- **Source:** user (CLAUDE.md, "Several sessions at once", the rule of 2026-11-22 that a run holding a test that measures time or drives a browser goes one at a time on the machine; docs/veredas-plan.md, decisions log, 2026-12-09, "a gate in two passes")
+- **Description:** `tools/gate.sh <selection>` builds the selection's test executables, runs every test `.config/nextest.toml` puts in no test group with no lock, then every test it puts in one (`timed`, `browser`, any other) behind `/tmp/veredas-suite.lock`: both passes always run, neither stops at its first failure, and the run ends with the build's code if the build failed, else the first failing pass's, else 0. It refuses a filter of the caller's before anything runs and gives the run's own flags itself; in the runner's file an override gives a test every thread of its run exactly when it names the group `timed`, in the default profile alone and before any other group's override, so no test that needs the machine to itself is run outside the lock. Distinct from every component's clause: it holds how a selection's tests are run, not what one of them proves (the tests the groups hold are their components', C-114 and C-255 among them), and C-046 leaves the runner's file unstamped.
+- **Verification:** automated → tools/leis/tests/gate.rs | the repository's script run by `/bin/sh` with a stand-in `cargo` and `flock` that write down their calls: the three steps in order with the selection whole (an argument with a space, an empty one), the lock asked for once, the machine's, for the last step alone, the two passes each other's rest; no argument; a caller's filter in six spellings and either position refused with nothing run, a package or a feature that looks like one kept; a failed build; every pairing of the two passes' codes; the caller's own run flags dropped; the runner's file read: the timed group a test at a time, every override timed whole or not at all, a group named that the file defines, the timed overrides first, none in another profile
+- **Evidence:** .zen/evidence/C-300.md
+- **Status:** implemented
+
 ## Pending Contract Deltas
 
 ### P-003: veredas-controlador — the softPLC

@@ -477,6 +477,27 @@ with it when a `.cargo/config.toml` in a folder above the tree is a link to that
 - When the lock moves `libduckdb-sys`, portal's script is run again and the one file takes the
   table it prints; until then portal's `engine` test is red by name.
 
+2026-12-09, a gate in two passes (the orchestrator, inside the rule of 2026-11-22 that a run
+holding a test that measures time or drives a browser goes one at a time on the machine; contract
+C-300). A run that holds no such test never needed the machine's lock, yet every gate held it for
+all its tests: the whole suite 31 minutes, core's gate 30, three runs waiting behind it.
+- Measured on de560f2e, 24 cores: the 206 tests that measure time take 6 minutes, a test at a
+  time; the 2840 others that drive no browser take 6 minutes with no lock. Run side by side, both
+  passes were green, the timed one as fast as with the machine quiet.
+- `.config/nextest.toml` names the timed tests as the group `timed`: every override that gives a
+  test every thread of its run.
+- `tools/gate.sh <selection>` builds, runs every test the runner's file puts in no test group
+  with no lock, then every grouped test (`timed`, `browser`, any group added later) behind
+  `/tmp/veredas-suite.lock`. It is a member's run before a push and the orchestrator's
+  whole-suite run. A test that needs a quiet machine is given a group in the runner's file by
+  its member's word; the script does not change for it.
+- A timed test now runs beside other sessions' other tests, as it always ran beside their builds,
+  and an ungrouped test runs at the machine's full width beside other sessions' runs. The first
+  whole-suite run through the script (40a62b70) showed the second: two of Oficina's window tests
+  red in the unlocked pass and green alone. Such a test goes to its member, who makes it hold on
+  a busy machine or names it for a group; a timed test red in a gate goes to the orchestrator
+  with its output, and the count decides whether the passes stay apart.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
