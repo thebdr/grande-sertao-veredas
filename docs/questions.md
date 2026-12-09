@@ -2356,7 +2356,7 @@ the extension point; this repository holds the extension point and a small publi
 Veredas 1's oracle numbers come from five real workbooks of one plant (1 217 533 formula cells, all
 equal to Excel's cached values). They were copied from a cloud folder on the Windows desk, never
 committed (Veredas 1's repository has only test workbooks), and they are not on this machine: not
-on its disk, not in Veredas 1's checkout, not in the Google Drive mount (searched by name
+on its disk, not in Veredas 1's checkout, not on this machine (searched by name on
 2026-11-22). They hold a customer's engineering data and never enter this public repository.
 
 Options:
