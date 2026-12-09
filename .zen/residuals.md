@@ -191,6 +191,28 @@ the critic's mutants and their exact edits are named there):
   for the `draw` calls; and the window past the 64-bit range is said as its refusal by the code, but
   no test drives that answer.
 
+## C-209, a run's events for a program: verified 2026-12-09 at its tenth round
+
+Round 10 held. Rounds 4 to 9 found the limits' words false or not whole (portal's reads of a file
+that is a pipe), each answered in the clause in full; the limits now state a rule by the process
+that reads. Left, the tests alone (the code right on each, probed or read):
+
+- **Kinds no test reaches**, named in the clause's limits: the engine's `store`, the executable's
+  `store`, `instance` for an instance's session that stops answering, `history` through an instance,
+  `session` from a plant that cannot be made in process.
+- **The pipe holds** (portal's, asked of portal through the orchestrator): a project, a channel's,
+  a secrets, a table's SQL or a log file that is a pipe, and the instance's rendezvous or log. Only
+  `kept` told before the session's end is tested (`a_kept_run_says_where_before_its_session_ends`).
+- **The bounds through the instance** (30 s, a look's 5 s, 10 s, 60 s) and the live outcomes of a
+  missing answer (`step_ended` with no outcome, `aborted` and `not_kept`, exit 5; `not_kept` after a
+  passed run), probed, not tested.
+- **The early refusals over a pipe** (the test's `portal` or modes, a window that ends before it
+  opens, a project that arms the switch, a key missing or malformed): each refusal tested, none run
+  over a pipe to show it still exits.
+- **C-204's words, trivial:** `not_kept`'s reason reads "the evidence of ``" when the store's
+  catalog does not answer as a run is kept (`record::keep` gives its error no table there); the
+  reason still says why.
+
 ## C-210, note and sign from the command line: verified 2026-12-09 at its fourth round
 
 Round 4 held. Left, the tests alone:

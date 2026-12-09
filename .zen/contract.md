@@ -996,7 +996,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** `veredas-comissionador run ... --json` and `replay ... --json` tell a program the run as it goes, one JSON object a line on standard output and nothing on standard error, `veredas-run-events` version 1 as `docs/comissionador-output.md` states it: the format first, the instance a live run joined (C-207), the library's events (C-202: each step started and ended, each criterion, value or note reported, write or send with its answer, the verdict), where the run was kept or why it was not; a refused run's last line the refusal, each reason with its kind, named where the refusal is made (the engine's `RefusalKind`, the executable's own), the writes, replies and fingerprint with a confirmation asked for; a test's problems instead of a run. A person's output stays as it is without the flag. No line while a wait waits (the plan says why). Overlaps C-202 (the events and the refusals the engine makes), C-205 (the executable's commands, exit codes and refusals in a person's words), C-207 (the instance's line, its refusals) and C-208 (the writes, replies and fingerprint in the same shape). Its limits, whole, are in its evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-comissionador/tests/events.rs
 - **Evidence:** .zen/evidence/C-209.md
-- **Status:** implemented
+- **Status:** verified
 
 ## C-210: A kept run noted and signed from the command line, for a person or a program
 - **Date:** 2026-12-09
