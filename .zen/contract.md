@@ -400,7 +400,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** The page shows a session's SVG layout live, every element bound by an object's ID taking its object's state as a class and a paint, with its mark and word beside it when it is not normal, a level's fill, a value's text, and a moving object's marker along its path, one per key of a keyed series, sliding from where it stands to each new place over the time since its last, at most a second (Q191), a step of more than half the path either way and a marker's return after it went set at once, and what moves with a new scale reaching its place as its step's slide ends. The view fits everything the page writes beside the drawing, zooms and pans by the person's hand until Fit (a press a pan once the pointer has gone the slop, wherever it is; a pan ending with its own button's release alone or on any move without it; a wheel with no vertical turn no zoom) and says its zoom, and the reader refuses what the page would not draw as the browser does. Every case and every limit, as they stand, are the evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-supervisao/tests/layout.rs
 - **Evidence:** .zen/evidence/C-051.md
-- **Status:** pending verification
+- **Status:** verified
 ## C-052: The dashboards: every panel kind computed in Rust from the session's store and drawn
 - **Date:** 2026-11-09
 - **Source:** user (docs/design/supervisao/ "Dashboard objects"; docs/binding-schema.md "A panel")

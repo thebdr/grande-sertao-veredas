@@ -391,3 +391,27 @@ the critic's mutants and their exact edits are named there):
   ruling leaves outside the claim; and "nothing of them reaches the page" for Inkscape's dropped
   elements is kept by the page's own reading of the drawing (C-051's `clean`), the drawing's route
   serving the file whole under its policy (C-049), not by the reader.
+
+## C-051, the 2D layout: verified 2026-12-09 by the stopping rule
+
+Rounds 36 and 37 found gaps in the tests only, the code right; round 36's were answered by tests
+(0f4dacbb). Left from round 37 (its account is the last round's section of `.zen/evidence/C-051.md`;
+the critic's mutants and their exact edits are named there):
+
+- **Where the readout turns from percent to a factor, and how a factor rounds.** The buttons' steps
+  read 931 % then ×12, so the ten-times edge and the factor's rounding are pinned nowhere: the factor
+  from eleven times (its R1) and a factor rounded up (its R2) stayed green. The suggested hold: ten
+  button steps and one wheel turn in (10.43, `×10`), twenty wheel turns (9.65, `965%`), and the
+  buttons past eleven (18.19, `×18`).
+- **How near is on the fit's frame.** The views read just off the frame are the smallest pans at the
+  fit, about 5e-3 of it: a tolerance of a thousandth (its T3) stayed green. The suggested hold: zoom
+  in n steps, pan past the slop, zoom out n steps, `100%` (n = 24 gives 2e-5 of the frame), and
+  `Fit` after the same steps with no pan.
+- **Fit starting the frame again from the drawing's own.** Fit is never pressed after a word that
+  grew the frame has gone: Fit keeping the largest frame ever reached (its F4) stayed green. The
+  suggested hold: Fit with the bottom edge's word said, then unsaid and Fit again, the second view
+  smaller, its bottom above the first's.
+- **The slop in CSS pixels.** Every emulated window has a device pixel ratio of 1, so a slop counted
+  in device pixels (its S5) stayed green. The suggested hold: the slop's cases replayed under a
+  device scale factor of 2 (3 px and (2, 2) clicks, 4 px a pan). The browser's own Ctrl-zoom is not
+  driven headless: a limit, the emulated ratio standing in for it.

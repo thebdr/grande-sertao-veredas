@@ -1,0 +1,15 @@
+{
+  "clause": "C-051",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T17:52:14.897Z",
+  "headCommit": "550dafe97af30d281f1c07ad0f859af67c7dff96",
+  "tests": [
+    {
+      "name": "crates/veredas-supervisao/tests/layout.rs",
+      "file": "crates/veredas-supervisao/tests/layout.rs",
+      "symbolSha": "f4d56de9ee7feb1eac387f428431387d0bef6e3ddd6495d87a053f65204a8ef7"
+    }
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 36 and 37 found gaps in the tests only, the code right; round 36's answered by tests (0f4dacbb), round 37's left in .zen/residuals.md"
+}
