@@ -294,6 +294,19 @@ The architect's decisions of 13 to 15 November 2026 that touch supervisão
   and a page shows them for the operator to pick, the pick written into the view. Whether that page
   is supervisão's or Oficina's waits on the shape of portal's call.
 
+## The member's tools (outside the repository)
+Kept in `~/.cache/veredas/supervisao-tools/`, where a reboot leaves them (the scratchpad is a tmpfs):
+- `push-round.sh <log>`: rebases onto `origin/main`, builds supervisão's and the laws' tests by
+  package (a first build of the engine behind its lock), runs them behind the suite lock, pushes,
+  and runs them again when `main` moved into what supervisão builds before the push.
+- `mutrunner-own.cjs <list.json> [prefix...]`: applies each mutant of a list alone in this
+  checkout (one file or several, one edit or several), rebuilds the page for a page mutant, runs
+  the clause's own test files, restores every file from its saved bytes, and keeps each mutant's
+  full output beside the list.
+- `briefs/make.cjs`: writes a refute critic's brief for a clause and round from its rulings, what
+  moved since the last round, its test files, its command and its code; the critic works in the one
+  scratch tree `~/.cache/veredas/supervisao-refute/wt` with its build folder beside it.
+
 ## Traps
 Recorded as the port meets them. Carried from Veredas 1's supervision app, where they apply here:
 
