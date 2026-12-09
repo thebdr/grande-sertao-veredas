@@ -595,7 +595,10 @@ fn signer(role: &str, name: &str) -> Result<(), String> {
 /// format does not know refused, every value judged.
 pub fn read(folder: &Path) -> Result<Report, RecordError> {
     let path = folder.join(REPORT_FILE);
-    let text = std::fs::read_to_string(&path).map_err(io(&path))?;
+    // Read only when it is a file of its own: a pipe in its place never holds the read. A report
+    // missing or unreadable is the drive's error, as ever.
+    std::fs::metadata(&path).map_err(io(&path))?;
+    let text = crate::check::read_file(&path).map_err(|reason| RecordError::NotAReport { path: path.display().to_string(), reason })?;
     parse(&text).map_err(|reason| RecordError::NotAReport { path: path.display().to_string(), reason })
 }
 

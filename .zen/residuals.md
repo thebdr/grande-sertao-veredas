@@ -199,9 +199,6 @@ Round 1 held. Left, the tests alone:
   and replies, values with quotes, separators, line ends and non-ASCII letters) is held by no test:
   `writes.rs` checks one test and one reply. Probed right.
 - **A function file's problems in the JSON, and standard error empty at exit 0**, not asserted.
-- **A test path that is a pipe blocks the command** (`writes`, `check` and `run` alike): the test
-  file is read with no guard, where C-201's reader guards the files a test uses. C-201's.
-
 ## C-207, a live run joins the shared instance: verified 2026-12-09 after four rounds
 
 Rounds 3 and 4 found the code right (round 3 a gap of the tests, answered; round 4 the plan's switch

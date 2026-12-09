@@ -137,6 +137,31 @@ fn a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line() {
     std::fs::create_dir(dir.path().join("empty")).unwrap();
     let (code, got) = one(&exe(dir.path(), &["note", "empty", "x", "--json"]));
     assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{got}");
+    // A report that is a pipe: refused at once (`record`), never held waiting for a writer.
+    #[cfg(unix)]
+    {
+        std::fs::create_dir(dir.path().join("piped")).unwrap();
+        assert!(Command::new("mkfifo").arg(dir.path().join("piped/report.toml")).status().unwrap().success());
+        let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
+            .current_dir(dir.path())
+            .env("HOME", dir.path())
+            .args(["note", "piped", "x", "--json"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= until {
+                let _ = child.kill();
+                panic!("a report that is a pipe still read after 10 s");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let (code, got) = one(&child.wait_with_output().unwrap());
+        assert_eq!((code, got["refused"]["kind"].as_str()), (4, Some("record")), "{got}");
+        assert!(got["refused"]["reasons"][0].as_str().unwrap().ends_with("not a file (a folder, a pipe or a device)"), "{got}");
+    }
     // Wrong command lines: the usage on standard error, nothing on standard output, nothing changed.
     for args in [
         vec!["note"],

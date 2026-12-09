@@ -1768,6 +1768,67 @@ fn a_used_path_to_no_file_of_its_own_is_refused_before_it_is_opened() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_test_or_function_file_named_that_is_no_file_of_its_own_is_refused_before_it_is_read() {
+    // A test path that was a pipe held `check`, `run` and `writes` for ever (C-208's critic, 2026-12-
+    // 09): the test file was read with no guard, where a used file was guarded. The test file and a
+    // function file named on the command line are read as a used file is: a pipe, a folder or a
+    // file that reads past its length is a file that cannot be read, said at its first place, and
+    // every read ends.
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["pipe.test", "pipe.fn"] {
+        let status = std::process::Command::new("mkfifo").arg(dir.path().join(name)).status().unwrap();
+        assert!(status.success());
+    }
+    std::fs::create_dir(dir.path().join("folder.test")).unwrap();
+    let within = |what: &str, read: Box<dyn FnOnce() -> Vec<String> + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what} still read after 5 s"))
+    };
+    let not_a_file = "cannot be read: not a file (a folder, a pipe or a device)";
+    for name in ["pipe.test", "folder.test"] {
+        let path = dir.path().join(name);
+        let got = within(name, Box::new(move || veredas_comissionador::load_test(&path).err().unwrap_or_default().iter().map(|p| format!("{}:{}: {}", p.line, p.column, p.message)).collect()));
+        assert_eq!(got, [format!("1:1: {not_a_file}")], "{name}");
+    }
+    let path = dir.path().join("pipe.fn");
+    let got = within("pipe.fn", Box::new(move || veredas_comissionador::load_functions(&path).err().unwrap_or_default().iter().map(|p| p.message.clone()).collect()));
+    assert_eq!(got, [not_a_file]);
+    let status = format!("{}proc/self/status", "../".repeat(32));
+    let path = dir.path().join(&status);
+    let got = within("a file of the system's", Box::new(move || veredas_comissionador::load_test(&path).err().unwrap_or_default().iter().map(|p| p.message.clone()).collect()));
+    assert_eq!(got, ["cannot be read: not a file of its own: it reads past its length"]);
+    // Through the executable: `check`, `writes` and `run` each end at once, the file's problem said,
+    // exit 1.
+    std::fs::write(dir.path().join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"x\"\n").unwrap();
+    for args in [vec!["check", "pipe.test"], vec!["check", "pipe.fn"], vec!["writes", "pipe.test", "--project", "project.toml"], vec!["run", "pipe.test", "--project", "project.toml"]] {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_veredas-comissionador"))
+            .current_dir(dir.path())
+            .env("HOME", dir.path())
+            .args(&args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= until {
+                let _ = child.kill();
+                panic!("{args:?} still read after 10 s");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let o = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&o.stderr).to_string();
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {stderr}");
+        assert!(stderr.starts_with(&format!("{}:1:1: {not_a_file}", args[1])), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
 #[cfg(target_os = "linux")]
 fn a_used_file_that_reads_without_end_or_is_swapped_for_a_pipe_ends_the_check() {
     // Refute round 13: `/proc/self/pagemap` says by its metadata it is an empty file and reads
@@ -2366,8 +2427,10 @@ or a call's.
 
 ## What a check refuses
 
-Before a run, the engine reads the test and every function file it uses. Reading a file stops at
-its first error of form, named with its file, line and column: a header that is not the stamp or
+Before a run, the engine reads the test and every function file it uses. A test file, or a
+function file read alone, that is no file of its own (a folder, a pipe, a device, a file that reads
+past its length) cannot be read, named at its first line, and is never waited on. Reading a file
+stops at its first error of form, named with its file, line and column: a header that is not the stamp or
 holds another key; something that cannot be read (a string, a backquote or a `{` not closed, a `}`
 alone in a string, a `\` in a string's expression, an expression in a test's title or a check's
 label, an unknown escape or character, a number run into letters, a duration that is not whole milliseconds, a number past its

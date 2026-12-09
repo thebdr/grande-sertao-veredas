@@ -60,7 +60,7 @@ pub struct Counts {
 /// relative to the test file's folder.
 pub fn load_test(path: &Path) -> Result<Checked, Vec<Problem>> {
     let file = path.display().to_string();
-    let text = std::fs::read_to_string(path).map_err(|e| vec![Problem { file: file.clone(), line: 1, column: 1, message: format!("cannot be read: {e}") }])?;
+    let text = read_file(path).map_err(|e| vec![Problem { file: file.clone(), line: 1, column: 1, message: format!("cannot be read: {e}") }])?;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     check_test(&text, &file, &|p| read_used(&dir, p))
 }
@@ -77,7 +77,6 @@ const OPEN_NOT_WAITING: i32 = 0o4000;
 /// read; and read to its length, a file that reads past it (a file of the system's, one written
 /// while it is read) refused. So the check always ends.
 fn read_used(dir: &Path, used: &str) -> Result<String, String> {
-    use std::io::Read;
     // Windows separates names at a `\` and ends a drive or a device's name at a `:`, where elsewhere
     // each is a plain name's character: refused on every system before any other look, so a test
     // checks alike on each, its problem the same.
@@ -94,16 +93,28 @@ fn read_used(dir: &Path, used: &str) -> Result<String, String> {
     if rel.components().any(|c| matches!(c, std::path::Component::Normal(n) if crate::record::device_name(&n.to_string_lossy()))) {
         return Err("a name Windows keeps for a device is in its path".to_string());
     }
-    let full = dir.join(rel);
+    read_file(&dir.join(rel))
+}
+
+/// A file's text, read only when it is a file of its own: a folder, a pipe or a device refused by
+/// name (a pipe's open waits for a writer, a device reads without end), looked at by its name, then
+/// opened without waiting and judged by what was opened, so nothing swapped in between is read;
+/// and read to its length, a file that reads past it (a file of the system's, one written while it
+/// is read) refused. Every file the engine reads by a path, whoever gives it: a test file, a
+/// function file a test uses or a person names, a run's report (C-201's fifth answer of
+/// 2026-12-09: a test path that was a pipe hung `check`, `run` and `writes`). So a read always
+/// ends.
+pub(crate) fn read_file(full: &Path) -> Result<String, String> {
+    use std::io::Read;
     let not_a_file = || "not a file (a folder, a pipe or a device)".to_string();
-    if !std::fs::metadata(&full).map_err(|e| e.to_string())?.is_file() {
+    if !std::fs::metadata(full).map_err(|e| e.to_string())?.is_file() {
         return Err(not_a_file());
     }
     let mut open = std::fs::OpenOptions::new();
     open.read(true);
     #[cfg(target_os = "linux")]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, OPEN_NOT_WAITING);
-    let file = open.open(&full).map_err(|e| e.to_string())?;
+    let file = open.open(full).map_err(|e| e.to_string())?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err(not_a_file());
@@ -119,7 +130,7 @@ fn read_used(dir: &Path, used: &str) -> Result<String, String> {
 /// Read and check a function file on disk, alone.
 pub fn load_functions(path: &Path) -> Result<FunctionFile, Vec<Problem>> {
     let file = path.display().to_string();
-    let text = std::fs::read_to_string(path).map_err(|e| vec![Problem { file: file.clone(), line: 1, column: 1, message: format!("cannot be read: {e}") }])?;
+    let text = read_file(path).map_err(|e| vec![Problem { file: file.clone(), line: 1, column: 1, message: format!("cannot be read: {e}") }])?;
     check_functions(&text, &file)
 }
 

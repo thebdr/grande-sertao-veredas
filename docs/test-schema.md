@@ -386,8 +386,10 @@ or a call's.
 
 ## What a check refuses
 
-Before a run, the engine reads the test and every function file it uses. Reading a file stops at
-its first error of form, named with its file, line and column: a header that is not the stamp or
+Before a run, the engine reads the test and every function file it uses. A test file, or a
+function file read alone, that is no file of its own (a folder, a pipe, a device, a file that reads
+past its length) cannot be read, named at its first line, and is never waited on. Reading a file
+stops at its first error of form, named with its file, line and column: a header that is not the stamp or
 holds another key; something that cannot be read (a string, a backquote or a `{` not closed, a `}`
 alone in a string, a `\` in a string's expression, an expression in a test's title or a check's
 label, an unknown escape or character, a number run into letters, a duration that is not whole milliseconds, a number past its
