@@ -53,6 +53,23 @@ instance"). Left, named by its critic and not counted:
 - **C-291 stays pending verification**: its machine record (`--features corte`) waits for the
   architect's order (9fd67f50, 33ce166b); its run record is the clause's tests without it.
 
+## C-290, the lock repairs and the fences of rounds 43 to 50: verified again 2026-12-09
+
+Rounds 49 and 50 found gaps in the tests alone, the code right (`.zen/evidence/C-290.md`, rounds 43
+to 50). Left, named by its critic and not counted:
+
+- **m16, the model's climb stopping at any folder named `package`**, survives: such a layout reaches
+  the fence's guard, which gives the same reason, or is refused by cargo's error; no verdict changes.
+- **The refusal of a workspace root cargo names outside the tree and the fence's stderr reason** are
+  guards behind the manifests' model, unreached while the model follows cargo's search (m11b
+  equivalent).
+- **An unreadable `.cargo/config` beside a readable `config.toml`** is refused, where cargo falls
+  back to `config.toml`: a broken environment, outside the promise, erring toward refusal.
+- **The rest of a configuration** (a `links` table, `[resolver]`, `[env]`, `[net]`, a registry other
+  than crates.io) is the environment's, as the statement's Limits say.
+- **For C-295, outside C-290:** `components.rs`'s `resolve_packages` runs cargo in the cache without
+  the toolchain pin the reading now has (its `list_cargo` pins the wrappers and flags already).
+
 ## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds, its amendment by C-075 after round 28
 
 Rounds 25 and 26 found gaps in the tests only, both answered, and round 27 held: no finding is left

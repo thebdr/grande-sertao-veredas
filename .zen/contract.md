@@ -569,7 +569,7 @@ Like the project file (C-046) and supervisão's files (C-048), a release manifes
 Its scope: the repository's own record, a manifest the cut wrote, in the suite's repository with its laws green; a hostile history or environment is outside its promise, though each one its refute rounds built is refused by name (.zen/evidence/C-290.md).
 - **Verification:** automated → tools/alforge/tests/manifest.rs
 - **Evidence:** .zen/evidence/C-290.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-291: The cut: a release's executables built on the tester machine's distribution, packed into a bundle with its sums and run together on the plant it ships
 - **Date:** 2026-11-22
