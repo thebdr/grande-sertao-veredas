@@ -663,6 +663,22 @@ fn two_sessions_never_open_one_database_file() {
             }
         }
         assert_eq!(kinds.len(), 4, "every store portal keeps, its files refused under an odd path: {kinds:?}");
+        // A file the walk finds no place for (a chain of links past the drive's forty) under an odd
+        // first part, refused by name all the same: the drive's reading of the path is not the
+        // engine's (`~` its home folder, `duckdb:` its own type, `sqlite:` another's). Under a plain
+        // first part the same files load, the chain's start no place and so not its end's.
+        for first in ["b", "~", "duckdb:", "sqlite:dbs"] {
+            let root = cwd.join(format!("{first}/b"));
+            lay(&root, "store = { disk = \"../chain/l1.duckdb\" }", "store = { disk = \"../chain/a.duckdb\" }", "the hall");
+            chain_in(&root, "chain", "a.duckdb");
+            let (code, err) = check(&cwd, &home, std::ffi::OsStr::new(&format!("{first}/b/supervisao.toml")));
+            if first == "b" {
+                assert!(code == Some(0), "no place beside the chain's end, under a plain path: {code:?} {err}");
+            } else {
+                assert!(code == Some(2) && err.contains("session `loop`: its store (") && err.contains(otherwise), "no place under {first}: {code:?} {err}");
+            }
+            std::fs::remove_dir_all(cwd.join(first)).unwrap();
+        }
         // A plain relative path loads (no colon in its first part, none beginning with `~`, though one
         // stands further on), its store refused beside the file it names.
         let real = dir.path().join("real");
@@ -1372,7 +1388,11 @@ than as a file here (its first part holding a colon, a one-letter drive on Windo
 beginning with `~`) is refused by name, for every file a session opens (Q190). A place is one however its path is written: made absolute and
 read part by part as the drive reads it, a part that is a link followed to where it leads whether
 or not that stands yet, and on Windows without case (Unicode's lowercase). Another folder, or a name portal writes as another
-file name, for one of them loads.
+file name, for one of them loads. The engine's temporary files are not compared: portal keeps a
+database's in the database's own folder, where every engine names them alike, so two sessions whose
+databases share a folder share them, two engines writing one file when both spill a query to the
+drive and one removing what the other still writes when it closes (Q192); a folder of each
+project's own keeps them apart.
 
 ## The binding file: keys
 

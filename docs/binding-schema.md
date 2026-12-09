@@ -273,7 +273,11 @@ than as a file here (its first part holding a colon, a one-letter drive on Windo
 beginning with `~`) is refused by name, for every file a session opens (Q190). A place is one however its path is written: made absolute and
 read part by part as the drive reads it, a part that is a link followed to where it leads whether
 or not that stands yet, and on Windows without case (Unicode's lowercase). Another folder, or a name portal writes as another
-file name, for one of them loads.
+file name, for one of them loads. The engine's temporary files are not compared: portal keeps a
+database's in the database's own folder, where every engine names them alike, so two sessions whose
+databases share a folder share them, two engines writing one file when both spill a query to the
+drive and one removing what the other still writes when it closes (Q192); a folder of each
+project's own keeps them apart.
 
 ## The binding file: keys
 

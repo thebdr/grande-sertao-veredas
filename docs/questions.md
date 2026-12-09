@@ -4622,3 +4622,37 @@ reader's submodule case goes away), else (b).
 
 **Reversible?** Yes: a check in a law or a wider reader, each with its clause (C-001).
 
+
+---
+
+## Q192 - Where do two sessions' databases in one folder keep the engine's temporary files?
+
+**Raised** 2026-12-09, by supervisão, from C-048's round 27 (`.zen/evidence/C-048.md`).
+
+Portal sets every disk database's `temp_directory` to the database's own folder
+(`crates/veredas-portal/src/store.rs`, `build`), where the engine's own default is a folder of the
+database's own (`<file>.tmp`). The engine names its temporary files alike in every instance
+(`duckdb_temp_storage_<size>-<n>.tmp`, counted from 0), opens them without an exclusive flag, and
+removes every one in that folder when it closes. So two databases in one folder, which supervisão
+loads (two sessions' stores of each run's own in one `dir`, two pinned files side by side, two
+records in one folder), share them: the critic's probe held two portal stores in one folder, a
+query of each spilling, and found each temporary file open twice, one engine having removed it
+under the other. A query whose spill another engine writes over, or removes, fails or reads wrong.
+
+Options:
+- (a) **Portal keeps each database's temporary files in a folder of its own** (the engine's
+  default `<file>.tmp`, or a name of portal's): two databases share them only when they are one
+  file, which supervisão refuses already. Portal's change (C-041's store), asked through the
+  orchestrator. supervisão's pick.
+- (b) **supervisão refuses two sessions whose databases share a folder**, as it refuses one file:
+  the plain layout of projects side by side each storing in `../stores` is refused, and an
+  operator gives each project a folder of its own. Portal alone, run once per folder, is not
+  covered.
+- (c) **As it is, the limit stated**: rare (two queries spilling at once), and silent when it
+  happens.
+
+**Taken meanwhile**: (c); C-048's limits and the supervisão file's reference state it, and the
+reference tells an operator that a folder of each project's own keeps them apart. Nothing is built
+until the answer. `// DECISION PENDING` beside the comparison of logs in `config.rs`.
+
+**Reversible?** Yes: (a) changes no file an operator writes; (b) is a refusal added to C-048.

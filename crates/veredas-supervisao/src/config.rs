@@ -145,7 +145,10 @@ fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
     use veredas_portal::store::Residency;
     let at = chrono::NaiveDateTime::default();
     let mut opened: Vec<(PathBuf, &str, String)> = Vec::new();
-    // Each database's write-ahead log, which the engine keeps beside it (`<file>.wal`).
+    // Each database's write-ahead log, which the engine keeps beside it (`<file>.wal`). Its
+    // temporary files are not compared: portal keeps them in the database's own folder, shared by
+    // every database there. DECISION PENDING (Q192): a folder of each database's own, asked of
+    // portal.
     let mut logs: Vec<(PathBuf, &str, String)> = Vec::new();
     for s in sessions {
         let cfg = s.project.session_config(at);
