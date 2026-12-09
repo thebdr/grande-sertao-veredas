@@ -422,6 +422,69 @@ places it let go first are a `lost` event with their count: a reader sees every 
 order, or knows how many it missed and where. Both routes are in `serve::router`, the page's
 too: they read nothing but the lines the session already read.
 
+## The engine as a shared library in development builds (C-104)
+
+Ruled by the architect on 2026-12-09 ("yes", the plan's decisions log, 9fd67f50) after the
+sessions wrote 900 GiB in five hours: every test executable that links portal carried the bundled
+database engine. Spiked the same day in the critic's tree, on the profile without third-party
+debug information (d484727e):
+
+| | static | engine shared |
+|---|---|---|
+| `instance` test executable | 179.9 MB | 135.3 MB (−44.6 MB, −25 %) |
+| `veredas-portal` executable | 107.7 MB | 63.0 MB (−44.7 MB, −42 %) |
+| a test's rebuild (compile and link) | about 1.5 s | about 1.5 s |
+| the shared engine, once per machine and version | | 52.8 MB |
+| `instance`, `sql`, `engine` | green | green |
+
+About 45 MB less in each of the 58 executables that link the engine, 2.6 GB of a full set.
+
+- **How a development build is told.** `libduckdb-sys` declares `links = "duckdb"`, so cargo
+  replaces its build script's output by a table in a cargo configuration file. The table
+  `dev/engine-shared.sh` prints:
+
+```
+[target.x86_64-unknown-linux-gnu.duckdb]
+rustc-link-lib = ["dylib=duckdb_1_10504_0"]
+rustc-link-search = ["native=/home/thebdr/.cache/veredas/duckdb-shared/1.10504.0"]
+rustc-env = { OUT_DIR = "/home/thebdr/.cache/veredas/duckdb-shared/1.10504.0/out" }
+```
+
+  No manifest, feature or lock changes: where the table is read, the build script is not run, the
+  engine's C++ is compiled nowhere, and every unit above it links the shared library. It replaces
+  the static shape there, so it adds no copy of anything. A clean clone, GitHub's run, the Windows
+  VM and a release cut read no such table and build static, as shipped. Where the table lives is
+  the orchestrator's (it keeps the machine's cargo configuration): in a `.cargo/config.toml` above
+  the trees that build for development, never `~/.cargo/config.toml`, which a release cut reads too.
+- **Found at run time with no variable and no rpath.** The library's name is its absolute path
+  (`-Wl,-soname,<dir>/libduckdb_<version>.so`), so each executable's `NEEDED` entry is that path and
+  the loader opens it directly. An rpath cannot be had (a build script's link arguments reach its
+  own package's targets, an override's none), `LD_LIBRARY_PATH` in cargo's `[env]` is ignored by
+  nextest, and Ábaco's supply-chain test refuses it anyway.
+- **The bindings.** The sys crate compiles `OUT_DIR/bindgen.rs`; the override points `OUT_DIR` at
+  the bindings the static build wrote.
+- **Same engine.** The library is linked whole from the static build's own archive, its objects
+  compiled position-independent by the crate's build script with every option and extension of
+  the static link: the same machine code, reached through the dynamic loader. What differs: its
+  static initializers run when the library loads, its thread-local storage uses the dynamic model,
+  and a symbol of the executable's could interpose one of the engine's (none does). A test green on
+  it is evidence for the static engine; the release cut and the run before a cut stay static.
+- **Built once, behind the engine lock.** `crates/veredas-portal/dev/engine-shared.sh` builds the
+  locked crate's static archive in a folder of its own, started from the home folder so no
+  development table above a checkout is read, links the library, keeps the bindings, removes the
+  build folder and prints the table.
+- **When the bundled version moves.** The folder and the library carry the version. A lock that
+  moves `libduckdb-sys` while the table names the old version would build the new crate against the
+  old bindings and engine: `tests/engine.rs` reads the engine's own release (`pragma_version()`)
+  and refuses one that is not the lock's, so the first test run after the move goes red by name
+  until the script is run for the new version and the table moved with it.
+- **What else moves.** Nothing of the laws, of C-250 (Oficina links `peer`, no engine), of Ábaco's
+  graph list (C-220) or of supervisão's stack test: the graph and the lock are unchanged. Ábaco's
+  configuration check allows a `target` table and judges only its `rustflags`; the override is a
+  route that changes which native library is linked, Ábaco's member's to weigh. The release
+  member's cut runs where no table is read, and may refuse an executable whose `NEEDED` names the
+  engine. Windows: Linux alone; the table's key is Linux's triple.
+
 ## Traps
 Recorded as the port meets them.
 

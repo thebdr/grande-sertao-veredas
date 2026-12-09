@@ -944,6 +944,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Evidence:** .zen/evidence/C-102.md
 - **Status:** pending verification
 
+## C-104: Development builds may link the engine as one shared library, the lock's own release
+- **Date:** 2026-12-09
+- **Source:** the architect, 2026-12-09 ("yes" to the engine linked as one shared library in development builds; the plan's decisions log, 9fd67f50); docs/portal-plan.md "The engine as a shared library in development builds"
+- **Description:** `crates/veredas-portal/dev/engine-shared.sh` builds the locked `libduckdb-sys`'s static archive in a folder of its own behind the engine lock (started from the home folder, so no development table is read), links it whole into `~/.cache/veredas/duckdb-shared/<version>/libduckdb_<version>.so` with its absolute path as its name, keeps the bindings that build wrote, removes the build folder and prints the cargo configuration table (`[target.x86_64-unknown-linux-gnu.duckdb]`: the library, its folder, `OUT_DIR` at the bindings) that makes a build reading it link the shared engine, no manifest, feature or lock changed, the executables finding it by the path written in them. A build reading no such table is static as before. Whatever the build links, the engine's own release (`pragma_version()`) is the one the locked crate's version names (`1.MMmmpp.x` is `vM.m.p`), else the test refuses it by name.
+- **Verification:** automated → crates/veredas-portal/tests/engine.rs | the release a crate version names (1.10504.0 is v1.5.4, 1.20013.2 is v2.0.13); the engine linked reporting the release the lock's `libduckdb-sys` names, in the static build and, in the critic's tree reading the script's table, in the shared one, where `instance` and `sql` ran green too and the executables named the library by its path.
+- **Evidence:** .zen/evidence/C-104.md
+- **Status:** pending verification
+
 ## C-205: The executable: `check`, `run` and `replay` from the command line, the plant's session started from its project file, the verdict in the exit code
 - **Date:** 2026-11-23
 - **Source:** user (docs/comissionador-plan.md "Scope": the executable, for a commissioning laptop and a pipeline with no Oficina; docs/questions.md Q313, (c) ruled: the session in process first, as supervisão's Q19)
