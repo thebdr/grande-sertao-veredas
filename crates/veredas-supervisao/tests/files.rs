@@ -633,7 +633,9 @@ fn two_sessions_never_open_one_database_file() {
         // (A first part holding its colon at its end, and in its middle: `sqlite:dbs` is the engine's
         // type `sqlite` and the path `dbs`. And a `?`, alone or inside a part, before which the engine
         // would put the suffix of every file it keeps beside the database.)
-        for first in ["~", "~x", "duckdb:", "DuckDB:", "file:", "sqlite:", "sqlite3:", "my_ext:", "md:", "s3:", "http:", "c:", "sqlite:dbs", "ab:cd", "duckdb:x", "?", "a?b"] {
+        // A colon at every place in a first part: its first byte (`:`, `:x`, `:ab`), inside it (`a:b`)
+        // and at its end (`ab:`).
+        for first in ["~", "~x", "duckdb:", "DuckDB:", "file:", "sqlite:", "sqlite3:", "my_ext:", "md:", "s3:", "http:", "c:", "sqlite:dbs", "ab:cd", "duckdb:x", ":", ":x", ":ab", "a:b", "ab:", "?", "a?b"] {
             for after in ["", "/b", "//b", "///b"] {
                 let given = format!("{first}{after}/supervisao.toml");
                 lay(&cwd.join(std::path::Path::new(&format!("{first}{after}"))), "store = { disk = \"../one.duckdb\" }", "store = \"ram\"", "the hall");
@@ -655,7 +657,7 @@ fn two_sessions_never_open_one_database_file() {
             };
             kinds.insert(kind);
             let (text, what) = if matches!(kind, "ram" | "window") { (format!("{store}\nrecord = {{ dir = \"../records\", max_mb = 5 }}"), "its record (") } else { (store.to_string(), "its store (") };
-            for first in ["duckdb:", "sqlite:dbs", "~", "a?b"] {
+            for first in ["duckdb:", "sqlite:dbs", ":x", "~", "a?b"] {
                 let given = format!("{first}/b/supervisao.toml");
                 lay(&cwd.join(format!("{first}/b")), &text, "store = \"ram\"", "the hall");
                 let (code, err) = check(&cwd, &home, std::ffi::OsStr::new(&given));
@@ -668,7 +670,7 @@ fn two_sessions_never_open_one_database_file() {
         // first part, refused by name all the same: the drive's reading of the path is not the
         // engine's (`~` its home folder, `duckdb:` its own type, `sqlite:` another's). Under a plain
         // first part the same files load, the chain's start no place and so not its end's.
-        for first in ["b", "~", "duckdb:", "sqlite:dbs", "a?b"] {
+        for first in ["b", "~", "duckdb:", "sqlite:dbs", ":x", "a?b"] {
             let root = cwd.join(format!("{first}/b"));
             lay(&root, "store = { disk = \"../chain/l1.duckdb\" }", "store = { disk = \"../chain/a.duckdb\" }", "the hall");
             chain_in(&root, "chain", "a.duckdb");
