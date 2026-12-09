@@ -2795,9 +2795,11 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         assert_controls_clear(&mut page, &format!("after {step}"));
         assert_eq!(zoom_said(&mut page), said, "the zoom said after {step}");
     }
-    // A wheel turned sideways alone (a tilt wheel, a touchpad's sideways swipe), either way, is no
-    // zoom: the view as it stood, `Fit` still said.
+    // A wheel with no vertical turn (as a tilt wheel sends), either way, is no zoom: the view as it
+    // stood, `Fit` still said, and the wheel left to the browser (read at the window, after the
+    // page's own listener: its default not prevented).
     let fitted = vb(&mut page);
+    page.eval(r#"(() => { window.__wheels = []; window.addEventListener("wheel", (e) => window.__wheels.push([e.deltaX, e.deltaY, e.defaultPrevented]), { passive: true }); return true; })()"#);
     for dx in [100.0, -100.0] {
         let c = page.eval(r#"(() => { const r = document.querySelector("svg.plant").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"#);
         let (x, y) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());
@@ -2806,6 +2808,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         still(&mut page);
         assert_eq!((vb(&mut page), zoom_said(&mut page)), (fitted.clone(), "Fit".to_string()), "a wheel turned sideways ({dx}) zooms nothing");
     }
+    assert_eq!(page.eval("window.__wheels"), json!([[100, 0, false], [-100, 0, false]]), "a wheel with no vertical turn left to the browser, either way");
     // Every step of the buttons from the fit, 1.25 each, said as the clause says it, read by the
     // test's own rule: the scale in percent rounded to the percent, as a factor from ten times on,
     // under 1 % once it rounds to 0 (so ten in, `931%`, eleven, `×12`; twenty-three out, `1%`,
@@ -2985,6 +2988,16 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     still(&mut page);
     let released = vb(&mut page);
     assert!(panned_between(&fitted, &released), "the drag panned before it left the drawing: {released} from {fitted}");
+    // The pan ended with that release, off the drawing: a press there (on the side panel) dragged
+    // over the drawing with its button held pans nothing, no press having gone down on the drawing.
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": side.0, "y": side.1, "button": "left", "buttons": 1, "clickCount": 1 }));
+    for i in 1..=6 {
+        let f = i as f64 / 6.0;
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": side.0 + (ground.0 - side.0) * f, "y": side.1 + (ground.1 - side.1) * f, "button": "left", "buttons": 1 }));
+    }
+    page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": ground.0, "y": ground.1, "button": "left", "buttons": 0, "clickCount": 1 }));
+    still(&mut page);
+    assert_eq!(vb(&mut page), released, "a press off the drawing dragged over it, its button held: no pan");
     for i in 1..=6 {
         page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": ground.0 - 10.0 * i as f64, "y": ground.1 - 6.0 * i as f64 }));
     }
@@ -2996,6 +3009,30 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     gesture(&mut page, ground, (0.0, 0.0), 0);
     still(&mut page);
     assert_eq!(page.eval(SELECTED), json!([]), "a click on the background clears the selection");
+    // A pan is one once the pointer has gone past the slop, wherever it is let go: a drag that goes
+    // out and comes back to where it went down, released there, picks nothing on an element and,
+    // from the background with a selection held, clears nothing.
+    let out_and_back = |page: &mut Browser, (x, y): (f64, f64)| {
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y }));
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1 }));
+        for (dx, dy) in [(10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 5.0), (0.0, 0.0)] {
+            page.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x + dx, "y": y + dy, "button": "left", "buttons": 1 }));
+        }
+        page.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1 }));
+    };
+    let outlet3 = centre_of(&mut page, "outlet-3");
+    out_and_back(&mut page, outlet3);
+    still(&mut page);
+    assert_eq!(page.eval(SELECTED), json!([]), "a pan out and back on outlet 3, let go where it went down: nothing picked");
+    gesture(&mut page, outlet3, (0.0, 0.0), 0);
+    still(&mut page);
+    assert_eq!(page.eval(SELECTED), json!(["outlet-3"]), "outlet 3 picked by a click");
+    out_and_back(&mut page, ground);
+    still(&mut page);
+    assert_eq!(page.eval(SELECTED), json!(["outlet-3"]), "a pan out and back on the background, let go where it went down: nothing cleared");
+    gesture(&mut page, ground, (0.0, 0.0), 0);
+    still(&mut page);
+    assert_eq!(page.eval(SELECTED), json!([]), "a click on the background clears it again");
 
     // A marker slides to each new place over the time since its key's last new place came, at most
     // a second (Q191, ruled 2026-12-08, "Over the gap, at most 1 s"), the first place and a step of

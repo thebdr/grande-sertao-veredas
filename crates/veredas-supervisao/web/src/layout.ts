@@ -1053,8 +1053,8 @@ export async function mountLayout(base: string, defs: ObjectDef[], onSelect: (id
     drag.y = e.clientY;
     setVb();
   });
-  // The wheel turned toward the person zooms out, away from them in; a wheel turned sideways alone (a
-  // tilt wheel, a touchpad's sideways swipe) is no zoom, and is left to the browser.
+  // The wheel turned toward the person zooms out, away from them in; a wheel with no vertical turn (as
+  // a tilt wheel sends) is no zoom, and is left to the browser.
   svg.addEventListener("wheel", (e) => {
     if (e.deltaY === 0) return;
     e.preventDefault();
