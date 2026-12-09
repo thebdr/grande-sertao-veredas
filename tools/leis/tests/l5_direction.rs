@@ -1066,6 +1066,13 @@ fn l5_the_root_s_own_package_is_followed_like_any_unlisted_crate() {
     // its edge inherited from the table beside it, in its build table
     let inheriting = format!("{}{hub}[build-dependencies]\ngateway.workspace = true\n", bench_workspace(&gateway_table("veredas-portal")));
     assert_eq!(of_a_bench_reaching(&inheriting, uses_hub, &[]), want);
+    // its inherited entry read from every workspace table, like any unlisted crate's: this
+    // workspace's names core for `gateway`, a root elsewhere names portal, and portal is named
+    // (cargo would read the root's own table here; the law errs to naming, and the twelfth refute
+    // found nothing holding the root's package to the rule the others follow)
+    let fork = format!("[workspace]\n{}", gateway_table("veredas-portal"));
+    let two_tables = format!("{}{hub}[dependencies]\ngateway.workspace = true\n", bench_workspace(&gateway_table("veredas-core")));
+    assert_eq!(of_a_bench_reaching(&two_tables, uses_hub, &[("forks/x", &fork)]), want);
     // through a crate between them
     let shim = unlisted("shim", "[dependencies]\nhub = { path = \"..\" }\n");
     assert_eq!(of_a_bench_reaching(&root, USES_SHIM, &[("shim", &shim)]), vec![through("veredas-portal", "shim", "dependencies")]);
@@ -1101,6 +1108,33 @@ fn l5_through_an_unlisted_crate_a_row_s_family_is_allowed() {
     );
     assert_eq!(s.members.len(), 4);
     assert_eq!(strings(leis::direction(&s)), vec![through("orcl-std", "shim", "dependencies")]);
+}
+
+#[test]
+fn l5_a_member_reached_through_an_unlisted_crate_is_told_from_the_component_by_its_whole_name() {
+    // The component itself reached through a crate is not an edge; a member whose name only extends
+    // the component's, or matches it but for its capitals, is another member and is named. The
+    // fourth and the eighth refute rounds held this for direct edges; on the line that judges what
+    // is reached through an unlisted crate the same two slips passed (C-005's twelfth refute of
+    // 2026-12-09).
+    let maquinar = format!("[package]\nname = \"veredas-maquinar\"\nversion = \"2.0.0\"\n{USES_SHIM}");
+    let longer = pkg("veredas-maquinarx", "2.0.0");
+    let capitals = pkg("Veredas-Maquinar", "0.1.0");
+    let shim = unlisted(
+        "shim",
+        "[dependencies]\nveredas-maquinar = { path = \"../crates/veredas-maquinar\" }\n\
+         veredas-maquinarx = { path = \"../crates/veredas-maquinarx\" }\nVeredas-Maquinar = { path = \"../tools/vm\" }\n",
+    );
+    let s = suite(
+        &ws(&["crates/veredas-maquinar", "crates/veredas-maquinarx", "tools/vm"]),
+        &[("crates/veredas-maquinar", &maquinar), ("crates/veredas-maquinarx", &longer), ("tools/vm", &capitals), ("shim", &shim)],
+        &[],
+    );
+    assert_eq!(s.members.len(), 3);
+    assert_eq!(
+        strings(leis::direction(&s)),
+        vec![through("Veredas-Maquinar", "shim", "dependencies"), through("veredas-maquinarx", "shim", "dependencies")]
+    );
 }
 
 #[test]
