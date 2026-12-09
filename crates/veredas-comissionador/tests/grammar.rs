@@ -1785,11 +1785,36 @@ fn a_used_file_that_reads_without_end_or_is_swapped_for_a_pipe_ends_the_check() 
             }
         })
     };
+    // Refute round 14: each load is the file read or the pipe refused as no file of its own, never
+    // the pipe read as an empty function file (opened without waiting, a pipe with no writer reads
+    // nothing), so the look at what was opened holds.
+    let refused = Err(vec!["`x.fn` cannot be read: not a file (a folder, a pipe or a device)".to_string()]);
     for i in 0..300 {
-        assert!(load(file.clone()).is_ok(), "load {i} of the swapped file still waiting after 5 s");
+        let got = load(file.clone()).unwrap_or_else(|_| panic!("load {i} of the swapped file still waiting after 5 s"));
+        assert!(got == Ok(()) || got == refused, "load {i}: {got:?}");
     }
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
     swapper.join().unwrap();
+}
+
+#[test]
+fn a_used_path_holding_a_colon_is_refused_on_every_system() {
+    // Refute round 14: Windows ends a device's name at a `:` (`nul:x.fn` is NUL) and `C:f.fn` is on
+    // a drive there, while elsewhere each is a plain name a file may hold: refused on every system,
+    // so a test checks alike on each, even where the file is there.
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = vec!["nul:x.fn", "con:", "aux:", "com1:x", "a:b.fn"];
+    if !cfg!(windows) {
+        paths.push("C:f.fn");
+    }
+    for (i, used) in paths.into_iter().enumerate() {
+        #[cfg(unix)]
+        std::fs::write(dir.path().join(used), blocks("function").remove(0)).unwrap();
+        let file = dir.path().join(format!("t{i}.test"));
+        std::fs::write(&file, test_of(&format!("  use {used}\n  step a stop pass\n"))).unwrap();
+        let got = veredas_comissionador::load_test(&file).map(|_| ()).map_err(|ps| ps.iter().map(|p| p.message.clone()).collect::<Vec<_>>());
+        assert_eq!(got, Err(vec![format!("`{used}` cannot be read: a `:` is in its path, where Windows ends a drive or a device's name")]), "{used}");
+    }
 }
 
 #[test]
@@ -2103,10 +2128,11 @@ pair of quotes removed.
   of the run's own window reproduces, never the machine's work), judged at each step and between
   its actions. A wait with no timeout of its own is bounded by what is left of it.
 - `use` (none; once per file): a function file, its path relative to the test file's folder; a
-  path from the root or a drive, one through a name Windows keeps for a device (those above, and
-  `COM¹` to `COM³`, `LPT¹` to `LPT³`, a stem's trailing blanks dropped as Windows drops them), or
-  one to no file of its own (a folder, a pipe, a device, a file that reads past its length) is a
-  used file that cannot be read.
+  path from the root or a drive, one holding a `:` (Windows ends a drive or a device's name at
+  one; refused on every system, so a test checks alike on each), one through a name Windows keeps
+  for a device (those above, and `COM¹` to `COM³`, `LPT¹` to `LPT³`, a stem's trailing blanks
+  dropped as Windows drops them), or one to no file of its own (a folder, a pipe, a device, a file
+  that reads past its length) is a used file that cannot be read.
 - `sign` (none): the roles that must sign each run's report, `tester`, `witness` or both
   (`docs/questions.md` Q312 (e)): the report awaits each until it has signed.
 - `let` (none; once per name): `let <name> = <expression>`, a constant, the expression made of
