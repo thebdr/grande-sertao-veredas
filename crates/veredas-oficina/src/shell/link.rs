@@ -144,7 +144,7 @@ pub fn files(project: &Path) -> Result<String, String> {
 /// rendezvous without joining it (none if no rendezvous names one, none answers for this project,
 /// or it is stopping), and the digest of the project's files, or why they do not load. The
 /// rendezvous is found from the project file's path alone, so an instance is found while its file
-/// does not load.
+/// does not load, or is gone (renamed away: its folder's canonical path and its name).
 pub struct Look {
     pub instance: Option<PeerInstance>,
     pub files: Result<String, String>,
@@ -153,7 +153,10 @@ pub struct Look {
 pub async fn peek(project: &Path) -> Look {
     let files = files(project);
     let instance = async {
-        let canonical = std::fs::canonicalize(project).ok()?;
+        let canonical = std::fs::canonicalize(project).ok().or_else(|| {
+            let folder = project.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            Some(std::fs::canonicalize(folder).ok()?.join(project.file_name()?))
+        })?;
         let place = Place::new(&shared::default_dir()?, &canonical);
         let r = shared::read_rendezvous(&place.rendezvous_file()).ok()??;
         let client = PeerClient::new(r.address).with_token(r.token).with_timeout(Duration::from_secs(2));

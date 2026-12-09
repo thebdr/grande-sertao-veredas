@@ -239,6 +239,12 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   three seconds and looking every five, the wake removed, stayed green. A test that counts the
   refreshes over a span measures time and would go behind the suite's lock (a timed test asked of
   the orchestrator, by name); none is written.
+- **How soon an end is said while a read waits** (round 2's G1): the watch says a membership's end
+  while a read of a stalled instance is under way (it selects over the read); a critic's mutant
+  awaiting the read first (its ten seconds) stayed green, the test giving the note forty seconds.
+  Telling the two apart measures time (a timed test, asked by name if wanted).
+- **A session shown `stopped`** (round 2's G5): a session stops only as its instance stops, which
+  ends the membership first; no test reaches the word.
 
 ## C-255, log trailing: verified 2026-12-09 after eighteen rounds
 

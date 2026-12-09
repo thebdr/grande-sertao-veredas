@@ -62,10 +62,16 @@ fn append(log: &Path, lines: &[&str]) {
     f.flush().expect("flushed");
 }
 
-/// The same project, its sources taken for idle after a second of silence: a state with portal's
-/// detail.
+/// The same project, its sources taken for idle after a second of silence (a state with portal's
+/// detail), its session recorded to the drive in files of at most a MiB.
 fn idle_project() -> String {
-    PROJECT.replace("name = \"the session\"\n", "name = \"the session\"\n\n[session]\nidle_after_ms = 1000\n")
+    PROJECT.replace("name = \"the session\"\n", "name = \"the session\"\n\n[session]\nidle_after_ms = 1000\nrecord = { dir = \"rec\", max_mb = 1 }\n")
+}
+
+/// The same project, its session started at the start of 2026, so a log's lines stamped since are
+/// its history, read before the session is live.
+fn history_project() -> String {
+    PROJECT.replace("name = \"the session\"\n", "name = \"the session\"\n\n[session]\nstart = \"2026-01-01\"\n")
 }
 
 /// Now on the unix clock, in milliseconds.
@@ -314,9 +320,21 @@ fn check_page(shell: &Shell, t: &Plant) -> Page {
         if !sizes.iter().any(|s| s == p.counter("Store size")) {
             wrong.push(format!("Store size: {} not {sizes:?}", p.counter("Store size")));
         }
-        assert!(after["recording"].is_null(), "the project records nothing");
-        if p.counter("Recording") != "none" {
-            wrong.push(format!("Recording: {}", p.counter("Recording")));
+        let recordings: Vec<String> = [&before, &after]
+            .iter()
+            .map(|v| match &v["recording"] {
+                Value::Null => "none".to_string(),
+                r => format!(
+                    "{}, {} of {}{}",
+                    r["file"].as_str().expect("a file"),
+                    size(r["written_bytes"].as_u64().expect("written")),
+                    size(r["limit_bytes"].as_u64().expect("a limit")),
+                    r["stopped_why"].as_str().map(|w| format!(", stopped: {w}")).unwrap_or_default()
+                ),
+            })
+            .collect();
+        if !recordings.iter().any(|r| r == p.counter("Recording")) {
+            wrong.push(format!("Recording: {} not {recordings:?}", p.counter("Recording")));
         }
         let sources = after["sources"].as_array().expect("the sources");
         if p.sources.len() != sources.len() {
@@ -594,6 +612,13 @@ fn a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_s
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
     let pid = t.instance_pid().expect("the instance's rendezvous");
     assert!(!shell.visible("oficina/earlierNotice"));
+    // Saved mid-edit while joined: the note says the files do not load, and goes when they do.
+    let whole = std::fs::read_to_string(t.project()).expect("the project");
+    std::fs::write(t.project(), whole.replace("name = \"the session\"", "name = ")).expect("saved mid-edit");
+    shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(20), |s| s.starts_with("the project's files do not load: ") && s.len() > 40, "the files' refusal noted");
+    std::fs::write(t.project(), &whole).expect("saved whole");
+    shell.wait_for("oficina/sessionNote", "text", "");
+    assert!(!shell.visible("oficina/earlierNotice"), "the same files again");
     // Saved while joined: the running instance is now an earlier version, the window alone.
     edit(&t);
     notice(&shell, NOTICE);
@@ -699,6 +724,14 @@ fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
     // Saved whole again: the files the instance runs.
     std::fs::write(t.project(), &whole).expect("saved whole");
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
+    // Renamed away, as a person renames it in the tree: the instance still found and shown.
+    let away = t.dir.path().join("renamed.txt");
+    std::fs::rename(t.project(), &away).expect("renamed away");
+    shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's absence beside the instance");
+    assert!(shell.property("oficina/sessionInstance", "text").starts_with(&format!("process {pid}, ")));
+    assert_eq!(page(&shell).member_names(), ["supervisao"]);
+    std::fs::rename(&away, t.project()).expect("renamed back");
+    status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
     other.leave();
     wait_gone(pid, Duration::from_secs(40));
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
@@ -754,7 +787,10 @@ fn a_source_s_state_carries_portal_s_detail_after_a_colon() {
     // Silent past a second: idle, with portal's detail after a colon.
     let p = wait_page(&shell, Duration::from_secs(20), "the line idle", |p| p.sources.len() == 2 && p.source("line")[2].starts_with("idle: silent for "));
     assert!(p.source("line")[2].ends_with(" s"), "{p:?}");
-    check_page(&shell, &t);
+    // The recording as served: its file, written of its limit.
+    let p = check_page(&shell, &t);
+    let recording = p.counter("Recording");
+    assert!(recording.contains("record") && recording.ends_with(" of 1.0 MiB"), "{recording}");
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }
@@ -833,4 +869,37 @@ fn an_instance_of_another_release_is_said_so_and_offers_no_join() {
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs, of portal 1.9.9: this Oficina joins portal {}'s alone", shared::PORTAL_VERSION));
     assert!(!shell.visible("oficina/sessionJoin") && !shell.visible("oficina/joinAsItRuns"), "nothing to join");
     assert_eq!(page(&shell).member_names(), ["supervisao"]);
+}
+
+#[test]
+fn a_log_s_history_shows_reading_then_read_as_portal_says_it() {
+    portal();
+    let t = Plant::with(&history_project());
+    // A long history: lines stamped this year, before the session starts.
+    let mut text = String::with_capacity(16 << 20);
+    for i in 0..300_000u32 {
+        text.push_str(&format!("2026-12-09 0{}:{:02}:{:02} temp={}.5\n", i / 36_000 % 10, i / 600 % 60, i / 10 % 60, i % 90));
+    }
+    std::fs::write(t.log("plant.log"), &text).expect("the history");
+    let shell = t.start();
+    let shown = t.project().display().to_string();
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
+    shell.click("oficina/sessionJoin");
+    status(&shell, Duration::from_secs(60), &format!("joined the portal instance of {shown} (started here)"));
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    wait_page(&shell, Duration::from_secs(60), "the plant's history reading", |p| p.sources.len() == 2 && p.source("The plant (plant)")[6] == "reading");
+    let p = wait_page(&shell, Duration::from_secs(300), "the plant's history read", |p| p.source("The plant (plant)")[6] == "read");
+    assert_eq!(p.source("line")[6], "read", "a log with no history to read");
+    check_page(&shell, &t);
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
+}
+
+#[test]
+fn of_two_project_files_the_first_by_name_is_watched() {
+    portal();
+    let t = Plant::new();
+    std::fs::write(t.dir.path().join("aa-project.toml"), PROJECT).expect("a second project file");
+    let shell = t.start();
+    status(&shell, Duration::from_secs(20), &format!("no portal instance of {} runs", t.dir.path().join("aa-project.toml").display()));
 }

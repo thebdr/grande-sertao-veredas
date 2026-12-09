@@ -474,9 +474,18 @@ impl qobject::PortalSession {
             let current = || waits.load(Ordering::SeqCst) == mine;
             while current() {
                 match link::join(&file, false, current).await {
-                    // Joined: the watch shows the membership taken. Or not kept: the action that
-                    // stopped the wait has said so.
-                    Ok(_) => return,
+                    // Joined: the watch shows the membership taken, unless an action came in the
+                    // moment between its taking and now, which has it left. Or not kept: the
+                    // action that stopped the wait has said so.
+                    Ok(Some(_)) => {
+                        let _ = thread.queue(move |s| {
+                            if s.waits.load(Ordering::SeqCst) != mine {
+                                link::leave();
+                            }
+                        });
+                        return;
+                    }
+                    Ok(None) => return,
                     Err(SharedError::Edited { .. }) => tokio::time::sleep(Duration::from_secs(1)).await,
                     Err(e) => {
                         let _ = thread.queue(move |mut s| {
