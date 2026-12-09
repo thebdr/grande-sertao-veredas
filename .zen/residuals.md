@@ -432,11 +432,8 @@ critic's mutants named there):
 Rounds 4 and 5 found gaps in the tests only, answered by tests. Left, as limits the statement names
 (the accounts are the last sections of `.zen/evidence/C-257.md`):
 
-- **A run on an instance running an earlier version holds its switch with the files' list of
-  replies**, while the instance lets its own version's replies through (round 3). Said beside the
-  button; comissionador's repair (a run that would place a hold refused on an edited instance, by
-  kind) is routed by the orchestrator, after which the pane offers the restart on the saved files
-  there and the sentence goes.
+- **A run refused `edited_hold`** (comissionador's repair of round 3's finding, 22f98e47): shown by
+  its kind, nothing offered; the restart on the saved files there waits for the orchestrator's word.
 - **A kept report is read for the keys the pane shows** (round 3): a report comissionador refuses
   for another key may show a standing, the engine refusing at the first change; C-259's reader of
   the whole report closes it.

@@ -494,8 +494,9 @@ impl qobject::TestRuns {
         let run = self.run.clone();
         if let Some((reasons, confirm)) = &run.refused {
             self.as_mut().set_refusals_json(qs(&Value::from(reasons.iter().map(|r| json!([r.kind, r.text])).collect::<Vec<_>>()).to_string()));
-            // Refused for its instance running an earlier version of the project's files: run on it
-            // as it runs, as the person chooses, or not.
+            // Refused for its instance running an earlier version of the project's files, the run
+            // holding no switch: run on it as it runs, as the person chooses, or not. A run that
+            // would hold the switch there is refused `edited_hold`, nothing offered.
             if reasons.iter().any(|r| r.kind == "edited") {
                 self.as_mut().set_phase(qs("edited"));
                 self.as_mut().set_status(qs("the project's instance runs an earlier version of its files: run on it as it runs, or wait until it ends"));
