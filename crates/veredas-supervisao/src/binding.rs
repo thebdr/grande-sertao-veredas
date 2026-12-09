@@ -396,6 +396,7 @@ struct RawBinding {
     title: Option<String>,
     /// The path of the SVG layout, drawn in Inkscape, against this file's folder. Absent, the session
     /// has dashboards and no layout view.
+    #[schemars(length(min = 1))]
     layout: Option<String>,
     /// The objects shown in the top bar, by their id, in order.
     #[serde(default)]
@@ -514,6 +515,7 @@ struct RawRule {
 #[serde(deny_unknown_fields)]
 struct RawAction {
     /// The button's text.
+    #[schemars(length(min = 1))]
     label: String,
     /// An OPC source of the project.
     source: String,
@@ -528,6 +530,7 @@ struct RawAction {
 #[serde(deny_unknown_fields)]
 struct RawDashboard {
     /// The dashboard's name on the screen, unique in the file.
+    #[schemars(length(min = 1))]
     name: String,
     /// The grid's columns.
     #[schemars(range(min = 1, max = 12), extend("default" = 4))]
@@ -716,6 +719,7 @@ struct PLevels {
 #[serde(deny_unknown_fields)]
 struct RawColumn {
     /// The table's column shown.
+    #[schemars(length(min = 1))]
     name: String,
     /// The column's heading. Absent, its name.
     label: Option<String>,

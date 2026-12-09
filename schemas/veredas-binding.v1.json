@@ -34,7 +34,7 @@
                 "kind": {
                   "type": "text",
                   "choices": [],
-                  "min_length": null,
+                  "min_length": 1,
                   "max_length": null,
                   "format": null
                 }
@@ -617,7 +617,7 @@
                                     "kind": {
                                       "type": "text",
                                       "choices": [],
-                                      "min_length": null,
+                                      "min_length": 1,
                                       "max_length": null,
                                       "format": null
                                     }
@@ -1064,7 +1064,7 @@
         "kind": {
           "type": "text",
           "choices": [],
-          "min_length": null,
+          "min_length": 1,
           "max_length": null,
           "format": null
         }
@@ -1097,7 +1097,7 @@
                         "kind": {
                           "type": "text",
                           "choices": [],
-                          "min_length": null,
+                          "min_length": 1,
                           "max_length": null,
                           "format": null
                         }

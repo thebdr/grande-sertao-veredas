@@ -170,8 +170,8 @@ description` writes it again, committed with the type.
     numeric series, `move` a `path` and a layout, and a `path` only on a marker (`show = "move"`);
     a `range` is finite, low below high; a rule holds exactly one comparison, its numbers finite; a
     `target` (a value tile's, bars'), a trend's limit and a tick are finite numbers; a `key` only on
-    a numeric series; an action's label and a dashboard's name are not blank, a dashboard's name
-    unique; a span within the dashboard's columns; a trend's limit exactly one of above or below; a
+    a numeric series; an action's label, a dashboard's name, a column's name and the layout's path
+    are not blank (stated not empty; all spaces the reader refuses), a dashboard's name unique; a span within the dashboard's columns; a trend's limit exactly one of above or below; a
     trend's, bars', a timeline's and levels' objects numeric, a timeline's with no rule over another
     series; cells' spread above 0 and its `value` column numeric; a column's rule naming no
     `source`, `series` or `key`; a sort column among the listed columns; words read trimmed

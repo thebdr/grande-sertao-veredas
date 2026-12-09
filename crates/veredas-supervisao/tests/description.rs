@@ -235,6 +235,12 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
             assert_eq!(absent, written, "{path:?}: left out, read as its stated default {default} written out");
             held += 1;
         }
+        // A table column's rule names no `source`, `series` or `key`, whatever their value (the plan's
+        // list): their stated text holds of an object's rule alone.
+        let column_rule = |p: &[Step]| matches!(p.last(), Some(Step::Key(k)) if ["source", "series", "key"].contains(&k.as_str())) && p.iter().any(|s| matches!(s, Step::Kind(w) if w == "table"));
+        if column_rule(path) {
+            continue;
+        }
         let bound_pair = |at: toml::Value, past: toml::Value, repr: (String, String)| {
             let r_at = changed(host, base, path, Some(at.clone()));
             let r_past = changed(host, base, path, Some(past.clone()));
@@ -249,7 +255,14 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
                     assert!(r_foreign.is_err(), "{path:?}: a word none of {choices:?} read");
                     for w in choices {
                         let r = changed(host, base, path, Some(toml::Value::String(w.clone())));
-                        assert_ne!(said(&r, &[w.clone()]), said(&r_foreign, &[foreign.to_string()]), "{path:?}: `{w}` refused as a word unknown");
+                        // Every stated word read at the place, but `move`, which wants a `path` the
+                        // first object has none of (the plan's list: `move` needs a `path` and a
+                        // layout), refused then for that and never as a word unknown.
+                        if matches!(path.last(), Some(Step::Key(k)) if k == "show") && w == "move" {
+                            assert_ne!(said(&r, &[w.clone()]), said(&r_foreign, &[foreign.to_string()]), "{path:?}: `{w}` refused as a word unknown");
+                        } else {
+                            assert!(r.is_ok(), "{path:?}: `{w}`, a stated word, refused: {r:?}");
+                        }
                     }
                     held += 1;
                 }
@@ -274,6 +287,37 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
                     bound_pair(toml::Value::Integer(at), toml::Value::Integer(past), (at.to_string(), past.to_string()));
                     held += 1;
                 }
+            }
+            Kind::OneOf { options } if options.iter().all(|o| !matches!(o, Kind::Table(_))) => {
+                // A value of several kinds (a rule's `equals`): each kind stated taken (refused, if at
+                // all, otherwise than for its kind), each kind not stated refused (an integer taken
+                // where a float is, as serde reads one).
+                let sample = |k: &str| match k {
+                    "bool" => toml::Value::Boolean(true),
+                    "integer" => toml::Value::Integer(1),
+                    "float" => toml::Value::Float(0.25),
+                    _ => toml::Value::String("x".into()),
+                };
+                let name = |o: &Kind| match o {
+                    Kind::Bool => "bool",
+                    Kind::Integer { .. } => "integer",
+                    Kind::Float { .. } => "float",
+                    Kind::Text { .. } => "text",
+                    other => panic!("{path:?}: an option of a kind this test does not try: {other:?}"),
+                };
+                let stated: Vec<&str> = options.iter().map(name).collect();
+                let kind_words = |r: &Result<String, String>| r.as_ref().err().map(|e| ["boolean", "string", "integer", "float", "table", "array"].iter().fold(e.clone(), |e, w| e.replace(w, "∗")));
+                let foreign: Vec<&str> = ["bool", "integer", "float", "text"].into_iter().filter(|k| !stated.contains(k) && !(*k == "integer" && stated.contains(&"float"))).collect();
+                assert!(!foreign.is_empty(), "{path:?}: a kind not stated to try");
+                let refused: Vec<Result<String, String>> = foreign.iter().map(|k| changed(host, base, path, Some(sample(k)))).collect();
+                for (k, r) in foreign.iter().zip(&refused) {
+                    assert!(r.is_err(), "{path:?}: a {k}, which the description does not state, read: {r:?}");
+                }
+                for k in &stated {
+                    let r = changed(host, base, path, Some(sample(k)));
+                    assert!(refused.iter().all(|f| kind_words(&r) != kind_words(f)), "{path:?}: a {k}, which the description states, refused for its kind: {r:?}");
+                }
+                held += 1;
             }
             Kind::List { min_items, max_items, .. } => {
                 let mut doc = base.clone();
@@ -304,15 +348,21 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
 #[test]
 fn every_default_bound_and_word_the_descriptions_state_is_the_readers() {
     let ex = example();
-    let binding: toml::Value = toml::from_str(&ex.binding).unwrap();
+    let mut binding: toml::Value = toml::from_str(&ex.binding).unwrap();
+    // A rule on the table panel's first column, so a column's rules are walked at a place of their
+    // own (the reader reads them through a branch of its own).
+    let added = edit(&mut binding, &[Step::Key("dashboard".into()), Step::Item, Step::Key("panel".into()), Step::Item, Step::Kind("table".into()), Step::Key("columns".into()), Step::Item, Step::Key("states".into())], &mut |t, k| {
+        let mut rule = toml::value::Table::new();
+        rule.insert("equals".into(), toml::Value::Integer(0));
+        rule.insert("state".into(), toml::Value::String("warn".into()));
+        t.insert(k.to_string(), toml::Value::Array(vec![toml::Value::Table(rule)]));
+    });
+    assert!(added, "the example's table panel has a column");
     let host: toml::Value = toml::from_str(&ex.host).unwrap();
     assert!(read_with(false, &binding).is_ok() && read_with(true, &host).is_ok(), "the example, written again, reads");
     let (b, b_nowhere) = hold_to_reader(false, &veredas_supervisao::binding::describe().unwrap(), &binding);
     let (h, h_nowhere) = hold_to_reader(true, &config::describe().unwrap(), &host);
     assert!(b >= 40 && h >= 3, "the statements held: {b} of the binding's, {h} of the supervisão file's");
-    // The example holds every field but a table column's rules, whose type is an object's rule's
-    // (held through `object.states`), and on which the reader refuses a `source`, a `series` or a
-    // `key` whatever their length.
-    assert!(h_nowhere.is_empty(), "the supervisão file's fields the example holds no place for: {h_nowhere:?}");
-    assert!(!b_nowhere.is_empty() && b_nowhere.iter().all(|p| p.starts_with("dashboard.[].panel.[].(table).columns.[].states.[].")), "the binding's fields the example holds no place for: {b_nowhere:?}");
+    // The example, with its column rule, holds a place for every field.
+    assert!(h_nowhere.is_empty() && b_nowhere.is_empty(), "fields the example holds no place for: {h_nowhere:?} {b_nowhere:?}");
 }

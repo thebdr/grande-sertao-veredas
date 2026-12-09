@@ -72,9 +72,11 @@ struct RawSession {
     #[schemars(length(min = 1, max = 32))]
     name: String,
     /// The path of the session's portal project file, against this file's folder.
+    #[schemars(length(min = 1))]
     project: String,
     /// The path of the session's binding file, against this file's folder: the objects it shows, its
     /// layout and its dashboards.
+    #[schemars(length(min = 1))]
     binding: String,
 }
 
