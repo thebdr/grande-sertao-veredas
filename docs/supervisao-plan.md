@@ -299,6 +299,9 @@ Kept in `~/.cache/veredas/supervisao-tools/`, where a reboot leaves them (the sc
 - `push-round.sh <log>`: rebases onto `origin/main`, builds supervisão's and the laws' tests by
   package (a first build of the engine behind its lock), runs them behind the suite lock, pushes,
   and runs them again when `main` moved into what supervisão builds before the push.
+- `push-records.sh`: pushes commits that hold no code (run records, evidence, residuals) without
+  the suite, rebased onto `origin/main`; a rebase that meets a conflict is aborted and its files
+  named, never left half done.
 - `mutrunner-own.cjs <list.json> [prefix...]`: applies each mutant of a list alone in this
   checkout (one file or several, one edit or several), rebuilds the page for a page mutant, runs
   the clause's own test files, restores every file from its saved bytes, and keeps each mutant's
