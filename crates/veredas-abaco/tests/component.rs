@@ -1359,10 +1359,10 @@ fn instructions(out_dir: &Path, package: &str) -> Vec<String> {
     std::fs::read_to_string(&file).unwrap().lines().map(str::trim).filter(|l| l.starts_with("cargo:")).map(str::to_string).collect()
 }
 
-/// The variables a build script of the three packages sets for `env!`, each reviewed: base's
-/// release (`INFO("release")`). Another (`LD_PRELOAD`, which the rustc compiling the crate would
-/// load) is refused.
-const BUILD_ENV: [&str; 1] = ["GIT_VERSION"];
+/// The variables a build script of the three packages sets for `env!`, each reviewed: none since
+/// fork change 46 took base's build script and its `GIT_VERSION` (2026-12-09). Any (`LD_PRELOAD`,
+/// which the rustc compiling the crate would load) is refused.
+const BUILD_ENV: [&str; 0] = [];
 
 /// An instruction a build script may give, or why not: it may name what reruns it, declare a `cfg`
 /// name, warn, fail, and set a variable of [`BUILD_ENV`] for `env!`. Every other one, a link
@@ -1380,10 +1380,10 @@ fn refused_instruction(line: &str) -> Option<String> {
 }
 
 fn built() -> Built {
-    // One build at a time across the test processes, held while its outputs are read: base's build
-    // script reruns on every build (its `rerun-if-changed=.git/HEAD` names no file from base's
-    // folder), and another test's build rewrote the output this one read (found empty, the suite
-    // red at f407829b).
+    // One build at a time across the test processes, held while its outputs are read: another
+    // test's build rewrote the output this one read (found empty, the suite red at f407829b, when
+    // base's build script reran on every build: its `rerun-if-changed=.git/HEAD` named no file from
+    // base's folder, until fork change 46 took the script).
     // The lock stands in the folder the build below builds into, as cargo resolves it
     // (`CARGO_TARGET_DIR`, a configuration's `build.target-dir`, else `target`), made if it is not
     // there yet: a build into a folder outside the checkout found no `target` to hold it (the
@@ -1458,7 +1458,7 @@ fn a_build_script_sets_no_cfg_links_no_library_and_compiles_its_crate_s_files_al
     // the graph does not show: the three packages' scripts set and link none; and each script compiles
     // files of its own crate alone, every library and binary of the three having its root under `src/`
     let built = built();
-    assert!(built.scripts.iter().any(|(p, _)| p == "ironcalc_base"), "{:?}", built.scripts.iter().map(|(p, _)| p).collect::<Vec<_>>());
+    assert!(built.scripts.iter().any(|(p, _)| p == "ironcalc"), "{:?}", built.scripts.iter().map(|(p, _)| p).collect::<Vec<_>>());
     assert!(built.executed.iter().any(|(p, ..)| p == "ironcalc"), "{:?}", built.executed.iter().map(|(p, ..)| p).collect::<Vec<_>>());
     for (package, cfgs, libs, printed) in &built.executed {
         assert!(cfgs.is_empty(), "{package}'s build script sets {cfgs:?}");
@@ -1510,6 +1510,7 @@ fn a_build_script_s_instructions_are_read_by_their_key() {
         "cargo::rustc-env=CARGO_ENCODED_RUSTFLAGS=-lws2_32",
         "cargo:rustc-env=LD_PRELOAD=libplant.so",
         "cargo:rustc-env=CARGO_PKG_VERSION=9.9.9",
+        "cargo:rustc-env=GIT_VERSION=d528905a",
     ] {
         assert_eq!(refused_instruction(line), Some(line.to_string()), "{line}");
     }
@@ -1518,7 +1519,6 @@ fn a_build_script_s_instructions_are_read_by_their_key() {
         "cargo::rerun-if-env-changed=PATH",
         "cargo::rustc-check-cfg=cfg(fuzzing)",
         "cargo:warning=a word",
-        "cargo:rustc-env=GIT_VERSION=d528905a",
         "not an instruction",
     ] {
         assert_eq!(refused_instruction(line), None, "{line}");
@@ -2170,7 +2170,7 @@ fn no_socket_in_its_sources_or_the_engine_s() {
     }
     files.extend(library_files.iter().cloned());
     files.extend(script_files.iter().cloned());
-    assert!(files.iter().any(|f| f.ends_with("forks/ironcalc/base/build.rs")));
+    assert!(files.iter().any(|f| f.ends_with("forks/ironcalc/xlsx/build.rs")));
     let relative = |f: &Path| f.canonicalize().unwrap_or_else(|_| f.to_path_buf()).strip_prefix(root().canonicalize().unwrap()).map(|p| p.display().to_string()).unwrap_or_else(|_| f.display().to_string());
     let mut macros: Vec<(String, String)> = Vec::new();
     let mut scripts: Vec<(String, String)> = Vec::new();
@@ -2289,11 +2289,9 @@ const REVIEWED_MACROS: &[(&str, &str)] = &[
 ];
 
 /// The build scripts of the three packages, each reviewed, by the SHA-256 of its bytes: what a
-/// build script runs (base's runs `git describe`) is read in it, so a changed one fails until it is
-/// reviewed again.
+/// build script runs is read in it, so a changed one fails until it is reviewed again. (Base's,
+/// which ran `git describe` for `INFO("release")`, left with fork change 46.)
 const REVIEWED_BUILD_SCRIPTS: &[(&str, &str)] = &[
-    // base's release for `INFO("release")`: `git describe` twice, `rerun-if-changed`, `rustc-env`
-    ("forks/ironcalc/base/build.rs", "88c2bf9753fcf76cb217662b3a11714e5bc3d00e95d012be27b3cb12d519ed2a"),
     // xlsx's: the calc tests' functions generated from the test folders, `rerun-if-changed`
     ("forks/ironcalc/xlsx/build.rs", "39e76676fbda0d81d9a944edbd12c206bb23b765402f1e803b001839cfe41604"),
 ];

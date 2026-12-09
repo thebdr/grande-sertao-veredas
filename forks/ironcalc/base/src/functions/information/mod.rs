@@ -508,9 +508,11 @@ impl<'a> Model<'a> {
             Ok(s) => s.to_uppercase(),
             Err(e) => return e,
         };
-        // We take the release version from the git tag at build time. (v0.7.1-202-g847240b0 for example)
-        // See build.rs
-        let release = env!("GIT_VERSION");
+        // The release is the crate's version. (A build script asked git for its tag: from a crate
+        // inside another repository it named that repository's commit, and its `rerun-if-changed`
+        // on `.git/HEAD`, a file not in the crate's folder, ran it and rebuilt the crate on every
+        // build.)
+        let release = env!("CARGO_PKG_VERSION");
         match type_text.as_str() {
             "DIRECTORY" | "ORIGIN" | "OSVERSION" => CalcResult::Error {
                 error: Error::NIMPL,
