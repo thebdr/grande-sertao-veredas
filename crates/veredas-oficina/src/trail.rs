@@ -1,0 +1,392 @@
+//! Log trailing's model (C-255; docs/oficina-plan.md, "Log trailing: what it reads"): the lines of a
+//! project's log sources as portal serves them, held in arrival order across sources, followed or
+//! paused, filtered, copied. No Qt: the window's view reads it through the bridge.
+//!
+//! A line is what portal reads and serves of it ([`Line`]): its source, portal's number for it in
+//! that source (`seq`, dense from 0), when portal read it, the log's own stamp if one parsed, its
+//! text, and the names of the rules that matched it (none for an unmatched line). The trail holds
+//! at most [`Trail::capacity`] lines across sources, the oldest leaving first while it follows; a
+//! stretch of a source's numbers that never arrived is held as a [`Gap`] where it belongs, until its
+//! lines are fetched and fill it. A filter hides lines and never drops one.
+
+use std::collections::BTreeMap;
+
+/// One line of a log source, as portal serves it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    /// The log source's id in the project.
+    pub source: String,
+    /// Portal's number for the line in its source, dense from 0.
+    pub seq: u64,
+    /// When portal read it, milliseconds since 1970 (UTC).
+    pub arrival_ms: i64,
+    /// The time the log's own stamp gives it (C-038), milliseconds since 1970, if one parsed.
+    pub ts_ms: Option<i64>,
+    /// The line as read and decoded, its line ending gone.
+    pub text: String,
+    /// The names of the rules that matched it, in the project's order; empty for an unmatched line.
+    pub rules: Vec<String>,
+}
+
+/// A stretch of a source's lines that never arrived: from `from` to `to`, both included.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gap {
+    pub source: String,
+    pub from: u64,
+    pub to: u64,
+}
+
+/// What the trail holds, in order: a line, or where a source's lines are missing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Line(Line),
+    Gap(Gap),
+}
+
+impl Entry {
+    fn source(&self) -> &str {
+        match self {
+            Entry::Line(l) => &l.source,
+            Entry::Gap(g) => &g.source,
+        }
+    }
+}
+
+/// Which lines the rules decide to show.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Matched {
+    /// Every line.
+    #[default]
+    All,
+    /// Lines some rule matched.
+    Matched,
+    /// Lines no rule matched.
+    Unmatched,
+    /// Lines the named rule matched.
+    Rule(String),
+}
+
+/// What the trail shows of what it holds. A gap shows while its source shows.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Filter {
+    /// The sources shown; empty, every source.
+    pub sources: Vec<String>,
+    pub matched: Matched,
+    /// Text a shown line holds; empty, any.
+    pub text: String,
+    /// Whether the text is matched with its case; otherwise case is set aside (Unicode's simple
+    /// lower case).
+    pub case_sensitive: bool,
+}
+
+impl Filter {
+    fn shows_source(&self, source: &str) -> bool {
+        self.sources.is_empty() || self.sources.iter().any(|s| s == source)
+    }
+
+    /// Whether the entry shows under this filter.
+    pub fn shows(&self, entry: &Entry) -> bool {
+        if !self.shows_source(entry.source()) {
+            return false;
+        }
+        let Entry::Line(line) = entry else { return true };
+        let rules = match &self.matched {
+            Matched::All => true,
+            Matched::Matched => !line.rules.is_empty(),
+            Matched::Unmatched => line.rules.is_empty(),
+            Matched::Rule(r) => line.rules.iter().any(|x| x == r),
+        };
+        if !rules {
+            return false;
+        }
+        if self.text.is_empty() {
+            return true;
+        }
+        if self.case_sensitive { line.text.contains(&self.text) } else { line.text.to_lowercase().contains(&self.text.to_lowercase()) }
+    }
+}
+
+/// The lines of a project's log sources as the window holds them.
+#[derive(Clone, Debug)]
+pub struct Trail {
+    entries: Vec<Entry>,
+    capacity: usize,
+    following: bool,
+    /// Lines that arrived, and show, while paused.
+    unseen: u64,
+    /// Lines that left the front for the capacity.
+    left: u64,
+    /// Per source, the highest number held or known missing.
+    last: BTreeMap<String, u64>,
+    filter: Filter,
+    /// The entries the filter shows, by their place in `entries`.
+    shown: Vec<usize>,
+}
+
+/// How many lines the window holds across sources (docs/oficina-plan.md).
+pub const CAPACITY: usize = 50_000;
+
+impl Default for Trail {
+    fn default() -> Trail {
+        Trail::with_capacity(CAPACITY)
+    }
+}
+
+impl Trail {
+    /// A trail holding at most `capacity` lines (at least one).
+    pub fn with_capacity(capacity: usize) -> Trail {
+        Trail { entries: Vec::new(), capacity: capacity.max(1), following: true, unseen: 0, left: 0, last: BTreeMap::new(), filter: Filter::default(), shown: Vec::new() }
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Every entry held, in order.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// The entries the filter shows, in order.
+    pub fn shown(&self) -> impl Iterator<Item = &Entry> {
+        self.shown.iter().map(|&i| &self.entries[i])
+    }
+
+    /// How many entries the filter shows.
+    pub fn shown_count(&self) -> usize {
+        self.shown.len()
+    }
+
+    /// The shown entry at `row`.
+    pub fn shown_at(&self, row: usize) -> Option<&Entry> {
+        self.shown.get(row).map(|&i| &self.entries[i])
+    }
+
+    /// How many lines are held and how many of them the filter hides.
+    pub fn counts(&self) -> (usize, usize) {
+        let lines = self.entries.iter().filter(|e| matches!(e, Entry::Line(_))).count();
+        let shown = self.shown().filter(|e| matches!(e, Entry::Line(_))).count();
+        (lines, lines - shown)
+    }
+
+    pub fn following(&self) -> bool {
+        self.following
+    }
+
+    /// Lines that arrived, and show, since the trail was paused.
+    pub fn unseen(&self) -> u64 {
+        self.unseen
+    }
+
+    /// Lines that left the front of the trail for its capacity.
+    pub fn left(&self) -> u64 {
+        self.left
+    }
+
+    /// Stop following: lines go on arriving, counted.
+    pub fn pause(&mut self) {
+        self.following = false;
+    }
+
+    /// Follow again from the newest line.
+    pub fn resume(&mut self) {
+        self.following = true;
+        self.unseen = 0;
+        self.trim();
+        self.set_shown();
+    }
+
+    pub fn filter(&self) -> &Filter {
+        &self.filter
+    }
+
+    /// Show what `filter` shows; nothing held changes.
+    pub fn set_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+        self.shown = (0..self.entries.len()).filter(|&i| self.filter.shows(&self.entries[i])).collect();
+    }
+
+    /// Lines as they arrive from a source's stream. A line already held is not held twice; a
+    /// source's numbers that jump leave a gap before the line; a line older than the trail's
+    /// newest of its source fills its gap or goes before the source's first line held.
+    pub fn arrive(&mut self, lines: impl IntoIterator<Item = Line>) {
+        for line in lines {
+            self.insert(line, true);
+        }
+        self.trim();
+        self.set_shown();
+    }
+
+    /// Lines fetched from portal's kept lines (newest first or in any order): they fill gaps and
+    /// go before what is held of their source; none is counted as unseen.
+    pub fn fill(&mut self, lines: impl IntoIterator<Item = Line>) {
+        let mut lines: Vec<Line> = lines.into_iter().collect();
+        lines.sort_by_key(|l| l.seq);
+        for line in lines {
+            self.insert(line, false);
+        }
+        self.trim();
+        self.set_shown();
+    }
+
+    fn holds(&self, source: &str, seq: u64) -> bool {
+        self.entries.iter().any(|e| matches!(e, Entry::Line(l) if l.source == source && l.seq == seq))
+    }
+
+    fn insert(&mut self, line: Line, live: bool) {
+        if self.holds(&line.source, line.seq) {
+            return;
+        }
+        let shows = self.filter.shows(&Entry::Line(line.clone()));
+        let last = self.last.get(&line.source).copied();
+        match last {
+            Some(last) if line.seq <= last => self.insert_older(line),
+            _ => {
+                let source = line.source.clone();
+                let seq = line.seq;
+                let at = self.place_newer(&line);
+                // A source's first line held needs no gap before it: what came before is older
+                // than the trail, read back by paging.
+                let mut new = Vec::new();
+                if let Some(last) = last
+                    && seq > last + 1
+                {
+                    new.push(Entry::Gap(Gap { source: source.clone(), from: last + 1, to: seq - 1 }));
+                }
+                new.push(Entry::Line(line));
+                self.entries.splice(at..at, new);
+                self.last.insert(source, seq);
+                if live && !self.following && shows {
+                    self.unseen += 1;
+                }
+            }
+        }
+    }
+
+    /// A line numbered at or below the newest held of its source: into its gap (which shrinks or
+    /// splits around it), or, older than what is held of its source (the holes between are gaps),
+    /// after the source's lower numbers and before its first higher one, among other sources by
+    /// arrival.
+    fn insert_older(&mut self, line: Line) {
+        let in_gap = self.entries.iter().position(|e| matches!(e, Entry::Gap(g) if g.source == line.source && g.from <= line.seq && line.seq <= g.to));
+        if let Some(i) = in_gap {
+            let Entry::Gap(g) = self.entries[i].clone() else { return };
+            let mut new = Vec::new();
+            if g.from < line.seq {
+                new.push(Entry::Gap(Gap { source: g.source.clone(), from: g.from, to: line.seq - 1 }));
+            }
+            let after = line.seq + 1;
+            new.push(Entry::Line(line));
+            if after <= g.to {
+                new.push(Entry::Gap(Gap { source: g.source, from: after, to: g.to }));
+            }
+            self.entries.splice(i..=i, new);
+            return;
+        }
+        let higher = |e: &Entry| match e {
+            Entry::Line(l) => l.source == line.source && l.seq > line.seq,
+            Entry::Gap(g) => g.source == line.source && g.from > line.seq,
+        };
+        let first = self.entries.iter().position(higher).unwrap_or(self.entries.len());
+        let k = (line.arrival_ms, line.source.as_str(), line.seq);
+        let at = self.entries[..first].iter().position(|e| matches!(e, Entry::Line(l) if (l.arrival_ms, l.source.as_str(), l.seq) > k)).unwrap_or(first);
+        self.entries.insert(at, Entry::Line(line));
+    }
+
+    /// Where a newer line goes: after every line that sorts before it by arrival, source and
+    /// number, searched from the back (lines mostly arrive in order); a gap stays with the line
+    /// after it.
+    fn place_newer(&self, line: &Line) -> usize {
+        let k = (line.arrival_ms, line.source.as_str(), line.seq);
+        let mut at = self.entries.len();
+        while at > 0 {
+            match &self.entries[at - 1] {
+                Entry::Line(l) if (l.arrival_ms, l.source.as_str(), l.seq) <= k => break,
+                _ => at -= 1,
+            }
+        }
+        at
+    }
+
+    /// While following, the oldest lines leave until the trail holds its capacity; while paused,
+    /// up to twice that, so what a person is reading does not leave under their eyes.
+    fn trim(&mut self) {
+        let limit = if self.following { self.capacity } else { self.capacity.saturating_mul(2) };
+        let mut lines = self.entries.iter().filter(|e| matches!(e, Entry::Line(_))).count();
+        let mut cut = 0;
+        while lines > limit && cut < self.entries.len() {
+            if matches!(self.entries[cut], Entry::Line(_)) {
+                lines -= 1;
+                self.left += 1;
+            }
+            cut += 1;
+        }
+        // A gap left at the front belongs to no line held any more.
+        while cut < self.entries.len() && matches!(self.entries[cut], Entry::Gap(_)) {
+            cut += 1;
+        }
+        if cut > 0 {
+            self.entries.drain(..cut);
+        }
+    }
+
+    fn set_shown(&mut self) {
+        self.shown = (0..self.entries.len()).filter(|&i| self.filter.shows(&self.entries[i])).collect();
+    }
+
+    /// The shown lines at `rows` as text to copy: each line's text exactly, one a line, in the
+    /// trail's order; with `context`, each preceded by its arrival time (UTC) and its source. A
+    /// gap copies as the numbers missing.
+    pub fn copy(&self, rows: &[usize], context: bool) -> String {
+        let mut rows: Vec<usize> = rows.iter().copied().filter(|&r| r < self.shown.len()).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        let mut out = String::new();
+        for r in rows {
+            match self.shown_at(r) {
+                Some(Entry::Line(l)) if context => out.push_str(&format!("{} {} {}\n", utc(l.arrival_ms), l.source, l.text)),
+                Some(Entry::Line(l)) => {
+                    out.push_str(&l.text);
+                    out.push('\n');
+                }
+                Some(Entry::Gap(g)) => out.push_str(&format!("[{}: lines {} to {} not received]\n", g.source, g.from, g.to)),
+                None => {}
+            }
+        }
+        out
+    }
+}
+
+/// A line's text as drawn: every character as itself, a control character (an escape among them)
+/// as its picture (U+2400 and on, `␛` for ESC), a tab kept, so a terminal's escapes show and act on
+/// nothing (the review's entry 34).
+pub fn drawn(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\t' => '\t',
+            c if (c as u32) < 0x20 => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
+            '\u{7f}' => '\u{2421}',
+            c => c,
+        })
+        .collect()
+}
+
+/// Milliseconds since 1970 as UTC, `2026-12-09T10:00:00.123Z`.
+pub fn utc(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let milli = ms.rem_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    // Howard Hinnant's civil-from-days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{milli:03}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}

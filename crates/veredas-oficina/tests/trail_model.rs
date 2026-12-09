@@ -1,0 +1,209 @@
+//! Log trailing's model with no window (C-255's model): lines in the shape the plan asks portal to
+//! serve ("Log trailing: what it reads"), recorded in `tests/fixtures/trail-lines.jsonl`, held in
+//! arrival order across sources, a source's missing numbers held as a gap and filled, followed and
+//! paused, filtered without dropping, copied exactly. These run in every build of the suite, Qt or
+//! none; the clause's own test drives the window on a real portal instance.
+
+// With the window built in (`shell`), its generated C++ is linked into this test too, and calls
+// into cxx-qt's crates and the bridge: the test links them.
+#[cfg(feature = "shell")]
+extern crate cxx_qt;
+#[cfg(feature = "shell")]
+extern crate cxx_qt_lib;
+
+use serde_json::Value;
+use veredas_oficina::trail::{CAPACITY, Entry, Filter, Gap, Line, Matched, Trail, drawn, utc};
+
+fn line(source: &str, seq: u64, arrival_ms: i64, text: &str, rules: &[&str]) -> Line {
+    Line { source: source.into(), seq, arrival_ms, ts_ms: None, text: text.into(), rules: rules.iter().map(|r| r.to_string()).collect() }
+}
+
+/// The recorded events, each a batch of lines as portal's stream would carry them.
+fn recorded() -> Vec<Vec<Line>> {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/trail-lines.jsonl")).expect("the fixture");
+    text.lines()
+        .map(|l| {
+            let v: Value = serde_json::from_str(l).expect("an event");
+            assert_eq!(v["type"], "lines");
+            v["lines"]
+                .as_array()
+                .expect("lines")
+                .iter()
+                .map(|l| Line {
+                    source: l["source"].as_str().expect("source").into(),
+                    seq: l["seq"].as_u64().expect("seq"),
+                    arrival_ms: l["arrival_ms"].as_i64().expect("arrival"),
+                    ts_ms: l["ts_ms"].as_i64(),
+                    text: l["text"].as_str().expect("text").into(),
+                    rules: l["rules"].as_array().expect("rules").iter().map(|r| r.as_str().expect("a rule").into()).collect(),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn texts(t: &Trail) -> Vec<String> {
+    t.shown()
+        .map(|e| match e {
+            Entry::Line(l) => format!("{}#{} {}", l.source, l.seq, l.text),
+            Entry::Gap(g) => format!("{} gap {}..{}", g.source, g.from, g.to),
+        })
+        .collect()
+}
+
+#[test]
+fn recorded_lines_are_held_in_arrival_order_across_sources() {
+    let mut t = Trail::default();
+    for batch in recorded() {
+        t.arrive(batch);
+    }
+    assert_eq!(
+        texts(&t),
+        [
+            "sorter#0 2025-12-09 10:00:00 PE3 blocked",
+            "plc#0 motor M1 start",
+            "sorter#1 heartbeat",
+            "sorter#2 2025-12-09 10:00:00 PE3 clear",
+            "plc#1 \u{1b}[31mALARM\u{1b}[0m overcurrent M1",
+        ]
+    );
+    assert_eq!(t.counts(), (5, 0));
+    // The same lines again are not held twice.
+    for batch in recorded() {
+        t.arrive(batch);
+    }
+    assert_eq!(t.counts(), (5, 0));
+    let Some(Entry::Line(first)) = t.shown_at(0) else { panic!("a line") };
+    assert_eq!((first.ts_ms, first.rules.clone()), (Some(1_765_274_399_950), vec!["events".to_string()]));
+}
+
+#[test]
+fn a_late_batch_of_one_source_goes_in_its_place() {
+    let mut t = Trail::default();
+    t.arrive([line("a", 0, 100, "a0", &[]), line("a", 1, 300, "a1", &[])]);
+    t.arrive([line("b", 0, 200, "b0", &[])]);
+    t.arrive([line("b", 1, 250, "b1", &[]), line("b", 2, 400, "b2", &[])]);
+    assert_eq!(texts(&t), ["a#0 a0", "b#0 b0", "b#1 b1", "a#1 a1", "b#2 b2"]);
+}
+
+#[test]
+fn missing_numbers_are_a_gap_until_their_lines_fill_it() {
+    let mut t = Trail::default();
+    t.arrive([line("s", 3, 100, "s3", &[])]);
+    // A source's first line held needs no gap before it.
+    assert_eq!(texts(&t), ["s#3 s3"]);
+    t.arrive([line("s", 7, 200, "s7", &[])]);
+    assert_eq!(texts(&t), ["s#3 s3", "s gap 4..6", "s#7 s7"]);
+    // The gap's middle arrives from the kept lines: it splits around it.
+    t.fill([line("s", 5, 150, "s5", &[])]);
+    assert_eq!(texts(&t), ["s#3 s3", "s gap 4..4", "s#5 s5", "s gap 6..6", "s#7 s7"]);
+    t.fill([line("s", 6, 160, "s6", &[]), line("s", 4, 140, "s4", &[])]);
+    assert_eq!(texts(&t), ["s#3 s3", "s#4 s4", "s#5 s5", "s#6 s6", "s#7 s7"]);
+    // Older than everything held of its source: before its first line.
+    t.fill([line("s", 1, 50, "s1", &[]), line("s", 2, 60, "s2", &[])]);
+    assert_eq!(texts(&t)[..3], ["s#1 s1", "s#2 s2", "s#3 s3"]);
+    // A gap copies as the numbers missing.
+    let mut g = Trail::default();
+    g.arrive([line("s", 0, 1, "x", &[]), line("s", 2, 2, "y", &[])]);
+    assert_eq!(g.entries()[1], Entry::Gap(Gap { source: "s".into(), from: 1, to: 1 }));
+    assert_eq!(g.copy(&[0, 1, 2], false), "x\n[s: lines 1 to 1 not received]\ny\n");
+}
+
+#[test]
+fn a_filter_hides_and_never_drops() {
+    let mut t = Trail::default();
+    for batch in recorded() {
+        t.arrive(batch);
+    }
+    let only = |t: &mut Trail, f: Filter| {
+        t.set_filter(f);
+        texts(t)
+    };
+    assert_eq!(only(&mut t, Filter { sources: vec!["plc".into()], ..Filter::default() }), ["plc#0 motor M1 start", "plc#1 \u{1b}[31mALARM\u{1b}[0m overcurrent M1"]);
+    assert_eq!(t.counts(), (5, 3));
+    assert_eq!(only(&mut t, Filter { matched: Matched::Unmatched, ..Filter::default() }), ["sorter#1 heartbeat", "plc#1 \u{1b}[31mALARM\u{1b}[0m overcurrent M1"]);
+    assert_eq!(only(&mut t, Filter { matched: Matched::Matched, ..Filter::default() }).len(), 3);
+    assert_eq!(only(&mut t, Filter { matched: Matched::Rule("motors".into()), ..Filter::default() }), ["plc#0 motor M1 start"]);
+    // Text, its case aside by default, and with it.
+    assert_eq!(only(&mut t, Filter { text: "pe3".into(), ..Filter::default() }).len(), 2);
+    assert_eq!(only(&mut t, Filter { text: "pe3".into(), case_sensitive: true, ..Filter::default() }).len(), 0);
+    assert_eq!(only(&mut t, Filter { text: "alarm".into(), sources: vec!["sorter".into()], ..Filter::default() }).len(), 0);
+    // Back to everything: nothing was dropped.
+    assert_eq!(only(&mut t, Filter::default()).len(), 5);
+    // Lines arriving under a filter are shown or hidden by it.
+    t.set_filter(Filter { matched: Matched::Unmatched, ..Filter::default() });
+    t.arrive([line("sorter", 3, 1_765_274_400_300, "tick", &[]), line("sorter", 4, 1_765_274_400_301, "PE4 blocked", &["events"])]);
+    assert_eq!(t.shown_count(), 3);
+    assert_eq!(t.counts(), (7, 4));
+}
+
+#[test]
+fn paused_lines_are_counted_and_resume_goes_to_the_newest() {
+    let mut t = Trail::default();
+    t.arrive([line("a", 0, 1, "one", &[])]);
+    assert!(t.following());
+    t.pause();
+    t.set_filter(Filter { text: "keep".into(), ..Filter::default() });
+    t.arrive([line("a", 1, 2, "keep me", &[]), line("a", 2, 3, "not this", &[]), line("a", 3, 4, "keep too", &[])]);
+    assert!(!t.following());
+    assert_eq!(t.unseen(), 2, "only the lines that show are counted");
+    // Lines fetched from portal's kept lines are not new.
+    t.fill([line("b", 0, 0, "keep old", &[])]);
+    assert_eq!(t.unseen(), 2);
+    t.resume();
+    assert!(t.following());
+    assert_eq!(t.unseen(), 0);
+}
+
+#[test]
+fn the_oldest_lines_leave_at_capacity_and_wait_while_paused() {
+    assert_eq!(CAPACITY, 50_000);
+    let mut t = Trail::with_capacity(3);
+    t.arrive((0..5).map(|i| line("a", i, i as i64, &format!("l{i}"), &[])));
+    assert_eq!(texts(&t), ["a#2 l2", "a#3 l3", "a#4 l4"]);
+    assert_eq!(t.left(), 2);
+    // Paused, up to twice the capacity is held, so what is read does not leave.
+    t.pause();
+    t.arrive((5..10).map(|i| line("a", i, i as i64, &format!("l{i}"), &[])));
+    assert_eq!(t.counts().0, 6);
+    assert_eq!(texts(&t)[0], "a#4 l4");
+    // Following again, back to the capacity.
+    t.resume();
+    assert_eq!(texts(&t), ["a#7 l7", "a#8 l8", "a#9 l9"]);
+    assert_eq!(t.left(), 7);
+    // A gap left at the front with no line of its own goes too.
+    let mut g = Trail::with_capacity(1);
+    g.arrive([line("s", 0, 1, "x", &[]), line("s", 5, 2, "y", &[])]);
+    assert_eq!(texts(&g), ["s#5 y"]);
+}
+
+#[test]
+fn copy_gives_the_text_exactly_or_with_its_time_and_source() {
+    let mut t = Trail::default();
+    for batch in recorded() {
+        t.arrive(batch);
+    }
+    // Rows in any order and repeated: copied once each, in the trail's order; text exactly, an
+    // escape included.
+    assert_eq!(t.copy(&[4, 0, 4], false), "2025-12-09 10:00:00 PE3 blocked\n\u{1b}[31mALARM\u{1b}[0m overcurrent M1\n");
+    assert_eq!(
+        t.copy(&[0, 1], true),
+        "2025-12-09T10:00:00.000Z sorter 2025-12-09 10:00:00 PE3 blocked\n2025-12-09T10:00:00.050Z plc motor M1 start\n"
+    );
+    assert_eq!(t.copy(&[99], false), "", "a row not shown copies nothing");
+}
+
+#[test]
+fn a_line_is_drawn_as_its_characters_escapes_shown_not_acted_on() {
+    assert_eq!(drawn("\u{1b}[31mALARM\u{1b}[0m\tM1\r\u{7f}"), "\u{241b}[31mALARM\u{241b}[0m\tM1\u{240d}\u{2421}");
+    assert_eq!(drawn("ação <b>"), "ação <b>");
+}
+
+#[test]
+fn times_are_written_in_utc_to_the_millisecond() {
+    assert_eq!(utc(0), "1970-01-01T00:00:00.000Z");
+    assert_eq!(utc(-1), "1969-12-31T23:59:59.999Z");
+    assert_eq!(utc(951_782_400_000), "2000-02-29T00:00:00.000Z");
+    assert_eq!(utc(1_709_164_800_123), "2024-02-29T00:00:00.123Z");
+    assert_eq!(utc(1_765_274_400_050), "2025-12-09T10:00:00.050Z");
+}

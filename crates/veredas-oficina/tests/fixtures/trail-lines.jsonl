@@ -1,0 +1,3 @@
+{"type":"lines","lines":[{"source":"sorter","seq":0,"arrival_ms":1765274400000,"ts_ms":1765274399950,"text":"2025-12-09 10:00:00 PE3 blocked","rules":["events"]},{"source":"sorter","seq":1,"arrival_ms":1765274400100,"ts_ms":null,"text":"heartbeat","rules":[]}]}
+{"type":"lines","lines":[{"source":"plc","seq":0,"arrival_ms":1765274400050,"ts_ms":1765274400000,"text":"motor M1 start","rules":["motors","events"]}]}
+{"type":"lines","lines":[{"source":"sorter","seq":2,"arrival_ms":1765274400200,"ts_ms":1765274400150,"text":"2025-12-09 10:00:00 PE3 clear","rules":["events"]},{"source":"plc","seq":1,"arrival_ms":1765274400250,"ts_ms":null,"text":"\u001b[31mALARM\u001b[0m overcurrent M1","rules":[]}]}
