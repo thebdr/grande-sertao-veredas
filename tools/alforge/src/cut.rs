@@ -262,6 +262,12 @@ pub fn differs_from(root: &Path, commit: &str) -> Result<Option<String>, git::Gi
 /// replacement of where crates come from). A file that does not read is named too. Empty when none
 /// does.
 pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
+    cargo_overrides_of(root, cargo_home, true)
+}
+
+/// [`cargo_overrides`], the tables under `target.<x>` named only when `links` is set: a reading of a
+/// commit (C-290's) runs no build script, which alone such a table steers.
+pub fn cargo_overrides_of(root: &Path, cargo_home: Option<&Path>, links: bool) -> Vec<String> {
     let mut out = Vec::new();
     let start = match root.canonicalize() {
         Ok(p) => p,
@@ -295,7 +301,7 @@ pub fn cargo_overrides(root: &Path, cargo_home: Option<&Path>) -> Vec<String> {
                 continue;
             }
         };
-        if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+        if let Some(targets) = table.get("target").and_then(toml::Value::as_table).filter(|_| links) {
             for (t, v) in targets {
                 for (k, kv) in v.as_table().into_iter().flatten() {
                     if kv.is_table() {

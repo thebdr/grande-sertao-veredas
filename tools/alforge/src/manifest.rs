@@ -256,8 +256,9 @@ fn lexical(path: &Path) -> PathBuf {
 /// the tree, as cargo searches (`find_workspace_root`): none when the package states a `[workspace]`
 /// of its own; the folder its `package.workspace` names, refused outside the tree; else the nearest
 /// folder above it in the tree whose manifest states a `[workspace]` that does not pass it over (an
-/// `exclude` entry it lies under, unless a `members` entry it lies under names it), or, with none,
-/// the search past the tree. A manifest that does not read is cargo's to refuse.
+/// `exclude` entry it lies under, unless a `members` entry it lies under names it) or is a package
+/// naming its workspace (`package.workspace`, refused outside the tree), or, with none, the search
+/// past the tree. A manifest that does not read is cargo's to refuse.
 fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
     let read = |p: &Path| std::fs::read_to_string(p).ok().and_then(|t| toml::from_str::<toml::Table>(&t).ok());
     let manifest = tree.join(dir).join("Cargo.toml");
@@ -273,12 +274,17 @@ fn workspace_outside(tree: &Path, dir: &str) -> Option<String> {
         if !up.starts_with(tree) {
             break;
         }
-        if let Some(t) = read(&up.join("Cargo.toml"))
-            && let Some(ws) = t.get("workspace").and_then(toml::Value::as_table)
-        {
-            let under = |key: &str| ws.get(key).and_then(toml::Value::as_array).into_iter().flatten().filter_map(toml::Value::as_str).any(|e| manifest.starts_with(lexical(&up.join(e))));
-            if !under("exclude") || under("members") {
-                return None;
+        if let Some(t) = read(&up.join("Cargo.toml")) {
+            if let Some(ws) = t.get("workspace").and_then(toml::Value::as_table) {
+                let under = |key: &str| ws.get(key).and_then(toml::Value::as_array).into_iter().flatten().filter_map(toml::Value::as_str).any(|e| manifest.starts_with(lexical(&up.join(e))));
+                if !under("exclude") || under("members") {
+                    return None;
+                }
+            } else if let Some(named) = t.get("package").and_then(|p| p.get("workspace")).and_then(toml::Value::as_str) {
+                // A package above it that names its workspace: cargo takes that one (a member's
+                // pointer to its root), inside the tree or not.
+                let from_top = up.strip_prefix(tree).map(|p| p.display().to_string()).unwrap_or_default();
+                return (!lexical(&up.join(named)).starts_with(tree)).then(|| format!("{dir} is read in the workspace {from_top} names outside the commit's tree (`package.workspace = \"{named}\"`)"));
             }
         }
         at = up;
@@ -406,9 +412,10 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
             }
         }
         // Nor one cargo reads for the tree from a folder above it (the cache's, a working tree's that
-        // holds it) or from its home, that changes what cargo reads of the commit (C-291's
-        // finding of such a file, crate::cut::cargo_overrides): the history does not hold it.
-        let configured = crate::cut::cargo_overrides(&tree, crate::cut::cargo_home().as_deref());
+        // holds it) or from its home, that puts other sources in place of the commit's crates
+        // (C-291's finding of such a file, crate::cut::cargo_overrides_of, but a `links` table,
+        // which steers a build script alone): the history does not hold it.
+        let configured = crate::cut::cargo_overrides_of(&tree, crate::cut::cargo_home().as_deref(), false);
         if !configured.is_empty() {
             return Ok(Some(format!("commit {commit} cannot be read here: cargo's configuration where it is read changes what cargo reads of it:\n{}", configured.join("\n"))));
         }
@@ -424,7 +431,21 @@ pub fn components_at_in(root: &Path, commit: &str, parent: &Path, refusals: &mut
         // Cargo and rustc in the suite's own environment (crate::cut::suite_command), as the cut and
         // the list run them: no toolchain variable of the caller's (`RUSTUP_TOOLCHAIN`, `CARGO`,
         // `RUSTC`) reads the commit another way.
-        let run = |argv: &[&str]| crate::cut::suite_command(&tree, &scratch, argv, std::env::vars_os()).env("RUSTUP_TOOLCHAIN", &sysroot).stdin(Stdio::null()).output();
+        // What a configuration of cargo's could name instead, given by the environment, which cargo
+        // takes over a configuration: that toolchain's own rustc, no wrapper, no flags, crates.io's
+        // sparse index (the one an offline reading has).
+        let rustc = Path::new(&sysroot).join("bin/rustc");
+        let run = |argv: &[&str]| {
+            crate::cut::suite_command(&tree, &scratch, argv, std::env::vars_os())
+                .env("RUSTUP_TOOLCHAIN", &sysroot)
+                .env("RUSTC", &rustc)
+                .env("RUSTC_WRAPPER", "")
+                .env("RUSTC_WORKSPACE_WRAPPER", "")
+                .env("CARGO_ENCODED_RUSTFLAGS", "")
+                .env("CARGO_REGISTRIES_CRATES_IO_PROTOCOL", "sparse")
+                .stdin(Stdio::null())
+                .output()
+        };
         // Whether the commit holds a lock, read once, before cargo resolves anything: where it holds
         // none, each `cargo tree` writes one into the tree, which every reading after it (a
         // member's lock walk, the next `cargo tree`) would take for the commit's.

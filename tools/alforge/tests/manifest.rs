@@ -3653,3 +3653,81 @@ fn round_forty_five_what_lies_above_the_cache_steers_no_reading() {
     let read = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap()["veredas-b"].inputs.clone().unwrap();
     assert!(read.0.contains_key("forks/garfo/libs/peca/") && read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{read:?}");
 }
+
+#[test]
+fn round_forty_six_a_configuration_names_no_compiler_and_a_members_pointer_is_followed() {
+    // A commit whose reading asks cargo of a crate of crates.io and of the target (the bench's bin
+    // needing `serde/std`), its lock written by cargo.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-a\"]\n");
+    r.write(
+        "crates/veredas-a/Cargo.toml",
+        "[package]\nname = \"veredas-a\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\nserde = { version = \"1\", default-features = false }\n\n[[bin]]\nname = \"veredas-a\"\npath = \"src/main.rs\"\nrequired-features = [\"serde/std\"]\n",
+    );
+    r.write("crates/veredas-a/src/main.rs", "fn main() {}\n");
+    lock_by_cargo(&r);
+    let c = r.commit("a bin needing serde/std");
+    let read_under = |parent: &Path| {
+        std::fs::create_dir_all(parent).unwrap();
+        let mut refusals = Vec::new();
+        let held = manifest::components_at_in(r.path(), &c, parent, &mut refusals).unwrap();
+        (held, refusals)
+    };
+    let (plain, refusals) = read_under(&tempfile::tempdir().unwrap().path().join("cache"));
+    assert_eq!(refusals, Vec::<String>::new());
+    // A configuration above the cache naming a compiler, a wrapper and flags of its own, git for
+    // crates.io's index, and what a build script linking `duckdb` would link (a `links` table, as
+    // this machine's development engine is linked): the reading runs the suite's own rustc with no
+    // wrapper or flag on crates.io's sparse index, and runs no build script, so it reads as with
+    // none.
+    let above = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(above.path().join(".cargo")).unwrap();
+    std::fs::write(
+        above.path().join(".cargo/config.toml"),
+        "[build]\nrustc = \"/nonexistent/rustc\"\nrustc-wrapper = \"/nonexistent/wrapper\"\nrustflags = [\"--no-such-flag\"]\n\n[registries.crates-io]\nprotocol = \"git\"\n\n[target.x86_64-unknown-linux-gnu.duckdb]\nrustc-link-lib = [\"duckdb\"]\n",
+    )
+    .unwrap();
+    let (held, refusals) = read_under(&above.path().join("cache"));
+    assert_eq!(refusals, Vec::<String>::new());
+    assert_eq!(held, plain);
+    assert_eq!(held["veredas-a"].bins.iter().collect::<Vec<_>>(), ["veredas-a"]);
+
+    // A package by path whose search meets, above it, a package naming its workspace: cargo takes
+    // that workspace. Read there when it lies in the tree; refused, wherever the cache lies, when
+    // it lies beyond.
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\nexclude = [\"forks\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", "[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../../forks/x/p\" }\n");
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write("forks/big/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"../x\", \"../x/p\"]\n");
+    r.write("forks/x/Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\nworkspace = \"../big\"\n");
+    r.write("forks/x/src/lib.rs", "\n");
+    r.write("forks/x/p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nitoa = \"1\"\n");
+    r.write("forks/x/p/src/lib.rs", "\n");
+    lock_by_cargo(&r);
+    let c = r.commit("p in the workspace its parent package names");
+    let read = manifest::components_at(r.path(), &c, &mut Vec::new()).unwrap()["veredas-b"].inputs.clone().unwrap();
+    assert!(read.0.contains_key("forks/x/p/") && read.0.keys().any(|k| k.starts_with("Cargo.lock: itoa ")), "{read:?}");
+    let r = Repo::new();
+    r.write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/veredas-b\"]\nexclude = [\"forks\"]\n");
+    r.write("crates/veredas-b/Cargo.toml", "[package]\nname = \"veredas-b\"\nversion = \"2.0.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../../forks/big/a/p\" }\n");
+    r.write("crates/veredas-b/src/lib.rs", "\n");
+    r.write("forks/big/Cargo.toml", "[workspace]\n");
+    r.write("forks/big/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\nworkspace = \"../../../../..\"\n");
+    r.write("forks/big/a/src/lib.rs", "\n");
+    r.write("forks/big/a/p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    r.write("forks/big/a/p/src/lib.rs", "\n");
+    let c = r.commit("p under a package naming its workspace beyond the tree");
+    let beyond = Err("forks/big/a/p is read in the workspace forks/big/a names outside the commit's tree (`package.workspace = \"../../../../..\"`)".to_string());
+    // Its own place, nothing there; and a cache whose folder, the one the pointer names, holds a
+    // workspace that would take it in.
+    let outer = tempfile::tempdir().unwrap();
+    let parent = outer.path().join("cache");
+    std::fs::create_dir_all(&parent).unwrap();
+    std::fs::write(parent.join("Cargo.toml"), "[workspace]\nmembers = [\"*/tree/forks/big/a/p\"]\n").unwrap();
+    for at in [tempfile::tempdir().unwrap().path().join("cache"), parent] {
+        std::fs::create_dir_all(&at).unwrap();
+        let held = manifest::components_at_in(r.path(), &c, &at, &mut Vec::new()).unwrap();
+        assert_eq!(held["veredas-b"].inputs, beyond, "{}", at.display());
+    }
+}
