@@ -1,13 +1,13 @@
 {
   "clause": "C-290",
   "verdict": "refuted",
-  "ranAt": "2026-12-09T18:55:33.300Z",
-  "headCommit": "1e0bd26214af6b89722cd881186860c9820be72e",
+  "ranAt": "2026-12-09T19:15:50.938Z",
+  "headCommit": "54951980a569aa6feb63004640ddc6861526c0bc",
   "tests": [
     {
       "name": "tools/alforge/tests/manifest.rs",
       "file": "tools/alforge/tests/manifest.rs",
-      "symbolSha": "6c3ad595c6a16f75c818e5ef644f53627f09d0afa7273c6405b66462904a882f"
+      "symbolSha": "2d4b81fb4dfc18872bf201a9f6e2e93d4525107c7dd65cb8c4fbd2ef9461dbb6"
     }
   ]
 }
