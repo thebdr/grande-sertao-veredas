@@ -407,18 +407,18 @@ const STORE_READERS: [&str; 2] = ["query_rows", "list_tables"];
 /// Every reach of the session's store but by its readers: `store` as anything but portal's module
 /// in a path or `.store.` followed by one of [`STORE_READERS`] (the store bound to a name, handed
 /// on, destructured, or one of its other methods, which take SQL or a path, called).
-fn store_breaches(text: &str) -> Vec<String> {
+fn store_breaches(text: &str, project_read_here: bool) -> Vec<String> {
     use proc_macro2::TokenTree as T;
-    fn walk(stream: proc_macro2::TokenStream, out: &mut Vec<String>) {
+    fn walk(stream: proc_macro2::TokenStream, project_read_here: bool, out: &mut Vec<String>) {
         let trees: Vec<T> = stream.into_iter().collect();
         let punct = |k: usize, c: char| matches!(trees.get(k), Some(T::Punct(p)) if p.as_char() == c);
         for (i, t) in trees.iter().enumerate() {
             match t {
                 T::Ident(id) if id.to_string().trim_start_matches("r#") == "store" => {
                     let in_path = i >= 2 && punct(i - 1, ':') && punct(i - 2, ':');
-                    // The project's store setting (`loaded`, the executable's project as read),
-                    // never a session's store.
-                    let setting = i >= 2 && punct(i - 1, '.') && matches!(trees.get(i - 2), Some(T::Ident(l)) if l.to_string() == "loaded") && !punct(i + 1, '.');
+                    // The project's store setting (`loaded`, the executable's project as read, in the
+                    // file whose `loaded` the guard holds to `load_file`'s), never a session's store.
+                    let setting = project_read_here && i >= 2 && punct(i - 1, '.') && matches!(trees.get(i - 2), Some(T::Ident(l)) if l.to_string() == "loaded") && !punct(i + 1, '.');
                     if setting {
                         continue;
                     }
@@ -431,13 +431,13 @@ fn store_breaches(text: &str) -> Vec<String> {
                         out.push(format!("store{next}: the session's store reached past its readers ({})", STORE_READERS.join(", ")));
                     }
                 }
-                T::Group(g) => walk(g.stream(), out),
+                T::Group(g) => walk(g.stream(), project_read_here, out),
                 _ => {}
             }
         }
     }
     let mut out = Vec::new();
-    walk(text.parse().unwrap_or_else(|e| panic!("a source that does not lex: {e:?}")), &mut out);
+    walk(text.parse().unwrap_or_else(|e| panic!("a source that does not lex: {e:?}")), project_read_here, &mut out);
     out
 }
 
@@ -446,11 +446,21 @@ fn store_breaches(text: &str) -> Vec<String> {
 /// the join's client waits for an answer.
 const CLIENT_CALLS: [&str; 8] = ["tables", "table_page", "snapshot", "instance", "tag_write", "send", "arm", "with_timeout"];
 
+/// Portal's client's calls a run never makes, under whatever name a client is held (C-200's round
+/// 12): a tag read on demand (past the store), a log's lines and its stream, the event stream,
+/// another membership, SQL, a series' window and a table's chart, the series' listing with their
+/// last values, and the client's address. Refused as calls (`.name(`), so a field of the same
+/// name (a tag's `series`) is not.
+const CLIENT_REFUSED: [&str; 10] = ["tag_read", "log_lines", "log_stream", "event_stream", "join_as", "sql", "series_window", "table_chart", "series", "peer_addr"];
+
 /// Every reach of the instance past the run's calls: the client (`client`) anything but a field's
-/// name, the join's client moved into the plant (`joined.client`), or `.client.` followed by one
-/// of [`CLIENT_CALLS`] (the client bound to a name, handed on, cloned, or asked for anything else,
-/// SQL and a log's lines among them); and a client made past the join (`PeerClient::`), which
-/// could reach any portal at any address.
+/// name, the join's client taken into the plant's field (`client: joined.client`, its wait set with
+/// `with_timeout` there alone), or `.client.` followed by one of [`CLIENT_CALLS`] (the client bound
+/// to a name, handed on, cloned, or asked for anything else); any call of [`CLIENT_REFUSED`] on
+/// any receiver, so a client held under another name asks nothing past the run's calls; and
+/// `PeerClient` named anywhere but in an import, unrenamed, and as the type of the field `client`
+/// (a client made of an address however written, `PeerClient::new`, `<PeerClient>::new` or a
+/// rename, or a client held in another field or binding).
 fn client_breaches(text: &str) -> Vec<String> {
     use proc_macro2::TokenTree as T;
     fn walk(stream: proc_macro2::TokenStream, out: &mut Vec<String>) {
@@ -460,16 +470,29 @@ fn client_breaches(text: &str) -> Vec<String> {
             Some(T::Ident(id)) => Some(id.to_string().trim_start_matches("r#").to_string()),
             _ => None,
         };
+        let called = |k: usize| matches!(trees.get(k), Some(T::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis);
+        // `client: joined.client` before index `k` (the `.` at `k - 1`): the plant's field taking the
+        // join's client.
+        let taken = |k: usize| k >= 4 && ident(k - 2).as_deref() == Some("joined") && punct(k - 3, ':') && !punct(k - 4, ':') && ident(k - 4).as_deref() == Some("client");
         for (i, t) in trees.iter().enumerate() {
             match t {
-                T::Ident(id) if id.to_string().trim_start_matches("r#") == "PeerClient" && punct(i + 1, ':') && punct(i + 2, ':') => {
-                    out.push("PeerClient::: a client to a portal made past the join".to_string());
+                T::Ident(id) if CLIENT_REFUSED.contains(&id.to_string().trim_start_matches("r#")) && i >= 1 && punct(i - 1, '.') && called(i + 1) => {
+                    out.push(format!("{}: the instance asked past the run's calls", id.to_string().trim_start_matches("r#")));
+                }
+                T::Ident(id) if id.to_string().trim_start_matches("r#") == "PeerClient" => {
+                    let next_ends = matches!(trees.get(i + 1), None | Some(T::Punct(_))) && (trees.get(i + 1).is_none() || punct(i + 1, ',') || punct(i + 1, ';'));
+                    let imported = next_ends && (i == 0 || punct(i - 1, ',') || (i >= 2 && punct(i - 1, ':') && punct(i - 2, ':')));
+                    let field = next_ends && i >= 2 && punct(i - 1, ':') && !punct(i - 2, ':') && ident(i - 2).as_deref() == Some("client");
+                    if !(imported || field) {
+                        out.push("PeerClient: a client to a portal past the join's, in the plant's field `client`".to_string());
+                    }
                 }
                 T::Ident(id) if id.to_string().trim_start_matches("r#") == "client" => {
                     let dot = i >= 1 && punct(i - 1, '.');
-                    let call = dot && punct(i + 1, '.') && ident(i + 2).is_some_and(|m| CLIENT_CALLS.contains(&m.as_str()));
+                    let method = if dot && punct(i + 1, '.') { ident(i + 2) } else { None };
+                    let call = method.as_deref().is_some_and(|m| CLIENT_CALLS.contains(&m) && (m != "with_timeout" || taken(i)));
                     let name = !dot && punct(i + 1, ':') && !punct(i + 2, ':');
-                    let moved = dot && i >= 2 && ident(i - 2).as_deref() == Some("joined") && punct(i + 1, ',');
+                    let moved = dot && taken(i) && punct(i + 1, ',');
                     if !(call || name || moved) {
                         let next = match ident(i + 2) {
                             Some(m) if punct(i + 1, '.') => format!(".{m}"),
@@ -501,6 +524,18 @@ fn holds_as_given(text: &str) -> Vec<bool> {
             _ => None,
         };
         let mut body_of_set_armed: Option<usize> = None;
+        // `armed` named once in the body (the hold's argument): rebound, shadowed or assigned, the
+        // hold no longer hands on what the run gives (C-200's round 12).
+        fn armed_named(stream: proc_macro2::TokenStream) -> usize {
+            stream
+                .into_iter()
+                .map(|t| match t {
+                    T::Ident(id) if id.to_string().trim_start_matches("r#") == "armed" => 1,
+                    T::Group(g) => armed_named(g.stream()),
+                    _ => 0,
+                })
+                .sum()
+        }
         for (i, t) in trees.iter().enumerate() {
             match t {
                 T::Ident(id) if id.to_string() == "fn" && ident(i + 1).as_deref() == Some("set_armed") => {
@@ -520,7 +555,17 @@ fn holds_as_given(text: &str) -> Vec<bool> {
                     };
                     out.push(inside && given);
                 }
-                T::Group(g) => walk(g.stream(), inside || body_of_set_armed == Some(i), out),
+                T::Group(g) => {
+                    let body = body_of_set_armed == Some(i);
+                    if body && armed_named(g.stream()) != 1 {
+                        // Every hold in it placed otherwise than given.
+                        let mut held = Vec::new();
+                        walk(g.stream(), true, &mut held);
+                        out.extend(held.into_iter().map(|_| false));
+                    } else {
+                        walk(g.stream(), inside || body, out);
+                    }
+                }
                 _ => {}
             }
         }
@@ -535,12 +580,15 @@ fn holds_as_given(text: &str) -> Vec<bool> {
 const HOLD: [(&str, usize); 1] = [("plant.rs", 1)];
 
 /// How often a source joins a project's shared instance (`veredas_portal::shared::open`) and makes
-/// the plant that joins it (`InstancePlant::join`): the plant's join once, in `plant.rs`; the
-/// executable's call of it once, in `main.rs`, given its own `project` and the project it read,
-/// `&loaded`, first (the instance of another file never joined).
-fn joins(text: &str) -> (usize, usize, usize) {
+/// the plant that joins it (`InstancePlant::join`): the plant's join once, in `plant.rs`, called by
+/// its whole path, given the join's own `project_file` first, and the path named nowhere else (no
+/// import nor rename of it, C-200's round 12); the executable's call of it once, in `main.rs`,
+/// given its own `project` and the project it read, `&loaded`, first (the instance of another file
+/// never joined). (`shared::open` called, `InstancePlant::join` called, of `project, &loaded`,
+/// `shared::open` given `project_file`, the path `veredas_portal::shared::open` named.)
+fn joins(text: &str) -> (usize, usize, usize, usize, usize) {
     use proc_macro2::{Delimiter, TokenTree as T};
-    fn walk(stream: proc_macro2::TokenStream, n: &mut (usize, usize, usize)) {
+    fn walk(stream: proc_macro2::TokenStream, n: &mut (usize, usize, usize, usize, usize)) {
         let trees: Vec<T> = stream.into_iter().collect();
         let punct = |k: usize, c: char| matches!(trees.get(k), Some(T::Punct(p)) if p.as_char() == c);
         let ident = |k: usize| match trees.get(k) {
@@ -549,7 +597,15 @@ fn joins(text: &str) -> (usize, usize, usize) {
         };
         for (i, t) in trees.iter().enumerate() {
             match t {
-                T::Ident(id) if id.to_string().trim_start_matches("r#") == "open" && i >= 3 && punct(i - 1, ':') && punct(i - 2, ':') && ident(i - 3).as_deref() == Some("shared") => n.0 += 1,
+                T::Ident(id) if id.to_string().trim_start_matches("r#") == "open" && i >= 3 && punct(i - 1, ':') && punct(i - 2, ':') && ident(i - 3).as_deref() == Some("shared") => {
+                    if let Some(T::Group(g)) = trees.get(i + 1).filter(|t| matches!(t, T::Group(g) if g.delimiter() == Delimiter::Parenthesis)) {
+                        n.0 += 1;
+                        let first: Vec<String> = g.stream().into_iter().take(2).map(|t| t.to_string()).collect();
+                        if first == ["project_file", ","] {
+                            n.3 += 1;
+                        }
+                    }
+                }
                 T::Ident(id) if id.to_string().trim_start_matches("r#") == "join" && i >= 3 && punct(i - 1, ':') && punct(i - 2, ':') && ident(i - 3).as_deref() == Some("InstancePlant") => {
                     n.1 += 1;
                     let first: Vec<String> = match trees.get(i + 1) {
@@ -565,8 +621,12 @@ fn joins(text: &str) -> (usize, usize, usize) {
             }
         }
     }
-    let mut n = (0, 0, 0);
-    walk(text.parse().unwrap_or_else(|e| panic!("a source that does not lex: {e:?}")), &mut n);
+    let mut n = (0, 0, 0, 0, 0);
+    let stream: proc_macro2::TokenStream = text.parse().unwrap_or_else(|e| panic!("a source that does not lex: {e:?}"));
+    walk(stream.clone(), &mut n);
+    let mut paths = Vec::new();
+    portal_paths(stream, &mut paths);
+    n.4 = paths.iter().filter(|p| *p == "veredas_portal::shared::open").count();
     n
 }
 
@@ -584,15 +644,15 @@ fn its_sources_reach_the_plant_through_portal_alone_and_arm_the_switch_in_one_pl
         }
         assert_eq!(breaches, Vec::<String>::new(), "{}", f.display());
         assert_eq!(portal_breaches(&text), Vec::<String>::new(), "{}", f.display());
-        assert_eq!(store_breaches(&text), Vec::<String>::new(), "{}", f.display());
+        assert_eq!(store_breaches(&text, name == ARMING_FILE), Vec::<String>::new(), "{}", f.display());
         assert_eq!(client_breaches(&text), Vec::<String>::new(), "{}", f.display());
         let holds = holds_as_given(&text);
         let allowed = HOLD.iter().find(|(n, _)| *n == name).map_or(0, |(_, k)| *k);
         assert_eq!((holds.len(), holds.iter().all(|h| *h)), (allowed, true), "{}: the run's hold placed {holds:?}, where {allowed} times in `set_armed` as given", f.display());
         let want = match name.as_str() {
-            "plant.rs" => (1, 0, 0),
-            n if n == ARMING_FILE => (0, 1, 1),
-            _ => (0, 0, 0),
+            "plant.rs" => (1, 0, 0, 1, 1),
+            n if n == ARMING_FILE => (0, 1, 1, 0, 0),
+            _ => (0, 0, 0, 0, 0),
         };
         assert_eq!(joins(&text), want, "{}: instances joined, plants that join made, of the executable's project as read", f.display());
         let set_armed = read(&text).idents.iter().filter(|i| *i == "set_armed").count();
@@ -746,6 +806,7 @@ fn the_reading_finds_every_refused_form() {
 #[test]
 fn the_instance_is_reached_by_the_run_s_calls_alone() {
     let one = |t: &str| client_breaches(t);
+    let held = "PeerClient: a client to a portal past the join's, in the plant's field `client`".to_string();
     let past = |m: &str| vec![format!("client{m}: the instance reached past the run's calls (tables, table_page, snapshot, instance, tag_write, send, arm, with_timeout)")];
     // The run's calls, the field named, the join's client moved into the plant: passed.
     assert_eq!(one("fn f(p: &P) { p.client.tables(); p.client.table_page(&q); p.client.snapshot(); p.client.instance(); p.client.tag_write(s, t, v); p.client.send(c, None, m, &f); p.client.arm(id, on); }"), Vec::<String>::new());
@@ -753,15 +814,28 @@ fn the_instance_is_reached_by_the_run_s_calls_alone() {
     assert_eq!(one("fn g(joined: Joined) -> P { P { client: joined.client.with_timeout(W), } }"), Vec::<String>::new());
     // SQL, a log's lines, a tag read past the store, another membership; the client bound, cloned
     // or handed on; a client made of an address.
-    assert_eq!(one("fn f(p: &P) { p.client.sql(&q); }"), past(".sql"));
-    assert_eq!(one("fn f(p: &P) { p.client.log_lines(\"plant\", None, None); }"), past(".log_lines"));
-    assert_eq!(one("fn f(p: &P) { p.client.tag_read(s, t); }"), past(".tag_read"));
-    assert_eq!(one("fn f(p: &P) { p.client.join_as(\"x\"); }"), past(".join_as"));
+    assert_eq!(one("fn f(p: &P) { p.client.sql(&q); }"), [past(".sql"), vec![format!("sql: the instance asked past the run's calls")]].concat());
+    assert_eq!(one("fn f(p: &P) { p.client.log_lines(\"plant\", None, None); }"), [past(".log_lines"), vec![format!("log_lines: the instance asked past the run's calls")]].concat());
+    assert_eq!(one("fn f(p: &P) { p.client.tag_read(s, t); }"), [past(".tag_read"), vec![format!("tag_read: the instance asked past the run's calls")]].concat());
+    assert_eq!(one("fn f(p: &P) { p.client.join_as(\"x\"); }"), [past(".join_as"), vec![format!("join_as: the instance asked past the run's calls")]].concat());
     assert_eq!(one("fn f(p: &P) { let c = p.client.clone(); }"), past(".clone"));
     assert_eq!(one("fn f(p: &P) { g(&p.client); }"), past(""));
-    assert_eq!(one("fn f(joined: Joined) { let c = joined.client; c.sql(&q); }"), past(""));
-    assert_eq!(one("fn f() { let c = PeerClient::new(\"10.0.0.1:80\"); }"), ["PeerClient::: a client to a portal made past the join".to_string()]);
-    assert_eq!(one("fn f() { let c = veredas_portal::peer::PeerClient::new(a).with_token(t); }"), ["PeerClient::: a client to a portal made past the join".to_string()]);
+    assert_eq!(one("fn f(joined: Joined) { let c = joined.client; c.sql(&q); }"), [past(""), vec!["sql: the instance asked past the run's calls".to_string()]].concat());
+    assert_eq!(one("fn f() { let c = PeerClient::new(\"10.0.0.1:80\"); }"), [held.clone()]);
+    assert_eq!(one("fn f() { let c = veredas_portal::peer::PeerClient::new(a).with_token(t); }"), [held.clone()]);
+    // C-200's round 12: the client held under another name, its wait set past the plant's field, a
+    // rename, a qualified path; and the calls a run never makes, on any receiver.
+    assert_eq!(one("struct P { peer: PeerClient, }"), [held.clone()]);
+    assert_eq!(one("fn f(c: PeerClient) {}"), [held.clone()]);
+    assert_eq!(one("use veredas_portal::peer::PeerClient as Portal;\nfn f() { let c = Portal::new(\"127.0.0.1:8901\"); }"), [held.clone()]);
+    assert_eq!(one("fn f() { let c = <PeerClient>::new(\"127.0.0.1:8902\"); }"), [held.clone()]);
+    assert_eq!(one("fn f(joined: Joined) { let peer = joined.client.with_timeout(W); }"), past(".with_timeout"));
+    assert_eq!(one("fn f(joined: Joined) { let t = (joined.client, 1); }"), past(""));
+    for call in ["tag_read(s, t)", "log_lines(\"plant\", None, None)", "log_stream(\"plant\", None)", "event_stream()", "join_as(\"x\")", "sql(&q)", "series_window(&w)", "table_chart(&c)", "series()", "peer_addr()"] {
+        let name = call.split('(').next().unwrap();
+        assert_eq!(one(&format!("fn f(p: &P) {{ let _ = p.peer.{call}; }}")), [format!("{name}: the instance asked past the run's calls")], "{call}");
+    }
+    assert_eq!(one("use veredas_portal::peer::{Membership, PeerClient, PeerError};\nstruct P { client: PeerClient, }\nfn f(t: &T) -> bool { t.series == c }"), Vec::<String>::new());
     // A comment and a literal are not code.
     assert_eq!(one("// p.client.sql(q)\nconst S: &str = \"client.sql\";"), Vec::<String>::new());
 }
@@ -776,6 +850,9 @@ fn the_run_s_hold_is_placed_in_set_armed_as_the_run_gives_it() {
     assert_eq!(one("impl I { fn join(&self) { let _ = self.client.arm(m.id(), armed); } }"), [false]);
     assert_eq!(one("impl Plant for I { fn set_armed(&self, on: bool) { let _ = self.client.arm(m.id(), armed); } }"), [false]);
     assert_eq!(one("impl Plant for I { fn set_armed(&self, armed: bool) { let _ = self.client.arm(m.id(), armed); let _ = self.client.arm(m.id(), true); } }"), [true, false]);
+    // C-200's round 12: `armed` rebound, shadowed or assigned before the hold hands it on.
+    assert_eq!(one("impl Plant for I { fn set_armed(&self, armed: bool) { let armed = armed || self.file_armed; let _ = self.client.arm(m.id(), armed); } }"), [false]);
+    assert_eq!(one("impl Plant for I { fn set_armed(&self, armed: bool) { if let Some(armed) = Some(true) { let _ = self.client.arm(m.id(), armed); } } }"), [false]);
     // Its one place, the plant's file.
     let at = |name: &str| HOLD.iter().find(|(n, _)| *n == name).map_or(0, |(_, k)| *k);
     assert_eq!((at("main.rs"), at("run.rs"), at("record.rs"), at("plant.rs")), (0, 0, 0, 1));
@@ -784,11 +861,17 @@ fn the_run_s_hold_is_placed_in_set_armed_as_the_run_gives_it() {
 #[test]
 fn the_instance_joined_is_the_executable_s_project_s() {
     let one = |t: &str| joins(t);
-    assert_eq!(one("fn f() { let j = veredas_portal::shared::open(p, e, &o); }"), (1, 0, 0));
-    assert_eq!(one("fn f() { let p = InstancePlant::join(project, &loaded, &portal, join_edited, replies); }"), (0, 1, 1));
+    assert_eq!(one("fn f() { let j = veredas_portal::shared::open(project_file, e, &o); }"), (1, 0, 0, 1, 1));
+    assert_eq!(one("fn f() { let p = InstancePlant::join(project, &loaded, &portal, join_edited, replies); }"), (0, 1, 1, 0, 0));
     // Another file's instance, or a project made past the one read: a plant made, not of it.
-    assert_eq!(one("fn f() { let p = InstancePlant::join(Path::new(\"other.toml\"), &loaded, &portal, false, r); }"), (0, 1, 0));
-    assert_eq!(one("fn f() { let p = InstancePlant::join(project, &edited, &portal, false, r); }"), (0, 1, 0));
+    assert_eq!(one("fn f() { let p = InstancePlant::join(Path::new(\"other.toml\"), &loaded, &portal, false, r); }"), (0, 1, 0, 0, 0));
+    assert_eq!(one("fn f() { let p = InstancePlant::join(project, &edited, &portal, false, r); }"), (0, 1, 0, 0, 0));
+    // C-200's round 12: the join imported or renamed and called by its name, a second join, the join
+    // of another file: each counted apart from the one call of the join's own file.
+    assert_eq!(one("use veredas_portal::shared::open;\nfn f() { let j = open(project_file, e, &o); }"), (0, 0, 0, 0, 1));
+    assert_eq!(one("use veredas_portal::shared::{open as o};\nfn f() { let j = veredas_portal::shared::open(project_file, e, &x); let k = o(other, e, &x); }"), (1, 0, 0, 1, 2));
+    assert_eq!(one("fn f() { let j = veredas_portal::shared::open(&project_file.with_file_name(\"other.toml\"), e, &o); }"), (1, 0, 0, 0, 1));
+    assert_eq!(one("fn f() { let a = veredas_portal::shared::open(project_file, e, &o); let b = veredas_portal::shared::open(other, e, &o); }"), (2, 0, 0, 1, 2));
 }
 
 #[test]
@@ -830,7 +913,7 @@ fn portal_is_reached_through_what_the_engine_takes_from_it_alone() {
 
 #[test]
 fn the_session_s_store_is_reached_by_its_readers_alone() {
-    let one = |t: &str| store_breaches(t);
+    let one = |t: &str| store_breaches(t, false);
     let past = |m: &str| vec![format!("store{m}: the session's store reached past its readers (query_rows, list_tables)")];
     // Its readers, and portal's module in a path: passed.
     assert_eq!(one("fn f(l: &Live) { l.store.query_rows(t, q); l.store.list_tables(); }"), Vec::<String>::new());
@@ -844,6 +927,12 @@ fn the_session_s_store_is_reached_by_its_readers_alone() {
     assert_eq!(one("fn f(l: &Live) { l.r#store.checkpoint(); }"), past(".checkpoint"));
     // A comment and a literal are not code.
     assert_eq!(one("// l.store.save_to(p)\nconst S: &str = \"the store\";"), Vec::<String>::new());
+    // The project's store setting, `loaded.store`, in the executable's file alone, where `loaded` is
+    // held to `load_file`'s project (C-200's round 12: elsewhere, a session's store by that name).
+    let setting = "fn f() { if let Store::Window { span_s } = loaded.store {} }";
+    assert_eq!(store_breaches(setting, true), Vec::<String>::new());
+    assert_eq!(one(setting), past(""));
+    assert_eq!(one("fn f(&self) { let loaded = &self.live; let st = &loaded.store; }"), past(""));
 }
 
 /// Each call of the session's arming as it is written: `Some(true)` when it is a closure's whole
