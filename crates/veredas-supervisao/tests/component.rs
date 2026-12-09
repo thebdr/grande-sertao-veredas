@@ -846,12 +846,13 @@ fn no_file_of_supervisao_names_a_vendor_a_product_or_a_customer() {
         format!("<p>a {} part</p>", rev(";b12x#&lebineg")),
         format!("// {}", rev("erawtfoS arut\u{1ea1}ppaM")),
         // Letters of Latin-1 and Latin Extended-A that Unicode leaves undecomposed, written as
-        // themselves (an eth, a thorn, an n with an apostrophe, a ligature, a sharp s).
+        // themselves (an eth, a thorn, an n with an apostrophe, a ligature, and a sharp s standing for
+        // a name's last s and one more).
         format!("// see the {} folder", rev("rodnevsco\u{f0}")),
         format!("// the {} rule", rev("txenhtiwelgna").replacen("th", "\u{fe}", 1)),
         format!("// the {} file", rev("tnalpgifnoc").replacen('n', "\u{149}", 1)),
         format!("// a {} line", rev("srei\u{e6}\u{e6}ractupni").replace("\u{e6}\u{e6}", "r")),
-        format!("// {}", rev("sretemarapenil").replacen("ss", "\u{df}", 1).replacen("eni", "eni", 1)),
+        format!("// {}\u{df}", rev("sretemarapenil").trim_end_matches('s')),
         // HTML's names WHATWG lists for Latin letters beyond the marks: an angstrom sign, an f with
         // a hook, a z with a stroke.
         format!("<p>the {} file</p>", rev("tnalpgi;fonf&noc")),
@@ -1105,6 +1106,9 @@ fn current(dep_info: &Path, files: &[PathBuf], workspace: &Path) -> bool {
     files.iter().all(|f| modified(&workspace.join(f)).is_ok_and(|t| t <= made))
 }
 
+/// One build the compiler made: its dep-info, the files it lists, the environment variables it read.
+type Build = (PathBuf, Vec<PathBuf>, Vec<String>);
+
 /// The files the compiler read for the crate's library and executable, by its own dep-info in this
 /// build's profile, wherever cargo's layout puts it (a library's lists its `.rlib` or `.rmeta`; an
 /// executable's, `src/main.rs`), of every build of each that is current for this checkout: each
@@ -1114,14 +1118,14 @@ fn current(dep_info: &Path, files: &[PathBuf], workspace: &Path) -> bool {
 /// in its place, and a build kept from an earlier state of the tree, which cargo would rebuild, is
 /// passed over; and so is a check's (`a_check`: it compiles no code into either), a lint run's in the
 /// same folder among them.
-fn compiled_files(workspace: &Path) -> BTreeMap<&'static str, Vec<(PathBuf, Vec<PathBuf>, Vec<String>)>> {
+fn compiled_files(workspace: &Path) -> BTreeMap<&'static str, Vec<Build>> {
     let (dirs, profile) = build_dirs();
     let mut infos = BTreeSet::new();
     for d in &dirs {
         dep_infos(d, d, &profile, &mut infos);
     }
     let lists = |text: &str, file: &str| text.lines().any(|l| !l.starts_with('#') && l.ends_with(':') && l.trim_end_matches(':').replace('\\', "/").ends_with(file));
-    let mut read: BTreeMap<&'static str, Vec<(PathBuf, Vec<PathBuf>, Vec<String>)>> = BTreeMap::new();
+    let mut read: BTreeMap<&'static str, Vec<Build>> = BTreeMap::new();
     for path in infos {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let kind = if (text.contains(".rlib:") || text.contains(".rmeta:")) && lists(&text, "veredas-supervisao/src/lib.rs") {
