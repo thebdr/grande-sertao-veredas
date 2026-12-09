@@ -81,8 +81,8 @@ It writes its logs under `logs/` beside its own file, where the project below re
 its own; port 4856 must be free (a part that cannot start ends the bench). Start the bench first:
 with no bench, the first run is refused at once all the same, its writes listed for confirmation
 (that is decided before anything starts), and the confirmed run waits 30 s for the controller, then
-is aborted at `start`, its write refused as not connected to the server, and kept. On the tester
-machine the conveyor already
+is aborted at `start`, its write refused as not connected to the server, and kept under
+`runs/cnv-001/0001/`, so the run with the bench takes the next number. On the tester machine the conveyor already
 runs on that port, with a project of its own beside it: there the tester uses that project and
 leaves this stand-in aside.
 
@@ -221,7 +221,8 @@ instance sees the run among its members and its hold on the switch while it runs
 A replay starts a portal session of its own from the project, and this project reads no history at
 its start (it has no `[session] start`), so that session's store holds the controller's tags and
 the logs' lines from its own start alone: the live run's window, replayed afterwards with the
-executable, is refused, a tag of `transporte` and the table `outs` each named as held from the
+executable (`veredas-comissionador replay conveyor.test --project project.toml --from <from> --to
+<to>`, the moments the `from` and `to` of `[run]` in the run's `report.toml`), is refused, a tag of `transporte` and the table `outs` each named as held from the
 replay's session's start (`docs/questions.md` Q313). A replay of a live run's window needs the
 store that ran it, the instance's, which a replay does not read yet; for the logs alone, a project
 whose start reads them back (`[session] start = { last_hours = 1 }`) holds their lines.

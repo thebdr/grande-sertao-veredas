@@ -208,6 +208,16 @@ answered in it. Left from round 4, its account in `.zen/evidence/C-207.md`:
   switch is armed (by the project, and held by `oficina`): left so`) is printed as stated and held
   by no test.
 
+## C-206, the tester's conveyor: verified again 2026-12-09 after five rounds, the shared instance's among them
+
+Rounds 4 and 5 found the code right (round 4 a sentence of the page, round 5 two of the page,
+each answered in it). Left from round 5, the tests alone:
+
+- **The confirmed run's 30 s wait with no bench is held by no lower bound.** The test bounds the
+  first run's refusal from above (under 20 s) and checks the confirmed run's abort, its lines and
+  its folder; a confirmed run aborting at once would pass. A lower bound (29 s) would hold it; it
+  makes the test one that measures time, for the orchestrator's test group.
+
 ## C-206, the tester's conveyor: verified 2026-12-09 after three rounds
 
 Rounds 2 and 3 found gaps in the tests only, the page and its run right. Left from round 3 (its
