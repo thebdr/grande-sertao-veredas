@@ -275,10 +275,13 @@ fn use_tree(toks: &[Tok], i: &mut usize, prefix: &[String], out: &mut Vec<Import
     }
 }
 
+/// A file's imports, and the spans of their tokens.
+type Imports = (Vec<Import>, Vec<(usize, usize)>);
+
 /// Every `use` declaration of a source read by its tree, wherever it stands and however it opens
 /// (`use ::std::..`, `use {std::..}`), with the span of its tokens so the inline reading passes over
 /// them. A `use` this reading cannot follow is an error, not passed over.
-fn imports(toks: &[Tok]) -> Result<(Vec<Import>, Vec<(usize, usize)>), String> {
+fn imports(toks: &[Tok]) -> Result<Imports, String> {
     let (mut out, mut spans) = (Vec::new(), Vec::new());
     for (at, t) in toks.iter().enumerate() {
         if !t.keyword("use") {
@@ -1200,7 +1203,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     page.eval(r#"(() => { const f = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes("/api/opc/write") && !window.__failedOnce) { window.__failedOnce = true; return Promise.reject(new TypeError("Failed to fetch")); } return f(...a); }; document.querySelector(".side .write-note").textContent = ""; document.querySelector('.side .actions button[data-action="Release"]').click(); return true; })()"#);
     let note = page.wait_for(RELEASE_SAID, Duration::from_secs(10));
     assert_eq!(note, json!("Release: no answer, the write may have reached the plant (TypeError: Failed to fetch)"));
-    let freed = page.wait_for(&format!("(() => {{ const b = document.querySelector('.side .actions button[data-action=\"Release\"]'); return b && !b.disabled && b.dataset.busy === undefined ? true : null; }})()"), Duration::from_secs(10));
+    let freed = page.wait_for("(() => { const b = document.querySelector('.side .actions button[data-action=\"Release\"]'); return b && !b.disabled && b.dataset.busy === undefined ? true : null; })()", Duration::from_secs(10));
     assert_eq!(freed, json!(true), "the button the switch's again");
     // An answer stays with the object pressed: outlet 3's Release pressed, its post held back (refused
     // by the network; then refused by the switch, turned off while it is out) while another object is
@@ -1632,7 +1635,7 @@ fn a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are() {
     // A press, and the page's posts to the write route before it: once its answer is said, half a
     // second on, one more (`one_post`), whatever became of the answer.
     let press = |page: &mut Browser| -> usize {
-        page.wait_for(&format!("(() => {{ const b = document.querySelector('.side .actions button[data-action=\"Release\"]'); return b && !b.disabled && b.dataset.busy === undefined ? true : null; }})()"), Duration::from_secs(20));
+        page.wait_for("(() => { const b = document.querySelector('.side .actions button[data-action=\"Release\"]'); return b && !b.disabled && b.dataset.busy === undefined ? true : null; })()", Duration::from_secs(20));
         let before = writes(page);
         page.eval(r#"(() => { document.querySelector(".side .write-note").textContent = ""; document.querySelector('.side .actions button[data-action="Release"]').click(); return true; })()"#);
         before

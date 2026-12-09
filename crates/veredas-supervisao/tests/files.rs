@@ -177,9 +177,12 @@ fn the_executable_checks_the_example_and_prints_its_plan() {
     }
 }
 
+/// An edit of a file's text, and the refusal it brings, word for word.
+type Refusal<'a> = (Box<dyn Fn(&str) -> String>, &'a str);
+
 #[test]
 fn a_binding_refuses_what_it_cannot_light_up_by_its_place() {
-    let cases: Vec<(Box<dyn Fn(&str) -> String>, &str)> = vec![
+    let cases: Vec<Refusal<'_>> = vec![
         (Box::new(|b| b.replace("format = \"veredas-binding\"", "format = \"veredas-bindings\"")), "`format` is `veredas-bindings`, not `veredas-binding`"),
         (Box::new(|b| b.replace("version = 1", "version = 2")), "version 2 of `veredas-binding` is not known here (this reader knows 1)"),
         (Box::new(|b| b.replace("id = \"speed\"", "id = \"1speed\"")), "object 0: the id `1speed` does not start with an ASCII letter"),
@@ -291,7 +294,7 @@ fn a_binding_is_checked_against_its_project_and_its_layout() {
 
 #[test]
 fn a_supervisao_file_refuses_what_it_cannot_serve_by_its_place() {
-    let cases: Vec<(Box<dyn Fn(&str) -> String>, &str)> = vec![
+    let cases: Vec<Refusal<'_>> = vec![
         (Box::new(|h| h.replace("format = \"veredas-supervisao\"", "format = \"veredas-supervisor\"")), "`format` is `veredas-supervisor`, not `veredas-supervisao`"),
         (Box::new(|h| h.replace("version = 1", "version = 3")), "version 3 of `veredas-supervisao` is not known here (this reader knows 1)"),
         (Box::new(|h| h.replace("format = \"veredas-supervisao\"\n", "")), "no `format`: a supervisão file states `format` and `version`"),
@@ -883,7 +886,9 @@ fn every_key_the_reference_lists_is_the_reader_s() {
     let table_keys = |v: &toml::Value| v.as_table().map(|t| t.keys().cloned().collect::<std::collections::BTreeSet<String>>()).unwrap_or_default();
     assert_eq!((table_keys(&host), table_keys(&host["session"][0])), (listed_keys(host_top), listed_keys(session)), "every key of the supervisão file written");
     // The binding file's tables, each with a misspelled key placed in it.
-    let walk: Vec<(&str, &str, Box<dyn Fn(&str) -> String>, Vec<&str>)> = vec![
+    /// A table's section of the reference (from, to), a misspelled key put in it, its keys.
+    type Table<'a> = (&'a str, &'a str, Box<dyn Fn(&str) -> String>, Vec<&'a str>);
+    let walk: Vec<Table<'_>> = vec![
         ("**The top level.**", "**An object**", Box::new(|b: &str| b.replace("title = ", "zz = 1\ntitle = ")), vec!["format", "version", "title", "layout", "headline", "object", "dashboard"]),
         ("**An object**", "**A state rule**", Box::new(|b: &str| b.replacen("label = \"Loop speed\"", "label = \"Loop speed\"\nzz = 1", 1)), vec!["id", "label", "value", "unit", "decimals", "show", "range", "path", "states", "normal", "stale_after_ms", "actions"]),
         ("**A state rule**", "**An action**", Box::new(|b: &str| b.replace("{ below = 0.5, state", "{ below = 0.5, zz = 1, state")), vec!["equals", "above", "below", "at_least", "at_most", "state", "word", "source", "series", "key"]),
@@ -944,7 +949,7 @@ fn every_key_the_reference_lists_is_the_reader_s() {
 
 #[test]
 fn the_rest_of_the_refusals_name_their_place() {
-    let cases: Vec<(Box<dyn Fn(&str) -> String>, &str)> = vec![
+    let cases: Vec<Refusal<'_>> = vec![
         (Box::new(|b| b.replace("id = \"speed\"", "id = \"\"").replace("headline = [\"speed\", \"read-rate\"]", "headline = [\"read-rate\"]").replace("object = \"speed\"", "object = \"read-rate\"")), "object 0: the id is empty"),
         (Box::new(|b| b.replacen("path = \"loop\"", "path = \"loop\"\nrange = [nan, 1]", 1)), "object `parcel-1`: the range's low is not a finite number"),
         (Box::new(|b| b.replace("[[dashboard.panel]]\nkind = \"value\"", "[[dashboard.panel]]\nkinds = \"value\"")), "dashboard `Overview`, panel[0]: a panel names its `kind`"),
@@ -1076,7 +1081,7 @@ show = \"level\"");
 
     // A panel's columns against its table's, where the project states them; a view's when the
     // session runs.
-    let cases: Vec<(Box<dyn Fn(&str) -> String>, &str)> = vec![
+    let cases: Vec<Refusal<'_>> = vec![
         (Box::new(|b| b.replace("{ name = \"outlet\" }", "{ name = \"outlett\" }").replace("table = \"outlets\"", "table = \"sorts\"").replace("{ name = \"sorted\", bar = true }", "{ name = \"travel\", bar = true }").replace("{ name = \"travel\", decimals = 1 }", "{ name = \"rate\", decimals = 1 }").replace("sort = { column = \"sorted\", descending = true }", "sort = { column = \"travel\", descending = true }")),
          "dashboard `Overview`, panel[6] (table), columns[0]: `sorts` has no column `outlett` (its columns: `arrival_ms`, `index_ms`, `key`, `outlet`, `rate`, `seq`, `source`, `travel`, `ts`)"),
         (Box::new(|b| b.replace("table = \"outlets\"\ncolumns = [ { name = \"outlet\" }, { name = \"sorted\", bar = true }, { name = \"travel\", decimals = 1 } ]\nsort = { column = \"sorted\", descending = true }", "table = \"sorts\"\nsort = { column = \"sorted\", descending = true }")),
@@ -2231,7 +2236,7 @@ fn with_modes() -> Example {
 
 #[test]
 fn the_refusals_of_a_kind_of_series_a_panel_and_a_number_name_their_place() {
-    let cases: Vec<(Box<dyn Fn(&str) -> String>, &str)> = vec![
+    let cases: Vec<Refusal<'_>> = vec![
         (Box::new(|b| b.replace("value = { source = \"plc\", series = \"p1\" }", "value = { source = \"sorter\", series = \"mode\" }")), "object `parcel-1`: a marker needs a numeric series, and `mode` is text"),
         (Box::new(|b| format!("{b}\n[[dashboard.panel]]\nkind = \"bars\"\nobject = \"mode\"\n")), "dashboard `Overview`, panel[8] (bars): `mode` reads `mode`, which is text, and the panel charts numbers"),
         (Box::new(|b| format!("{b}\n[[dashboard.panel]]\nkind = \"cells\"\ntable = \"nothere\"\nkey = \"outlet\"\nvalue = \"travel\"\nspread = 5\n")), "dashboard `Overview`, panel[8] (cells): `nothere` is no table of the project"),
@@ -2843,7 +2848,9 @@ fn every_range_is_held_at_both_ends_and_every_refusal_on_every_key_it_covers() {
     // bound, stated in prose) loaded at its lowest and highest accepted value, refused just outside.
     type Edit = Box<dyn Fn(&str, &str) -> String>;
     let set = |from: &'static str, to: &'static str| -> Edit { Box::new(move |b: &str, v: &str| b.replacen(from, &to.replace("{v}", v), 1)) };
-    let rows: Vec<((&str, &str), Edit, Vec<&str>, Vec<&str>)> = vec![
+    /// A bound's place (table, key), the edit that sets it, the values read and those refused.
+    type Row<'a> = ((&'a str, &'a str), Edit, Vec<&'a str>, Vec<&'a str>);
+    let rows: Vec<Row<'_>> = vec![
         (("dashboard", "columns"), Box::new(|b: &str, v: &str| b.replacen("columns = 4", &format!("columns = {v}"), 1).replacen("span = 2", "span = 1", 1)), vec!["1", "12"], vec!["0", "13"]),
         (("panel", "span"), set("limit = { below = 98.0 }\nspan = 2", "limit = { below = 98.0 }\nspan = {v}"), vec!["1", "4"], vec!["0", "5"]),
         (("panel value", "minutes"), set("kind = \"value\"\nobject = \"read-rate\"", "kind = \"value\"\nobject = \"read-rate\"\nminutes = {v}"), vec!["1"], vec!["0"]),
@@ -3351,7 +3358,7 @@ fn every_element_refusal_holds_at_every_place_and_through_no_entity() {
     }
     for (el, _) in &refusals {
         let text = el.replace('"', "'");
-        let name = el[1..].split(|c: char| c == ' ' || c == '>' || c == '/').next().unwrap();
+        let name = el[1..].split([' ', '>', '/']).next().unwrap();
         assert_eq!(parse(&entity(&text, "<g>&e;</g>"), p).unwrap_err(), from(name), "{el} through an entity");
     }
     // An entity of text alone, in an attribute and in a text, read.

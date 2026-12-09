@@ -315,7 +315,7 @@ fn every_key_written_both_ways(ex: &Example, dir: &std::path::Path) {
         config::load_file(&path).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("the misspelled key was taken"))
     };
     let at = |from: &str, to: &str| {
-        assert_eq!(ex.binding.matches(from).count() >= 1, true, "{from}");
+        assert!(ex.binding.matches(from).count() >= 1, "{from}");
         refusal(ex.binding.replacen(from, to, 1))
     };
     let mut listed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -3253,7 +3253,7 @@ fn buckets_align_on_the_clock_and_mark_the_running_one() {
     let monday_or_thursday = chrono::DateTime::from_timestamp_millis(weekly[0]["start"].as_i64().unwrap()).unwrap().format("%A").to_string();
     assert_eq!(monday_or_thursday, "Thursday");
     let fifty = buckets(&pts, at(7, 17), at(9, 30), 50 * 60_000, Aggregate::Count);
-    assert_eq!(fifty[0]["start"].as_i64().unwrap() % hour != 0, true, "fifty minutes from the epoch, off the hour: {}", fifty[0]["start"]);
+    assert!(fifty[0]["start"].as_i64().unwrap() % hour != 0, "fifty minutes from the epoch, off the hour: {}", fifty[0]["start"]);
 }
 
 #[test]

@@ -580,11 +580,11 @@ fn axis_misplaced(axis: &[Value], points: &[(f64, f64)], from: i64, to: i64) -> 
     let left = left_for(&value_labels(lo, hi));
     let near = |a: &Value, b: f64| a.as_f64().is_some_and(|a| (a - b).abs() <= 0.051);
     let mut out = Vec::new();
-    for i in 0..4 {
+    for (i, label) in axis.iter().enumerate().take(4) {
         let v = lo + (hi - lo) * i as f64 / 3.0;
         let at = 178.0 + (v - lo) / (hi - lo) * (10.0 - 178.0) + 4.0;
-        if !(axis[i][0] == json!(num1(v)) && near(&axis[i][1], left - 6.0) && near(&axis[i][2], at)) {
-            out.push(format!("value label {i}: {} against {} at ({}, {at:.2})", axis[i], num1(v), left - 6.0));
+        if !(label[0] == json!(num1(v)) && near(&label[1], left - 6.0) && near(&label[2], at)) {
+            out.push(format!("value label {i}: {label} against {} at ({}, {at:.2})", num1(v), left - 6.0));
         }
     }
     for i in 0..5 {

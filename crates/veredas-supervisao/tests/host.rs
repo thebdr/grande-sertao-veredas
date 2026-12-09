@@ -30,7 +30,7 @@ fn objects(addr: SocketAddr, name: &str) -> Value {
 /// members' and arming routes in `instance.rs`, and whatever a file of it comes to declare), which
 /// the host never nests. Every `.route(` of portal's names its path as a literal, so none escapes
 /// this reading.
-fn portal_routes() -> (Vec<(String, String)>, Vec<(String, String)>) {
+fn portal_routes() -> Routes {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src");
     let mut files = Vec::new();
     let mut dirs = vec![root.clone()];
@@ -64,9 +64,12 @@ fn portal_routes() -> (Vec<(String, String)>, Vec<(String, String)>) {
     (nested, others)
 }
 
+/// Routes, each a method and a path: those at the root, and each session's own.
+type Routes = (Vec<(String, String)>, Vec<(String, String)>);
+
 /// The host's routes as its source declares them, split where it does: those at the root
 /// (declared before its loop over the sessions) and each session's own (declared in it).
-fn host_routes() -> (Vec<(String, String)>, Vec<(String, String)>) {
+fn host_routes() -> Routes {
     let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host.rs")).unwrap();
     let at = text.find("for app in apps").expect("the host's loop over its sessions");
     (routes_in(&text[..at], "src/host.rs"), routes_in(&text[at..], "src/host.rs"))

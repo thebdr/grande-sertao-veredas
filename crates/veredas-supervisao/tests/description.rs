@@ -289,7 +289,7 @@ fn hold_to_reader(host: bool, d: &Description, base: &toml::Value) -> (usize, Ve
                         // first object has none of (the plan's list: `move` needs a `path` and a
                         // layout), refused then for that and never as a word unknown.
                         if matches!(path.last(), Some(Step::Key(k)) if k == "show") && w == "move" {
-                            assert_ne!(said(&r, &[w.clone()]), said(&r_foreign, &[foreign.to_string()]), "{path:?}: `{w}` refused as a word unknown");
+                            assert_ne!(said(&r, std::slice::from_ref(w)), said(&r_foreign, &[foreign.to_string()]), "{path:?}: `{w}` refused as a word unknown");
                         } else {
                             assert!(r.is_ok(), "{path:?}: `{w}`, a stated word, refused: {r:?}");
                         }

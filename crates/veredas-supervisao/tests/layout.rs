@@ -742,9 +742,12 @@ fn deselect(page: &mut Browser) {
     click_at(page, &at);
 }
 
+/// How a test settles a pick: the page, the object picked and what it draws, to what it reads.
+type Settle<'a> = dyn Fn(&mut Browser, &str, &[&str]) -> (Value, Value) + 'a;
+
 /// A click on each attention row in turn, each settled: the object picked, drawn selected on what
 /// it draws (from `drawn`: its element when shown, every clone of a keyed marker, else nothing).
-fn pick_every_row(page: &mut Browser, drawn: &Value, settle: &dyn Fn(&mut Browser, &str, &[&str]) -> (Value, Value)) {
+fn pick_every_row(page: &mut Browser, drawn: &Value, settle: &Settle<'_>) {
     let ids: Vec<String> = page.eval(r#"[...document.querySelectorAll(".side ul.attention li")].map((li) => li.dataset.id)"#).as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
     assert!(!ids.is_empty());
     for id in ids {
@@ -1727,13 +1730,16 @@ fn no_area_levels() -> Vec<(String, f64)> {
 /// area (`NOTHING_DRAWN` the others, which draw nothing at all with none).
 const NO_AREA_GROUPS: [(&str, &str); 6] = [("nv-gline", "path"), ("nv-gvline", "line"), ("nv-gpipe", "path"), ("nv-gpoly", "polyline"), ("nv-gpgon", "polygon"), ("nv-ghid", "path")];
 
+/// An element with no area: its id, points on its strokes, and points off them.
+type Run = (&'static str, &'static [(f64, f64)], &'static [(f64, f64)]);
+
 /// Elements with no area whose runs lie on more than one line, each with points of its own
 /// coordinates on its strokes (the fill over them at a full level) and off them (between two walls,
 /// inside an L's corner: no fill there): two walls Inkscape's Combine made one path (and two written
 /// with every form of number the grammar has), an L of two
 /// subpaths, a group of an L of two paths, a slanted curve whose handles reach past its ends, and a
 /// smooth one carried past its last node by its mirrored handle.
-const RUNS: [(&str, &[(f64, f64)], &[(f64, f64)]); 6] = [
+const RUNS: [Run; 6] = [
     ("nv-walls", &[(45.0, 268.0), (45.0, 280.0)], &[(45.0, 274.0)]),
     // Two walls whose data writes its numbers with exponents, a leading `.` and a capital `E`.
     ("nv-num", &[(60.0, 388.0), (60.0, 396.0)], &[(60.0, 392.0)]),
@@ -3320,7 +3326,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
         } else {
             assert!(r["jump"] == json!(false) && (ms(r) - want).abs() <= 5.0 && runs(r) == [ms(r)], "{mode}: {} sliding {} ms for the {want:.0} left of its step, its transition {}: {r}", r["key"], ms(r), r["runs"]);
         }
-        let moved = s.map_or(true, |s| r["tag"]["at"] != s["tag"]["at"]);
+        let moved = s.is_none_or(|s| r["tag"]["at"] != s["tag"]["at"]);
         assert!(!moved || (r["tag"]["set"] == r["set"] && r["tag"]["runs"] == r["runs"]) || (s.is_none() && r["tag"]["runs"] == json!([])), "{mode}: {}'s mark and word ending with it: {r}", r["key"]);
         want
     };

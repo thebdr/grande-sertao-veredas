@@ -505,7 +505,9 @@ pub fn cells(live: &Live, table: &str, key: &str, value: &str, minutes: u32, buc
     };
     // Each key with the value it was first read from, for its order; a row with no key or no value
     // (null) charted in no row and counted, said beside the panel's window.
-    let mut groups: BTreeMap<String, (Json, Vec<(Option<i64>, f64)>)> = BTreeMap::new();
+    /// A key's group: the value it was first read from, and its points.
+    type Group = (Json, Vec<(Option<i64>, f64)>);
+    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
     let mut left_out = 0usize;
     for r in &rows {
         let raw = r.get(ki).cloned().unwrap_or(Json::Null);
