@@ -390,6 +390,16 @@ fn l5_an_edge_counts_however_its_table_and_its_entry_are_written() {
     assert_eq!(of_a_bench_with("[build-dependencies]\nveredas-portal = { path = \"../veredas-portal\", optional = true }\n"), build);
     // the member's own rename: the key is another name, the package the member's
     assert_eq!(of_a_bench_with("[dependencies]\ngateway = { package = \"veredas-portal\", path = \"../veredas-portal\" }\n"), normal);
+    // and the rename with no path beside it, a version or a git source, which cargo takes to the
+    // member under a `[patch]`: the package names the edge, not where the entry points (every rename
+    // carried a path, so a law that read `package` beside a path alone, or took the path's folder
+    // for the name, passed and hid the edge in the real tree: C-005's seventh refute of 2026-12-09)
+    assert_eq!(of_a_bench_with("[dependencies]\ngateway = { package = \"veredas-portal\", version = \"2.0.0\" }\n"), normal);
+    assert_eq!(of_a_bench_with("[build-dependencies]\ngateway = { package = \"veredas-portal\", version = \"2.0.0\" }\n"), build);
+    assert_eq!(
+        of_a_bench_with("[dependencies]\ngateway = { package = \"veredas-portal\", git = \"https://example.invalid/veredas.git\" }\n"),
+        normal
+    );
     // one target's tables count like the plain ones, a `cfg` or a triple, normal and build
     assert_eq!(of_a_bench_with("[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), normal);
     assert_eq!(of_a_bench_with("[target.'cfg(unix)'.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
@@ -412,13 +422,15 @@ fn l5_an_edge_counts_however_its_table_and_its_entry_are_written() {
         ),
         normal
     );
+    // three tables with an edge in each, named in the tables' order by key (a sequence that does
+    // not read the same backwards: the seventh refute)
     assert_eq!(
         of_a_bench_with(
             "[target.'cfg(unix)'.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n\
              [target.'cfg(windows)'.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n\
-             [target.x86_64-unknown-linux-gnu.dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"
+             [target.x86_64-unknown-linux-gnu.build-dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"
         ),
-        [normal.clone(), build.clone(), normal.clone()].concat()
+        [normal.clone(), build.clone(), build.clone()].concat()
     );
     // cargo's older spelling of the build table
     assert_eq!(of_a_bench_with("[build_dependencies]\nveredas-portal = { path = \"../veredas-portal\" }\n"), build);
@@ -474,6 +486,11 @@ fn l5_an_inherited_edge_counts_in_every_table_plain_or_renamed() {
     assert_eq!(of_a_bench_inheriting(renamed, "[build-dependencies]\ngateway = { workspace = true }\n"), build);
     assert_eq!(of_a_bench_inheriting(renamed, "[target.'cfg(unix)'.dependencies]\ngateway = { workspace = true }\n"), normal);
     assert_eq!(of_a_bench_inheriting(renamed, "[target.'cfg(unix)'.build-dependencies]\ngateway = { workspace = true }\n"), build);
+    // the root's rename with no path beside it (a version; cargo takes it to the member under a
+    // `[patch]`): the root's `package` names the edge all the same (the seventh refute)
+    let renamed_by_version = "gateway = { package = \"veredas-portal\", version = \"2.0.0\" }";
+    assert_eq!(of_a_bench_inheriting(renamed_by_version, "[dependencies]\ngateway = { workspace = true }\n"), normal);
+    assert_eq!(of_a_bench_inheriting(renamed_by_version, "[build-dependencies]\ngateway.workspace = true\n"), build);
     // beside `workspace = true` the member's own `package` names nothing: the root's entry does,
     // whichever way the two disagree
     assert_eq!(of_a_bench_inheriting(renamed, "[dependencies]\ngateway = { workspace = true, package = \"veredas-core\" }\n"), normal);
