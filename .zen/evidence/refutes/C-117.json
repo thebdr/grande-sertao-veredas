@@ -1,13 +1,15 @@
 {
   "clause": "C-117",
-  "verdict": "refuted",
-  "ranAt": "2026-12-09T16:16:34.794Z",
-  "headCommit": "268f64d43e600d68e7eebdc80cb054a4fc7276d1",
+  "verdict": "holds",
+  "ranAt": "2026-12-09T16:45:41.822Z",
+  "headCommit": "26cecaf035c74e6acb2beedf3d63dfa7820e72b8",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/description.rs",
       "file": "crates/veredas-maquinar/tests/description.rs",
-      "symbolSha": "61fcef2c87c0a7865bad239368a35003829f98bf081ae490180dca6079011c7b"
+      "symbolSha": "909cbdb147f658f79e6cc6c9d0a33bbd8d4711933b6086f86dbd02216bb954aa"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 3 and 4 found the code right, round 3 a gap of the test and a line of the plan's list (answered in de0ba3cc), round 4 a word of the plan's list and a gap of the test (answered in 26cecaf0); rounds 1 and 2 found the code wrong and were answered in the code (697ec939, 460fc1e9); the residuals are in .zen/residuals.md"
 }

@@ -11,15 +11,15 @@
     "description"
   ],
   "exitCode": 0,
-  "outputSha": "fedf6eac99502e76cb19eb0c4df2ced088397814f77190b39f6ff93670231e89",
-  "outputTail": " Nextest run ID 56cbea05-12cf-407a-87d6-04be87dbe457 with nextest profile: default\n    Starting 11 tests across 1 binary\n        PASS [   0.009s] ( 1/11) veredas-maquinar::description round_3::a_ramp_s_step_over_0_is_in_the_plan_s_list\n        PASS [   0.010s] ( 2/11) veredas-maquinar::description a_segment_s_devices_are_required_and_at_least_one\n        PASS [   0.011s] ( 3/11) veredas-maquinar::description round_1::a_tolerance_shows_the_reader_s_bound_from_0\n        PASS [   0.012s] ( 4/11) veredas-maquinar::description the_bench_file_s_description_is_kept_as_the_reader_s_types_give_it\n        PASS [   0.025s] ( 5/11) veredas-maquinar::description round_1::the_bounds_the_plan_files_as_unsayable_are_shown\n        PASS [   0.028s] ( 6/11) veredas-maquinar::description round_2::every_statement_beside_the_types_is_one_the_scans_read\n        PASS [   0.031s] ( 7/11) veredas-maquinar::description round_3::every_schemars_attribute_is_one_the_owner_states\n        PASS [   0.035s] ( 8/11) veredas-maquinar::description every_default_stated_beside_the_types_is_the_one_the_reader_applies\n        PASS [   0.046s] ( 9/11) veredas-maquinar::description round_2::an_empty_text_the_reader_refuses_shows_its_least_length\n        PASS [   0.080s] (10/11) veredas-maquinar::description a_bench_channel_s_fields_are_the_controller_s_but_the_three_sources_it_refuses\n        PASS [   0.204s] (11/11) veredas-maquinar::description every_bound_the_description_states_is_the_reader_s_refusal\n────────────\n     Summary [   0.204s] 11 tests run: 11 passed, 0 skipped",
-  "ranAt": "2026-12-09T16:25:53.419Z",
-  "headCommit": "de0ba3cc5a85ed936dc62e700bafa13c40878bac",
+  "outputSha": "673a2990a6c6332a086197b93811c7fe6c8b16e0326a6f7fa61acb3dbf13087a",
+  "outputTail": "        PASS [   0.015s] ( 1/13) veredas-maquinar::description a_segment_s_devices_are_required_and_at_least_one\n        PASS [   0.020s] ( 2/13) veredas-maquinar::description round_1::a_tolerance_shows_the_reader_s_bound_from_0\n        PASS [   0.022s] ( 3/13) veredas-maquinar::description round_3::a_ramp_s_step_over_0_is_in_the_plan_s_list\n        PASS [   0.023s] ( 4/13) veredas-maquinar::description round_4::a_value_s_name_not_whitespace_alone_is_in_the_plan_s_list\n        PASS [   0.037s] ( 5/13) veredas-maquinar::description the_bench_file_s_description_is_kept_as_the_reader_s_types_give_it\n        PASS [   0.049s] ( 6/13) veredas-maquinar::description round_4::every_serde_attribute_is_one_schemars_reads_as_the_reader_does\n        PASS [   0.051s] ( 7/13) veredas-maquinar::description every_default_stated_beside_the_types_is_the_one_the_reader_applies\n        PASS [   0.053s] ( 8/13) veredas-maquinar::description round_1::the_bounds_the_plan_files_as_unsayable_are_shown\n        PASS [   0.061s] ( 9/13) veredas-maquinar::description round_2::every_statement_beside_the_types_is_one_the_scans_read\n        PASS [   0.073s] (10/13) veredas-maquinar::description round_3::every_schemars_attribute_is_one_the_owner_states\n        PASS [   0.080s] (11/13) veredas-maquinar::description round_2::an_empty_text_the_reader_refuses_shows_its_least_length\n        PASS [   0.123s] (12/13) veredas-maquinar::description a_bench_channel_s_fields_are_the_controller_s_but_the_three_sources_it_refuses\n        PASS [   0.302s] (13/13) veredas-maquinar::description every_bound_the_description_states_is_the_reader_s_refusal\n────────────\n     Summary [   0.303s] 13 tests run: 13 passed, 0 skipped",
+  "ranAt": "2026-12-09T16:45:41.716Z",
+  "headCommit": "26cecaf035c74e6acb2beedf3d63dfa7820e72b8",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/description.rs",
       "file": "crates/veredas-maquinar/tests/description.rs",
-      "fileSha": "acf79b5fda8d2421c2fd1bcd3fb5c297a410ae1391364ba2bab2fb398df552dd"
+      "fileSha": "909cbdb147f658f79e6cc6c9d0a33bbd8d4711933b6086f86dbd02216bb954aa"
     }
   ]
 }

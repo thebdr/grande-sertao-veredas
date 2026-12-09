@@ -1075,7 +1075,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** `bench::describe()` generates the bench file's description by core's mechanism (C-075) from the types the reader reads into, with a text on every field, the defaults the reader applies in code and the bounds it checks, and `tests/description.rs` keeps it as `schemas/veredas-bench.v1.json` and holds every stated default and bound to the reader. A bench channel's fields show without the three sources it refuses, held key for key to the controller's, and a segment's devices are required, at least one. It describes the file of C-033; the rest of the statement is in the evidence file.
 - **Verification:** automated → crates/veredas-maquinar/tests/description.rs
 - **Evidence:** .zen/evidence/C-117.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## Pending Contract Deltas
 
