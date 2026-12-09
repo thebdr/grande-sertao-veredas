@@ -320,6 +320,11 @@ fn an_element_of_an_array_written_over_lines_shows_its_own_comment() {
             ("inline[1]".to_string(), None),
         ]
     );
+    // The last element, with no comma after it: its own line's comment alone, none from a line
+    // below it (C-253's ninth refute round).
+    let d = doc("list = [\n  1,\n  2\n  # later\n]\nm = [\n  3 # three\n  # more\n]\n");
+    let comments: Vec<(String, Option<String>)> = d.fields().into_iter().map(|f| (f.path.to_string(), f.comment)).collect();
+    assert_eq!(comments, vec![("list[0]".to_string(), None), ("list[1]".to_string(), None), ("m[0]".to_string(), some("three"))]);
 }
 
 #[test]
@@ -717,6 +722,15 @@ fn a_cr_left_before_a_line_s_end_is_refused_in_toml_where_it_stands() {
     assert_eq!((d.fields(), d.modified()), (Vec::new(), false));
     assert!(d.stamp().is_err(), "core's reader refuses the file's own text too");
     assert_eq!(d.to_bytes(), text.as_bytes(), "kept as written");
+    // A lone CR inside a string written over lines: TOML's own words of it, where it stands, as
+    // the view draws it a line break (C-253's ninth refute round).
+    for quote in ["\"\"\"", "'''"] {
+        let text = format!("format = \"veredas-x\"\nversion = 1\ns = {quote}a\rb{quote}\n");
+        let d = Document::toml_from_bytes(text.as_bytes()).expect("opens as its text");
+        let e = d.unparsed().cloned().expect("refused");
+        assert_eq!((e.line, e.column, e.message.as_str()), (3, 9, "carriage return must be followed by newline, expected newline"), "{quote}");
+        assert!(d.stamp().is_err(), "core's reader refuses the file's own text too");
+    }
     // An error before the CR is the one said.
     let earlier = Document::toml_from_bytes(b"a = = 1\r\r\nb = 2\r\n").expect("opens");
     assert_eq!(earlier.unparsed().map(|e| (e.line, e.column)), Some((1, 5)));

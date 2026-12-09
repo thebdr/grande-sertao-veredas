@@ -1065,13 +1065,20 @@ fn parse(text: String, ends: &[Ending]) -> Result<Parsed, ParseError> {
         ParseError { message: e.message().to_string(), line, column, offset }
     };
     let stray = |cr: usize| {
-        // What TOML says of the text up to that line's end, a CR there followed by anything but a
-        // LF; said at the CR itself, where TOML says the character after it.
-        let probe = format!("{}\rx", &text[..cr]);
-        let message = match Parsed::parse(probe) {
+        // What TOML says of the file's own text, the CR where it stands (inside a string written
+        // over lines too: C-253's ninth refute round), when it says it of that CR; otherwise what
+        // it says of the text up to that line's end, a CR there followed by anything but a LF.
+        // Said at the CR itself, where TOML says the character after it.
+        let mut own = text.clone();
+        own.replace_range(cr..cr + 1, "\r");
+        let at_cr = match Parsed::parse(own) {
+            Err(e) if e.span().is_some_and(|s| s.start == cr || s.start == cr + 1) => Some(e.message().to_string()),
+            _ => None,
+        };
+        let message = at_cr.unwrap_or_else(|| match Parsed::parse(format!("{}\rx", &text[..cr])) {
             Err(e) => e.message().to_string(),
             Ok(_) => "carriage return must be followed by newline, expected newline".to_string(),
-        };
+        });
         let (line, column) = position(&text, cr);
         ParseError { message, line, column, offset: cr }
     };
@@ -1153,9 +1160,12 @@ fn walk_value(raw: &str, v: &Value, path: &mut Vec<Segment>, out: &mut Vec<Found
             let Some(value) = Scalar::of(scalar) else { return };
             let span = scalar.span().unwrap_or(0..0);
             let suffix = decor_text(raw, scalar.decor().suffix());
-            // The comment written after it on its line: in its own decoration, or, for an element
-            // of an array written over lines, after the comma that follows it.
-            let comment = suffix.split_once('#').map(|(_, c)| c.trim().to_string()).or_else(|| {
+            // The comment written after it on its line: in its own decoration's first line (an
+            // array's last element's runs on to the bracket, over the lines between: C-253's ninth
+            // refute round), or, for an element of an array written over lines, after the comma
+            // that follows it.
+            let on_its_line = suffix.split('\n').next().unwrap_or("");
+            let comment = on_its_line.split_once('#').map(|(_, c)| c.trim().to_string()).or_else(|| {
                 let line = raw.get(span.end..).unwrap_or("").split('\n').next().unwrap_or("");
                 let line = line.trim_start_matches([' ', '\t']);
                 let line = line.strip_prefix(',').unwrap_or(line).trim_start_matches([' ', '\t']);

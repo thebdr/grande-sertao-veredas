@@ -879,3 +879,53 @@ fn a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_ke
     shell.wait_for(&ed(3, "textView"), "text", "a\nb\nc\n");
     shell.wait_for(&ed(3, "save"), "enabled", "false");
 }
+
+#[test]
+fn a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_commits_too() {
+    let dir = project(&[("w.txt", b"a\nb\r\nc\nd\n"), ("e.txt", b"a\n\r\nb\n"), ("i.txt", b"a\n\r\nb\n"), ("all.txt", b"p\nq\nr\r\n")]);
+    let shell = start(dir.path());
+    // Return over a line selected from its start with its line break (a CR LF, most lines LF):
+    // the line break typed, ending as most lines were read (C-253's ninth refute round).
+    pick(&shell, "w.txt");
+    shell.wait_for(&ed(0, "textView"), "text", "a\nb\nc\nd\n");
+    select_in_text(&shell, 0, "a\nb\nc\nd\n", "b");
+    select_range(&shell, 0, 2, 4);
+    shell.key(&ed(0, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(0, "textView"), "text", "a\n\nc\nd\n");
+    shell.click(&ed(0, "save"));
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("w.txt")).expect("read"), b"a\n\nc\nd\n");
+    // Return over an empty line's CR LF, selected from its start: the one typed.
+    pick(&shell, "e.txt");
+    shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    select_in_text(&shell, 1, "a\n\nb\n", "b");
+    select_range(&shell, 1, 2, 3);
+    shell.key(&ed(1, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(1, "save"), "enabled", "true");
+    shell.click(&ed(1, "save"));
+    shell.wait_for(&ed(1, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("e.txt")).expect("read"), b"a\n\nb\n");
+    // An input method committing a line break over the same: the one committed (nothing else
+    // changed in the line Qt reports).
+    pick(&shell, "i.txt");
+    shell.wait_for(&ed(2, "textView"), "text", "a\n\nb\n");
+    select_in_text(&shell, 2, "a\n\nb\n", "b");
+    select_range(&shell, 2, 2, 3);
+    assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("\n".into())]), X::Bool(true));
+    shell.wait_for(&ed(2, "save"), "enabled", "true");
+    shell.click(&ed(2, "save"));
+    shell.wait_for(&ed(2, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("i.txt")).expect("read"), b"a\n\nb\n");
+    // Everything selected and Return: the line break typed, not the last line's CR LF.
+    pick(&shell, "all.txt");
+    shell.wait_for(&ed(3, "textView"), "text", "p\nq\nr\n");
+    select_in_text(&shell, 3, "p\nq\nr\n", "p");
+    select_range(&shell, 3, 0, 6);
+    shell.key(&ed(3, "textView"), KEY_RETURN, 0);
+    // A text of line breaks alone reads back empty through the driver: its length is read.
+    shell.wait_for(&ed(3, "textView"), "length", "1");
+    shell.wait_for(&ed(3, "textView"), "lineCount", "2");
+    shell.click(&ed(3, "save"));
+    shell.wait_for(&ed(3, "save"), "enabled", "false");
+    assert_eq!(fs::read(dir.path().join("all.txt")).expect("read"), b"\n");
+}

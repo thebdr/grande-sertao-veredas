@@ -61,6 +61,26 @@ private:
     QObject *m_window;
 };
 
+// Marks the edit while it takes an input method's event (a composition, a commit), so its watcher
+// tells an input method's report of the caret's whole line from a key's (C-253's ninth refute
+// round): the event is handed to the edit here, inside the mark.
+class ComposingMark : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *ev) override
+    {
+        if (ev->type() != QEvent::InputMethod || watched->property("oficinaComposing").toBool())
+            return QObject::eventFilter(watched, ev);
+        watched->setProperty("oficinaComposing", true);
+        watched->event(ev);
+        watched->setProperty("oficinaComposing", false);
+        return true;
+    }
+};
+
 // The characters of a text document from `from` to `to`, as Qt holds them: a no-break space and a
 // line separator kept, a block's end as U+2029. The last block's end is no character of the text.
 QString heldText(QTextDocument *doc, int from, int to)
@@ -98,6 +118,7 @@ bool oficina_watch_edits(QObject *edit)
     // taken as unchanged, so a line break typed over a line break is the one typed (the fourth
     // round).
     auto held = std::make_shared<QString>(heldText(doc, 0, doc->characterCount()));
+    edit->installEventFilter(new ComposingMark(edit));
     // The undo stack's counts as last seen, kept on the edit, so that emptying the stack
     // (`oficina_forget_steps`) resets them with it.
     edit->setProperty("oficinaSteps", QPoint(doc->availableUndoSteps(), doc->availableRedoSteps()));
@@ -149,13 +170,15 @@ bool oficina_watch_edits(QObject *edit)
                 ++s;
             return std::pair<int, int>(p, s);
         };
-        // A report over whole lines of the text as it was, from a line's start to its end, is the
-        // layout's: an input method's composition or commit makes Qt report the caret's whole
-        // line, its end with it. Its line ends are taken as unchanged where they are alike, so a
-        // letter committed leaves its line's ending; but not where nothing else changed, so a line
-        // break typed over an empty line's is the one typed (C-253's eighth refute round). Any
-        // other report Qt records keeps its block ends as typed.
-        const bool wholeLines = !before.isEmpty() && before.back() == QChar::ParagraphSeparator && (from == 0 || held->at(from - 1) == QChar::ParagraphSeparator);
+        // An input method's composition or commit makes Qt report the caret's whole line, its end
+        // with it, from the line's start: in such a report, made while the edit takes the input
+        // method's event, the line ends are taken as unchanged where they are alike, so a letter
+        // committed leaves its line's ending; but not where nothing else changed, so a line break
+        // committed over an empty line's is the one committed (C-253's eighth refute round). A
+        // key's report keeps its block ends as typed, over whole lines too (Return over a line
+        // selected from its start, the ninth round).
+        const bool composing = edit->property("oficinaComposing").toBool();
+        const bool wholeLines = composing && !before.isEmpty() && before.back() == QChar::ParagraphSeparator && (from == 0 || held->at(from - 1) == QChar::ParagraphSeparator);
         auto [p, s] = narrow(!recorded || wholeLines);
         if (recorded && wholeLines && p + s == before.size() && p + s == after.size())
             std::tie(p, s) = narrow(false);
