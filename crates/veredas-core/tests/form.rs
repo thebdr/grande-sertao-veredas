@@ -1308,4 +1308,46 @@ fn a_default_is_what_schemars_wrote_and_a_dropped_one_is_refused_wherever_it_hid
         generate::of::<Skipped>("veredas-x", 1),
         Err(Error::NoDefault { at: "tail".into() })
     );
+
+    // A default that is no TOML value: an integer past i64's end, a null inside a list.
+    fn no_limit() -> u64 {
+        u64::MAX
+    }
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Unlimited {
+        format: String,
+        version: u32,
+        /// A limit, none when absent.
+        #[serde(default = "no_limit")]
+        limit: u64,
+    }
+    assert_eq!(
+        generate::of::<Unlimited>("veredas-x", 1),
+        Err(Error::BadDefault {
+            at: "limit".into(),
+            value: "18446744073709551615".into()
+        })
+    );
+    fn gappy() -> Vec<Option<u8>> {
+        vec![Some(1), None, Some(3)]
+    }
+    /// Stamped.
+    #[derive(Deserialize, Serialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct Gappy {
+        format: String,
+        version: u32,
+        /// Readings, the second missing when absent.
+        #[serde(default = "gappy")]
+        readings: Vec<Option<u8>>,
+    }
+    assert_eq!(
+        generate::of::<Gappy>("veredas-x", 1),
+        Err(Error::BadDefault {
+            at: "readings".into(),
+            value: "[1,null,3]".into()
+        })
+    );
 }
