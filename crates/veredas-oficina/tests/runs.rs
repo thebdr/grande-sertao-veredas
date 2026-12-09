@@ -187,8 +187,11 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     // The project's tests, by path, in name order.
     shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
     assert_eq!(shell.property(PANE, "testsJson"), r#"["bad.test","gone.test","long.test","none.test","sub/deep.test","w.test"]"#);
-    // The writing test: its gated write listed, its fingerprint, the limit the confirmation states.
-    check(&shell, "w.test");
+    // The writing test, picked in the list and checked as a person does: its gated write listed,
+    // its fingerprint, the limit the confirmation states.
+    shell.set_property(&item("testPick"), "currentIndex", "5");
+    shell.wait_for(&item("testPick"), "currentText", "w.test");
+    shell.click(&item("checkRun"));
     phase(&shell, "confirm", Duration::from_secs(30));
     assert_eq!(shell.property(&item("write0"), "text"), "write plc_main.run := 1");
     assert!(!shell.visible(&item("reply0")), "no reply in this project");
@@ -292,6 +295,14 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "Beside another member.");
     assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting tester, witness");
+    // Signed as witness, the role picked: the tester still awaited.
+    shell.set_property(&item("signRole"), "currentIndex", "1");
+    shell.wait_for(&item("signRole"), "currentText", "witness");
+    shell.set_property(&item("signName"), "text", "Rui Costa");
+    shell.click(&item("signRecord"));
+    shell.wait_for(&item("recordStanding"), "text", "awaiting tester");
+    let signatures = shell.property(&item("recordSignatures"), "text");
+    assert!(signatures.starts_with("witness: Rui Costa, ") && signatures.len() == "witness: Rui Costa, ".len() + 23, "{signatures}");
     // A wait stopped: the step under way while it waits, then stopped, what the run made kept.
     check(&shell, "long.test");
     phase(&shell, "ready", Duration::from_secs(30));
