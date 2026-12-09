@@ -17,6 +17,8 @@ Rectangle {
     // The filter's choices, kept whatever the boxes' lists become as rules and logs arrive.
     property string matchedChoice: "all"
     property string sourceChoice: ""
+    // How many lines the trail holds at most, for a test to read (the model is no item).
+    readonly property int capacity: trail.capacity
     // The rows as drawn, for a test to read: set by `describe`.
     property string rowsJson: ""
     // The row a selection began at and ends at; -1 for none.
@@ -28,7 +30,7 @@ Rectangle {
         for (let i = 0; i < list.count; i++) {
             const item = list.itemAtIndex(i);
             if (item)
-                out.push([item.kind, item.source, item.text, item.rules, item.arrival, item.textFormat]);
+                out.push([item.kind, item.source, item.text, item.rules, item.arrival, item.textFormat, item.drawnTime, item.drawnLog, item.drawnRules]);
         }
         rowsJson = JSON.stringify(out);
     }
@@ -184,8 +186,11 @@ Rectangle {
                 required property string arrival
                 required property string text
                 required property string rules
-                // How the row's text is drawn, for a test to read: plain text alone.
+                // How the row's text is drawn, and what its other texts draw, for a test to read.
                 readonly property int textFormat: rowText.textFormat
+                readonly property string drawnTime: rowTime.text
+                readonly property string drawnLog: rowLog.text
+                readonly property string drawnRules: rowRules.text
                 objectName: "trailRow" + index
                 width: list.width
                 height: 20
@@ -195,12 +200,15 @@ Rectangle {
                     anchors.fill: parent
                     spacing: 8
                     Text {
+                        id: rowTime
+                        // The arrival's time of day, UTC, to the millisecond.
                         text: row.arrival.length > 11 ? row.arrival.substring(11, 23) : ""
                         textFormat: Text.PlainText
                         color: "#7F8088"
                         font.family: "monospace"
                     }
                     Text {
+                        id: rowLog
                         text: row.source
                         textFormat: Text.PlainText
                         color: "#9A9AA3"
@@ -218,6 +226,7 @@ Rectangle {
                         Layout.fillWidth: true
                     }
                     Text {
+                        id: rowRules
                         text: row.rules
                         textFormat: Text.PlainText
                         color: "#8FB8FF"

@@ -96,11 +96,24 @@ impl Trail {
         self.home.path().join(".local/state/veredas/portal")
     }
 
-    /// The instance this home holds: its process, from its rendezvous file.
-    fn instance_pid(&self) -> Option<u32> {
+    /// A field of the instance's rendezvous file this home holds, as written.
+    fn rendezvous(&self, key: &str) -> Option<String> {
         let file = std::fs::read_dir(self.instances()).ok()?.filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "toml"))?;
         let text = std::fs::read_to_string(file).ok()?;
-        text.lines().find_map(|l| l.strip_prefix("pid = ")).and_then(|v| v.trim().parse().ok())
+        text.lines().find_map(|l| l.strip_prefix(&format!("{key} = "))).map(|v| v.trim().trim_matches('"').to_string())
+    }
+
+    /// The instance this home holds: its process, from its rendezvous file.
+    fn instance_pid(&self) -> Option<u32> {
+        self.rendezvous("pid").and_then(|v| v.parse().ok())
+    }
+
+    /// The members the instance lists, by name, asked of the instance itself with its token.
+    fn members(&self) -> Vec<String> {
+        let (address, token) = (self.rendezvous("address").expect("its address"), self.rendezvous("token").expect("its token"));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+        let instance = rt.block_on(veredas_portal::peer::PeerClient::new(address).with_token(token).instance()).expect("the instance answers");
+        instance.members.into_iter().map(|m| m.name).collect()
     }
 }
 
@@ -116,7 +129,8 @@ fn wait_gone(pid: u32, within: Duration) {
     }
 }
 
-/// Every row as the pane describes it: kind, log, text, rules, arrival, text format.
+/// Every row as the pane describes it: kind, log, text, rules, arrival, text format, and what its
+/// time, log and rules texts draw.
 fn full_rows(shell: &Shell) -> Vec<Vec<String>> {
     shell.invoke("oficina/trailPane", "describe", &[]);
     let v: Vec<Vec<serde_json::Value>> = serde_json::from_str(&shell.property("oficina/trailPane", "rowsJson")).expect("the rows");
@@ -188,11 +202,16 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     append(&line, &["LINE ok"]);
     shell.wait_for("oficina/counts", "text", "7 lines, 0 hidden");
     // Each row with its arrival (UTC to the millisecond) and drawn as plain text, markup included.
+    // And drawn so: its time of day to the millisecond, its log and its rules.
     for r in full_rows(&shell) {
         let arrival = &r[4];
         assert!(arrival.len() == 24 && arrival.ends_with('Z') && arrival.as_bytes()[10] == b'T', "{r:?}");
         assert_eq!(r[5], PLAIN, "{r:?}");
+        assert_eq!((r[6].as_str(), r[7].as_str(), r[8].as_str()), (&arrival[11..23], r[1].as_str(), r[3].as_str()), "{r:?}");
     }
+    // The window joined as `oficina`, the instance's one member, and holds 50 000 lines at most.
+    assert_eq!(t.members(), ["oficina"]);
+    assert_eq!(shell.property("oficina/trailPane", "capacity"), "50000");
 
     // Filtered by text, its case aside and with it; by log; by matched or one rule.
     shell.click("oficina/filterText");
@@ -254,16 +273,33 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     append(&plant, &fill.iter().map(String::as_str).collect::<Vec<_>>());
     shell.wait_for("oficina/counts", "text", "48 lines, 0 hidden");
     shell.wait_for("oficina/trailList", "atYEnd", "true");
-    // Paused, arriving lines are held and counted and the view stays where the person left it.
+    // Following, lines of both logs arriving together, in either order (one log's line may be
+    // placed before another's already shown): the newest still in view.
+    let mut held = 48;
+    for i in 0..6 {
+        let (first, second) = if i % 2 == 0 { (&plant, &line) } else { (&line, &plant) };
+        append(first, &[&format!("pair {i} a")]);
+        append(second, &[&format!("pair {i} b")]);
+        held += 2;
+        shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
+        shell.wait_for("oficina/trailList", "atYEnd", "true");
+    }
+    // Paused, arriving lines are held and counted and the view stays where the person left it,
+    // whatever log they come from and in whatever order they land.
     shell.click("oficina/followButton");
     shell.wait_for("oficina/followButton", "text", "Follow");
     shell.set_property("oficina/trailList", "contentY", "200");
     shell.wait_for("oficina/trailList", "contentY", "200");
-    append(&plant, &["2026-12-09 10:00:02 temp=22.0 item=B", "late"]);
-    shell.wait_for("oficina/unseen", "text", "2 new");
-    shell.wait_for("oficina/counts", "text", "50 lines, 0 hidden");
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(shell.property("oficina/trailList", "contentY"), "200", "the view where the person left it");
+    for i in 0..12 {
+        let (first, second) = if i % 2 == 0 { (&plant, &line) } else { (&line, &plant) };
+        append(first, &[&format!("paused {i} a")]);
+        append(second, &[&format!("paused {i} b")]);
+        held += 2;
+        shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
+        shell.wait_for("oficina/unseen", "text", &format!("{} new", 2 * (i + 1)));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(shell.property("oficina/trailList", "contentY"), "200", "the view where the person left it, pair {i}");
+    }
     // Followed again: the count goes and the newest line is in view.
     shell.click("oficina/followButton");
     shell.wait_for("oficina/followButton", "text", "Pause");
@@ -286,7 +322,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     let again = t.instance_pid().expect("the new instance's rendezvous");
     assert_ne!(again, pid);
     append(&plant, &["b0", "b1", "b2", "b3", "b4"]);
-    shell.wait_for("oficina/counts", "text", "55 lines, 0 hidden");
+    shell.wait_for("oficina/counts", "text", &format!("{} lines, 0 hidden", held + 5));
     let texts: Vec<String> = rows(&shell).into_iter().map(|r| r[2].clone()).collect();
     assert_eq!(texts[texts.len() - 5..], ["b0", "b1", "b2", "b3", "b4"]);
 
@@ -324,6 +360,7 @@ fn an_instance_already_running_is_joined_and_the_project_file_is_found_by_its_st
     let status = trail(&shell);
     assert!(status.ends_with(&format!("of {} (joined)", t.dir.path().join("zz-project.toml").display())), "{status}");
     assert_eq!(t.instance_pid(), Some(first.id()));
+    assert_eq!(t.members(), ["oficina"], "the window its member, by that name");
     append(&t.log("line.log"), &["joined ok"]);
     wait_rows(&shell, &[["line", "line", "joined ok", ""]]);
     drop(shell);
