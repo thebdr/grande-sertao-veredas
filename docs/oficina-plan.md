@@ -468,7 +468,8 @@ report, showing it and drawing it are Oficina's (C-257, C-259).
   again and the run on the instance as it runs (`--join-edited`, a run holding no switch); a run
   that would hold the switch there (`edited_hold`) is offered the restart on the saved files and
   the run again (the window's membership left and the instance's end waited for only when it runs
-  other files than the saved ones). Stop ends the run as a signal does, what it made so far shown.
+  other files than the saved ones; "Stop waiting", another test checked or a run started ends the
+  wait, nothing run when the instance ends). Stop ends the run as a signal does, what it made so far shown.
 - **The record kept**: its note set (`note … --json`) and its report signed by a typed name in a
   role (`sign … --role … --name … --json`, `veredas-record-change` 1), the pane showing the note,
   the signatures, who is awaited and the standing; a refusal (`signed`, `signature`, `record`)

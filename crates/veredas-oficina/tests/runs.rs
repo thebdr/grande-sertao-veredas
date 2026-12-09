@@ -173,6 +173,15 @@ fn check(shell: &Shell, test: &str) {
     shell.invoke(PANE, "checkTest", &[X::Str(test.into())]);
 }
 
+/// Wait for the process `pid` (an instance, its last member gone and its grace over) to end.
+fn gone(pid: u32) {
+    let until = Instant::now() + Duration::from_secs(30);
+    while std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z ")) {
+        assert!(Instant::now() < until, "the instance {pid} never ended");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 /// The run's rows as drawn: kind, step, attempt, text, state, detail, moments.
 fn rows(shell: &Shell) -> Vec<Vec<String>> {
     shell.invoke(PANE, "describe", &[]);
@@ -372,7 +381,8 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     );
     // A writing test confirmed: refused `edited_hold` (the switch it would hold lets that version's
     // replies through), no run on it offered but the restart on the saved files; pressed, the pane
-    // waits for the instance's other member to leave, then runs on a fresh instance.
+    // waits for the instance's other member to leave. The person moving on (another test checked)
+    // ends the wait: that instance gone, nothing runs.
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
     reveal(&shell, "confirmRun");
@@ -389,7 +399,38 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(shell.property(PANE, "phase"), "waiting", "nothing run while the old instance runs");
+    check(&shell, "none.test");
+    phase(&shell, "ready", Duration::from_secs(30));
     drop(other);
+    gone(old);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(shell.property(PANE, "phase"), "ready", "no run once the wait was left");
+    assert_eq!(shell.property(&item("runStatus"), "text"), "no write to confirm: ready to run");
+    // Again over another instance running the project as it was: "Stop waiting" ends the wait, and
+    // nothing runs once that instance is gone either.
+    let other = t.other("supervisao");
+    let mut f = std::fs::OpenOptions::new().append(true).open(t.dir.path().join("project.toml")).expect("the project");
+    std::io::Write::write_all(&mut f, b"# edited again\n").expect("an edit");
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "held", Duration::from_secs(60));
+    reveal(&shell, "restartAndRun");
+    shell.click(&item("restartAndRun"));
+    shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
+    reveal(&shell, "stopWaiting");
+    shell.click(&item("stopWaiting"));
+    phase(&shell, "held", Duration::from_secs(10));
+    assert_eq!(shell.property(&item("runStatus"), "text"), "stopped waiting: the run would hold the switch over an instance running other files than it read");
+    let old = other.pid();
+    drop(other);
+    gone(old);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(shell.property(PANE, "phase"), "held", "no run once the wait was stopped");
+    // The restart pressed with no instance running: the run at once, on a fresh instance.
+    reveal(&shell, "restartAndRun");
+    shell.click(&item("restartAndRun"));
     phase(&shell, "ended", Duration::from_secs(90));
     assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
     let instance = shell.property(&item("runInstance"), "text");
@@ -442,11 +483,7 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {pid}, joined"));
     // That instance ended (its last member gone, its grace over), a writing test confirmed: refused
     // `edited_hold`; the restart pressed finds the instance on the saved files and runs at once.
-    let until = Instant::now() + Duration::from_secs(30);
-    while std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z ")) {
-        assert!(Instant::now() < until, "the instance never ended");
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    gone(pid);
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
     reveal(&shell, "confirmRun");

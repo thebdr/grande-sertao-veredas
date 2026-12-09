@@ -368,6 +368,8 @@ impl qobject::TestRuns {
         if self.phase.to_string() == "running" {
             return;
         }
+        // The person moved on: a wait for an instance to end ends with it.
+        self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let project = self.project.to_string();
         self.as_mut().clear_run();
         self.as_mut().set_test(test.clone());
@@ -419,6 +421,11 @@ impl qobject::TestRuns {
     /// than it read when `as_it_runs`.
     fn start_run(mut self: Pin<&mut Self>, armed: Option<String>, as_it_runs: bool) {
         let Some(folder) = self.folder.clone() else { return };
+        // One run at a time; a run started ends any wait.
+        if self.phase.to_string() == "running" {
+            return;
+        }
+        self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut args = vec!["run".to_string(), self.test.to_string(), "--project".into(), self.project.to_string(), "--json".into()];
         if let Some(fp) = armed {
             args.push("--arm".into());
@@ -586,7 +593,7 @@ impl qobject::TestRuns {
             return;
         }
         let (Ok(runtime), project) = (link::runtime(), PathBuf::from(self.project.to_string())) else { return };
-        let armed = self.armed.clone();
+        let (armed, test) = (self.armed.clone(), self.test.to_string());
         let mine = self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let waits = Arc::clone(&self.waits);
         // The window's own membership of the project's instance left first when that instance runs
@@ -606,11 +613,12 @@ impl qobject::TestRuns {
                 let look = link::peek(&project).await;
                 let earlier = look.instance.as_ref().filter(|i| look.files.as_ref().is_ok_and(|d| d != &i.digest));
                 match earlier {
-                    // Gone, or running the saved files: the run again, as confirmed.
+                    // Gone, or running the saved files: the run again, as confirmed, while the pane
+                    // still waits for that test (a check, a run or "Stop waiting" ended the wait).
                     None => {
-                        let armed = armed.clone();
+                        let (armed, test) = (armed.clone(), test.clone());
                         let _ = thread.queue(move |mut s| {
-                            if s.waits.load(std::sync::atomic::Ordering::SeqCst) == mine {
+                            if s.waits.load(std::sync::atomic::Ordering::SeqCst) == mine && s.phase.to_string() == "waiting" && s.test.to_string() == test {
                                 s.as_mut().rust_mut().armed = armed.clone();
                                 s.start_run(armed, false);
                             }
@@ -642,7 +650,7 @@ impl qobject::TestRuns {
         }
         self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.as_mut().set_phase(qs("held"));
-        self.as_mut().set_status(qs("stopped waiting: the run would hold the switch over an instance running an earlier version of the project's files"));
+        self.as_mut().set_status(qs("stopped waiting: the run would hold the switch over an instance running other files than it read"));
     }
 
     fn stop(self: Pin<&mut Self>) {
