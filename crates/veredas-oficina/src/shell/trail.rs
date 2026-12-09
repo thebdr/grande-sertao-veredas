@@ -1,0 +1,325 @@
+//! Log trailing (C-255): the model's [`Trail`] as a list model the logs pane draws, fed by a thread
+//! that joins the project's portal instance (C-099), starting it when none runs, and reads each of
+//! its logs' line streams (C-102) through portal's client.
+
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::time::Duration;
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use veredas_portal::peer::{PeerLine, PeerLineEvent};
+use veredas_portal::shared::{self, OpenOptions};
+
+use crate::trail::{Entry, Filter, Line, Matched, Trail, drawn, utc};
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qmodelindex.h");
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qhash.h");
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!(<QtCore/QAbstractListModel>);
+        type QAbstractListModel;
+    }
+
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[base = QAbstractListModel]
+        #[qproperty(QString, status)]
+        #[qproperty(QString, sources)]
+        #[qproperty(QString, rules)]
+        #[qproperty(bool, trailing)]
+        #[qproperty(bool, following)]
+        #[qproperty(i32, unseen)]
+        #[qproperty(i32, held)]
+        #[qproperty(i32, hidden)]
+        #[qproperty(i32, left)]
+        type LogTrail = super::LogTrailRust;
+
+        #[cxx_override]
+        #[cxx_name = "rowCount"]
+        fn row_count(self: &LogTrail, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        fn data(self: &LogTrail, index: &QModelIndex, role: i32) -> QVariant;
+        #[cxx_override]
+        #[cxx_name = "roleNames"]
+        fn role_names(self: &LogTrail) -> QHash_i32_QByteArray;
+
+        #[inherit]
+        #[cxx_name = "beginResetModel"]
+        unsafe fn begin_reset_model(self: Pin<&mut LogTrail>);
+        #[inherit]
+        #[cxx_name = "endResetModel"]
+        unsafe fn end_reset_model(self: Pin<&mut LogTrail>);
+
+        /// Join the portal instance of the project in `folder` (its TOML file stamped
+        /// `veredas-project` at the folder's root), starting it when none runs, and trail its logs.
+        #[qinvokable]
+        fn start(self: Pin<&mut LogTrail>, folder: &QString) -> bool;
+        /// Stop following: lines go on arriving, counted.
+        #[qinvokable]
+        fn pause(self: Pin<&mut LogTrail>);
+        /// Follow again from the newest line.
+        #[qinvokable]
+        fn resume(self: Pin<&mut LogTrail>);
+        /// Show what the filter shows: `text` (with its case or not), `matched` (`all`, `matched`,
+        /// `unmatched`, or a rule's name), `source` (a log's id, or empty for all).
+        #[qinvokable]
+        #[cxx_name = "setFilter"]
+        fn set_filter(self: Pin<&mut LogTrail>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString);
+        /// The shown rows `first` to `last` as text to copy, exactly or with each line's arrival
+        /// (UTC) and source before it.
+        #[qinvokable]
+        fn copy(self: &LogTrail, first: i32, last: i32, context: bool) -> QString;
+    }
+
+    impl cxx_qt::Threading for LogTrail {}
+}
+
+const KIND: i32 = 256;
+const SOURCE: i32 = 257;
+const SEQ: i32 = 258;
+const ARRIVAL: i32 = 259;
+const STAMP: i32 = 260;
+const TEXT: i32 = 261;
+const RULES: i32 = 262;
+
+pub struct LogTrailRust {
+    trail: Trail,
+    status: QString,
+    sources: QString,
+    rules: QString,
+    trailing: bool,
+    following: bool,
+    unseen: i32,
+    held: i32,
+    hidden: i32,
+    left: i32,
+}
+
+impl Default for LogTrailRust {
+    fn default() -> LogTrailRust {
+        LogTrailRust {
+            trail: Trail::default(),
+            status: QString::default(),
+            sources: QString::default(),
+            rules: QString::default(),
+            trailing: false,
+            following: true,
+            unseen: 0,
+            held: 0,
+            hidden: 0,
+            left: 0,
+        }
+    }
+}
+
+fn qs(s: &str) -> QString {
+    QString::from(s)
+}
+
+fn count(n: impl TryInto<i32>) -> i32 {
+    n.try_into().unwrap_or(i32::MAX)
+}
+
+impl qobject::LogTrail {
+    fn row_count(&self, _parent: &QModelIndex) -> i32 {
+        count(self.trail.shown_count())
+    }
+
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        let Some(entry) = usize::try_from(index.row()).ok().and_then(|r| self.trail.shown_at(r)) else { return QVariant::default() };
+        match entry {
+            Entry::Line(l) => match role {
+                KIND => QVariant::from(&qs("line")),
+                SOURCE => QVariant::from(&qs(&l.source)),
+                SEQ => QVariant::from(&count(l.seq)),
+                ARRIVAL => QVariant::from(&qs(&utc(l.arrival_ms))),
+                STAMP => QVariant::from(&qs(&l.ts_ms.map(utc).unwrap_or_default())),
+                0 | TEXT => QVariant::from(&qs(&drawn(&l.text))),
+                RULES => QVariant::from(&qs(&l.rules.join(", "))),
+                _ => QVariant::default(),
+            },
+            Entry::Gap(g) => match role {
+                KIND => QVariant::from(&qs("gap")),
+                SOURCE => QVariant::from(&qs(&g.source)),
+                SEQ => QVariant::from(&count(g.from)),
+                0 | TEXT => QVariant::from(&qs(&format!("lines {} to {} not received", g.from, g.to))),
+                ARRIVAL | STAMP | RULES => QVariant::from(&QString::default()),
+                _ => QVariant::default(),
+            },
+        }
+    }
+
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
+        for (role, name) in [(KIND, "kind"), (SOURCE, "source"), (SEQ, "seq"), (ARRIVAL, "arrival"), (STAMP, "stamp"), (TEXT, "text"), (RULES, "rules")] {
+            roles.insert(role, QByteArray::from(name));
+        }
+        roles
+    }
+
+    /// The rows and the counts, from the trail as it now stands.
+    fn show(mut self: Pin<&mut Self>) {
+        // SAFETY: the rows change whole between the two calls.
+        unsafe { self.as_mut().begin_reset_model() };
+        unsafe { self.as_mut().end_reset_model() };
+        let (held, hidden) = self.trail.counts();
+        let (following, unseen, left) = (self.trail.following(), self.trail.unseen(), self.trail.left());
+        let mut rules: Vec<String> = self.trail.entries().iter().filter_map(|e| if let Entry::Line(l) = e { Some(l.rules.clone()) } else { None }).flatten().collect();
+        rules.sort();
+        rules.dedup();
+        self.as_mut().set_rules(qs(&rules.join(",")));
+        self.as_mut().set_following(following);
+        self.as_mut().set_unseen(count(unseen));
+        self.as_mut().set_held(count(held));
+        self.as_mut().set_hidden(count(hidden));
+        self.as_mut().set_left(count(left));
+    }
+
+    /// Lines from the feed.
+    fn arrive(mut self: Pin<&mut Self>, lines: Vec<Line>) {
+        self.as_mut().rust_mut().trail.arrive(lines);
+        self.show();
+    }
+
+    fn start(mut self: Pin<&mut Self>, folder: &QString) -> bool {
+        if self.trailing {
+            return true;
+        }
+        let project = match project_in(Path::new(&folder.to_string())) {
+            Ok(p) => p,
+            Err(why) => {
+                self.as_mut().set_status(qs(&why));
+                return false;
+            }
+        };
+        self.as_mut().set_trailing(true);
+        self.as_mut().set_status(qs(&format!("joining the portal instance of {}", project.display())));
+        let thread = self.qt_thread();
+        std::thread::spawn(move || feed(thread, project));
+        true
+    }
+
+    fn pause(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().trail.pause();
+        self.show();
+    }
+
+    fn resume(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().trail.resume();
+        self.show();
+    }
+
+    fn set_filter(mut self: Pin<&mut Self>, text: &QString, case_sensitive: bool, matched: &QString, source: &QString) {
+        let matched = match matched.to_string().as_str() {
+            "" | "all" => Matched::All,
+            "matched" => Matched::Matched,
+            "unmatched" => Matched::Unmatched,
+            rule => Matched::Rule(rule.to_string()),
+        };
+        let source = source.to_string();
+        let filter = Filter { sources: if source.is_empty() { Vec::new() } else { vec![source] }, matched, text: text.to_string(), case_sensitive };
+        self.as_mut().rust_mut().trail.set_filter(filter);
+        self.show();
+    }
+
+    fn copy(&self, first: i32, last: i32, context: bool) -> QString {
+        let (Ok(a), Ok(b)) = (usize::try_from(first.min(last)), usize::try_from(first.max(last))) else { return QString::default() };
+        let rows: Vec<usize> = (a..=b).collect();
+        qs(&self.trail.copy(&rows, context))
+    }
+}
+
+/// The project file in `folder`: the TOML files at its root stamped `veredas-project` by core's
+/// one header reader, the first by name; or why there is none.
+fn project_in(folder: &Path) -> Result<PathBuf, String> {
+    let entries = std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let mut found: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("toml")) && p.is_file())
+        .filter(|p| {
+            std::fs::read_to_string(p).ok().and_then(|t| veredas_core::schema::stamp(&t, "a TOML file").ok()).is_some_and(|s| s.format == "veredas-project")
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next().ok_or_else(|| format!("no project file (a TOML file stamped veredas-project) in {}", folder.display()))
+}
+
+/// Portal's executable: beside Oficina's own, as a release ships them and a build folder holds them.
+fn portal_exe() -> PathBuf {
+    let name = if cfg!(windows) { "veredas-portal.exe" } else { "veredas-portal" };
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name))
+}
+
+fn line_of(source: &str, l: PeerLine) -> Line {
+    Line { source: source.to_string(), seq: l.seq, arrival_ms: l.arrival_ms, ts_ms: l.stamp_ms, text: l.text, rules: l.rules }
+}
+
+/// The feed: join the instance, then read each log's line stream, opening it again after its
+/// last place when it ends, until the instance goes.
+fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf) {
+    let say = {
+        let thread = thread.clone();
+        move |status: String, trailing: bool| {
+            let _ = thread.queue(move |mut t| {
+                t.as_mut().set_status(qs(&status));
+                t.as_mut().set_trailing(trailing);
+            });
+        }
+    };
+    let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => return say(format!("cannot start the portal client: {e}"), false),
+    };
+    rt.block_on(async move {
+        let joined = match shared::open(&project, &portal_exe(), &OpenOptions::new("oficina")).await {
+            Ok(j) => j,
+            Err(e) => return say(format!("cannot join the portal instance: {e}"), false),
+        };
+        let logs: Vec<String> = match joined.client.snapshot().await {
+            Ok(s) => s.sources.into_iter().filter(|s| s.kind == "log").map(|s| s.id).collect(),
+            Err(e) => return say(format!("cannot read the instance's sources: {e}"), false),
+        };
+        {
+            let ids = logs.join(",");
+            let _ = thread.queue(move |mut t| t.as_mut().set_sources(qs(&ids)));
+        }
+        say(format!("trailing {} of {} ({})", plural(logs.len()), project.display(), if joined.started_here { "started here" } else { "joined" }), true);
+        for log in logs {
+            let client = joined.client.clone();
+            let thread = thread.clone();
+            tokio::spawn(async move {
+                let mut after: Option<u64> = None;
+                loop {
+                    if let Ok(mut stream) = client.log_stream(&log, after).await {
+                        while let Ok(event) = stream.next_lines().await {
+                            if let PeerLineEvent::Lines(lines) = event {
+                                if let Some(last) = lines.last() {
+                                    after = Some(last.seq);
+                                }
+                                let lines: Vec<Line> = lines.into_iter().map(|l| line_of(&log, l)).collect();
+                                let _ = thread.queue(move |t| t.arrive(lines));
+                            }
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            });
+        }
+        joined.membership.ended().await;
+        say("the portal instance ended".to_string(), false);
+    });
+}
+
+fn plural(n: usize) -> String {
+    if n == 1 { "1 log".to_string() } else { format!("{n} logs") }
+}

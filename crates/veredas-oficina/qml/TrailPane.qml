@@ -1,0 +1,225 @@
+// The logs pane (C-255): the project's logs' lines as they arrive, matched or not, followed or
+// paused, filtered, copied. Its lines come from the project's portal instance, joined (started
+// when none runs) when a person asks.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Oficina
+
+Rectangle {
+    id: pane
+    color: "#121214"
+
+    // The project folder whose logs are trailed (the tree's).
+    property string folder: ""
+    // What the last copy put on the clipboard, for a test to read.
+    property string lastCopied: ""
+    // The rows as drawn, for a test to read: set by `describe`.
+    property string rowsJson: ""
+    // The row a selection began at and ends at; -1 for none.
+    property int anchorRow: -1
+    property int currentRow: -1
+
+    function describe() {
+        const out = [];
+        for (let i = 0; i < list.count; i++) {
+            const item = list.itemAtIndex(i);
+            if (item)
+                out.push([item.kind, item.source, item.text, item.rules]);
+        }
+        rowsJson = JSON.stringify(out);
+    }
+
+    // What a click and a shift-click select: the rows from `first` to `last`.
+    function select(first, last) {
+        anchorRow = first;
+        currentRow = last;
+    }
+
+    function applyFilter() {
+        trail.setFilter(filterText.text, caseBox.checked, matchedBox.currentValue ?? "all", sourceBox.currentValue ?? "");
+    }
+
+    function copyRows(context) {
+        if (anchorRow < 0)
+            return;
+        lastCopied = trail.copy(anchorRow, currentRow < 0 ? anchorRow : currentRow, context);
+        clip.text = lastCopied;
+        clip.selectAll();
+        clip.copy();
+    }
+
+    LogTrail {
+        id: trail
+        objectName: "logTrail"
+        onModelReset: if (following) list.positionViewAtEnd()
+    }
+
+    // The clipboard's way in from QML: a text edit never shown.
+    TextEdit {
+        id: clip
+        visible: false
+        textFormat: TextEdit.PlainText
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 4
+        spacing: 4
+
+        RowLayout {
+            spacing: 6
+            Button {
+                objectName: "trailLogs"
+                text: qsTr("Trail the project's logs")
+                enabled: !trail.trailing && pane.folder.length > 0
+                onClicked: trail.start(pane.folder)
+            }
+            Button {
+                objectName: "followButton"
+                text: trail.following ? qsTr("Pause") : qsTr("Follow")
+                onClicked: {
+                    if (trail.following) {
+                        trail.pause();
+                    } else {
+                        trail.resume();
+                        list.positionViewAtEnd();
+                    }
+                }
+            }
+            Text {
+                objectName: "unseen"
+                text: trail.following || trail.unseen === 0 ? "" : qsTr("%1 new").arg(trail.unseen)
+                textFormat: Text.PlainText
+                color: "#FFC864"
+            }
+            Text {
+                objectName: "counts"
+                text: qsTr("%1 lines, %2 hidden").arg(trail.held).arg(trail.hidden) + (trail.left > 0 ? qsTr(", %1 older let go").arg(trail.left) : "")
+                textFormat: Text.PlainText
+                color: "#9A9AA3"
+            }
+            Text {
+                objectName: "trailStatus"
+                text: trail.status
+                textFormat: Text.PlainText
+                color: "#9A9AA3"
+                elide: Text.ElideLeft
+                Layout.fillWidth: true
+            }
+        }
+
+        RowLayout {
+            spacing: 6
+            TextField {
+                id: filterText
+                objectName: "filterText"
+                placeholderText: qsTr("Filter by text")
+                Layout.fillWidth: true
+                onTextChanged: pane.applyFilter()
+            }
+            CheckBox {
+                id: caseBox
+                objectName: "caseBox"
+                text: qsTr("Case")
+                onCheckedChanged: pane.applyFilter()
+            }
+            ComboBox {
+                id: matchedBox
+                objectName: "matchedBox"
+                textRole: "label"
+                valueRole: "value"
+                model: [{ label: qsTr("All lines"), value: "all" }, { label: qsTr("Matched"), value: "matched" }, { label: qsTr("Unmatched"), value: "unmatched" }]
+                    .concat(trail.rules.length > 0 ? trail.rules.split(",").map((r) => ({ label: r, value: r })) : [])
+                onActivated: pane.applyFilter()
+            }
+            ComboBox {
+                id: sourceBox
+                objectName: "sourceBox"
+                textRole: "label"
+                valueRole: "value"
+                model: [{ label: qsTr("All logs"), value: "" }].concat(trail.sources.length > 0 ? trail.sources.split(",").map((s) => ({ label: s, value: s })) : [])
+                onActivated: pane.applyFilter()
+            }
+            Button {
+                objectName: "copyButton"
+                text: qsTr("Copy")
+                enabled: pane.anchorRow >= 0
+                onClicked: pane.copyRows(false)
+            }
+            Button {
+                objectName: "copyContextButton"
+                text: qsTr("Copy with time and log")
+                enabled: pane.anchorRow >= 0
+                onClicked: pane.copyRows(true)
+            }
+        }
+
+        ListView {
+            id: list
+            objectName: "trailList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: trail
+            reuseItems: false
+            // Scrolling away from the newest line stops following.
+            onMovementStarted: if (trail.following && !atYEnd) trail.pause()
+            delegate: Rectangle {
+                id: row
+                required property int index
+                required property string kind
+                required property string source
+                required property string arrival
+                required property string text
+                required property string rules
+                objectName: "trailRow" + index
+                width: list.width
+                height: 20
+                readonly property bool selected: pane.anchorRow >= 0 && index >= Math.min(pane.anchorRow, pane.currentRow < 0 ? pane.anchorRow : pane.currentRow) && index <= Math.max(pane.anchorRow, pane.currentRow < 0 ? pane.anchorRow : pane.currentRow)
+                color: selected ? "#2B2838" : "transparent"
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 8
+                    Text {
+                        text: row.arrival.length > 11 ? row.arrival.substring(11, 23) : ""
+                        textFormat: Text.PlainText
+                        color: "#7F8088"
+                        font.family: "monospace"
+                    }
+                    Text {
+                        text: row.source
+                        textFormat: Text.PlainText
+                        color: "#9A9AA3"
+                        font.family: "monospace"
+                    }
+                    Text {
+                        // A line is the plant's text, drawn as its characters (the review's entry 34).
+                        text: row.text
+                        textFormat: Text.PlainText
+                        color: row.kind === "gap" ? "#FF8F8F" : (row.rules.length > 0 ? "#E8E8EC" : "#B0B0B8")
+                        font.family: "monospace"
+                        font.italic: row.kind === "gap"
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        text: row.rules
+                        textFormat: Text.PlainText
+                        color: "#8FB8FF"
+                        font.family: "monospace"
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: (mouse) => {
+                        if ((mouse.modifiers & Qt.ShiftModifier) && pane.anchorRow >= 0)
+                            pane.select(pane.anchorRow, row.index);
+                        else
+                            pane.select(row.index, row.index);
+                    }
+                }
+            }
+        }
+    }
+}

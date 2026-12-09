@@ -6,13 +6,17 @@ import Oficina
 
 Rectangle {
     id: pane
-    color: "#161618"
+    // A shade no blend of the window's greys, yellows and blues gives (blue above red above
+    // green), so the window test that counts it finds the pane alone.
+    color: "#161518"
 
     // A file picked in the tree, to open in the editor.
     signal openFile(string path)
 
     // How many folders the model has read from the disk since the window opened.
     readonly property int reads: projectTree.reads
+    // The project folder open in the tree.
+    readonly property string folder: projectTree.rootPath
 
     ProjectTree {
         id: projectTree

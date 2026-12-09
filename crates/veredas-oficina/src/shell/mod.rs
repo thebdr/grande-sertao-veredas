@@ -6,6 +6,7 @@ extern crate cxx_qt_lib;
 
 mod document;
 mod glue;
+mod trail;
 mod tree;
 
 /// Run the window until it closes, with the process's arguments; the exit code.

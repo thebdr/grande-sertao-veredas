@@ -276,6 +276,20 @@ follow and pause, the filters, copy) with its tests, and the view; the clause la
 route, its test starting a real instance on a project whose log file the test writes, since a
 clause's test drives the real interface.
 
+Portal answered the same day (C-102): every line kept in a ring per log (the last 2 000, at most 4
+MiB), read after a place (`/api/log/lines?source=&after=&limit=`) and streamed
+(`/api/log/events`, a `lines` event per batch, a `lost` count where a slow reader missed some), in
+its client as `log_lines` and `log_stream`; a line carries its place, arrival, stamp, text and
+rules, as asked. Oficina's row in the map came with it (core and portal, L5, C-005). So C-255 is
+built on them: the window links portal's client alone (the `peer` feature: no store, no engine;
+the model still holds no plant crate), the logs pane joins the project's shared instance as the
+member `oficina`, starting it from portal's executable beside Oficina's own (a release ships them
+side by side), and reads each log's stream, opening it again after its last line when it ends.
+The instance is the user's (its rendezvous in the home folder): what Oficina starts, supervisão
+and a run join. Not yet: the text filter by regular expression (in the window, where portal's
+client brings `regex`; the model stays without it), paging back past what portal keeps, and a
+line's captured values.
+
 **Answers to portal and core** (2026-12-08, the orchestrator's notes
 `portal-shared-instance-design-2026-12-08.md` and `core-forms-from-types.md`):
 - **Portal's open point 2, a project edited while its instance runs.** Yes: joining what runs is
@@ -320,10 +334,10 @@ clause's test drives the real interface.
   when the files exist (C-258); the reader's own refusal, in the owner's words, stays the judge of
   what the schema cannot say (rules after reading, references to other files).
 
-**Taken meanwhile, each to be replaced by the shared instance:** session control starts the
-portal executable for the project itself (`[server]` bound to the loopback, port 0) and reads its
-`/api/session`; when supervisão's host already runs the project, Oficina reads that session through
-the host's own portal routes (`/s/<name>/portal/…`) rather than start a second one.
+**The shared instance in use** (C-099 on main, 2026-12-09): log trailing (C-255) joins it, starting
+it when none runs; session control and health (C-254) reads its snapshot through the same
+membership. When supervisão's host still runs sessions of its own, Oficina's instance is a second
+session on the same plant, as the ruling of 2026-12-08 accepts until the host joins the instance.
 
 ### Surfaces that arrive with their components
 - **Aranha**, which keeps no interface of its own (Q280, ruled 2026-11-25): the device table, the
@@ -455,9 +469,9 @@ only, on Linux laptops only: on a Windows laptop it goes through a target (Q45, 
   spike").
 - **Repository changes owed with the first code**, as they stand since the crate began
   (2026-11-25): `crates/veredas-oficina` at core's MAJOR, listed (done, C-250); P-015 becomes
-  clauses (C-250 and C-251 so far). Its row in `MAP` (`tools/leis`), a contract change (portal at
-  least, and controlador if the laptop IO check's session is linked in), comes with its first edge
-  to portal: law L5 lets a component outside the map use core alone, and the first code does. In
+  clauses (C-250 and C-251 so far). Its row in `MAP` (`tools/leis`), portal beside core, came with
+  its first edge to portal (67f0a537, C-005, 2026-12-09: log trailing, C-255); controlador joins it
+  if the laptop IO check's session is linked in. In
   `docs/design/README.md` (which holds the accent's tones since 2026-11-19) the syntax palette's
   number colour (`#D2A8FF`) moves, sitting too close to the accent, and its string green with it,
   green being a state's (entry 24, Q31): with the code editor's clause, the first code that draws
@@ -468,9 +482,11 @@ only, on Linux laptops only: on a Windows laptop it goes through a target (Q45, 
 suite builds on, the window its feature `shell`, on by default since 2026-11-26 (Q370, ruled: every
 machine that builds the suite carries Qt 6.12 and KDDockWidgets, this machine's cargo configuration
 naming `QMAKE`), and the tests' driver a feature of its own, never on by default.
-- **The model**, no Qt: `tree` (the project tree) and `formats` (which component reads each
-  format). Its members are core alone, without core's default features: the header reader, with
-  none of core's plant-facing layers (C-073).
+- **The model**, no Qt: `tree` (the project tree), `formats` (which component reads each format),
+  `document` (the editor's document) and `trail` (log trailing's lines). Its members are core alone,
+  without core's default features: the header reader, with none of core's plant-facing layers
+  (C-073). The window adds portal's client alone (`veredas-portal` without its default features,
+  `peer`: no store, no server, no engine) and tokio for it, both brought by `shell` (C-250, C-255).
 - **`shell`**, on by default, the window and the executable `veredas-oficina`: Qt Quick, its logic
   in Rust through cxx-qt, the seam a private module (`src/shell`) with one C++ file beside it
   (`cpp/shell.cpp`), KDDockWidgets docking; `--no-default-features` builds the model alone. It

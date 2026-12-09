@@ -151,7 +151,7 @@ fn oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature()
     let feature = |name: &str| strings(&features[name]);
     assert_eq!(features.len(), 3, "{features:?}");
     assert_eq!(feature("default"), s(&["shell"]), "the window built by default (Q370)");
-    assert_eq!(feature("shell"), s(&["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build"]));
+    assert_eq!(feature("shell"), s(&["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]));
     assert_eq!(feature("driver"), s(&["shell"]));
 }
 
@@ -182,18 +182,20 @@ fn the_suite_s_default_build_carries_the_window_through_oficina_alone_and_the_mo
 }
 
 #[test]
-fn its_members_are_core_alone() {
+fn its_members_are_core_and_with_the_window_portal_s_client() {
     let p = package();
-    let members: BTreeSet<String> = p["dependencies"]
-        .as_array()
-        .expect("dependencies")
-        .iter()
-        .filter(|d| d["path"].is_string() && d["kind"].as_str() != Some("dev"))
-        .map(|d| d["name"].as_str().expect("a name").to_string())
-        .collect();
-    assert_eq!(members, BTreeSet::from(["veredas-core".to_string()]));
-    let names: BTreeSet<String> = p["dependencies"].as_array().expect("dependencies").iter().map(|d| d["name"].as_str().expect("a name").to_string()).collect();
-    assert!(!names.iter().any(|n| n.starts_with("veredas-") && n != "veredas-core"), "{names:?}");
+    let deps = p["dependencies"].as_array().expect("dependencies");
+    let members: BTreeSet<String> = deps.iter().filter(|d| d["path"].is_string() && d["kind"].as_str() != Some("dev")).map(|d| d["name"].as_str().expect("a name").to_string()).collect();
+    assert_eq!(members, BTreeSet::from(["veredas-core".to_string(), "veredas-portal".to_string()]));
+    let names: BTreeSet<String> = deps.iter().map(|d| d["name"].as_str().expect("a name").to_string()).collect();
+    assert!(!names.iter().any(|n| n.starts_with("veredas-") && n != "veredas-core" && n != "veredas-portal"), "{names:?}");
+    let dep = |name: &str| deps.iter().find(|d| d["name"] == name && d["kind"].as_str() != Some("dev")).expect(name);
+    // Core: the model's, without its default features (C-073's slim layer).
+    assert_eq!((dep("veredas-core")["optional"].as_bool(), dep("veredas-core")["uses_default_features"].as_bool()), (Some(false), Some(false)));
+    // Portal: the window's alone, its client and nothing else (no store, no engine, no server).
+    let portal = dep("veredas-portal");
+    assert_eq!((portal["optional"].as_bool(), portal["uses_default_features"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(strings(&portal["features"]), ["peer"]);
 }
 
 /// The model and its tests built and linked with the default features off, as a machine without Qt would build
@@ -274,14 +276,22 @@ fn the_model_and_its_tests_build_with_no_qt() {
 /// Core without its default features (C-073): its header reader, and no crate of a plant's stack in
 /// Oficina's own graph, the window's included.
 #[test]
-fn its_own_graph_holds_no_plant_stack() {
-    const PLANT: [&str; 7] = ["tokio", "async-opcua-client", "async-opcua-types", "socket2", "regex", "chrono", "duckdb"];
-    for features in [&[][..], &["--no-default-features"][..], &["--features", "driver"][..]] {
+fn its_own_graph_holds_no_engine_and_the_model_no_plant_stack() {
+    // The model alone: core, and no crate of a plant's stack.
+    const PLANT: [&str; 8] = ["veredas-portal", "tokio", "async-opcua-client", "async-opcua-types", "socket2", "regex", "chrono", "duckdb"];
+    let model = tree(&["-p", "veredas-oficina", "-e", "normal,build", "--no-default-features"]);
+    assert!(model.contains("veredas-core"), "{model:?}");
+    for crate_ in PLANT {
+        assert!(!model.contains(crate_), "{crate_} in the model's graph: {model:?}");
+    }
+    // The window, and with the driver: portal's client, never the engine or portal's server.
+    const ENGINE: [&str; 4] = ["duckdb", "libduckdb-sys", "axum", "tokio-stream"];
+    for features in [&[][..], &["--features", "driver"][..]] {
         let mut args = vec!["-p", "veredas-oficina", "-e", "normal,build"];
         args.extend_from_slice(features);
         let graph = tree(&args);
-        assert!(graph.contains("veredas-core"), "{graph:?}");
-        for crate_ in PLANT {
+        assert!(graph.contains("veredas-core") && graph.contains("veredas-portal"), "{graph:?}");
+        for crate_ in ENGINE {
             assert!(!graph.contains(crate_), "{crate_} in Oficina's graph with {features:?}: {graph:?}");
         }
     }

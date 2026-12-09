@@ -103,7 +103,7 @@ ApplicationWindow {
         }
 
         function dockNamed(name) {
-            return [projectDock].concat(editors).find((d) => d.uniqueName === name);
+            return [projectDock, logsDock].concat(editors).find((d) => d.uniqueName === name);
         }
 
         function describeDocks() {
@@ -149,6 +149,22 @@ ApplicationWindow {
             }
         }
 
-        Component.onCompleted: addDockWidget(projectDock, KDDW.KDDockWidgets.Location_OnLeft, null, Qt.size(320, 800))
+        // The project's logs as they arrive (C-255), across the bottom.
+        KDDW.DockWidget {
+            id: logsDock
+            uniqueName: "logs"
+            title: qsTr("Logs")
+            TrailPane {
+                id: trailPane
+                objectName: "trailPane"
+                anchors.fill: parent
+                folder: projectPane.folder
+            }
+        }
+
+        Component.onCompleted: {
+            addDockWidget(projectDock, KDDW.KDDockWidgets.Location_OnLeft, null, Qt.size(320, 800));
+            addDockWidget(logsDock, KDDW.KDDockWidgets.Location_OnBottom, null, Qt.size(1280, 240));
+        }
     }
 }

@@ -13,8 +13,8 @@ license = "GPL-3.0-or-later"
 # each format. The window (Qt Quick through cxx-qt, KDDockWidgets) is its `shell` feature, on by
 # default (docs/questions.md Q370, ruled 2026-11-25), so every build of the suite carries it and
 # needs Qt; `--no-default-features` builds the model alone. The tests' driver (Spix's server) is
-# `driver`, compiled only into what the tests start. Depends on core alone (law L5: a component
-# outside the map uses core alone).
+# `driver`, compiled only into what the tests start. The model depends on core alone; the window
+# also on portal's client (law L5: Oficina's row in the map, core and portal), never its engine.
 
 [features]
 # The window, built by default (Q370, ruled 2026-11-25): every machine that builds the suite finds Qt
@@ -22,7 +22,7 @@ license = "GPL-3.0-or-later"
 default = ["shell"]
 # The window: Qt 6.12, whose qmake `QMAKE` names in cargo's environment, KDDockWidgets in
 # `OFICINA_DEPS` (`~/.local/opt/oficina-deps` by default).
-shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build"]
+shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]
 # The tests' driver: Spix's server inside the window, started only when `OFICINA_SPIX_PORT` names
 # a port; Spix and AnyRPC in `OFICINA_DEPS`. Never in a build that ships.
 driver = ["shell"]
@@ -36,6 +36,11 @@ thiserror = { workspace = true }
 # The editor's document: a TOML file's text with every comment, space and quote kept through a
 # form's edit (C-253).
 toml_edit = { workspace = true }
+# The window's way to a plant: portal's client alone (its `peer` feature: no store, no engine),
+# joining a project's shared instance and reading its logs' lines (C-255).
+veredas-portal = { path = "../veredas-portal", default-features = false, features = ["peer"], optional = true }
+# The runtime portal's client runs on, in the window's feed thread.
+tokio = { workspace = true, optional = true }
 # The bridge between QML and Rust (the `shell` feature).
 cxx = { workspace = true, optional = true }
 cxx-qt = { workspace = true, optional = true }
@@ -80,4 +85,8 @@ required-features = ["driver"]
 
 [[test]]
 name = "document"
+required-features = ["driver"]
+
+[[test]]
+name = "trail"
 required-features = ["driver"]
