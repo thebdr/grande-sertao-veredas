@@ -286,7 +286,7 @@ Round 1 held. Left, the tests alone:
   and replies, values with quotes, separators, line ends and non-ASCII letters) is held by no test:
   `writes.rs` checks one test and one reply. Probed right.
 - **A function file's problems in the JSON, and standard error empty at exit 0**, not asserted.
-## C-207, a live run joins the shared instance: verified 2026-12-09 after four rounds
+## C-207, a live run joins the shared instance: verified 2026-12-09 after four rounds, again 2026-12-10 at round 14
 
 Rounds 3 and 4 found the code right (round 3 a gap of the tests, answered; round 4 the plan's switch
 rule left as round 2 found it, answered in the plan); rounds 1 and 2 found the code wrong and were
@@ -298,6 +298,26 @@ answered in it. Left from round 4, its account in `.zen/evidence/C-207.md`:
 - **The line naming the project's arming and another member's hold together** (`portal's write
   switch is armed (by the project, and held by `oficina`): left so`) is printed as stated and held
   by no test.
+
+Rounds 5 to 14 (2026-12-09 and 10), over the repair of a hold on an edited instance (Oficina's C-257
+round, Q321 (a)): rounds 5, 10, 12 and 13 found the code wrong and were answered in it, rounds 6, 9
+and 11 statements false, round 8 a gap of the tests; the orchestrator ruled the boundary of the
+edited checks (a person's or a program's saved edit guarded whenever it lands; a party racing the
+run's own reads on purpose a stated limit); round 14 held against it. Left:
+
+- **The re-check of the rebind** (a project file become a link, or another, while the run reads it)
+  is driven by the critics under a debugger alone (rounds 13 and 14): no read of the files lies
+  between the rebind's look and portal's canonicalizing, so a pipe cannot hold it open.
+- **The fault at a plant**: no test drives the bench's machine announcing and the instance replying
+  with an earlier destination under a hold; the tests show the two lists differ by `writes --json`
+  and the digests.
+- **The started-instance line in the reverse window** (`(running)`, `started_here: false` for an
+  instance the run's own first open started), stated and held by no test.
+- **Limits by the ruling**: an edit and its undo within the run's own reads; the two reads of
+  portal's own digest.
+- **Asked of portal** (the asks' note, item 5): the reply rules the instance runs, or their digest
+  (so a run that holds may join an edited instance where they agree); `SharedError::Edited` saying
+  whether that open started the instance; `read_project` digesting the bytes it loads.
 
 ## C-206, the tester's conveyor: verified again 2026-12-09 after five rounds, the shared instance's among them
 
