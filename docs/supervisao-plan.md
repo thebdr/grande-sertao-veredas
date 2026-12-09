@@ -296,6 +296,32 @@ Routes (all under one address; `<name>` a session):
 Each phase ends with `cargo nextest run --workspace` green bare, `cargo test -p leis` green, and
 its clauses recorded, refuted and verified. Push at the end of a phase green end to end.
 
+## A page left open (C-056)
+A tester leaves the page open through a commissioning shift. What holds over hours is measured by
+one test, `tests/long_run.rs`. It is ignored by default and run on demand: its length is set by
+`VEREDAS_LONG_RUN_MIN` (30 minutes as recorded, hours by hand), and the suite's lock is held for its
+whole length, so it runs when the machine is quiet and never in a gate. Its record is committed as
+the clause's evidence, made by `cargo test`, so a run of hours has no limit of the runner's. Through
+the runner (`--run-ignored`) it is in the group `timed` and ends at its override's 45 minutes. The
+run:
+- The reference plant is played by the bench at a raised rate. The markers are set 20 times a
+  second. The sorter's log adds a keyed line a second, and each key is forgotten six seconds after
+  its last sample. The session's store is kept as a window, and its record at a small size limit.
+- The events come first. The plant's OPC source stops for a minute (its objects shown stale, then
+  fresh), then the host stops and starts on its address under the open page (the feed lost and
+  open again, the plant's value drawn anew).
+- The host's new session then settles for a quarter of an hour. Then, every minute, the garbage is
+  collected and the run samples the page's JS heap, DOM nodes and event listeners, and the host
+  process's heap in use (glibc's count) and resident memory. The host's two figures are each taken
+  less the store's own figure, which is portal's and printed beside them. Every fifth minute the
+  dashboards are drawn, then the layout again.
+- Each measure is held to a bound on its slope an hour. The bounds and the run they come from are
+  in the clause's evidence.
+
+Until the join the host runs its sessions in its own process, portal's store and ingest beside
+supervisão's code, so the process's figures are both components'. The run is made again on the
+joined host, where the page and its harness are the same and the store is out of the process.
+
 ## The join: the host reaches a plant through portal's shared instance (2026-12-09)
 The plan's decisions log of 2026-12-09 ("who joins the shared instance, and its write switch",
 item 3): the host's every session is the project's shared instance (C-099), joined, as its only

@@ -41,7 +41,7 @@ fn supervisao_is_one_library_and_one_executable_named_for_it() {
     let non_test: Vec<&(String, Vec<String>)> = targets.iter().filter(|(_, k)| k != &vec!["test".to_string()]).collect();
     assert_eq!(non_test, [&("veredas-supervisao".to_string(), vec!["bin".to_string()]), &("veredas_supervisao".to_string(), vec!["lib".to_string()])]);
     let tests: Vec<&str> = targets.iter().filter(|(_, k)| k == &vec!["test".to_string()]).map(|(n, _)| n.as_str()).collect();
-    assert_eq!(tests, ["component", "dashboards", "description", "feed", "files", "host", "layout", "tables", "writes"], "one test file per clause");
+    assert_eq!(tests, ["component", "dashboards", "description", "feed", "files", "host", "layout", "long_run", "tables", "writes"], "one test file per clause");
     assert!(!crate_dir().join("build.rs").exists());
 }
 

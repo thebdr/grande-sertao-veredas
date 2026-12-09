@@ -76,9 +76,26 @@ pub fn plant(dir: &Path) -> Bench {
     plant_with(dir, "")
 }
 
+/// The plant with its OPC server on `port`, so a plant stopped can start again where the project
+/// points (a page left open, C-056).
+pub fn plant_on(dir: &Path, port: u16) -> Bench {
+    let text = plant_text("").replace("port = 0", &format!("port = {port}"));
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("bench.toml"), &text).unwrap();
+    Bench::start(bench::load(&text, dir).unwrap()).unwrap()
+}
+
+/// The reference plant's bench file: one OPC server, `plc`, on a port the system picks.
+const PLANT: &str = "format = \"veredas-bench\"\nversion = 1\nseed = 5\n\n[[opc]]\nname = \"plc\"\nport = 0\ntags = [\n  { id = \"speed\", type = \"float\", value = \"1.5\" },\n  { id = \"p1\", type = \"float\", value = \"25\" },\n  { id = \"p2\", type = \"float\", value = \"75\" },\n  { id = \"fill1\", type = \"float\", value = \"35\" },\n  { id = \"fill2\", type = \"float\", value = \"85\" },\n  { id = \"fill3\", type = \"float\", value = \"100\" },\n  { id = \"infeed\", type = \"int\", value = \"1\" },\n  { id = \"release3\", type = \"int\", value = \"0\", access = \"read-write\" },\n]\n";
+
+/// The plant's bench file, `more` appended.
+fn plant_text(more: &str) -> String {
+    format!("{}{more}", PLANT)
+}
+
 /// The same plant with `more` appended to its bench file (another controller, say).
 pub fn plant_with(dir: &Path, more: &str) -> Bench {
-    let text = &format!("{}{more}", "format = \"veredas-bench\"\nversion = 1\nseed = 5\n\n[[opc]]\nname = \"plc\"\nport = 0\ntags = [\n  { id = \"speed\", type = \"float\", value = \"1.5\" },\n  { id = \"p1\", type = \"float\", value = \"25\" },\n  { id = \"p2\", type = \"float\", value = \"75\" },\n  { id = \"fill1\", type = \"float\", value = \"35\" },\n  { id = \"fill2\", type = \"float\", value = \"85\" },\n  { id = \"fill3\", type = \"float\", value = \"100\" },\n  { id = \"infeed\", type = \"int\", value = \"1\" },\n  { id = \"release3\", type = \"int\", value = \"0\", access = \"read-write\" },\n]\n");
+    let text = &plant_text(more);
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("bench.toml"), text).unwrap();
     Bench::start(bench::load(text, dir).unwrap()).unwrap()

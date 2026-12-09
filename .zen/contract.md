@@ -433,6 +433,14 @@ refute round found and what it changed is in the clause's evidence note.
 - **Evidence:** .zen/evidence/C-055.md
 - **Status:** verified
 
+## C-056: A page left open: the plant followed, the page's and the host's memory held over a run
+- **Date:** 2026-12-09
+- **Source:** supervisão's note of 2026-12-08 ("A page left open for a shift or for days"), accepted by the orchestrator on 2026-12-09 for the host as it stands, to be run again after the join
+- **Description:** A page left open on a running host follows its plant, with the reference plant played at a raised rate: through its source stopped and started, and through the host restarted under it. Then, its session settled, it holds its memory over a run of half an hour (hours on demand). The page's JS heap, DOM nodes and event listeners, and the host process's heap in use and resident memory, are each held to a bound on their slope. The host's two figures are taken less the store's own figure, which is portal's and bounded by C-090. It measures over time what C-049 (the host), C-050 (the feed), C-051 (the layout) and C-052 (the dashboards) do. Until the join the host runs its sessions in its own process; the run is made again on the joined host. Every case and every limit, as they stand, are the evidence file's section "The clause in full".
+- **Verification:** automated → crates/veredas-supervisao/tests/long_run.rs
+- **Evidence:** .zen/evidence/C-056.md
+- **Status:** pending verification
+
 ## C-070: The controller's state text: one writer, one reader, the table of reasons
 - **Date:** 2026-11-22
 - **Source:** user (the briefing of 13 to 16 November 2026; docs/controlador-plan.md "The state"); promoted in part from P-018
