@@ -119,17 +119,22 @@ const STAMP: i32 = 260;
 const TEXT: i32 = 261;
 const RULES: i32 = 262;
 
-/// A shown entry as the view knows it: its log, run, place, and whether it is a gap.
-type Key = (String, u32, u64, bool);
+/// A shown entry as the view knows it: its id in the trail.
+type Key = u64;
 
-fn keys(trail: &Trail) -> Vec<Key> {
-    trail
-        .shown()
-        .map(|e| match e {
-            Entry::Line(l) => (l.source.clone(), l.run, l.seq, false),
-            Entry::Gap(g) => (g.source.clone(), g.run, g.from, true),
-        })
-        .collect()
+/// Lines the feed left for the window, and whether the window is told to take them.
+type Pending = std::sync::Arc<std::sync::Mutex<(Vec<Line>, bool)>>;
+
+/// How the rows the view knows (`before`) became the rows shown now (`after`) when the trail only
+/// let rows go at the front and took rows at the end, the common case: how many rows went, and how
+/// many stayed. `None` otherwise (a row came before others, a filter changed), for [`steps`].
+fn quick(before: &[Key], after: &[Key]) -> Option<(usize, usize)> {
+    let cut = match after.first() {
+        None => before.len(),
+        Some(first) => before.iter().position(|k| k == first)?,
+    };
+    let kept = before.len() - cut;
+    (after.len() >= kept && before[cut..] == after[..kept]).then_some((cut, kept))
 }
 
 /// The instance a trail joined, and the run its lines are.
@@ -185,9 +190,13 @@ pub struct LogTrailRust {
     trail: Trail,
     /// The rows the view knows, by key, and so how many it has.
     rows: Vec<Key>,
-    /// Where each key sits among the rows shown now: a row's data, while the view is told the
-    /// changes one by one (a row about to go has none).
-    place: HashMap<Key, usize>,
+    /// Lines from the feed not yet in the trail, and whether the window's thread is told to take
+    /// them: batches that arrive while the window is busy are taken as one (the tenth round).
+    pending: Pending,
+    /// While the view is told the changes one by one, other than rows let go at the front and taken
+    /// at the end: where each key sits among the rows shown now (a row about to go has none), a
+    /// row's data. Otherwise a row's place among the rows is its place among the entries shown.
+    place: Option<HashMap<Key, usize>>,
     /// The instance last joined (its process and its start) and the run its lines came in: an
     /// instance joined again is the same run, read on after the last line held; another is the
     /// next run, its lines numbered from 0 again.
@@ -224,7 +233,8 @@ impl Default for LogTrailRust {
         LogTrailRust {
             trail,
             rows: Vec::new(),
-            place: HashMap::new(),
+            pending: Default::default(),
+            place: None,
             joined: None,
             status: QString::default(),
             sources: QStringList::default(),
@@ -272,7 +282,12 @@ impl qobject::LogTrail {
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let entry = usize::try_from(index.row()).ok().and_then(|r| self.rows.get(r)).and_then(|k| self.place.get(k)).and_then(|&i| self.trail.shown_at(i));
+        let row = usize::try_from(index.row()).ok().filter(|&r| r < self.rows.len());
+        let entry = row.and_then(|r| match &self.place {
+            Some(place) => place.get(&self.rows[r]).copied(),
+            None => Some(r),
+        });
+        let entry = entry.and_then(|i| self.trail.shown_at(i));
         let Some(entry) = entry else { return QVariant::default() };
         match entry {
             Entry::Line(l) => match role {
@@ -308,9 +323,27 @@ impl qobject::LogTrail {
     /// announced at their places, so the view keeps its place and a paused one stays where it was
     /// whatever log a line comes from; any other change (a filter's) resets the rows.
     fn show(mut self: Pin<&mut Self>) {
-        let after = keys(&self.trail);
+        let after: Vec<Key> = self.trail.shown_ids().collect();
         let root = QModelIndex::default();
-        self.as_mut().rust_mut().place = after.iter().cloned().enumerate().map(|(i, k)| (k, i)).collect();
+        // Rows let go at the front and taken at the end: between the two the rows left are the
+        // first rows shown, a row's data its place.
+        let fast = quick(&self.rows, &after).filter(|&(cut, _)| cut < self.rows.len() || self.rows.is_empty() || after.is_empty());
+        if let Some((cut, kept)) = fast {
+            if cut > 0 {
+                // SAFETY: the rows are taken away between the two calls.
+                unsafe { self.as_mut().begin_remove_rows(&root, 0, count(cut - 1)) };
+                self.as_mut().rust_mut().rows.drain(..cut);
+                unsafe { self.as_mut().end_remove_rows() };
+            }
+            if after.len() > kept {
+                // SAFETY: the rows are added between the two calls.
+                unsafe { self.as_mut().begin_insert_rows(&root, count(kept), count(after.len() - 1)) };
+                self.as_mut().rust_mut().rows.extend_from_slice(&after[kept..]);
+                unsafe { self.as_mut().end_insert_rows() };
+            }
+            return self.counted();
+        }
+        self.as_mut().rust_mut().place = Some(after.iter().copied().enumerate().map(|(i, k)| (k, i)).collect());
         match steps(&self.rows, &after) {
             Some(steps) => {
                 for step in steps {
@@ -338,11 +371,23 @@ impl qobject::LogTrail {
                 unsafe { self.as_mut().end_reset_model() };
             }
         }
+        // The rows are the entries shown again, in order.
+        self.as_mut().rust_mut().place = None;
+        self.counted();
+    }
+
+    /// The counts, the rules offered and the selection, from the trail as it now stands. A rule
+    /// chosen stays offered while it is chosen, its lines let go or not (the tenth round).
+    fn counted(mut self: Pin<&mut Self>) {
         let (held, hidden) = self.trail.counts();
         let (following, unseen, left) = (self.trail.following(), self.trail.unseen(), self.trail.left());
-        let mut rules: Vec<String> = self.trail.entries().iter().filter_map(|e| if let Entry::Line(l) = e { Some(l.rules.clone()) } else { None }).flatten().collect();
-        rules.sort();
-        rules.dedup();
+        let mut rules = self.trail.rules();
+        if let Matched::Rule(chosen) = &self.trail.filter().matched
+            && !rules.contains(chosen)
+        {
+            rules.push(chosen.clone());
+            rules.sort();
+        }
         self.as_mut().set_rules(list(&rules));
         self.as_mut().set_following(following);
         self.as_mut().set_unseen(count(unseen));
@@ -356,6 +401,21 @@ impl qobject::LogTrail {
     fn arrive(mut self: Pin<&mut Self>, lines: Vec<Line>) {
         self.as_mut().rust_mut().trail.arrive(lines);
         self.show();
+    }
+
+    /// Every line the feed has left for the window since it was last told: one batch, however many
+    /// the feed made meanwhile.
+    fn take_pending(self: Pin<&mut Self>) {
+        let lines = match self.pending.lock() {
+            Ok(mut p) => {
+                p.1 = false;
+                std::mem::take(&mut p.0)
+            }
+            Err(_) => return,
+        };
+        if !lines.is_empty() {
+            self.arrive(lines);
+        }
     }
 
     fn start(mut self: Pin<&mut Self>, folder: &QString) -> bool {
@@ -377,7 +437,8 @@ impl qobject::LogTrail {
         self.as_mut().set_trailing(true);
         self.as_mut().set_status(qs(&format!("joining the portal instance of {}", project.display())));
         let thread = self.qt_thread();
-        std::thread::spawn(move || feed(thread, project, before));
+        let pending = self.pending.clone();
+        std::thread::spawn(move || feed(thread, project, before, pending));
         true
     }
 
@@ -409,10 +470,11 @@ impl qobject::LogTrail {
     /// or a line it did not hold now shows between its ends.
     fn follow_selection(mut self: Pin<&mut Self>) {
         let rows = self.selected.as_ref().and_then(|sel| {
-            let (a, b) = (*self.place.get(&sel.anchor)?, *self.place.get(&sel.current)?);
+            let at = |k: &Key| self.rows.iter().position(|r| r == k);
+            let (a, b) = (at(&sel.anchor)?, at(&sel.current)?);
             let (lo, hi) = (a.min(b), a.max(b));
             // Every line of it shows, and nothing else between its ends.
-            let whole = sel.lines.iter().all(|k| self.place.get(k).is_some_and(|r| (lo..=hi).contains(r))) && hi - lo + 1 == sel.lines.len();
+            let whole = hi - lo + 1 == sel.lines.len() && self.rows[lo..=hi].iter().all(|k| sel.lines.contains(k));
             whole.then_some((a, b))
         });
         if rows.is_none() {
@@ -426,9 +488,9 @@ impl qobject::LogTrail {
     fn select(mut self: Pin<&mut Self>, first: i32, last: i32) {
         let row = |r: i32| usize::try_from(r).ok().filter(|&r| r < self.rows.len());
         let selected = row(first).zip(row(last)).map(|(a, b)| Selection {
-            anchor: self.rows[a].clone(),
-            current: self.rows[b].clone(),
-            lines: self.rows[a.min(b)..=a.max(b)].iter().cloned().collect(),
+            anchor: self.rows[a],
+            current: self.rows[b],
+            lines: self.rows[a.min(b)..=a.max(b)].iter().copied().collect(),
         });
         self.as_mut().rust_mut().selected = selected;
         self.follow_selection();
@@ -478,7 +540,7 @@ fn line_of(source: &str, run: u32, l: PeerLine) -> Line {
 
 /// The feed: join the instance, then read each log's line stream, opening it again after its
 /// last place when it ends, until the instance goes.
-fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before: Option<(Joined, std::collections::BTreeMap<String, u64>)>) {
+fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before: Option<(Joined, std::collections::BTreeMap<String, u64>)>, pending: Pending) {
     let say = {
         let thread = thread.clone();
         move |status: String, trailing: bool| {
@@ -519,6 +581,7 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
         for log in logs {
             let client = joined.client.clone();
             let thread = thread.clone();
+            let pending = pending.clone();
             let mut after: Option<u64> = lasts.get(&log).copied();
             tokio::spawn(async move {
                 loop {
@@ -530,8 +593,17 @@ fn feed(thread: cxx_qt::CxxQtThread<qobject::LogTrail>, project: PathBuf, before
                                 if let Some(last) = lines.last() {
                                     after = Some(last.seq);
                                 }
-                                let lines: Vec<Line> = lines.into_iter().map(|l| line_of(&log, run, l)).collect();
-                                let _ = thread.queue(move |t| t.arrive(lines));
+                                // Left for the window, which is told once until it takes them.
+                                let tell = match pending.lock() {
+                                    Ok(mut p) => {
+                                        p.0.extend(lines.into_iter().map(|l| line_of(&log, run, l)));
+                                        !std::mem::replace(&mut p.1, true)
+                                    }
+                                    Err(_) => false,
+                                };
+                                if tell {
+                                    let _ = thread.queue(|t| t.take_pending());
+                                }
                             }
                         }
                     }

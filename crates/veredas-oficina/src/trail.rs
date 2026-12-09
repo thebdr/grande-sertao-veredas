@@ -160,22 +160,40 @@ impl Filter {
     }
 }
 
-/// The lines of a project's log sources as the window holds them.
+/// What the trail keeps beside each entry: its id (the window's rows are known by it), whether the
+/// filter shows it, and whether it arrived while paused (a line; a new line counted while shown).
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    id: u64,
+    shown: bool,
+    fresh: bool,
+}
+
+/// The lines of a project's log sources as the window holds them. Each arrival costs work in
+/// proportion to what arrived, not to what is held (C-255's tenth refute round): what the filter
+/// says of an entry is kept beside it, the filter's text folded once, the lines held indexed, and
+/// the rules of the lines held counted.
 #[derive(Clone, Debug)]
 pub struct Trail {
     entries: Vec<Entry>,
+    marks: Vec<Mark>,
+    next_id: u64,
     capacity: usize,
     following: bool,
-    /// The lines that arrived while paused, by log, run and number: those held that the filter
-    /// shows now are the new lines counted.
-    unseen: HashMap<String, HashSet<(u32, u64)>>,
     /// Lines that left the front for the capacity.
     left: u64,
     /// Per source and run, the highest number held or known missing.
     last: BTreeMap<(String, u32), u64>,
     filter: Filter,
+    /// The filter's text as lines are searched for it: folded unless the case is asked.
+    needle: String,
     /// The entries the filter shows, by their place in `entries`.
     shown: Vec<usize>,
+    /// The lines held, by log: their runs and numbers.
+    held: HashMap<String, HashSet<(u32, u64)>>,
+    lines: usize,
+    /// The rules that read a line held, and how many lines each read.
+    rules: BTreeMap<String, usize>,
 }
 
 /// How many lines the window holds across sources (docs/oficina-plan.md).
@@ -190,7 +208,21 @@ impl Default for Trail {
 impl Trail {
     /// A trail holding at most `capacity` lines (at least one).
     pub fn with_capacity(capacity: usize) -> Trail {
-        Trail { entries: Vec::new(), capacity: capacity.max(1), following: true, unseen: HashMap::new(), left: 0, last: BTreeMap::new(), filter: Filter::default(), shown: Vec::new() }
+        Trail {
+            entries: Vec::new(),
+            marks: Vec::new(),
+            next_id: 0,
+            capacity: capacity.max(1),
+            following: true,
+            left: 0,
+            last: BTreeMap::new(),
+            filter: Filter::default(),
+            needle: String::new(),
+            shown: Vec::new(),
+            held: HashMap::new(),
+            lines: 0,
+            rules: BTreeMap::new(),
+        }
     }
 
     pub fn capacity(&self) -> usize {
@@ -207,6 +239,12 @@ impl Trail {
         self.shown.iter().map(|&i| &self.entries[i])
     }
 
+    /// The ids of the entries the filter shows, in order: an entry's id is its own while it is
+    /// held, never another's.
+    pub fn shown_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.shown.iter().map(|&i| self.marks[i].id)
+    }
+
     /// How many entries the filter shows.
     pub fn shown_count(&self) -> usize {
         self.shown.len()
@@ -219,9 +257,13 @@ impl Trail {
 
     /// How many lines are held and how many of them the filter hides.
     pub fn counts(&self) -> (usize, usize) {
-        let lines = self.entries.iter().filter(|e| matches!(e, Entry::Line(_))).count();
-        let shown = self.shown().filter(|e| matches!(e, Entry::Line(_))).count();
-        (lines, lines - shown)
+        let shown = self.shown.iter().filter(|&&i| matches!(self.entries[i], Entry::Line(_))).count();
+        (self.lines, self.lines - shown)
+    }
+
+    /// The rules that read a line held, by name.
+    pub fn rules(&self) -> Vec<String> {
+        self.rules.keys().cloned().collect()
     }
 
     pub fn following(&self) -> bool {
@@ -231,10 +273,7 @@ impl Trail {
     /// The lines that arrived since the trail was paused, held, that the filter shows now: a
     /// filter changed meanwhile counts them again.
     pub fn unseen(&self) -> u64 {
-        if self.unseen.is_empty() {
-            return 0;
-        }
-        let n = self.shown().filter(|e| matches!(e, Entry::Line(l) if self.unseen.get(&l.source).is_some_and(|s| s.contains(&(l.run, l.seq))))).count();
+        let n = self.shown.iter().filter(|&&i| self.marks[i].fresh).count();
         u64::try_from(n).unwrap_or(u64::MAX)
     }
 
@@ -251,7 +290,9 @@ impl Trail {
     /// Follow again from the newest line.
     pub fn resume(&mut self) {
         self.following = true;
-        self.unseen.clear();
+        for m in &mut self.marks {
+            m.fresh = false;
+        }
         self.trim();
         self.set_shown();
     }
@@ -268,8 +309,28 @@ impl Trail {
 
     /// Show what `filter` shows; nothing held changes.
     pub fn set_filter(&mut self, filter: Filter) {
+        self.needle = if filter.case_sensitive { filter.text.clone() } else { folded(&filter.text) };
         self.filter = filter;
-        self.shown = (0..self.entries.len()).filter(|&i| self.filter.shows(&self.entries[i])).collect();
+        for i in 0..self.entries.len() {
+            self.marks[i].shown = self.shows(&self.entries[i]);
+        }
+        self.set_shown();
+    }
+
+    /// Whether the filter shows the entry, its text sought as the filter's folded once.
+    fn shows(&self, entry: &Entry) -> bool {
+        let f = &self.filter;
+        if !f.shows_source(entry.source()) {
+            return false;
+        }
+        let Entry::Line(line) = entry else { return true };
+        let rules = match &f.matched {
+            Matched::All => true,
+            Matched::Matched => !line.rules.is_empty(),
+            Matched::Unmatched => line.rules.is_empty(),
+            Matched::Rule(r) => line.rules.iter().any(|x| x == r),
+        };
+        rules && (self.needle.is_empty() || if f.case_sensitive { line.text.contains(&self.needle) } else { folded(&line.text).contains(&self.needle) })
     }
 
     /// Lines as they arrive from a source's stream. A line already held is not held twice; a
@@ -296,7 +357,50 @@ impl Trail {
     }
 
     fn holds(&self, line: &Line) -> bool {
-        self.entries.iter().any(|e| matches!(e, Entry::Line(l) if l.source == line.source && l.run == line.run && l.seq == line.seq))
+        self.held.get(&line.source).is_some_and(|s| s.contains(&(line.run, line.seq)))
+    }
+
+    /// The entries `new` in place of those at `gone`, each marked (a line arrived while paused,
+    /// `fresh`), the index of lines held and the rules' counts kept.
+    fn put(&mut self, gone: std::ops::Range<usize>, new: Vec<Entry>, fresh: bool) {
+        let marks: Vec<Mark> = new
+            .iter()
+            .map(|e| {
+                self.next_id += 1;
+                Mark { id: self.next_id, shown: self.shows(e), fresh: fresh && matches!(e, Entry::Line(_)) }
+            })
+            .collect();
+        for e in &new {
+            if let Entry::Line(l) = e {
+                self.held.entry(l.source.clone()).or_default().insert((l.run, l.seq));
+                self.lines += 1;
+                for r in &l.rules {
+                    *self.rules.entry(r.clone()).or_default() += 1;
+                }
+            }
+        }
+        let removed: Vec<Entry> = self.entries.splice(gone.clone(), new).collect();
+        self.marks.splice(gone, marks);
+        for e in removed {
+            self.forget(e);
+        }
+    }
+
+    /// An entry no longer held: out of the index of lines held and the rules' counts.
+    fn forget(&mut self, e: Entry) {
+        let Entry::Line(l) = e else { return };
+        if let Some(s) = self.held.get_mut(&l.source) {
+            s.remove(&(l.run, l.seq));
+        }
+        self.lines -= 1;
+        for r in l.rules {
+            if let Some(n) = self.rules.get_mut(&r) {
+                *n -= 1;
+                if *n == 0 {
+                    self.rules.remove(&r);
+                }
+            }
+        }
     }
 
     fn insert(&mut self, line: Line, live: bool) {
@@ -328,10 +432,7 @@ impl Trail {
                     new.push(Entry::Gap(Gap { source: source.clone(), run, from: last + 1, to: seq - 1 }));
                 }
                 new.push(Entry::Line(line));
-                self.entries.splice(at..at, new);
-                if live && !self.following {
-                    self.unseen.entry(source).or_default().insert((run, seq));
-                }
+                self.put(at..at, new, live && !self.following);
                 self.last.insert(stream, seq);
             }
         }
@@ -354,7 +455,7 @@ impl Trail {
             if after <= g.to {
                 new.push(Entry::Gap(Gap { source: g.source, run: g.run, from: after, to: g.to }));
             }
-            self.entries.splice(i..=i, new);
+            self.put(i..i + 1, new, false);
             return;
         }
         let higher = |e: &Entry| match e {
@@ -364,7 +465,7 @@ impl Trail {
         let first = self.entries.iter().position(higher).unwrap_or(self.entries.len());
         let k = (line.arrival_ms, line.source.as_str(), line.seq);
         let at = self.entries[..first].iter().position(|e| matches!(e, Entry::Line(l) if (l.arrival_ms, l.source.as_str(), l.seq) > k)).unwrap_or(first);
-        self.entries.insert(at, Entry::Line(line));
+        self.put(at..at, vec![Entry::Line(line)], false);
     }
 
     /// Where a newer line goes: after every line that sorts before it by arrival, source and
@@ -386,7 +487,7 @@ impl Trail {
     /// up to twice that, so what a person is reading does not leave under their eyes.
     fn trim(&mut self) {
         let limit = if self.following { self.capacity } else { self.capacity.saturating_mul(2) };
-        let mut lines = self.entries.iter().filter(|e| matches!(e, Entry::Line(_))).count();
+        let mut lines = self.lines;
         let mut cut = 0;
         while lines > limit && cut < self.entries.len() {
             if matches!(self.entries[cut], Entry::Line(_)) {
@@ -400,18 +501,12 @@ impl Trail {
             cut += 1;
         }
         if cut > 0 {
-            for e in self.entries.drain(..cut) {
-                if let Entry::Line(l) = e
-                    && let Some(s) = self.unseen.get_mut(&l.source)
-                {
-                    s.remove(&(l.run, l.seq));
-                }
-            }
+            self.put(0..cut, Vec::new(), false);
         }
     }
 
     fn set_shown(&mut self) {
-        self.shown = (0..self.entries.len()).filter(|&i| self.filter.shows(&self.entries[i])).collect();
+        self.shown = (0..self.entries.len()).filter(|&i| self.marks[i].shown).collect();
     }
 
     /// The shown lines at `rows` as text to copy: each line's text exactly, one a line, in the

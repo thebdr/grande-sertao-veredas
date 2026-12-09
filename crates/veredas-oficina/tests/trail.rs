@@ -466,15 +466,20 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/followButton", "text", "Follow");
     shell.click("oficina/followButton");
     shell.wait_for("oficina/followButton", "text", "Pause");
-    // A rule named like a filter's mode (`unmatched`) is chosen as that rule: its own line shows.
-    append(&plant, &["unmatched B123"]);
-    held += 1;
+    // A rule named like a filter's mode (`unmatched`) is chosen as that rule: its own line shows,
+    // and a line all three rules read, drawn with them in the project's order (which is neither
+    // their names' order nor its reverse).
+    append(&plant, &["unmatched B123", "2026-12-09 10:00:03 temp=23.0 item=C ALARM M3 unmatched X9"]);
+    held += 2;
     shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
     shell.wait_for("oficina/matchedBox", "count", "6");
     pick(&shell, "matchedBox", 5);
     shell.wait_for("oficina/matchedBox", "currentText", "unmatched");
-    wait_rows(&shell, &[["line", "plant", "unmatched B123", "unmatched"]]);
-    shell.wait_for("oficina/counts", "text", &format!("{held} lines, {} hidden", held - 1));
+    wait_rows(
+        &shell,
+        &[["line", "plant", "unmatched B123", "unmatched"], ["line", "plant", "2026-12-09 10:00:03 temp=23.0 item=C ALARM M3 unmatched X9", "readings, alarms, unmatched"]],
+    );
+    shell.wait_for("oficina/counts", "text", &format!("{held} lines, {} hidden", held - 2));
     pick(&shell, "matchedBox", 0);
     shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
     assert_eq!(shell.call("getErrors", &[]), X::Array(vec![]));
@@ -668,6 +673,54 @@ fn a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma() {
     }
     pick(&shell, "sourceBox", 0);
     shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
+    drop(shell);
+    wait_gone(pid, Duration::from_secs(40));
+}
+
+/// Lines written to a log at once, as one write.
+fn append_all(log: &Path, text: &str) {
+    let mut f = std::fs::OpenOptions::new().append(true).open(log).expect("the log");
+    f.write_all(text.as_bytes()).expect("the lines");
+    f.flush().expect("flushed");
+}
+
+#[test]
+fn at_capacity_the_newest_line_still_shows_as_it_arrives() {
+    // Timed: run behind the machine's lock (docs/oficina-plan.md, "The crate").
+    portal();
+    let t = Trail::new("project.toml");
+    let plant = t.log("plant.log");
+    let shell = t.start();
+    trail(&shell);
+    let pid = t.instance_pid().expect("the instance's rendezvous");
+    // A reading, its rule chosen.
+    append(&plant, &["2026-12-09 10:00:00 temp=21.5 item=A"]);
+    shell.wait_for("oficina/counts", "text", "1 lines, 0 hidden");
+    shell.wait_for("oficina/matchedBox", "count", "4");
+    pick(&shell, "matchedBox", 3);
+    shell.wait_for("oficina/matchedBox", "currentText", "readings");
+    // Fifty thousand lines no rule reads: the reading is let go, and its rule stays chosen, in the
+    // box as in what shows.
+    append_all(&plant, &(0..50_000).map(|i| format!("fill {i}\n")).collect::<String>());
+    shell.wait_until("oficina/counts", "text", Duration::from_secs(120), |c| c == "50000 lines, 50000 hidden, 1 older let go", "the trail full");
+    assert_eq!((shell.property("oficina/matchedBox", "currentText"), shell.property("oficina/matchedBox", "currentIndex")), ("readings".to_string(), "3".to_string()));
+    // Every line shown, by a filter with case set aside.
+    pick(&shell, "matchedBox", 0);
+    shell.wait_for("oficina/counts", "text", "50000 lines, 0 hidden, 1 older let go");
+    shell.set_property("oficina/filterText", "text", "FILL");
+    shell.wait_for("oficina/filterText", "text", "FILL");
+    shell.wait_for("oficina/trailList", "atYEnd", "true");
+    // Twenty lines at twenty a second, one a write: within two seconds of the last write, all are
+    // held and the newest is in view.
+    for i in 0..20 {
+        append(&plant, &[&format!("fill late {i}")]);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let written = Instant::now();
+    shell.wait_until("oficina/counts", "text", Duration::from_secs(30), |c| c == "50000 lines, 0 hidden, 21 older let go", "the twenty held");
+    let held = written.elapsed();
+    shell.wait_for("oficina/trailList", "atYEnd", "true");
+    assert!(held < Duration::from_secs(2), "the twenty lines held {held:?} after the last write");
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }

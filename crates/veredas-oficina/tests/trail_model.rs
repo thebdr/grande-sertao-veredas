@@ -404,3 +404,29 @@ fn a_log_is_picked_by_its_whole_id() {
         assert_eq!(texts(&t), [shown], "{log}");
     }
 }
+
+#[test]
+fn at_capacity_an_arrival_costs_what_arrived() {
+    // The window's trail full, a filter with case set aside showing every line: an arrival of one
+    // line costs about what that line costs, not what is held (C-255's tenth refute round). Timed:
+    // run behind the machine's lock (docs/oficina-plan.md, "The crate").
+    let mut t = Trail::default();
+    t.arrive((0..CAPACITY as u64).map(|i| line("plant", i, i as i64, &format!("fill {i} conveyor"), &[])));
+    t.set_filter(Filter { text: "CONVEYOR".into(), ..Filter::default() });
+    assert_eq!(t.counts(), (CAPACITY, 0));
+    let start = std::time::Instant::now();
+    for i in 0..100_u64 {
+        let seq = CAPACITY as u64 + i;
+        t.arrive([line("plant", seq, seq as i64, &format!("late {i} conveyor"), &[])]);
+    }
+    let took = start.elapsed();
+    assert_eq!((t.counts(), t.left(), t.shown_count()), ((CAPACITY, 0), 100, CAPACITY));
+    assert_eq!(texts(&t).last().map(String::as_str), Some("plant#50099 late 99 conveyor"));
+    assert!(took < std::time::Duration::from_secs(2), "100 one-line arrivals at capacity took {took:?}");
+    // The rules offered are those of the lines held: a rule whose lines are all let go is none.
+    let mut r = Trail::with_capacity(2);
+    r.arrive([line("a", 0, 0, "temp=1 item=A", &["readings"]), line("a", 1, 1, "x", &[]), line("a", 2, 2, "y", &[])]);
+    assert_eq!(r.rules(), Vec::<String>::new());
+    r.arrive([line("a", 3, 3, "ALARM M1", &["alarms"])]);
+    assert_eq!(r.rules(), ["alarms"]);
+}
