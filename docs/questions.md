@@ -4540,6 +4540,34 @@ says that a live run's session answers from its start.
 
 **Reversible?** Yes: one refusal in `main.rs` and the clause's words.
 
+## Q324 - What does a run's confirmation cover when its hold arms a shared instance's switch?
+
+**Raised** 2026-12-09, by the comissionador session, from the implications check of C-207.
+
+Through the project's shared portal instance (C-099, C-207), a confirmed run arms the switch by a
+member's hold of its own. The instance's switch is one: while any member holds it, every member's
+writes and sends reach the plant, and the session's replies (Q321) with them. The person's
+confirmation (Q320; Q321 (a): what the armed switch lets reach the plant) lists the test's gated
+writes and the session's replies as the project file gives them; it cannot list what another
+member (Oficina's window, a supervisão page once its host joins) writes while the run holds the
+switch. Options:
+- (a) The confirmation stays the test's writes and the session's replies; the run names the other
+  members joined when it places its hold, and a member's own writes are its own person's.
+- (b) A run places its hold only while it is the instance's one member, and is refused (4) when
+  another is joined; one joining meanwhile cannot be kept out.
+- (c) Portal's hold is the member's own: the switch armed for that member's writes and sends
+  alone, the others' still refused (a change of portal's C-099), so the confirmation covers
+  exactly what the run lets through.
+
+The assistant recommends (c): the confirmation then covers what the run lets reach the plant, and a
+person at Oficina's window is not armed by a test they did not confirm; (a) meanwhile.
+
+**Taken meanwhile**: the confirmation stays the test's writes and the session's replies, and C-207
+states the limit (no naming of the other members yet).
+
+**Reversible?** Yes: the clause's words; (a) a line the run prints, (b) one check in the executable,
+(c) portal's hold and the run unchanged.
+
 ## Q49 - Whose types does a form's schema come from?
 
 **Raised** 2026-12-08, by the orchestrator, from core's note on forms (the shared notes'
