@@ -97,8 +97,24 @@ bool oficina_watch_edits(QObject *edit)
     auto steps = std::make_shared<std::pair<int, int>>(doc->availableUndoSteps(), doc->availableRedoSteps());
     QObject::connect(doc, &QTextDocument::contentsChange, edit, [edit, doc, held, steps](int at, int removed, int added) {
         const std::pair<int, int> now(doc->availableUndoSteps(), doc->availableRedoSteps());
-        const bool recorded = now != *steps;
+        const std::pair<int, int> was = *steps;
+        const bool recorded = now != was;
         *steps = now;
+        // What the change was to the undo stack, by its count of undo steps alone (when Qt reports
+        // an undo's change, the undo steps have gone down and the redo steps not yet up): more, a
+        // step begun (1, a redo among them), the top's number now; fewer, the top step undone
+        // (-1), its number; as many, part of the step on top, or no step (0). The endings a step
+        // took away go back when it is undone (C-253's sixth refute round).
+        int kind = 0;
+        int step = now.first;
+        if (now.first > was.first) {
+            kind = 1;
+        } else if (now.first < was.first) {
+            kind = -1;
+            step = was.first;
+        }
+        edit->setProperty("editKind", kind);
+        edit->setProperty("editStep", step);
         const auto same = [recorded](QChar a, QChar b) { return a == b && !(recorded && a == QChar::ParagraphSeparator); };
         const int oldLen = int(held->size());
         const int newLen = doc->characterCount() - 1;

@@ -23,6 +23,7 @@
 //! A format's schema gives it its shape later (C-258, the plan's "Answers to portal and core"),
 //! on top of these fields; nothing below changes.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
@@ -468,10 +469,10 @@ pub struct Document {
     /// Each line's ending, one per line feed of the text: as read, and kept with its line through
     /// every edit.
     ends: Vec<Ending>,
-    /// Where the edits just before took line breaks away, and their endings, the last taken on
-    /// top: an edit putting line breaks back at the top's place (its undoing) gives them those
-    /// endings again; an edit that neither takes nor puts back line breaks empties it.
-    taken: Vec<(usize, Vec<Ending>)>,
+    /// The view's undo steps the document saw begin, by Qt's number: the text (as its hash) and
+    /// each line's ending before each began. A step undone back to that text gives those endings
+    /// back (C-253's sixth refute round).
+    steps: BTreeMap<usize, (u64, Vec<Ending>)>,
     bom: bool,
     revision: u64,
     /// The file's bytes as last read or saved: what a save expects to find on the disk.
@@ -532,7 +533,7 @@ impl Document {
     }
 
     fn new(body: Body, ends: Vec<Ending>, bom: bool, bytes: &[u8]) -> Document {
-        Document { body, endings: LineEndings::of(&ends), ends, taken: Vec::new(), bom, revision: 0, disk: bytes.to_vec() }
+        Document { body, endings: LineEndings::of(&ends), ends, steps: BTreeMap::new(), bom, revision: 0, disk: bytes.to_vec() }
     }
 
     /// A TOML file's bytes whether they parse or not: a text that does not parse is held as
@@ -735,7 +736,8 @@ impl Document {
             s -= 1;
         }
         let (end, middle) = (old.len() - s, text[p..new.len() - s].to_string());
-        self.replace(p, end, &middle, false)
+        self.steps.clear();
+        self.replace(p, end, &middle, false, Step::Same)
     }
 
     /// The text view's edit as a native text view (Qt's text document) reports it: its whole text,
@@ -743,9 +745,10 @@ impl Document {
     /// separator as a line feed; and where the view made the change, when it says
     /// ([`ViewEdit`]). The change is written where the view made it, from the view's text; every
     /// character of the document outside it stays as the file has it, and a line break it writes
-    /// (typed over one included) ends as most lines were read, or, putting back line breaks the
-    /// edit before took away at that place (its undoing), as they did. With no place said, the
-    /// change is taken to run from the first character the view reads otherwise to the last.
+    /// (typed over one included) ends as most lines were read; a step of the view's undo stack
+    /// undone back to the text it began on gives every line its ending of then ([`Step`]). With no
+    /// place said, the change is taken to run from the first character the view reads otherwise
+    /// to the last.
     pub fn set_view_text(&mut self, view: &str, edit: Option<ViewEdit>) -> Result<(), ParseError> {
         let own = self.text();
         let units = viewed(own);
@@ -753,31 +756,39 @@ impl Document {
         let typed = placed.is_some();
         let (start, end, middle) = placed.unwrap_or_else(|| guessed(own, &units, view));
         let middle = middle.to_string();
-        self.replace(start, end, &middle, typed)
+        self.replace(start, end, &middle, typed, edit.map_or(Step::Same, |e| e.step))
     }
 
     /// The document's text with its bytes `start..end` written `middle`, `typed` where the view
     /// said the change was made there (line breaks written over line breaks are then written as
     /// typed): each line's ending kept with its line, and the text parsed again for a TOML file.
-    fn replace(&mut self, start: usize, end: usize, middle: &str, typed: bool) -> Result<(), ParseError> {
+    fn replace(&mut self, start: usize, end: usize, middle: &str, typed: bool, step: Step) -> Result<(), ParseError> {
+        // A step of the view's undo stack begins here: the text and each line's ending before it.
+        if let Step::New(k) = step {
+            let snapshot = (hash_of(self.text()), self.ends.clone());
+            self.steps.split_off(&k);
+            self.steps.insert(k, snapshot);
+            while self.steps.len() > MAX_STEPS {
+                self.steps.pop_first();
+            }
+        }
         let old = self.text();
         let unchanged = || self.unparsed().map_or(Ok(()), |e| Err(e.clone()));
         if old[start..end] == *middle && !(typed && middle.contains('\n')) {
             return unchanged();
         }
         let text = format!("{}{middle}{}", &old[..start], &old[end..]);
-        let back = self.taken.last().filter(|(at, _)| *at == start && middle.contains('\n')).map(|(_, e)| e.clone());
-        let (ends, gone) = endings_replaced(&self.ends, self.written_ending(), old, start, end, middle, back.as_deref());
+        let mut ends = endings_replaced(&self.ends, self.written_ending(), old, start, end, middle);
+        // A step undone back to the text it began on: each line's ending as it was then.
+        if let Step::Undo(k) = step
+            && let Some((hash, before)) = self.steps.get(&k)
+            && *hash == hash_of(&text)
+            && before.len() == ends.len()
+        {
+            ends = before.clone();
+        }
         if text == old && ends == self.ends {
             return unchanged();
-        }
-        if back.is_some() {
-            self.taken.pop();
-        }
-        if !gone.is_empty() {
-            self.taken.push((start, gone));
-        } else if back.is_none() {
-            self.taken.clear();
         }
         self.ends = ends;
         self.revision += 1;
@@ -842,8 +853,9 @@ impl Document {
         if !back.as_ref().is_some_and(|b| same(b, &value)) {
             return Err(bad(format!("the edited text `{new}` reads back as {back:?}")));
         }
-        self.ends = endings_replaced(&self.ends, self.written_ending(), raw, span.start, span.end, &new, None).0;
-        self.taken.clear();
+        self.ends = endings_replaced(&self.ends, self.written_ending(), raw, span.start, span.end, &new);
+        // The view's text is set anew, and its undo steps with it.
+        self.steps.clear();
         self.body = Body::Toml(reparsed);
         self.revision += 1;
         Ok(())
@@ -851,12 +863,38 @@ impl Document {
 }
 
 /// Where a text view made a change to its text, in UTF-16 units of that text (Qt's count): from
-/// `at`, `removed` units gone and `added` come.
+/// `at`, `removed` units gone and `added` come; and what it was to the view's undo stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewEdit {
     pub at: usize,
     pub removed: usize,
     pub added: usize,
+    pub step: Step,
+}
+
+/// What a change was to the text view's undo stack (Qt's), its steps numbered as Qt counts them
+/// (the number of undo steps once a step is the top).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Step {
+    /// Part of the step on top (a key typed on), or not on the stack at all.
+    #[default]
+    Same,
+    /// A new step, the `n`th.
+    New(usize),
+    /// The `n`th step undone.
+    Undo(usize),
+    /// The `n`th step done again.
+    Redo(usize),
+}
+
+/// How many of the view's undo steps the document keeps the endings of, the oldest let go first.
+const MAX_STEPS: usize = 256;
+
+fn hash_of(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 /// One piece of the document's text as a native text view holds it: its bytes, and the one
@@ -931,18 +969,17 @@ fn guessed<'v>(own: &str, units: &[Viewed], view: &'v str) -> (usize, usize, &'v
     (at(p), at(units.len() - s), &view[byte(p)..byte(v.len() - s)])
 }
 
-/// Each line's ending once the bytes `start..end` of `old` are written `middle`, and the endings
-/// the change took away: a line the change does not reach keeps its own, a line ending it removes
-/// goes, and a line break it writes ends `usual`, or as the `back` ones in order (the line breaks
-/// the edit before took away at this place, put back).
-fn endings_replaced(ends: &[Ending], usual: Ending, old: &str, start: usize, end: usize, middle: &str, back: Option<&[Ending]>) -> (Vec<Ending>, Vec<Ending>) {
+/// Each line's ending once the bytes `start..end` of `old` are written `middle`: a line the change
+/// does not reach keeps its own, a line ending it removes goes, and a line break it writes ends
+/// `usual`.
+fn endings_replaced(ends: &[Ending], usual: Ending, old: &str, start: usize, end: usize, middle: &str) -> Vec<Ending> {
     let lf = |s: &str| s.bytes().filter(|&b| b == b'\n').count();
     let first = lf(&old[..start]).min(ends.len());
     let to = (first + lf(&old[start..end])).min(ends.len());
     let mut out = ends[..first].to_vec();
-    out.extend((0..lf(middle)).map(|k| back.and_then(|b| b.get(k)).copied().unwrap_or(usual)));
+    out.extend(std::iter::repeat_n(usual, lf(middle)));
     out.extend_from_slice(&ends[to..]);
-    (out, ends[first..to].to_vec())
+    out
 }
 
 /// Write `bytes` to `path` whole or not at all: into a new file beside it, given the old file's

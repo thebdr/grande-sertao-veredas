@@ -10,7 +10,7 @@ use std::pin::Pin;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant};
 
-use crate::document::{Document, Field, SaveError, Scalar, ViewEdit};
+use crate::document::{Document, Field, SaveError, Scalar, Step, ViewEdit};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -89,9 +89,11 @@ pub mod qobject {
         /// where the view reads them otherwise (a no-break space as a space). A TOML text that
         /// does not parse is held, `stale` set and the error placed, the form left at the last text
         /// that parsed; false then.
+        /// `kind` and `step` say what the change was to the view's undo stack: a step begun (1,
+        /// a redo among them) or undone (-1), numbered `step`, or part of the step on top (0).
         #[qinvokable]
         #[cxx_name = "editText"]
-        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString, at: i32, removed: i32, added: i32) -> bool;
+        fn set_text_view(self: Pin<&mut EditorDocument>, text: &QString, at: i32, removed: i32, added: i32, kind: i32, step: i32) -> bool;
         /// Have the text view `edit` (a QML `TextEdit` declaring `editAt`, `editRemoved` and
         /// `editAdded`) say where each change of its text is made, as its text document reports
         /// it, before its `textChanged`. False if it holds no text document.
@@ -255,9 +257,15 @@ impl qobject::EditorDocument {
         }
     }
 
-    fn set_text_view(mut self: Pin<&mut Self>, text: &QString, at: i32, removed: i32, added: i32) -> bool {
+    fn set_text_view(mut self: Pin<&mut Self>, text: &QString, at: i32, removed: i32, added: i32, kind: i32, step: i32) -> bool {
+        let step = match (kind, usize::try_from(step)) {
+            (1, Ok(n)) => Step::New(n),
+            (-1, Ok(n)) => Step::Undo(n),
+            (2, Ok(n)) => Step::Redo(n),
+            _ => Step::Same,
+        };
         let edit = match (usize::try_from(at), usize::try_from(removed), usize::try_from(added)) {
-            (Ok(at), Ok(removed), Ok(added)) => Some(ViewEdit { at, removed, added }),
+            (Ok(at), Ok(removed), Ok(added)) => Some(ViewEdit { at, removed, added, step }),
             _ => None,
         };
         let set = match self.as_mut().rust_mut().doc.as_mut() {

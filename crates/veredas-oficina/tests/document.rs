@@ -713,3 +713,32 @@ fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
     shell.wait_for(&ed(2, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(dir.path().join("mac.toml")).expect("read"), shown);
 }
+
+#[test]
+fn a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_them() {
+    let mac = "format = \"veredas-channel\"\rversion = 1\rport = 7\r";
+    let dir = project(&[("over.txt", b"a\r\nb\nc\n"), ("mac.toml", mac.as_bytes())]);
+    let shell = start(dir.path());
+    // A word of two keys typed over a selection holding a CR LF, then one Ctrl+Z: as read.
+    pick(&shell, "over.txt");
+    shell.wait_for(&ed(0, "textView"), "text", "a\nb\nc\n");
+    select_in_text(&shell, 0, "a\nb\nc\n", "\nb");
+    shell.type_text(&ed(0, "textView"), "XY");
+    shell.wait_for(&ed(0, "textView"), "text", "aXY\nc\n");
+    shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
+    shell.wait_for(&ed(0, "textView"), "text", "a\nb\nc\n");
+    shell.wait_for(&ed(0, "save"), "enabled", "false");
+    assert_eq!(dock_title(&shell, "editor0"), X::Str("over.txt".into()));
+    // Backspace at the start of the old Mac TOML file's second line, then Return: the first line's
+    // end mended, the error on the second.
+    pick(&shell, "mac.toml");
+    let shown = "format = \"veredas-channel\"\nversion = 1\nport = 7\n";
+    shell.wait_for(&ed(1, "textView"), "text", shown);
+    select_in_text(&shell, 1, shown, "version");
+    shell.invoke(&ed(1, "textView"), "select", &[X::Int(27), X::Int(27)]);
+    shell.key(&ed(1, "textView"), KEY_BACKSPACE, 0);
+    shell.wait_for(&ed(1, "textView"), "text", "format = \"veredas-channel\"version = 1\nport = 7\n");
+    shell.key(&ed(1, "textView"), KEY_RETURN, 0);
+    shell.wait_for(&ed(1, "textView"), "text", shown);
+    shell.wait_until(&ed(1, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 2, column 12: "), "line 2, column 12");
+}

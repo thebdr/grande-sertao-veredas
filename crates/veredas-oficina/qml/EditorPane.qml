@@ -203,11 +203,14 @@ Rectangle {
                 property int editAt: -1
                 property int editRemoved: 0
                 property int editAdded: 0
+                // What the change was to the view's undo stack: a new step, an undo, a redo.
+                property int editKind: 0
+                property int editStep: 0
                 Component.onCompleted: doc.watch(textView)
                 onTextChanged: {
                     if (!syncing) {
                         pane.fromText = true;
-                        doc.editText(text, editAt, editRemoved, editAdded);
+                        doc.editText(text, editAt, editRemoved, editAdded, editKind, editStep);
                         pane.fromText = false;
                     }
                     editAt = -1;
