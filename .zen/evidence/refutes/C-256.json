@@ -1,0 +1,20 @@
+{
+  "clause": "C-256",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T04:34:14.225Z",
+  "headCommit": "f9344728d9c8685bcf7f135e7a774bacd287284f",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/pages.rs",
+      "file": "crates/veredas-oficina/tests/pages.rs",
+      "symbolSha": "da6ff4d42774f0df953e61b69141b3e5bbeb65f46c9a104c3ac9dcaf49500e14"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/pages_model.rs",
+      "file": "crates/veredas-oficina/tests/pages_model.rs",
+      "symbolSha": "e1a1b58ef015cb8e4de8006f3beb627cff7dc7eb4e9b8884951b2718a92e6ea5"
+    }
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 4 and 5 found gaps in the tests only, the code right (round 4 answered by a test, round 5 left as a residual since a bound would make the page tests timed); what is left is in .zen/residuals.md (C-256) and the last sections of .zen/evidence/C-256.md"
+}
