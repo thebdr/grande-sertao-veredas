@@ -487,8 +487,9 @@ machine, a line while it runs is:
   part's last error or `null`, on every kind:
   - `emitter`: `file`, the absolute path of the file it writes now (the emitters' folder as the
     bench resolved it against the bench file's folder, made absolute against the bench's working
-    folder, joined with the file's name), `null` before its first.
-  - `opc`: `endpoint`, the endpoint URL with the port it bound.
+    folder, joined with the file's name), `null` before its first and while it is `"failed"` (it
+    writes no line then).
+  - `opc`: `endpoint`, the endpoint URL with the port it bound, an IPv6 address in brackets.
   - `modbus`: `address`, the address and port it bound.
   - `ethernetip`: `address`, the address and encapsulation port it bound (TCP and UDP), and
     `io_address`, its Class 1 address and port (UDP).
@@ -505,8 +506,8 @@ machine, a line while it runs is:
   `"connected"` (a peer or more) or `"retrying"` (a dial failed, another comes). What the bench
   notices after the start, kind by kind, in version 1:
   - `emitter`: a write that fails (its folder gone or not writable, a disk full, no free file name)
-    makes it `"failed"`, its `error` the write's; it tries again at its next line and is
-    `"running"` again, `error` `null`, once a write succeeds.
+    makes it `"failed"`, its `error` the write's and its `file` `null`; it tries again at its next
+    line and is `"running"` again, `error` `null` and `file` the new one, once a write succeeds.
   - `reflexo`: a point a model could not write sets `error`, kept once set; its models step on,
     so it stays `"running"`.
   - `channel`: its link's state and its last error or its link's: a refused dial is `"retrying"`
@@ -532,19 +533,25 @@ How it ends:
   bench stops.
 - A reader gone (its end of standard output closed) makes the next line's write fail: the bench
   stops every part, says `standard output: <reason>: the bench stops` on standard error, and exits
-  74 (sysexits' I/O error). When the program goes away, its ends of both pipes close, so the
-  bench ends by whichever it meets first, with 0 or 74.
+  74 (sysexits' I/O error). So does the last line: a reader gone before it is written gives 74
+  however the bench was asked to stop. A program that goes away closes its ends of both pipes, so
+  the bench stops and exits 74.
 - A reader that stays but does not read holds nothing: a line a second that finds the writer 1024
   lines behind is dropped (C-033's rule for the person's lines); the first and the last are
-  queued whatever the lag, and the end waits for them two seconds at most.
+  queued whatever the lag, and the end waits for them two seconds at most. Those two seconds may
+  run out in the middle of a line a reader left unread, so a reader drops a last piece that has no
+  line break: it is no line.
 - A bench that does not start writes nothing on standard output: its reason goes to standard
   error, exit 2, as without the flag.
 
-The arguments: `veredas-maquinar <bench.toml> [--check | --ready json] | --version`. `--ready`
+The arguments: `veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] | --version`
+(`--frames`: C-120). `--ready`
 takes the word `json` and nothing else. Without its word, with another word, twice, or beside
 `--check`, it is a usage error: exit 1, the reason and the usage line on standard error, nothing on
 standard output. `--ready=json` is an unknown option, as any argument that starts with a dash but
-`-` alone. Without the flag, the lines a person reads are unchanged (C-033).
+`-` alone. `--version` wins over every other argument (C-033): with it the executable prints its
+version line alone, exit 0, whatever else is given. Without the flag, the lines a person reads are
+unchanged (C-033).
 
 Amended in place on 2026-12-10, before any reader (Oficina built nothing against it): `error` on
 every kind, `"failed"` a state any part may take with what each kind can reach stated, the
@@ -883,13 +890,14 @@ Recorded as the port meets them.
   | (binary(bench_file) & test(round_7::the_end_gives_the_last_lines_their_two_seconds))
   | (binary(modbus_server) & test(round_10::))
   | (binary(profinet_device) & (test(round_7::a_request_waiting_when_a_mute_is_lifted_is_answered)
-    | test(round_7::the_shortest_lldp_interval_is_kept_and_factor_1_is_at_once)))`
+    | test(round_7::the_shortest_lldp_interval_is_kept_and_factor_1_is_at_once)))
+  | test(a_line_comes_once_a_second_while_the_bench_runs)`
   (the Modbus server's "gone at once" bounds, the first two added late: 2026-11-23; the adapter's
   multiplier at 3 and its restart within a second, and its timeouts, keep-alives and counts of round 7; the PROFINET neighbour aged out by its TTL, and
   kept to its last frame's when heard again, a shorter one and another's included; the Modbus server's read-ahead filled during a delay
   (its cap to the byte, a request straddling a touched delay) and its refusal at the limit within
   300 ms, and its silence met in the middle of a frame (rounds 9 and 10); the
-  executable's status lines a second apart, and its stop with a stdout nobody reads (by `stop` and by SIGTERM once its writer is far behind, its start's lines past the pipe, the status lines it dropped, and the two seconds its last lines are given); the Modbus server's delays side by side and a close
+  executable's status lines a second apart, a person's and a program's (C-119), and its stop with a stdout nobody reads (by `stop` and by SIGTERM once its writer is far behind, its start's lines past the pipe, the status lines it dropped, and the two seconds its last lines are given); the Modbus server's delays side by side and a close
   behind many requests seen at once; the PROFINET device's strict mute, whose bursts meet the mute
   as the load lets them, and an Identify read before a mute not taken after it, and LLDP going on while muted, a request waiting when a mute is lifted answered, and the device's pace (LLDP at 10 ms, factor 1 at once); `fisica`'s late count against the steps' own starts, and its runner at a 10 and a 20 ms step, a 2 s stall and a hook's stall).
   Free, by that rule: the bench file, the channels, the controller's rules, the component, the

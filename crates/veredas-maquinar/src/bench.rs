@@ -1011,11 +1011,15 @@ impl Bench {
                 // server's socket, a raw link or a scene once started.
                 let running = status::State::Running;
                 Some(match part {
-                    PartStatus::Emitter(s) => status::Part::Emitter {
-                        name,
-                        state: if s.last_error.is_some() { status::State::Failed } else { running },
-                        file: s.current_file.map(|f| self.out_dir.join(f).display().to_string()),
-                        error: s.last_error.map(|e| e.to_string()),
+                    // While failed it writes no line: no file is the one it writes now.
+                    PartStatus::Emitter(s) => match s.last_error {
+                        Some(e) => status::Part::Emitter { name, state: status::State::Failed, file: None, error: Some(e.to_string()) },
+                        None => status::Part::Emitter {
+                            name,
+                            state: running,
+                            file: s.current_file.map(|f| self.out_dir.join(f).display().to_string()),
+                            error: None,
+                        },
                     },
                     PartStatus::Opc { endpoint_url, .. } => status::Part::Opc { name, state: running, endpoint: endpoint_url, error: None },
                     PartStatus::Modbus { addr, .. } => status::Part::Modbus { name, state: running, address: addr.to_string(), error: None },

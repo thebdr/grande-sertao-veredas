@@ -807,13 +807,17 @@ async fn serve(cfg: &OpcConfig, status: Arc<std::sync::Mutex<OpcStatus>>) -> Res
     let addr = format!("{host}:{}", cfg.port);
     let listener = TcpListener::bind((host, cfg.port)).await.map_err(|source| OpcError::Bind { addr, source })?;
     let bound = listener.local_addr().map_err(OpcError::LocalAddr)?.port();
+    // The host as a URL writes it: an IPv6 address in brackets, for the endpoint a client is told
+    // and the one the stack advertises and matches (C-119's critic: `opc.tcp://::1:port/` was no
+    // URL).
+    let url_host = if host.parse::<std::net::Ipv6Addr>().is_ok() { format!("[{host}]") } else { host.to_string() };
 
     let mut users = vec![opcua_server::ANONYMOUS_USER_TOKEN_ID.to_string()];
     let mut builder = ServerBuilder::new()
         .application_name("veredas maquinar")
         .application_uri(APPLICATION_URI)
         .product_uri(APPLICATION_URI)
-        .host(host)
+        .host(url_host.clone())
         .port(bound)
         .discovery_urls(vec!["/".to_owned()]);
     if let Some(user) = &cfg.user {
@@ -842,7 +846,7 @@ async fn serve(cfg: &OpcConfig, status: Arc<std::sync::Mutex<OpcStatus>>) -> Res
     guard_writes(&nodes, &handle, ns, &cfg.tags, status);
     tokio::spawn(server.run_with(listener));
 
-    Ok((handle, nodes, format!("opc.tcp://{host}:{bound}/"), bound, ns))
+    Ok((handle, nodes, format!("opc.tcp://{url_host}:{bound}/"), bound, ns))
 }
 
 /// A write callback on every writable tag: the stack's own validation takes any scalar into

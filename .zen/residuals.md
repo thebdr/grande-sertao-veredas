@@ -434,6 +434,16 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
 
+## C-119, the bench's status for a program: refute rounds from 2026-12-10
+
+Left so far (round 1, at 1becfb23; the account is in `.zen/evidence/C-119.md`, the critic's probes
+and mutants in `~/.cache/veredas/maquinar/critic-c119-work/`):
+
+- **The 74 path's "stops every part"** is held by no test: a bench that exits 74 before stopping
+  its parts passes, the process's end freeing their sockets either way. A PROFINET device says it
+  leaves (an LLDP frame with a TTL of 0) only when stopped, so a private-network test reading that
+  frame on the 74 path would show it.
+
 ## C-024, the bench: the vendor check's walk under a changing build folder: verified 2026-12-10 by the stopping rule
 
 Verified 2026-12-10 by the stopping rule: rounds 7 (at 6fa655ea) and 8 (at 60f83209) found the

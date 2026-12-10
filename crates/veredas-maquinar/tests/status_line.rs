@@ -309,7 +309,7 @@ fn the_executable_s_lines_name_every_part_where_it_answers_and_end_stopped() {
             peer_at.port()
         ),
     );
-    let run = Run::start(&[path.to_str().unwrap(), "--ready", "json"], &dir);
+    let mut run = Run::start(&[path.to_str().unwrap(), "--ready", "json"], &dir);
     let first = run.line(Duration::from_secs(20));
     assert_eq!(first["state"], "running");
     let kinds: Vec<(String, String)> = first["parts"].as_array().unwrap().iter().map(|p| (p["kind"].as_str().unwrap().into(), p["name"].as_str().unwrap().into())).collect();
@@ -348,13 +348,21 @@ fn the_executable_s_lines_name_every_part_where_it_answers_and_end_stopped() {
     let file = PathBuf::from(part(&later, "scanner")["file"].as_str().unwrap());
     assert_eq!(file, dir.join("logs").join("scan1.log"), "the emitters' folder as the bench resolved it, joined with the file's name");
     assert!(file.is_file(), "{}", file.display());
-    // Stdin closed: the last line, every part stopped, and nothing after it.
-    let (rest, code, err) = run.end();
-    let last = rest.last().unwrap_or_else(|| panic!("no last line"));
-    assert_eq!(last["state"], "stopped");
-    assert!(rest[..rest.len() - 1].iter().all(|l| l["state"] == "running"), "{rest:?}");
+    // Stdin closed: the last line once every part has stopped, so each port it names is free the
+    // moment it is read (C-119's first round: the line sent before the stop passed every test).
+    drop(run.child.stdin.take());
+    let last = run.until(Duration::from_secs(20), |l| l["state"] == "stopped");
+    let tcp = |at: &str| -> SocketAddr { at.parse().unwrap() };
+    for at in [tcp(opc_at), tcp(part(&last, "drive")["address"].as_str().unwrap()), tcp(part(&last, "block")["address"].as_str().unwrap()), machine_at] {
+        TcpListener::bind(at).unwrap_or_else(|e| panic!("{at} still taken at the last line: {e}"));
+    }
+    for at in [tcp(part(&last, "block")["address"].as_str().unwrap()), io_at] {
+        std::net::UdpSocket::bind(at).unwrap_or_else(|e| panic!("{at} (UDP) still taken at the last line: {e}"));
+    }
     assert!(last["parts"].as_array().unwrap().iter().all(|p| p["state"] == "stopped"), "{last}");
-    assert_eq!(part(last, "machine")["address"], machine_at.to_string());
+    assert_eq!(part(&last, "machine")["address"], machine_at.to_string());
+    let (rest, code, err) = run.end();
+    assert!(rest.is_empty(), "nothing after the last line: {rest:?}");
     assert_eq!((code, err.as_str()), (Some(0), ""));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -439,12 +447,117 @@ fn an_emitter_s_file_is_absolute_and_a_failed_write_is_failed_till_one_succeeds(
     let failed = run.until(Duration::from_secs(20), |l| part(l, "scanner")["state"] == "failed");
     let error = part(&failed, "scanner")["error"].as_str().unwrap_or_else(|| panic!("a failed part says why: {failed}")).to_string();
     assert!(error.contains("ermission denied"), "{error}");
+    assert!(part(&failed, "scanner")["file"].is_null(), "no file while it writes no line: {failed}");
     // Writable again: running, no error.
     std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o755)).unwrap();
     let again = run.until(Duration::from_secs(20), |l| part(l, "scanner")["state"] == "running");
     assert!(part(&again, "scanner")["error"].is_null(), "{again}");
+    let back = PathBuf::from(part(&again, "scanner")["file"].as_str().unwrap_or_else(|| panic!("a file again: {again}")));
+    assert!(back.is_absolute() && back.parent() == Some(logs.as_path()) && back != file, "{}", back.display());
     let (rest, code, err) = run.end();
     assert_eq!((rest.last().map(|l| l["state"].clone()), code, err.as_str()), (Some(Value::from("stopped")), Some(0), ""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_reader_gone_before_the_last_line_is_74() {
+    // The reader leaves with the stop: stdin closed and stdout's reader gone together, after the
+    // first line. The last line's write fails: 74 and the reason, as for any line.
+    let dir = scratch("lastgone");
+    let path = bench(&dir, "[[opc]]\nname = \"plc\"\nport = 0\n");
+    let mut child = Command::new(EXE).args([path.to_str().unwrap(), "--ready", "json"]).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    out.read_line(&mut first).unwrap();
+    read(first.trim_end());
+    drop(out);
+    drop(child.stdin.take());
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "the bench did not end within 20 s");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert_eq!((status.code(), err), (Some(74), format!("standard output: {}: the bench stops\n", closed_pipe_error())));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_line_comes_once_a_second_while_the_bench_runs() {
+    // Timed: in the runner's `timed` group. The first at the start, then once a second: four gaps
+    // after the first, each under two seconds, their mean within 0.8 to 1.4 s (C-033's bounds for
+    // the person's lines; C-119's first round: a line every fourth second passed every test).
+    let dir = scratch("cadence");
+    let path = bench(&dir, "[[opc]]\nname = \"plc\"\nport = 0\n");
+    let run = Run::start(&[path.to_str().unwrap(), "--ready", "json"], &dir);
+    let mut at = Vec::new();
+    while at.len() < 6 {
+        let line = run.line(Duration::from_secs(20));
+        assert_eq!(line["state"], "running");
+        at.push(Instant::now());
+    }
+    let gaps: Vec<Duration> = at.windows(2).skip(1).map(|w| w[1] - w[0]).collect();
+    let mean = (at[5] - at[1]) / 4;
+    assert!(gaps.iter().all(|g| *g < Duration::from_millis(1900)) && mean >= Duration::from_millis(800) && mean <= Duration::from_millis(1400), "{gaps:?}, mean {mean:?}");
+    let (rest, code, _) = run.end();
+    assert_eq!((rest.last().map(|l| l["state"].clone()), code), (Some(Value::from("stopped")), Some(0)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_ipv6_bind_is_written_in_brackets_and_a_client_reaches_it_there() {
+    // C-119's first round: an OPC UA endpoint on `::1` was written `opc.tcp://::1:port/`, no URL.
+    let dir = scratch("ipv6");
+    // A peer on `::1` the dialling channel reaches.
+    let peer = TcpListener::bind("[::1]:0").unwrap();
+    let peer_at = peer.local_addr().unwrap();
+    let path = bench(
+        &dir,
+        &format!("[[opc]]\nname = \"plc\"\nbind = \"::1\"\nport = 0\ntags = [ {{ id = \"speed\", type = \"float\", value = \"1.5\" }} ]\n\n\
+         [[modbus]]\nname = \"drive\"\nbind = \"::1\"\nport = 0\n\n\
+         [[channel]]\nname = \"machine\"\nrole = \"listen\"\nhost = \"::1\"\nport = 0\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\n\n\
+         [[channel]]\nname = \"unit\"\nrole = \"connect\"\nhost = \"::1\"\nport = {}\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\n",
+        peer_at.port()
+    ));
+    let run = Run::start(&[path.to_str().unwrap(), "--ready", "json"], &dir);
+    let first = run.line(Duration::from_secs(20));
+    let endpoint = part(&first, "plc")["endpoint"].as_str().unwrap().to_string();
+    let authority = endpoint.strip_prefix("opc.tcp://[::1]:").and_then(|r| r.strip_suffix('/')).unwrap_or_else(|| panic!("{endpoint}"));
+    assert!(authority.parse::<u16>().is_ok_and(|p| p != 0), "{endpoint}");
+    for name in ["drive", "machine"] {
+        let at: SocketAddr = part(&first, name)["address"].as_str().unwrap().parse().unwrap();
+        assert!(at.is_ipv6() && part(&first, name)["address"].as_str().unwrap().starts_with("[::1]:"), "{first}");
+        TcpStream::connect_timeout(&at, Duration::from_secs(5)).unwrap_or_else(|e| panic!("{at}: {e}"));
+    }
+    // The dialling channel names what it dials, in brackets.
+    assert_eq!(part(&first, "unit")["address"], format!("[::1]:{}", peer_at.port()));
+    drop(peer);
+    // A client the bench did not write reaches the server at the endpoint the line names.
+    let read = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut client = opcua_client::ClientBuilder::new()
+            .application_name("maquinar status test")
+            .application_uri("urn:veredas:maquinar:status-test")
+            .product_uri("urn:veredas:maquinar:status-test")
+            .create_sample_keypair(false)
+            .trust_server_certs(true)
+            .session_retry_limit(1)
+            .client()
+            .expect("client builds");
+        let endpoint_description: opcua_types::EndpointDescription = (endpoint.as_str(), "None", opcua_types::MessageSecurityMode::None, opcua_types::UserTokenPolicy::anonymous()).into();
+        let (session, event_loop) = client.connect_to_matching_endpoint(endpoint_description, opcua_client::IdentityToken::Anonymous).await.unwrap_or_else(|e| panic!("{endpoint}: {e}"));
+        let handle = event_loop.spawn();
+        let connected = tokio::time::timeout(Duration::from_secs(20), session.wait_for_connection()).await.unwrap_or(false);
+        let _ = session.disconnect().await;
+        handle.abort();
+        connected
+    });
+    assert!(read, "an OPC UA client connected at {endpoint}");
+    let (rest, code, _) = run.end();
+    assert_eq!((rest.last().map(|l| l["state"].clone()), code), (Some(Value::from("stopped")), Some(0)));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
