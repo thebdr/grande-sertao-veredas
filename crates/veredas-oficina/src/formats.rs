@@ -42,6 +42,8 @@ pub const FORMATS: &[(&str, Component)] = &[
     ("veredas-cena", MAQUINAR),
     ("veredas-supervisao", SUPERVISAO),
     ("veredas-binding", SUPERVISAO),
+    // A host's rendezvous file (docs/supervisao-plan.md, "A host found, not started twice").
+    ("veredas-supervisao-host", SUPERVISAO),
     ("veredas-abaco-oracle-baseline", ABACO),
     // The parts of an `.abaco` file (docs/abaco-file.md).
     ("veredas-abaco", ABACO),
