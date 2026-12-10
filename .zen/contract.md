@@ -1053,6 +1053,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Evidence:** .zen/evidence/C-075.md
 - **Status:** verified
 
+## C-076: A channel's wire tap: every frame as the wire carried it, both directions, for a monitor that asks
+- **Date:** 2026-12-10
+- **Source:** user (the orchestrator's ask of 2026-12-10 for maquinar's C-120, the bench's frames offered to a program for Oficina's traffic monitor); docs/core-plan.md "The wire tap"
+- **Description:** A channel started with `ChannelConfig::with_wire_tap()` records every frame it writes and reads, its bytes exactly as they went over the wire (the stamped sequence number and the link's own keep-alives included), in the order the link completed them, for `Channel::poll_wire()`; a channel that does not ask copies nothing, and `ChannelEvent` is unchanged, so portal builds and behaves as before. It overlaps C-012, the link it observes, whose frames, stamps and counters are the same with the tap or without it. What it records and leaves out, its order and its limits are in the clause's evidence file.
+- **Verification:** automated → crates/veredas-core/tests/telegram_wire.rs
+- **Evidence:** .zen/evidence/C-076.md
+- **Status:** pending
+
 ## C-250: veredas-oficina — the workshop: a model with no Qt, its window and the tests' driver behind features
 - **Date:** 2026-11-25
 - **Source:** user (docs/veredas-plan.md "veredas-oficina: the workshop"; docs/oficina-plan.md "Foundations", "The crate" and the own-shell spike's verdict; the architect's "start the oficina crate", 2026-11-25; docs/questions.md Q370, taken meanwhile); promoted from P-015 (the component)

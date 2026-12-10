@@ -345,6 +345,41 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   states what it reads, and an `alias` or an `#[serde(other)]` variant takes more than the
   description names.
 
+## The wire tap: what a channel wrote and read, for a monitor (C-076)
+Asked by maquinar through the orchestrator (2026-12-10) for the bench's frames offered to a
+program (maquinar's C-120, Oficina's traffic monitor): every frame a channel exchanges, with its
+bytes exactly as they went over the wire, in both directions. A frame the channel sends is encoded
+inside the link, which stamps its sequence number per peer at send time, so those bytes are known
+in core alone.
+- **Not an event.** `ChannelEvent` is matched exhaustively by portal
+  (`crates/veredas-portal/src/channel.rs`, `WireEvent`) and by the bench: a new variant, a new
+  field on `Received` or `#[non_exhaustive]` would break portal's build, which nobody edits while
+  its session waits. The tap stands beside the events: `ChannelConfig::with_wire_tap()` asks for it
+  before the start, `Channel::poll_wire()` drains it, and a channel that did not ask copies nothing
+  and holds no queue for it.
+- **What it records**, each with its peer, its bytes and when it happened (unix ms):
+  - `Sent { by_link }`: a frame whose last byte the socket took, exactly the bytes written, the
+    stamped sequence number included; `by_link` for a keep-alive the link sent by itself (the
+    connect keep-alive, an idle probe), not for one its owner sent. A `SendAll` is one record per
+    peer, each with that peer's stamp.
+  - `Received`: every frame the link read and decoded, exactly as it arrived, a keep-alive and a
+    frame skipped as a duplicate included (neither is a `Received` event).
+  - `Unsent { written }`: a frame queued for a peer that was dropped (a write timeout, an outbox
+    past its bound, a socket that failed) before the socket took all of it; the first `written`
+    bytes went over the wire.
+  - Not recorded: a send to a peer already gone and a frame the encoder refuses (no bytes exist),
+    bytes discarded to regain framing (no frame), and what is queued when the channel stops.
+- **Order.** The records are in the order the link completed them on its one thread: a frame is
+  `Sent` when the socket has taken its last byte, before the link reads anything after that write,
+  so a `Received` that answers a `Sent` comes after it in the tap. Between the tap and `poll()` no
+  order is promised: a monitor reads the tap alone, both directions.
+- **Its cost.** Asked for: one copy of each frame's bytes into an unbounded queue, as the events'
+  own queue is; an owner that asks drains it. Not asked: nothing.
+- **The record type is `#[non_exhaustive]`**, so a later kind of record breaks no owner's match.
+- **Distinct from** C-012, the link's rules, which the tap observes and does not change (the same
+  frames, stamps and counters with the tap or without it), and from the events of `poll()`, which
+  stay as they are.
+
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);
 status P-018.
