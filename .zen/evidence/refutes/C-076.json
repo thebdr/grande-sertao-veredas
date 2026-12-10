@@ -1,13 +1,13 @@
 {
   "clause": "C-076",
   "verdict": "refuted",
-  "ranAt": "2026-12-10T15:59:38.733Z",
-  "headCommit": "ee9051d9e5bca6815dfe310bee7d3c9ca25e2d3c",
+  "ranAt": "2026-12-10T16:37:01.736Z",
+  "headCommit": "4b1e5261a119428cca71833ce8e18f90829d5a1f",
   "tests": [
     {
       "name": "crates/veredas-core/tests/telegram_wire.rs",
       "file": "crates/veredas-core/tests/telegram_wire.rs",
-      "symbolSha": "3d27a2192c83aa0d8b55c15c8fd61e2bd3be2d6cdf0a48367008c257ce9ded21"
+      "symbolSha": "7fe6670a8884e7b8b825229f13997a355a744119c843b7cc9fa0ed52fa8b40aa"
     }
   ]
 }

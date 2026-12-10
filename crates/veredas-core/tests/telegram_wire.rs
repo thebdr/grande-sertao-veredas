@@ -1034,12 +1034,28 @@ fn a_sent_frame_is_stamped_when_the_socket_took_its_last_byte() {
 }
 
 #[test]
-fn an_unsent_record_is_stamped_by_the_wall_clock() {
-    // The stop's queue for a deaf peer: each Unsent record within the finish's own clock (C-076
-    // round 1: a time of 0 passed).
+fn an_unsent_record_is_stamped_at_the_stop_not_at_its_queueing() {
+    // More frames than any kernel takes for a deaf peer, the queue left to settle (the link's
+    // `sent` still for 100 ms, well within the 2 s write timeout), then the stop: each Unsent time
+    // within the finish's own clock (C-076 rounds 1 and 2: a time of 0, and a time of the
+    // frame's queueing, passed the test that stopped while the sends were still being handled).
     let (ch, _deaf, peer) = listening_with_a_peer(spec(0, ""), true);
-    for _ in 0..1000 {
+    for _ in 0..3000 {
         ch.send(peer, payload(5, &[7u8; 4000]));
+    }
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut last = (ch.status().sent, Instant::now());
+    while last.1.elapsed() < Duration::from_millis(100) {
+        assert!(
+            Instant::now() < deadline,
+            "the queue never settled: {:?}",
+            ch.status()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        let sent = ch.status().sent;
+        if sent != last.0 {
+            last = (sent, Instant::now());
+        }
     }
     let before = now_us();
     let records = ch.finish();
@@ -1224,6 +1240,11 @@ fn every_record_past_the_bound_is_counted_whatever_its_kind() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+    // Some of the deaf peer's frames still queued, so the stop has Unsent records to count.
+    assert!(
+        status.lock().unwrap().sent < (WIRE_KEPT + 2 + 2000) as u64,
+        "nothing left queued for the deaf peer"
+    );
     let kept = ch.finish();
     let dropped = status.lock().unwrap().wire_dropped;
     assert_eq!(kept.len(), WIRE_KEPT);
@@ -1233,4 +1254,241 @@ fn every_record_past_the_bound_is_counted_whatever_its_kind() {
         kept.len() as u64 + dropped,
         2 + WIRE_KEPT as u64 + 100 + 2000
     );
+}
+
+/// A record's time.
+fn at(r: &WireRecord) -> i64 {
+    match r {
+        WireRecord::Sent { at_us, .. }
+        | WireRecord::Received { at_us, .. }
+        | WireRecord::Unsent { at_us, .. } => *at_us,
+        _ => unreachable!("a record of another kind"),
+    }
+}
+
+#[test]
+fn an_answer_to_a_frame_that_went_late_comes_after_it() {
+    // Frames the socket took only once a full buffer drained, in a tick's write pass, each answered
+    // the moment the peer has read it whole: every answer after its question (C-076 round 2: such
+    // a frame's record held past the next tick's reads passed, the order tests' frames all taken
+    // at once).
+    let (ch, mut raw, peer) = listening_with_a_peer(spec(0, ""), true);
+    raw.set_nodelay(true).unwrap();
+    raw.set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    let n = 3000u32;
+    for i in 0..n {
+        let mut body = vec![0u8; 4000];
+        body[..4].copy_from_slice(&i.to_le_bytes());
+        ch.send(peer, payload(1, &body));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let mut got: Vec<u8> = Vec::new();
+    let mut chunk = vec![0u8; 65536];
+    let mut wire = Vec::new();
+    let mut answered = 0usize;
+    let mut connect_seen = false;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while answered < n as usize {
+        assert!(
+            Instant::now() < deadline,
+            "answered {answered}: {:?}",
+            ch.status()
+        );
+        if let Ok(k) = raw.read(&mut chunk) {
+            got.extend_from_slice(&chunk[..k]);
+        }
+        loop {
+            match layout().decode(&got) {
+                Ok((f, used)) => {
+                    got.drain(..used);
+                    if !connect_seen {
+                        connect_seen = true;
+                        continue;
+                    }
+                    raw.write_all(&raw_frame(
+                        (answered % 255) as u8 + 1,
+                        &f.segments[0].body[..4],
+                    ))
+                    .unwrap();
+                    answered += 1;
+                }
+                Err(DecodeError::NeedMore) => break,
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+        wire.extend(ch.poll_wire());
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while wire
+        .iter()
+        .filter(|r| matches!(r, WireRecord::Received { .. }))
+        .count()
+        < n as usize
+    {
+        assert!(Instant::now() < deadline, "{:?}", ch.status());
+        wire.extend(ch.poll_wire());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let index = |raw: &[u8]| u32::from_le_bytes(read(raw).1[..4].try_into().unwrap()) as usize;
+    let mut sent_at = vec![usize::MAX; n as usize];
+    let mut received_at = vec![usize::MAX; n as usize];
+    for (k, r) in wire.iter().enumerate() {
+        match r {
+            WireRecord::Sent {
+                raw,
+                by_link: false,
+                ..
+            } => sent_at[index(raw)] = k,
+            WireRecord::Received { raw, .. } => received_at[index(raw)] = k,
+            _ => {}
+        }
+    }
+    assert!(
+        sent_at.iter().all(|k| *k != usize::MAX),
+        "a question with no Sent record"
+    );
+    let misordered: Vec<usize> = (0..n as usize)
+        .filter(|i| received_at[*i] < sent_at[*i])
+        .collect();
+    assert!(
+        misordered.is_empty(),
+        "{} answers before their questions, first {:?}",
+        misordered.len(),
+        &misordered[..misordered.len().min(5)]
+    );
+}
+
+#[test]
+fn the_times_stay_in_order_across_a_stall() {
+    // A frame the peer writes in the middle of a stall: the tap's times never go back in its
+    // order, the frame that straddled the stall timed by its last byte (C-076 round 2: a frame
+    // timed by its first byte passed).
+    let (ch, mut raw, peer) = listening_with_a_peer(spec(0, ""), true);
+    raw.set_nodelay(true).unwrap();
+    raw.set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    let n = 3000;
+    for _ in 0..n {
+        ch.send(peer, payload(1, &[b'q'; 4000]));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    raw.write_all(&raw_frame(1, b"mid-stall")).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let mut chunk = vec![0u8; 65536];
+    let mut wire = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while wire
+        .iter()
+        .filter(|r| matches!(r, WireRecord::Sent { .. }))
+        .count()
+        < n + 1
+    {
+        assert!(Instant::now() < deadline, "{:?}", ch.status());
+        let _ = raw.read(&mut chunk);
+        wire.extend(ch.poll_wire());
+    }
+    assert!(
+        wire.iter()
+            .any(|r| matches!(r, WireRecord::Received { .. })),
+        "the mid-stall frame"
+    );
+    let times: Vec<i64> = wire.iter().map(at).collect();
+    let back: Vec<(i64, i64)> = (1..times.len())
+        .filter(|k| times[*k] < times[k - 1])
+        .map(|k| (times[k - 1], times[k]))
+        .collect();
+    assert!(back.is_empty(), "times going back: {back:?}");
+}
+
+#[test]
+fn discarded_bytes_are_no_record() {
+    // Bytes the link discards to regain framing are no frame and no record: noise then a frame is
+    // one Received record, the frame, and a resync (C-076 round 2: the skipped bytes recorded as a
+    // Received passed).
+    let (ch, mut raw, _peer) = listening_with_a_peer(spec(0, ""), true);
+    let frame = raw_frame(1, b"after the noise");
+    raw.write_all(&[0x00u8; 100]).unwrap();
+    raw.write_all(&frame).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while ch.status().received < 1 {
+        assert!(Instant::now() < deadline, "{:?}", ch.status());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let received: Vec<Vec<u8>> = ch
+        .poll_wire()
+        .into_iter()
+        .filter_map(|r| match r {
+            WireRecord::Received { raw, .. } => Some(raw),
+            _ => None,
+        })
+        .collect();
+    assert!(ch.status().resyncs >= 1);
+    assert_eq!(received, vec![frame]);
+}
+
+#[test]
+fn a_peer_dropped_for_its_outbox_lists_its_queue() {
+    // A deaf peer dropped because its outbox passed its bound, the write timeout long: its queue is
+    // Unsent, every frame recorded once at most (C-076 round 2: a drop from a send command left no
+    // Unsent and passed, only the write timeout's drop tested).
+    let (ch, _deaf, peer) = listening_with_a_peer(
+        spec(
+            0,
+            "\n[link]\nwrite_timeout_ms = 20000\noutbox_limit_bytes = 1048576\n",
+        ),
+        true,
+    );
+    let mut sends = 0usize;
+    let mut why = None;
+    let mut wire = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while why.is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "never dropped: {:?}",
+            ch.status()
+        );
+        ch.send(
+            peer,
+            payload(23, &(sends as u32).to_le_bytes().repeat(1000)),
+        );
+        sends += 1;
+        std::thread::sleep(Duration::from_millis(1));
+        why = ch.poll().into_iter().find_map(|e| match e {
+            ChannelEvent::Disconnected { why, .. } => Some(why),
+            _ => None,
+        });
+        wire.extend(ch.poll_wire());
+    }
+    let why = why.unwrap();
+    assert!(why.contains("is not reading"), "{why}");
+    std::thread::sleep(Duration::from_millis(100));
+    wire.extend(ch.poll_wire());
+    let unsent = wire
+        .iter()
+        .filter(|r| matches!(r, WireRecord::Unsent { .. }))
+        .count();
+    let owners: Vec<u32> = wire
+        .iter()
+        .filter_map(|r| match r {
+            WireRecord::Sent {
+                raw,
+                by_link: false,
+                ..
+            }
+            | WireRecord::Unsent { raw, .. } => {
+                Some(u32::from_le_bytes(read(raw).1[..4].try_into().unwrap()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        unsent > 0,
+        "no Unsent record for a peer dropped for its outbox"
+    );
+    // The owner's frames before the drop, each once and in order; the sends after it went to a
+    // peer already gone, and none is recorded.
+    assert_eq!(owners, (0..owners.len() as u32).collect::<Vec<_>>());
+    assert!(owners.len() <= sends);
 }

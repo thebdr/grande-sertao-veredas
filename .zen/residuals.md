@@ -120,11 +120,21 @@ stopping rule. Left from them:
   no finding: cargo leaves `CARGO_TARGET_TMPDIR` to the tests. It is the orchestrator's, being
   repaired in maquinar.
 
-## C-076, a channel's wire tap: open (round 1 answered, 2026-12-10)
+## C-076, a channel's wire tap: verified 2026-12-10 by the stopping rule
+
+Rounds 1 and 2 found gaps in the test only, the code right, each answered. Left from them:
 
 - **"Copies nothing" is held by its effect only.** An untapped channel holds no queue, drops
   nothing and gives nothing. A variant that built each record and threw it away would pass every
   test; only an allocation count in the test executable could see it.
+- **A test that measures time.** `a_busy_link_and_a_dropped_peer_go_alike_with_the_tap_and_without`
+  compares a busy link's probing (the owner writing every 60 ms against a 300 ms idle window).
+  Its margin, about 240 ms of stall, held under four copies of the file at once. Its name went
+  to the orchestrator for a test group.
+- **Windows** is untested, and so is a kernel whose buffers differ from this machine's. The tests
+  that need frames left queued (the stop, the bound's accounting) send 3000 or 2000 frames of
+  4000 bytes, about three times what this kernel takes for a deaf peer, and assert that some are
+  left.
 
 ## C-049, the host: verified 2026-12-09 by the stopping rule
 
