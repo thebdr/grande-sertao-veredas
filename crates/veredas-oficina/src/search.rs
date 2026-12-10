@@ -68,6 +68,8 @@ pub struct Search {
     totals: Totals,
     end: Option<(End, u64)>,
     selection: Option<(usize, usize)>,
+    /// The last head's row.
+    last_head: Option<usize>,
 }
 
 impl Search {
@@ -88,24 +90,18 @@ impl Search {
         self.rows.len() - before
     }
 
-    /// The shared name of `file`: the last head's when it names the same file, else a new head row.
+    /// The shared name of `file`: the last head's while it names the same file and that file is not
+    /// done, else a new head row (a file that comes again after it was done is headed again).
     fn head(&mut self, file: &str) -> Arc<str> {
-        if let Some(last) = self.last_file() {
-            if &*last == file {
-                return last;
-            }
+        if let Some(Row::File { file: f, matches: None }) = self.last_head.and_then(|i| self.rows.get(i))
+            && &**f == file
+        {
+            return f.clone();
         }
         let name: Arc<str> = Arc::from(file);
+        self.last_head = Some(self.rows.len());
         self.rows.push(Row::File { file: name.clone(), matches: None });
         name
-    }
-
-    /// The file of the last row that names one.
-    fn last_file(&self) -> Option<Arc<str>> {
-        self.rows.iter().rev().find_map(|r| match r {
-            Row::File { file, .. } | Row::Line { file, .. } | Row::Break { file } => Some(file.clone()),
-            Row::Unread { .. } => None,
-        })
     }
 
     /// A gap between two blocks of `file`. The rows added.
@@ -116,16 +112,14 @@ impl Search {
         self.rows.len() - before
     }
 
-    /// `file` done with `matches` matching lines: said at its head.
-    pub fn file_done(&mut self, file: &str, matches: u64) {
-        for r in self.rows.iter_mut().rev() {
-            if let Row::File { file: f, matches: m } = r {
-                if &**f == file {
-                    *m = Some(matches);
-                    return;
-                }
-            }
+    /// `file` done with `matches` matching lines: said at the last head of that file not yet done;
+    /// that head's row, if there is one.
+    pub fn file_done(&mut self, file: &str, matches: u64) -> Option<usize> {
+        let at = self.rows.iter().rposition(|r| matches!(r, Row::File { file: f, matches: None } if &**f == file))?;
+        if let Row::File { matches: m, .. } = &mut self.rows[at] {
+            *m = Some(matches);
         }
+        Some(at)
     }
 
     /// A file that could not be read, or a folder that could not be listed.

@@ -41,6 +41,7 @@ pub mod qobject {
         #[qml_element]
         #[base = QAbstractListModel]
         #[qproperty(QString, status)]
+        #[qproperty(QString, refusal)]
         #[qproperty(QStringList, logs)]
         #[qproperty(QStringList, log_ids, cxx_name = "logIds")]
         #[qproperty(bool, searching)]
@@ -79,19 +80,21 @@ pub mod qobject {
         fn data_changed(self: Pin<&mut LogSearch>, top_left: &QModelIndex, bottom_right: &QModelIndex, roles: &QList_i32);
 
         /// Read the logs of the project in `folder` (its TOML file stamped `veredas-project` at
-        /// the folder's root) as portal's reader reads them; whether it could.
+        /// the folder's root) as portal's reader reads them; whether it could (if not, `refusal`
+        /// says why).
         #[qinvokable]
         fn open(self: Pin<&mut LogSearch>, folder: &QString) -> bool;
-        /// Search the logs named by id in `logs` (the project read again first) for `patterns`,
+        /// Search the project's logs (the project read again first), but those whose ids
+        /// `left_out` names, a file two logs name searched once, for `patterns`,
         /// each negated where `negated` holds `true` at its place, combined by `combine` (`every`,
         /// `any`, `odd`), regular expressions unless `literal`, with or without case, whole words
         /// alone or not, with `before` and `after` lines of context (0 to 20), files that look
         /// binary searched only if `binary`. The search running is stopped first; whether this one
-        /// started (if not, `status` says why and the rows stay).
+        /// started (if not, `refusal` says why, and the rows and the search running stay).
         #[qinvokable]
         fn search(
             self: Pin<&mut LogSearch>,
-            logs: &QStringList,
+            left_out: &QStringList,
             patterns: &QStringList,
             negated: &QStringList,
             combine: &QString,
@@ -145,6 +148,7 @@ pub struct LogSearchRust {
     generation: u64,
     stopped_as: Option<End>,
     status: QString,
+    refusal: QString,
     logs: QStringList,
     log_ids: QStringList,
     searching: bool,
@@ -259,14 +263,19 @@ impl qobject::LogSearch {
     }
 
     fn open(mut self: Pin<&mut Self>, folder: &QString) -> bool {
+        // The folder kept whatever the reading says: a project put right is read at the next search.
+        self.as_mut().rust_mut().folder = PathBuf::from(folder.to_string());
         match self.as_mut().read_logs(Path::new(&folder.to_string())) {
             Ok(()) => {
                 let words = if self.project_logs.is_empty() { "the project names no log" } else { "" };
-                self.as_mut().set_status(qs(words));
+                self.as_mut().set_refusal(qs(words));
                 true
             }
             Err(why) => {
-                self.as_mut().set_status(qs(&why));
+                self.as_mut().set_logs(QStringList::default());
+                self.as_mut().set_log_ids(QStringList::default());
+                self.as_mut().rust_mut().project_logs = Vec::new();
+                self.as_mut().set_refusal(qs(&why));
                 false
             }
         }
@@ -275,7 +284,7 @@ impl qobject::LogSearch {
     #[allow(clippy::too_many_arguments)]
     fn search(
         mut self: Pin<&mut Self>,
-        logs: &QStringList,
+        left_out: &QStringList,
         patterns: &QStringList,
         negated: &QStringList,
         combine: &QString,
@@ -287,19 +296,22 @@ impl qobject::LogSearch {
         binary: bool,
     ) -> bool {
         let refuse = |mut this: Pin<&mut Self>, why: &str| {
-            this.as_mut().set_status(qs(why));
+            this.as_mut().set_refusal(qs(why));
             false
         };
         let folder = self.folder.clone();
         if let Err(why) = self.as_mut().read_logs(&folder) {
             return refuse(self, &why);
         }
-        let chosen: Vec<String> = logs.iter().map(|l| l.to_string()).collect();
+        if self.project_logs.is_empty() {
+            return refuse(self, "the project names no log");
+        }
+        // Every log the project names now, but those a person left out: a log added since the
+        // list was read is searched, as its box shows it ticked.
+        let left_out: Vec<String> = left_out.iter().map(|l| l.to_string()).collect();
+        let chosen: Vec<String> = self.project_logs.iter().map(|l| l.id.clone()).filter(|id| !left_out.contains(id)).collect();
         if chosen.is_empty() {
             return refuse(self, "no log chosen");
-        }
-        if let Some(gone) = chosen.iter().find(|id| !self.project_logs.iter().any(|l| &&l.id == id)) {
-            return refuse(self, &format!("the project names no log {gone} now"));
         }
         let negated: Vec<bool> = negated.iter().map(|n| n.to_string() == "true").collect();
         let query_patterns: Vec<GrepPattern> = patterns
@@ -326,12 +338,15 @@ impl qobject::LogSearch {
             max_matches_per_file: None,
             max_total_matches: Some(CAP),
         };
-        // The chosen logs' files, in the project's order; a log whose files cannot be found said.
+        // The chosen logs' files, in the project's order, each file once (a file two logs name,
+        // a family's active member named as a log of its own, searched where it first comes); a
+        // log whose files cannot be found said.
         let mut files = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut unfound = Vec::new();
         for log in self.project_logs.iter().filter(|l| chosen.contains(&l.id)) {
             match files_of(log) {
-                Ok(f) => files.extend(f),
+                Ok(f) => files.extend(f.into_iter().filter(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())))),
                 Err(why) => unfound.push((format!("log {}", log.display_name), why)),
             }
         }
@@ -359,6 +374,7 @@ impl qobject::LogSearch {
         self.as_mut().set_first_selected(-1);
         self.as_mut().set_last_selected(-1);
         self.as_mut().set_matches(0);
+        self.as_mut().set_refusal(QString::default());
         self.as_mut().set_searching(true);
         let said = self.search.said();
         self.as_mut().set_status(qs(&said));
@@ -378,16 +394,22 @@ impl qobject::LogSearch {
                 let ended = match events.recv_timeout(BATCH_WAIT) {
                     Ok(event) => {
                         let done = matches!(event, GrepEvent::Done(_));
-                        let keep = !cut || matches!(event, GrepEvent::Done(_) | GrepEvent::FileError { .. } | GrepEvent::WalkError { .. });
-                        if let GrepEvent::Line(l) = &event
-                            && !cut
-                        {
-                            held += l.text.len();
-                            if held >= HELD {
-                                cut = true;
-                                handle.cancel();
+                        // A line comes past HELD bytes already held: none taken from here on, and
+                        // the search stopped. (The line that crosses HELD is taken whole.)
+                        let keep = match &event {
+                            GrepEvent::Line(l) if !cut => {
+                                if held >= HELD {
+                                    cut = true;
+                                    handle.cancel();
+                                    false
+                                } else {
+                                    held += l.text.len();
+                                    true
+                                }
                             }
-                        }
+                            GrepEvent::Done(_) | GrepEvent::FileError { .. } | GrepEvent::WalkError { .. } => true,
+                            _ => !cut,
+                        };
                         if keep {
                             batch.push(event);
                         }
@@ -421,6 +443,8 @@ impl qobject::LogSearch {
             return;
         }
         let folder = self.folder.clone();
+        let known = self.known;
+        // Heads the view already knows whose files ended in this batch: told again.
         let mut heads_done = Vec::new();
         let mut ended = None;
         {
@@ -436,16 +460,17 @@ impl qobject::LogSearch {
                         search.gap(&shown(&path, &folder));
                     }
                     GrepEvent::FileDone { path, matches, .. } => {
-                        heads_done.push((shown(&path, &folder), matches));
+                        if let Some(at) = search.file_done(&shown(&path, &folder), matches)
+                            && at < known
+                        {
+                            heads_done.push(at);
+                        }
                     }
                     GrepEvent::FileError { path, error } => search.unread(&shown(&path, &folder), &error),
                     GrepEvent::SkippedLarge { path, size } => search.unread(&shown(&path, &folder), &format!("past the size limit, {size} bytes")),
                     GrepEvent::WalkError { error } => search.unread("a folder", &error),
                     GrepEvent::Done(summary) => ended = Some(summary),
                 }
-            }
-            for (file, matches) in &heads_done {
-                search.file_done(file, *matches);
             }
         }
         let total = self.search.rows().len();
@@ -456,12 +481,10 @@ impl qobject::LogSearch {
             self.as_mut().rust_mut().known = total;
             unsafe { self.as_mut().end_insert_rows() };
         }
-        // A head whose file is done shows its count.
-        for (file, _) in &heads_done {
-            if let Some(at) = self.search.rows().iter().rposition(|r| matches!(r, Row::File { file: f, .. } if &**f == file.as_str())) {
-                let index = self.index(count(at), 0, &QModelIndex::default());
-                self.as_mut().data_changed(&index, &index, &QList::default());
-            }
+        // A head the view knew whose file is done shows its count.
+        for at in heads_done {
+            let index = self.index(count(at), 0, &QModelIndex::default());
+            self.as_mut().data_changed(&index, &index, &QList::default());
         }
         let mut totals_now = totals(&stats);
         if let Some(summary) = &ended {

@@ -54,16 +54,16 @@ Rectangle {
         allRowsJson = JSON.stringify(out);
     }
 
-    // The search as the form stands.
+    // The search as the form stands: every log of the project but those left out.
     function start() {
-        const logs = search.logIds.filter((id) => !pane.leftOut[id]);
+        const leftOutIds = Object.keys(pane.leftOut).filter((id) => pane.leftOut[id]);
         const patterns = [];
         const negated = [];
         for (let i = 0; i < patternRows.count; i++) {
             patterns.push(patternRows.get(i).text);
             negated.push(patternRows.get(i).negated ? "true" : "false");
         }
-        return search.search(logs, patterns, negated, combineBox.currentValue, literalBox.checked, caseBox.checked, wordsBox.checked, beforeBox.value, afterBox.value, binaryBox.checked);
+        return search.search(leftOutIds, patterns, negated, combineBox.currentValue, literalBox.checked, caseBox.checked, wordsBox.checked, beforeBox.value, afterBox.value, binaryBox.checked);
     }
 
     function select(first, last) {
@@ -213,7 +213,8 @@ Rectangle {
             Button {
                 objectName: "searchButton"
                 text: qsTr("Search")
-                enabled: pane.folder.length > 0 && search.logIds.length > 0
+                // A project refused or naming no log is read again at each click.
+                enabled: pane.folder.length > 0
                 onClicked: pane.start()
             }
             Button {
@@ -242,6 +243,18 @@ Rectangle {
                 color: "#B0B0B8"
                 elide: Text.ElideRight
             }
+        }
+
+        // Why the last Search was refused, or the project could not be read: its own line, which a
+        // search running does not write over; gone when a search starts.
+        Text {
+            objectName: "searchRefusal"
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: search.refusal
+            textFormat: Text.PlainText
+            color: "#FF8F8F"
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
 
         ListView {

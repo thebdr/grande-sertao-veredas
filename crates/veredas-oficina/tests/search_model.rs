@@ -37,9 +37,35 @@ fn rows_come_as_found_a_file_s_head_before_its_first_line_and_its_count_once_don
             Row::Break { file: "c.log".into() },
         ]
     );
-    // A file seen again after another is a new head: the search never comes back to a file, so a
-    // second head says it as found.
+    // A file seen again after another is a new head.
     assert_eq!(s.line("a.log", 20, true, "x".into(), vec![(0, 1)]), 2);
+}
+
+#[test]
+fn a_file_that_comes_again_after_it_was_done_is_headed_again_and_each_head_says_its_own_count() {
+    let mut s = Search::new();
+    s.line("a.log", 1, true, "x".into(), vec![(0, 1)]);
+    assert_eq!(s.file_done("a.log", 1), Some(0));
+    assert_eq!(s.line("a.log", 1, true, "x".into(), vec![(0, 1)]), 2, "done, then again: a head of its own");
+    assert_eq!(s.line("a.log", 2, true, "x".into(), vec![(0, 1)]), 1, "not done yet: the same head");
+    assert_eq!(s.file_done("a.log", 2), Some(2), "the head not yet done");
+    assert_eq!(s.file_done("a.log", 9), None, "no head left to finish");
+    assert_eq!(s.file_done("never.log", 1), None);
+    assert_eq!(
+        s.rows(),
+        [
+            Row::File { file: "a.log".into(), matches: Some(1) },
+            line("a.log", 1, true, "x"),
+            Row::File { file: "a.log".into(), matches: Some(2) },
+            line("a.log", 1, true, "x"),
+            line("a.log", 2, true, "x"),
+        ]
+    );
+    // An unread row between a file's lines leaves its head as it was.
+    let mut s = Search::new();
+    s.line("b.log", 1, true, "x".into(), vec![(0, 1)]);
+    s.unread("c.log", "why");
+    assert_eq!(s.line("b.log", 2, true, "x".into(), vec![(0, 1)]), 1);
 }
 
 #[test]

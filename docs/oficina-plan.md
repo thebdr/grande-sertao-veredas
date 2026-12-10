@@ -587,12 +587,18 @@ for reading alone.
   project's logs as portal's own reader reads the project file (a file portal refuses is said in
   portal's words): each by its name and what it reads, one file or a family (a folder and a
   pattern), the family resolved when a search starts into its members in rotation order, oldest
-  first, as the log itself reads. The person searches one, several or all of them (all at first).
+  first, as the log itself reads. The person searches one, several or all of them: every log the
+  project names when a search starts but those the person left out (a log added since the list
+  was read is searched, its box ticked). A file two logs name (a family's active member named as a
+  log of its own) is searched once, where it first comes.
 - **The query**: one or more patterns, each a regular expression in the suite's one syntax
   (portal's) or, all of them at once, literal text; each may be negated; combined per line (every
   one holds, any one, or an odd number of them); with or without case; whole words alone; up to 20
   lines of context before and after a match; a file that looks binary searched only when asked. A
-  pattern that does not compile is refused before any file is read, in portal's words.
+  pattern that does not compile is refused before any file is read, in portal's words; a refusal,
+  or a project file that cannot be read, is said in a line of its own, which a search running
+  does not write over, and goes when a search starts. A project refused or naming no log is read
+  again at each click.
 - **The search** runs on portal's worker thread and the pane draws as it finds: each file's matching
   lines under the file's name (its path from the project's folder when inside it), each line with
   its number and its text drawn as its characters (terminal escapes as their pictures, entry 34; a
@@ -603,8 +609,9 @@ for reading alone.
   matched, matching lines, files that could not be read, binary files passed over; a file that
   cannot be read is not counted searched), and the end is said in words: done, stopped by the
   person, stopped at 10 000 matching lines (portal's cap, which the pane asks), or stopped at 64 MiB
-  of lines held (each line is held whole, so that a copy is exact; the pane takes no line past it),
-  with the time taken. A file of any size is searched whole (portal searches a line past 4 MiB in
+  of lines held (each line is held whole, so that a copy is exact: the line that crosses 64 MiB is
+  taken, the next is not and stops the search, the cut file's head saying no count), with the time
+  taken. A file of any size is searched whole (portal searches a line past 4 MiB in
   its first 4 MiB). A file that cannot be read, or a family whose folder cannot be listed, is said
   in its row, and the search goes on.
 - **Stopped** by the person, or by the next search; a search's rows stay until the next starts.
