@@ -87,7 +87,7 @@ test-group = 'timed'
 # (`--run-ignored`) it has the machine to itself and forty-five minutes, and a run of hours goes by
 # `cargo test` behind the machine's lock, where the runner's limit does not apply.
 [[profile.default.overrides]]
-filter = 'package(veredas-supervisao) & binary(long_run)'
+filter = 'package(veredas-supervisao) & binary(suite) & test(long_run::)'
 threads-required = 'num-cpus'
 test-group = 'timed'
 slow-timeout = { period = "300s", terminate-after = 9 }
@@ -105,7 +105,7 @@ browser = { max-threads = 2 }
 timed = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(veredas-supervisao) & (binary(dashboards) | binary(host) | binary(layout) | binary(tables) | binary(writes))'
+filter = 'package(veredas-supervisao) & binary(suite) & (test(dashboards::) | test(host::) | test(layout::) | test(tables::) | test(writes::))'
 test-group = 'browser'
 
 # A member's run before a push (`--profile no-browser`): everything but the tests that drive a
@@ -113,4 +113,4 @@ test-group = 'browser'
 # before its own pushes, and the orchestrating session runs the whole suite on `main`
 # (the architect, 2026-11-22; `CLAUDE.md`, "Several sessions at once").
 [profile.no-browser]
-default-filter = 'not (package(veredas-supervisao) & (binary(dashboards) | binary(host) | binary(layout) | binary(tables) | binary(writes)))'
+default-filter = 'not (package(veredas-supervisao) & binary(suite) & (test(dashboards::) | test(host::) | test(layout::) | test(tables::) | test(writes::)))'

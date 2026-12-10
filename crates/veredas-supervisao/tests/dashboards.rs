@@ -7,7 +7,7 @@
 //! mark's extent with it (a capped panel's note among them); and the cells read once each while
 //! rows arrive.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

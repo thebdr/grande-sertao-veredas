@@ -6,7 +6,7 @@
 //! before, the axes' labels where they sit, a window of one point), with the paths of every
 //! request it made, WebSockets among them, in both sessions.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

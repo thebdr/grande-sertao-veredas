@@ -13,12 +13,12 @@
 //! the run.
 //!
 //! Ignored by default, run on demand when the machine is quiet, the suite's lock held for its whole
-//! length: `flock /tmp/veredas-suite.lock cargo test -p veredas-supervisao --test long_run --
-//! --ignored --nocapture` (the series and the slopes printed, the last lines a record keeps). Linux with glibc alone: the process's memory is read from `/proc` and from glibc's
+//! length: `flock /tmp/veredas-suite.lock cargo test -p veredas-supervisao --test suite --
+//! long_run:: --ignored --nocapture` (the series and the slopes printed, the last lines a record keeps). Linux with glibc alone: the process's memory is read from `/proc` and from glibc's
 //! own count of its heap.
 #![cfg(all(target_os = "linux", target_env = "gnu"))]
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -158,7 +158,7 @@ const SHORTEST: Duration = Duration::from_secs(13 * 60);
 const SETTLE: Duration = Duration::from_secs(15 * 60);
 
 #[test]
-#[ignore = "half an hour (VEREDAS_LONG_RUN_MIN), on demand, the suite's lock held: cargo test -p veredas-supervisao --test long_run -- --ignored --nocapture"]
+#[ignore = "half an hour (VEREDAS_LONG_RUN_MIN), on demand, the suite's lock held: cargo test -p veredas-supervisao --test suite -- long_run:: --ignored --nocapture"]
 fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     let total = Duration::from_secs(minutes() * 60);
     assert!(total >= SHORTEST, "a run of {} minutes at least: its events take the first ten", SHORTEST.as_secs() / 60);

@@ -137,7 +137,10 @@ the gateway, the desktop, the supervision app) each did.
   `veredas-maquinar` (its OPC UA server, its log emitters) and by stamped logs the test writes, over
   real sockets and real HTTP; plant motion the layout needs (positions along a loop, levels filling)
   is the bench's first (its OPC tags' `ramp`, C-026).
-- **One test file per capability** under `tests/`, so each clause links one file.
+- **One test file per capability** under `tests/`, so each clause links one file. The files are the
+  modules of one program, `tests/suite.rs` (`autotests = false`), which declares each once and the
+  shared helpers (`common`) once, each file reaching them by `use crate::common;`: the crate's
+  dependency tree is linked once (the practice file, "A crate's tests are one program").
 - **Typed errors in library code**, no `unwrap`/`expect` on an I/O path; tests may unwrap.
 
 ## Forms: the two files' descriptions (C-055)
@@ -147,7 +150,7 @@ keeps in `schemas/` (`veredas-supervisao.v1.json`, `veredas-binding.v1.json`), r
 compared by `tests/description.rs`. A type's or a field's doc comment is the form's text for the
 person who edits the file; a developer's note goes in a plain comment. A change to a raw type is a
 change to its file: `VEREDAS_FORMS_WRITE=1 cargo nextest run -p veredas-supervisao --test
-description` writes it again, committed with the type.
+suite -E 'test(/^description::/)'` writes it again, committed with the type.
 - **The panels, by shape (a)** (decided 2026-12-09, by the long-term effect): the reader keeps
   taking a panel by hand on its `kind`, its refusals naming the dashboard and the panel (C-048); a
   schema-only `PanelShape` states the shape for the form, one of eight closed tables each with its

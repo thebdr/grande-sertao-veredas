@@ -8,7 +8,7 @@
 //! `VEREDAS_FORMS_WRITE=1` writes the files again from the types; without it they must already
 //! hold what the types give.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::Path;

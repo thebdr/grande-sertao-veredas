@@ -2,7 +2,7 @@
 //! standard output holds one line, the plan's format to the letter, written once the address
 //! answers; the plan's own example is the worked example's line as the code writes it.
 
-mod common;
+use crate::common;
 
 use std::io::{BufRead, BufReader, Read};
 use std::net::{SocketAddr, TcpListener};

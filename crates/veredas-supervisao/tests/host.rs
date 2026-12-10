@@ -3,7 +3,7 @@
 //! data kept apart; the page and its bundle served; the executable running a file until stdin
 //! closes. Against two benches, over real sockets.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};

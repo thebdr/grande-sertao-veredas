@@ -3,7 +3,7 @@
 //! clock the test holds, then live, over the snapshot route and the stream, against a session fed
 //! by the bench's OPC UA server and a log the test writes.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

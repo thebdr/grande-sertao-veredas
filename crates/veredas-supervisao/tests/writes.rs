@@ -7,7 +7,7 @@
 //! a POST, and its sources name of core and portal only what it reads with (an allow-list), no
 //! socket but its own listener, no file written.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;

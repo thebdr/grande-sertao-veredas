@@ -41,7 +41,34 @@ fn supervisao_is_one_library_and_one_executable_named_for_it() {
     let non_test: Vec<&(String, Vec<String>)> = targets.iter().filter(|(_, k)| k != &vec!["test".to_string()]).collect();
     assert_eq!(non_test, [&("veredas-supervisao".to_string(), vec!["bin".to_string()]), &("veredas_supervisao".to_string(), vec!["lib".to_string()])]);
     let tests: Vec<&str> = targets.iter().filter(|(_, k)| k == &vec!["test".to_string()]).map(|(n, _)| n.as_str()).collect();
-    assert_eq!(tests, ["component", "dashboards", "description", "feed", "files", "host", "layout", "long_run", "ready", "tables", "writes"], "one test file per clause");
+    assert_eq!(tests, ["suite"], "the crate's tests one program (the practice file, \"A crate's tests are one program\")");
+    // Cargo finds no test of its own (`autotests = false`), so a file in `tests/` the program's root
+    // does not declare is compiled by nothing: every entry directly in `tests/` but the root is a
+    // module the root declares once (a file by its stem, the helpers' folder by its name), and no
+    // test file declares one of them again (a second copy, its statics twice).
+    let dir = crate_dir().join("tests");
+    let declared: Vec<String> = std::fs::read_to_string(dir.join("suite.rs")).unwrap().lines().filter_map(|l| l.strip_prefix("mod ").and_then(|m| m.strip_suffix(';')).map(String::from)).collect();
+    let mut entries: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| !p.ends_with("suite.rs"))
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            if p.is_dir() && p.join("mod.rs").is_file() { name } else { name.strip_suffix(".rs").map(String::from).unwrap_or(name) }
+        })
+        .collect();
+    entries.sort();
+    assert_eq!(declared, entries, "each entry of tests/ a module of the one program, declared once by its root");
+    assert_eq!(declared, ["common", "component", "dashboards", "description", "feed", "files", "host", "layout", "long_run", "ready", "tables", "writes"], "one module a clause, beside the helpers");
+    for file in declared.iter().filter(|m| dir.join(format!("{m}.rs")).is_file()) {
+        let text = std::fs::read_to_string(dir.join(format!("{file}.rs"))).unwrap();
+        let again: Vec<&str> = text.lines().filter(|l| {
+            let t = l.trim();
+            let t = t.strip_prefix("pub(crate) ").or_else(|| t.strip_prefix("pub ")).unwrap_or(t);
+            declared.iter().any(|m| t == format!("mod {m};"))
+        }).collect();
+        assert_eq!(again, Vec::<&str>::new(), "tests/{file}.rs declares a module of the root again");
+    }
     assert!(!crate_dir().join("build.rs").exists());
 }
 

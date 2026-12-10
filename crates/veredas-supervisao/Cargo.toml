@@ -6,6 +6,8 @@ license = "MIT OR Apache-2.0"
 edition.workspace = true
 publish = false
 description = "The web interface of Veredas 2 (Supervisão): a plant's portal sessions shown through one set of object IDs, every write portal's own"
+# The tests are one program, `suite` (below): cargo finds none of its own.
+autotests = false
 
 # A library first, one executable on top (docs/supervisao-plan.md, "Rules"; tests/component.rs
 # asks cargo what it would build). Depends on core and portal alone (law L5, the map); its tests
@@ -44,3 +46,10 @@ proc-macro2 = { workspace = true }
 icu_normalizer = { workspace = true }
 # HTML's named character references (WHATWG's table): the component test reads each as its letters.
 entities = { workspace = true }
+
+# The tests one program: its root declares each file in `tests/` as a module, one a clause, and the
+# shared helpers once, so the crate's dependency tree is linked once. A file the root does not
+# declare is compiled by nothing; tests/component.rs holds the two lists equal.
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

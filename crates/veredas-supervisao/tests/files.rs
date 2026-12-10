@@ -2,7 +2,7 @@
 //! worked example loaded with every statement checked against what was read, the executable's
 //! check on it, and every refusal by its text, each a one-line change to the example.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 

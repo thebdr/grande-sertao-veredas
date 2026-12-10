@@ -16,7 +16,7 @@
 //! attention list or a badge, nor any colour of its band of hue, after every change; no magenta in
 //! the bundle.
 
-mod common;
+use crate::common;
 
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
