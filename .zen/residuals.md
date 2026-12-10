@@ -660,3 +660,25 @@ probes and logs are in the scratch tree's `mut/C-056/r2/`):
   on the speed's own figure (`[data-object="speed"] .mono`), not the page's whole text.
 - **The trial's guard.** `VEREDAS_LONG_RUN_MIN=8`, which the guard allows, measures two samples and
   always fails the count of three; the guard at 9 (the clause states the 8 minutes' failure).
+
+## C-057, the ready line for a program: verified 2026-12-10 by the stopping rule
+
+Rounds 2 and 3 found defects (a title's DEL written raw; an argument starting with `--` that is no
+UTF-8 read as a file), both answered in the code. Rounds 4 and 5 found the code right; round 4's
+gaps were answered by the test (c6328415). Left from round 5 (its account is the last round's section
+of `.zen/evidence/C-057.md`; the critic's edits and logs are in the scratch tree's `mut/C-057/r5/`):
+
+- **The characters a misspelling is made of.** Insertions and replacements use an `x` (a `y` for an
+  `x`) alone, so a `--check` matched after `trim` (its M1: `" --check"`, `"--check\t"` taken) passes.
+  The suggested hold: every whitespace character std's `trim` strips, or every ASCII character
+  0x01 to 0x7F with them, at every place of each literal, in each form.
+- **A file under a name that is no UTF-8, opened by that name.** The edges test uses missing files
+  for such names, so it proves "not a flag" but not that the file opened is the one named: a lossy
+  path in the `[p, --ready, json]` arm (its M3) passes (`files.rs` holds `--check`'s form alone).
+  The suggested hold: a folder named `\xff` (unix; an unpaired surrogate on Windows) holding the
+  file, each of the five forms run on it, the line written or the plan printed.
+- **Standard input's lines with the flag.** The flag test closes standard input without sending a
+  line; C-049's test sends lines that are no close without the flag. The clause credits that
+  sentence to C-049; the suggested hold here: C-049's inputs (`hello`, a line in Latin-1, an empty
+  line with and without its carriage return) sent before the close, the host serving on and
+  standard output holding the line alone.
