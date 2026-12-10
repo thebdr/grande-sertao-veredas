@@ -51,6 +51,9 @@ pub const FORMATS: &[(&str, Component)] = &[
     ("veredas-abaco-references", ABACO),
     ("veredas-abaco-records", ABACO),
     ("veredas-abaco-state", ABACO),
+    // The workbook's part (docs/abaco-file.md, its parts' table), which no stamped TOML block of the
+    // reference shows yet: marked awaited until one does.
+    ("veredas-abaco-workbook", ABACO),
     ("veredas-report", COMISSIONADOR),
     // A scan's record beside its capture (C-146, docs/aranha-plan.md).
     ("veredas-scan", ARANHA),
@@ -63,12 +66,19 @@ pub const FORMATS: &[(&str, Component)] = &[
 /// whose last text is to be removed, marked before the text goes and its row removed after. The
 /// mark is taken off once the text has landed or the row has gone; a mark left on a format a text
 /// states is harmless until then.
-pub const AWAITED: &[&str] = &[];
+pub const AWAITED: &[&str] = &[
+    // Stated by Ábaco's reader and its reference's parts' table, and by no stamped TOML text of the
+    // suite until the reference gives the part an example block (asked through the orchestrator,
+    // 2026-12-10); a file of that part is shown with its component meanwhile.
+    "veredas-abaco-workbook",
+];
 
 /// What the table of formats owes the suite's TOML texts (C-251), each a sentence: every format a
 /// stamped text of the suite states has its row; a row whose format no text states stands only
 /// while the format is marked awaited; a mark names a row. `stated` are the formats the texts
-/// state, `table` the formats with a row, `awaited` the marks. Empty when the table is as it owes.
+/// state, `table` the formats with a row, `awaited` the marks. Empty when the table is as it owes;
+/// else by kind (a text with no row, a row with no text and no mark, a mark with no row), each
+/// kind in name order, each format once.
 pub fn unmatched(stated: &[&str], table: &[&str], awaited: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     let sorted = |list: &[&str]| -> Vec<String> {

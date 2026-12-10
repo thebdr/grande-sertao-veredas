@@ -734,3 +734,11 @@ scratch tree's `mut/C-056/r4/`):
   three-line row whole beside it), not the choice for each height between three lines and the band.
 - **Windows** is not run yet for C-259 (the guest, announced to the orchestrator before it starts).
 
+## C-251, the table of formats' rule (2026-12-10)
+- **A format stated in prose or code alone** (round 1 of the amendment): the check reads the formats
+  the suite's stamped TOML texts state (L7's corpus); a format a reader states that no reference
+  shows in a stamped block is seen by no test. `veredas-abaco-workbook` was one: its row is marked
+  awaited until Ábaco's reference shows the part.
+- **A mark left on** after its format's text landed fails nothing; were that text removed later, the
+  row would stand unflagged. The mark is taken off when the text lands.
+

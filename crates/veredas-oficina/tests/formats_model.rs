@@ -59,6 +59,16 @@ fn a_mark_lets_a_row_stand_before_its_first_text_and_after_its_last_and_nothing_
     );
     assert_eq!(text(&["veredas-a"], &["veredas-a", "veredas-old"], &[]), ["`veredas-old` has a row, no text of the suite states it, and it is not marked awaited"]);
     assert_eq!(text(&["veredas-a"], &["veredas-a"], &["veredas-gone"]), ["`veredas-gone` is marked awaited and has no row"]);
+    // By kind (a text with no row, a row with no text and no mark, a mark with no row), each kind in
+    // name order: a later name of an earlier kind before an earlier name of a later kind.
+    assert_eq!(
+        text(&["veredas-z"], &["veredas-a"], &["veredas-m"]),
+        [
+            "`veredas-z` is stated by a text of the suite and has no row",
+            "`veredas-a` has a row, no text of the suite states it, and it is not marked awaited",
+            "`veredas-m` is marked awaited and has no row",
+        ]
+    );
     // Each said once, in name order, whatever the lists' order and repeats.
     assert_eq!(
         text(&["veredas-z", "veredas-y", "veredas-z"], &[], &[]),
