@@ -1786,7 +1786,8 @@ fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<Str
     // Rustdoc links a dependency's type, with its full path as the link's title, only when a
     // folder of that crate's name stands in the doc folder; without one it writes the bare name,
     // and two dependencies' `Error`s read the same. A folder for every crate of the lock.
-    for name in lock_crates() {
+    let mut crates = lock_crates();
+    for name in &crates {
         std::fs::create_dir_all(doc.join(name)).unwrap();
     }
     let list = features.join(",");
@@ -1850,6 +1851,27 @@ fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<Str
         .to_vec();
         (target.join("doc").join("facade"), args)
     };
+    // When rustdoc starts, the doc folder holds the crates' folders alone, each empty (core's
+    // among them for the public view): no view reads what another view or run left there, its
+    // search index, its cross-crate tables or its pages (C-073 round 29).
+    if !private {
+        crates.insert("veredas_core".to_string());
+    }
+    let mut found = BTreeSet::new();
+    for e in std::fs::read_dir(&doc).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().to_string_lossy().into_owned();
+        let bare = e.path().is_dir() && std::fs::read_dir(e.path()).unwrap().next().is_none();
+        assert!(
+            bare,
+            "{name} in the doc folder before a view of {features:?} (private items {private}): not an empty folder"
+        );
+        found.insert(name);
+    }
+    assert_eq!(
+        found, crates,
+        "the doc folder's folders before a view of {features:?} (private items {private})"
+    );
     let out = Command::new(env!("CARGO"))
         .args(&args)
         .env("CARGO_TARGET_DIR", &target)

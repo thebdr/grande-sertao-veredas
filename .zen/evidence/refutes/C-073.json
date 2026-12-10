@@ -1,15 +1,13 @@
 {
   "clause": "C-073",
-  "verdict": "holds",
-  "ranAt": "2026-12-09T12:03:26.718Z",
-  "headCommit": "f7046c406f7842501221dedc9e16a7276dc84094",
+  "verdict": "refuted",
+  "ranAt": "2026-12-10T12:14:10.733Z",
+  "headCommit": "ee889a2536d745baeefdc9a81d11de8d979b0e2f",
   "tests": [
     {
       "name": "crates/veredas-core/tests/features.rs",
       "file": "crates/veredas-core/tests/features.rs",
-      "symbolSha": "baff84f38f8bbf5bf4fa4102756336c060b4c646592becf2e358117b32ce848e"
+      "symbolSha": "a0d75ed6ac9382b9e50bf0dde54ed469cd90261add26abf181b266330f9a1200"
     }
-  ],
-  "criticVerdict": "holds",
-  "clearedBy": "round 28 (2026-12-09, at 2ea8d610) attacked C-075's amendment and held; the clause before it was verified by the stopping rule of 2026-12-09 at 8829b060 (rounds 25 and 26 test-only, round 27 held); the OPC UA server's form, attacked by no round, and round 28's leftovers are in .zen/residuals.md"
+  ]
 }
