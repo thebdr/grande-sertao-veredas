@@ -474,6 +474,13 @@ fn the_window_that_ships_carries_no_test_server() {
 /// `tcp6`.
 #[cfg(target_os = "linux")]
 fn listening_held(pid: u32) -> Vec<(u32, String)> {
+    held(pid, "0A")
+}
+
+/// The TCP sockets `pid` holds in `state` (`0A` listening, `01` connected), read from `/proc`
+/// (Linux), each with the descriptor that holds it.
+#[cfg(target_os = "linux")]
+fn held(pid: u32, state: &str) -> Vec<(u32, String)> {
     let sockets: Vec<(u32, String)> = std::fs::read_dir(format!("/proc/{pid}/fd"))
         .expect("the process's descriptors")
         .filter_map(|e| {
@@ -488,10 +495,19 @@ fn listening_held(pid: u32) -> Vec<(u32, String)> {
         .flat_map(|t| std::fs::read_to_string(t).expect("the TCP table").lines().skip(1).map(str::to_string).collect::<Vec<_>>())
         .filter_map(|row| {
             let f: Vec<&str> = row.split_whitespace().collect();
-            let (fd, _) = sockets.iter().find(|(_, inode)| f.len() > 9 && f[3] == "0A" && inode == f[9])?;
+            let (fd, _) = sockets.iter().find(|(_, inode)| f.len() > 9 && f[3] == state && inode == f[9])?;
             Some((*fd, row.clone()))
         })
         .collect()
+}
+
+/// Whether descriptor `fd` of `pid` is closed on exec (`O_CLOEXEC` in its flags, `/proc`'s
+/// `fdinfo`, Linux): a process `pid` starts does not get it.
+#[cfg(target_os = "linux")]
+fn closed_on_exec(pid: u32, fd: u32) -> bool {
+    let info = std::fs::read_to_string(format!("/proc/{pid}/fdinfo/{fd}")).expect("the descriptor's flags");
+    let flags = info.lines().find_map(|l| l.strip_prefix("flags:")).expect("its flags line").trim();
+    u32::from_str_radix(flags, 8).expect("octal flags") & 0o2_000_000 != 0
 }
 
 /// [`listening_held`], the rows alone.
@@ -542,7 +558,9 @@ fn the_driver_listens_only_on_a_port_named() {
 /// Started as every test starts it (`OFICINA_SPIX_PORT` 0), the driver listens on a port the
 /// system chose, holds it from its start, and says it on its error output; the harness speaks to
 /// that port. On Linux, read from `/proc`: the window's one listening socket is bound to 127.0.0.1
-/// at the port said, no other interface. Elsewhere, the port said answers.
+/// at the port said, no other interface, and its listening socket and a connection it accepted
+/// (held open mid-request) are closed on exec, so no host the window starts holds them. Elsewhere,
+/// the port said answers.
 #[test]
 fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
     let shell = Shell::start(&[], &[]);
@@ -552,6 +570,25 @@ fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
     {
         let local: Vec<String> = listening(shell.pid()).iter().filter_map(|row| row.split_whitespace().nth(1).map(str::to_string)).collect();
         assert_eq!(local, [format!("0100007F:{:04X}", shell.port())], "the window listens on 127.0.0.1 at the port it said, alone");
+        let (listener, _) = listening_held(shell.pid()).into_iter().next().expect("its listening socket");
+        assert!(closed_on_exec(shell.pid(), listener), "the listening socket is closed on exec");
+        use std::io::Write;
+        // A request's head sent and its body not: the server holds the connection, waiting.
+        let mut client = TcpStream::connect(("127.0.0.1", shell.port())).expect("a connection");
+        write!(client, "POST /RPC2 HTTP/1.1\r\nContent-Length: 10\r\n\r\n").expect("a head");
+        let local = format!("0100007F:{:04X}", shell.port());
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        let accepted = loop {
+            let found: Vec<u32> = held(shell.pid(), "01").into_iter().filter(|(_, row)| row.split_whitespace().nth(1) == Some(local.as_str())).map(|(fd, _)| fd).collect();
+            if let Some(fd) = found.first() {
+                break *fd;
+            }
+            assert!(std::time::Instant::now() < until, "the connection never accepted");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(closed_on_exec(shell.pid(), accepted), "an accepted connection is closed on exec");
+        drop(client);
+        assert_eq!(shell.property("oficina", "title"), "Oficina", "the window answers after a client gone mid-request");
     }
 }
 
@@ -564,12 +601,39 @@ fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
 fn a_port_the_driver_cannot_hold_ends_the_window_in_words() {
     let holder = TcpListener::bind("127.0.0.1:0").expect("a port held");
     let port = holder.local_addr().expect("its address").port();
-    let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-held-{}.log", std::process::id()));
+    refused_on(&port.to_string(), port);
+    drop(holder);
+}
+
+/// The port rule's bound and its zeros: `65535` and a port written with leading zeros are taken as
+/// those ports. Each held first (by a listener of the test's, or already by another process), the
+/// window ends with 69 naming that port, where a value refused would serve nothing and say nothing.
+#[test]
+fn the_highest_port_and_a_port_with_leading_zeros_are_ports() {
+    // Held by the test, or by another process already: either way the window cannot hold it.
+    let top = TcpListener::bind("127.0.0.1:65535");
+    if let Err(e) = &top {
+        assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse, "port 65535: {e}");
+    }
+    refused_on("65535", 65535);
+    refused_on("065535", 65535);
+    drop(top);
+    let holder = TcpListener::bind("127.0.0.1:0").expect("a port held");
+    let port = holder.local_addr().expect("its address").port();
+    refused_on(&format!("000{port}"), port);
+    drop(holder);
+}
+
+/// The driver's executable started with `OFICINA_SPIX_PORT` set to `value`, `port` held by another
+/// process: it ends within 30 s with 69, saying it cannot listen on that port, and says no port it
+/// listens on.
+fn refused_on(value: &str, port: u16) {
+    let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-held-{}-{value}.log", std::process::id()));
     let out = std::fs::File::create(&log).expect("the log");
     let platform = std::env::var("OFICINA_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".to_string());
     let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-oficina"))
         .env("QT_QPA_PLATFORM", platform)
-        .env("OFICINA_SPIX_PORT", port.to_string())
+        .env("OFICINA_SPIX_PORT", value)
         .stdin(Stdio::null())
         .stdout(out.try_clone().expect("the log"))
         .stderr(out)
@@ -583,16 +647,15 @@ fn a_port_the_driver_cannot_hold_ends_the_window_in_words() {
         if std::time::Instant::now() >= until {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("the window stayed up on a port it cannot hold; its log:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
+            panic!("the window stayed up on a port it cannot hold ({value:?}); its log:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     let text = std::fs::read_to_string(&log).expect("its log");
-    assert_eq!(status.code(), Some(69), "the window's end: {status}; its log:\n{text}");
+    assert_eq!(status.code(), Some(69), "{value:?}: the window's end: {status}; its log:\n{text}");
     let said = format!("Oficina's test server cannot listen on 127.0.0.1:{port}: ");
-    assert!(text.contains(&said), "the window says why it ends; its log:\n{text}");
-    assert_eq!(common::said_port(&text), None, "no port said to listen on");
-    drop(holder);
+    assert!(text.contains(&said), "{value:?}: the window says why it ends; its log:\n{text}");
+    assert_eq!(common::said_port(&text), None, "{value:?}: no port said to listen on");
 }
 
 /// The driver past the bound AnyRPC's `select` had, FD_SETSIZE (1024 descriptors): the window

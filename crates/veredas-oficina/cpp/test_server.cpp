@@ -120,6 +120,9 @@ int sendSome(Socket s, const char *data, int n)
 constexpr int ClientPatienceMs = 30000;
 constexpr int StepMs = 200;
 constexpr std::size_t MostRequest = 64u * 1024u * 1024u;
+// How deep values may nest (arrays and structs): a deeper one is refused, so that its reading never
+// runs past the thread's stack.
+constexpr int MostDepth = 64;
 
 // A request refused: XML-RPC's fault code and its words.
 struct Refused {
@@ -241,9 +244,11 @@ void closeValue(QXmlStreamReader &r)
     malformed(QStringLiteral("a value holds more than one thing"));
 }
 
-// One value, the reader at its `<value>`; left at its `</value>`.
-Variant readValue(QXmlStreamReader &r)
+// One value, the reader at its `<value>`, `depth` values inside others; left at its `</value>`.
+Variant readValue(QXmlStreamReader &r, int depth = 0)
 {
+    if (depth > MostDepth)
+        malformed(QStringLiteral("values nested past %1").arg(MostDepth));
     QString text;
     while (!r.atEnd()) {
         const auto t = r.readNext();
@@ -289,7 +294,7 @@ Variant readValue(QXmlStreamReader &r)
             while (r.readNextStartElement()) {
                 if (r.name() != u"value")
                     malformed(QStringLiteral("an array holding other than values"));
-                list.push_back(readValue(r));
+                list.push_back(readValue(r, depth + 1));
             }
             if (r.readNextStartElement())
                 malformed(QStringLiteral("an array holding more than its data"));
@@ -302,7 +307,7 @@ Variant readValue(QXmlStreamReader &r)
                 const std::string name = r.readElementText().toStdString();
                 if (!r.readNextStartElement() || r.name() != u"value")
                     malformed(QStringLiteral("a struct's member without its value"));
-                map[name] = readValue(r);
+                map[name] = readValue(r, depth + 1);
                 if (r.readNextStartElement())
                     malformed(QStringLiteral("a struct's member holding more"));
             }
@@ -431,7 +436,13 @@ protected:
                 std::this_thread::sleep_for(std::chrono::milliseconds(StepMs));
             if (n <= 0)
                 continue;
+#ifdef __linux__
+            // Close-on-exec from its making: a host the window starts on another thread meanwhile
+            // never gets it.
+            const Socket client = ::accept4(m_socket, nullptr, nullptr, SOCK_CLOEXEC);
+#else
             const Socket client = ::accept(m_socket, nullptr, nullptr);
+#endif
             if (client == NoSocket)
                 continue;
             keepFromChildren(client);
@@ -592,8 +603,9 @@ private:
             p.count(0, 0);
             quit();
         } else if (m == "command") {
-            p.count(2, 2);
-            genericCommand(p.str(0), p.str(1));
+            // Spix calls a generic command's handler unchecked, and Oficina sets none: refused
+            // here rather than ending the window.
+            throw Refused {-32601, "No method command: Oficina's window takes no generic command"};
         } else {
             throw Refused {-32601, "No method " + m};
         }
@@ -621,6 +633,8 @@ std::unique_ptr<spix::TestServer> serveTests(spix::QtQmlBot &bot, std::uint16_t 
         return nullptr;
     }
     const Socket s = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_NO_HANDLE_INHERIT);
+#elif defined(__linux__)
+    const Socket s = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
 #else
     const Socket s = ::socket(AF_INET, SOCK_STREAM, 0);
 #endif
