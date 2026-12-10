@@ -12,11 +12,9 @@ extern crate cxx_qt;
 #[cfg(feature = "shell")]
 extern crate cxx_qt_lib;
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use veredas_oficina::document::{Document, EditError, Field, Kind, KeyPath, LARGEST, LineEndings, MAX_STEPS, OpenError, ParseError, PathError, SaveError, Scalar, Segment, Step, ViewEdit, is_toml_name};
-use veredas_oficina::formats::FORMATS;
 
 const SAMPLE: &str = "\
 # A channel to the sorter.
@@ -404,21 +402,14 @@ fn corpus() -> Vec<(String, String)> {
     leis::Suite::read(&root).expect("the repository reads").stamped
 }
 
-/// The tree's table of formats and the suite's TOML texts name the same formats: no stamped text
-/// of the suite is shown without its component, and the table names no format the suite dropped.
+/// Every stamped TOML text of the suite comes back byte for byte. (Which formats they state, against
+/// the tree's table of formats, is C-251's, `tests/formats_model.rs`.)
 #[test]
-fn every_toml_text_of_the_suite_comes_back_byte_for_byte_and_covers_every_known_format() {
-    let corpus = corpus();
-    let mut formats = BTreeSet::new();
-    for (place, text) in &corpus {
+fn every_toml_text_of_the_suite_comes_back_byte_for_byte() {
+    for (place, text) in &corpus() {
         let d = Document::from_bytes(text.as_bytes()).unwrap_or_else(|e| panic!("{place}: {e}"));
         assert_eq!(d.to_bytes(), text.as_bytes(), "{place}");
-        if let Ok(s) = d.stamp() {
-            formats.insert(s.format);
-        }
     }
-    let known: BTreeSet<String> = FORMATS.iter().map(|(f, _)| f.to_string()).collect();
-    assert_eq!(known, formats, "the table of formats against the formats of the suite's TOML texts");
 }
 
 /// A value of the same type that differs from `v`.

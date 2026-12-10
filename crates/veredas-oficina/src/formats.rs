@@ -58,6 +58,43 @@ pub const FORMATS: &[(&str, Component)] = &[
     ("veredas-machine", ALFORGE),
 ];
 
+/// Formats whose row stands while no TOML text of the suite states them (C-251): one its owner has
+/// announced, its row pushed before its first text so that `main` stays green at every push, or one
+/// whose last text is to be removed, marked before the text goes and its row removed after. The
+/// mark is taken off once the text has landed or the row has gone; a mark left on a format a text
+/// states is harmless until then.
+pub const AWAITED: &[&str] = &[];
+
+/// What the table of formats owes the suite's TOML texts (C-251), each a sentence: every format a
+/// stamped text of the suite states has its row; a row whose format no text states stands only
+/// while the format is marked awaited; a mark names a row. `stated` are the formats the texts
+/// state, `table` the formats with a row, `awaited` the marks. Empty when the table is as it owes.
+pub fn unmatched(stated: &[&str], table: &[&str], awaited: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let sorted = |list: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    for f in sorted(stated) {
+        if !table.contains(&f.as_str()) {
+            out.push(format!("`{f}` is stated by a text of the suite and has no row"));
+        }
+    }
+    for f in sorted(table) {
+        if !stated.contains(&f.as_str()) && !awaited.contains(&f.as_str()) {
+            out.push(format!("`{f}` has a row, no text of the suite states it, and it is not marked awaited"));
+        }
+    }
+    for f in sorted(awaited) {
+        if !table.contains(&f.as_str()) {
+            out.push(format!("`{f}` is marked awaited and has no row"));
+        }
+    }
+    out
+}
+
 /// The component whose reader states `format`, if the table knows it.
 pub fn component_of(format: &str) -> Option<Component> {
     FORMATS.iter().find(|(f, _)| *f == format).map(|(_, c)| *c)
