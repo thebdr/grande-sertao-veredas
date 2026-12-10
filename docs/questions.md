@@ -4764,3 +4764,34 @@ engine's default `<file>.tmp` or a name of portal's, with a test that holds two 
 while a query of each spills. If portal has a reason for the shared folder that (a) breaks, it says
 so here and the entry goes to the architect with it. The entry closes with portal's commit; until
 then (c) stands as supervisão took it.
+
+## Q52 - Does portal read a plant over a secured OPC UA link in the first release, and who keeps the trust list?
+
+**Raised** 2026-12-10, by the orchestrator, from Oficina's sort of the first release's surfaces:
+"certificates (the OPC UA trust list)" is on that list (`docs/oficina-plan.md`), and what it would
+show does not exist. Core's OPC UA client, which portal's sources use, speaks SecurityPolicy None
+alone, holds no certificate of its own and accepts any certificate a server shows
+(`crates/veredas-core/src/opc/worker.rs`, `client_for`). Neither core's plan nor portal's states
+it. A plant whose server refuses None cannot be read at all; one that accepts it is read in clear,
+by a client that cannot tell the server from another machine answering at its address.
+- (a) **None alone in the first release, stated as its limit.** Core's and portal's plans and the
+  project file's reference say so, Oficina's session pane says a source is read unsecured, and the
+  certificates surface leaves the first release's list until the security round (Q43) has ruled
+  what a secured link does (Q39: an expired certificate, a date after 2038, an unconfirmed clock).
+  Nothing is built.
+- (b) **A secured link now.** Core's client gains the signed and the signed-and-encrypted policies,
+  a certificate of its own and a trust folder; the project file names a source's policy; Oficina
+  lists the certificates a server showed and a person trusts or rejects each. Core's, portal's and
+  Oficina's work, built before the round that Q39's three points wait for.
+- (c) **(b), with the first certificate a server shows trusted by itself** and a change of it
+  refused until a person accepts it. Less to do at a first connection; the first one is taken on
+  faith.
+
+A fact only the architect has decides how soon this matters: whether the first plant's OPC UA
+server accepts None.
+
+**Taken meanwhile**: (a). Nothing is built; core is asked to state the limit in its plan, and
+portal in its plan and reference once its session runs.
+
+**Reversible?** Yes: (b) and (c) add a policy and a folder beside what (a) keeps; a project file
+written under (a) names no policy and reads as None.
