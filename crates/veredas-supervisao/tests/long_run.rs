@@ -4,7 +4,8 @@
 //! as a window and its record at a small size limit. First the plant's OPC source stopped for a
 //! minute, every one of its objects shown stale, then started again, fresh; then the host stopped and
 //! started again on its address under the open page, which reconnects and draws the plant's values
-//! again. Then the host's new session settles (a quarter of an hour) and the run measures: every
+//! again; then the plant's source stopped once more, its objects read stale and fresh through the
+//! restarted host. Then the host's new session settles (a quarter of an hour) and the run measures: every
 //! minute, the garbage collected first, the page's JS heap, DOM nodes and event listeners (the
 //! browser's own metrics) and the host's process (this one, the host running in it): its heap in use
 //! and its resident memory, each less the store's own figure (portal's, bounded by portal's C-090,
@@ -142,21 +143,28 @@ fn visit_dashboards(page: &mut Browser) {
     page.wait_for("document.getElementById('outlet-1') ? true : null", Duration::from_secs(20));
 }
 
-/// When the plant's source stops (it starts again a minute later) and when the host restarts.
+/// When the plant's source stops (it starts again a minute later), when the host restarts, and
+/// when the plant's source stops once more, its objects then followed through the restarted host.
 const PLANT_STOP_AT: Duration = Duration::from_secs(2 * 60);
 const HOST_RESTART_AT: Duration = Duration::from_secs(5 * 60);
+const PLANT_STOP_AGAIN_AT: Duration = Duration::from_secs(7 * 60);
+/// The shortest run: its events end by its tenth minute, and a trial measures its last three
+/// minutes (four samples), read for its events alone, its slopes being its session's warm-up's.
+const SHORTEST: Duration = Duration::from_secs(13 * 60);
 /// How long the host's new session settles before the run measures: its heap in use, less the
 /// store's figure, grows over its first quarter hour and then holds (a run of 2026-12-09, 18 MB at
 /// its start, 26 MB at 14 minutes, 26 to 27 MB from then to 30), so a slope over it would be a
-/// warm-up's. A shorter run (a trial) settles for half of what follows the restart.
+/// warm-up's.
 const SETTLE: Duration = Duration::from_secs(15 * 60);
 
 #[test]
 #[ignore = "half an hour (VEREDAS_LONG_RUN_MIN), on demand, the suite's lock held: cargo test -p veredas-supervisao --test long_run -- --ignored --nocapture"]
 fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     let total = Duration::from_secs(minutes() * 60);
-    assert!(total >= Duration::from_secs(8 * 60), "a run of 8 minutes at least: its events take the first 5");
-    let measure_from = HOST_RESTART_AT + SETTLE.min((total - HOST_RESTART_AT).saturating_sub(Duration::from_secs(10 * 60)).max((total - HOST_RESTART_AT) / 2));
+    assert!(total >= SHORTEST, "a run of {} minutes at least: its events take the first ten", SHORTEST.as_secs() / 60);
+    // A run of half an hour or more settles a quarter of an hour after the restart and measures the
+    // rest; a trial measures its last three minutes.
+    let measure_from = if total >= HOST_RESTART_AT + SETTLE + Duration::from_secs(10 * 60) { HOST_RESTART_AT + SETTLE } else { total - Duration::from_secs(3 * 60) };
     let dir = tempfile::tempdir().unwrap();
     let port = free_port();
     let mut bench = Some(plant_on(&dir.path().join("bench"), port));
@@ -187,6 +195,7 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
 
     let start = Instant::now();
     let (mut stopped, mut restarted, mut host_restarted) = (false, false, false);
+    let (mut stopped_again, mut restarted_again) = (false, false);
     let (mut next_set, mut next_key, mut next_sample) = (start, start, start);
     let mut samples = Vec::new();
     let (mut tick, mut key) = (0u64, 0u64);
@@ -247,10 +256,25 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
             plant_objects_stale(&mut page, false, Duration::from_secs(60));
             host_restarted = true;
         }
+        // The plant's source stopped once more, after the restart: its objects read stale through
+        // the restarted host (the page following its plant, not states it held from before the
+        // stop), then fresh when it starts again.
+        if host_restarted && !stopped_again && start.elapsed() >= PLANT_STOP_AGAIN_AT {
+            bench.take().unwrap().stop();
+            plant_objects_stale(&mut page, true, Duration::from_secs(60));
+            stopped_again = true;
+        }
+        if stopped_again && !restarted_again && start.elapsed() >= PLANT_STOP_AGAIN_AT + Duration::from_secs(60) {
+            bench = Some(plant_on(&dir.path().join("bench"), port));
+            assert_eq!(bench.as_ref().unwrap().server("plc").unwrap().namespace, namespace, "the plant again under its namespace");
+            next_set = Instant::now();
+            plant_objects_stale(&mut page, false, Duration::from_secs(90));
+            restarted_again = true;
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
     samples.push(sample(&mut page, addr, start));
-    assert!(stopped && restarted && host_restarted, "every event of the run driven");
+    assert!(stopped && restarted && host_restarted && stopped_again && restarted_again, "every event of the run driven");
     let measured: Vec<Sample> = samples.iter().copied().filter(|s| s.at_min >= measure_from.as_secs_f64() / 60.0).collect();
     assert!(measured.len() >= 3, "samples measured: {samples:?}");
     let slope = |y: fn(&Sample) -> f64| slope_per_hour(&measured, y);
