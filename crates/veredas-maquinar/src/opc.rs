@@ -298,6 +298,13 @@ fn same_reading(a: Option<&Variant>, b: Option<&Variant>) -> bool {
     }
 }
 
+/// How many times were due between one served at `at` and the next due at `next`, every `every`:
+/// the ones a stall skipped.
+pub fn skipped(at: tokio::time::Instant, every: Duration, next: tokio::time::Instant) -> u64 {
+    let slots = next.duration_since(at).as_nanos() / every.as_nanos().max(1);
+    u64::try_from(slots.saturating_sub(1)).unwrap_or(u64::MAX)
+}
+
 /// When a draw or a ramp's step is next due, from the one due `at` and served `now`: an
 /// interval after it was due, never after the tick that served it; a stall skips what it missed
 /// and keeps the phase.
@@ -617,6 +624,15 @@ pub struct OpcStatus {
     pub draws: u64,
     /// Steps applied to ramped tags.
     pub ramp_steps: u64,
+    /// Ticks the service loop served, the first, at the start, included.
+    pub ticks: u64,
+    /// The server's own clock at its last tick, in whole milliseconds since it started: the clock
+    /// every due time is scheduled on.
+    pub elapsed_ms: u64,
+    /// Draws a stall made the server skip (due while the loop was held, not caught up).
+    pub draws_skipped: u64,
+    /// Ramp steps a stall made the server skip.
+    pub ramp_steps_skipped: u64,
     /// Reactions fired.
     pub reactions_fired: u64,
     /// Writes of the wrong wire type refused (`BadTypeMismatch`, from a client) or dropped (a
@@ -1040,6 +1056,9 @@ async fn service_loop(
                     }
                 }
                 let now = tokio::time::Instant::now();
+                // This tick's draws and steps, counted with the tick in one lock at its end, so a
+                // status read between ticks sees them together.
+                let (mut drew, mut drew_skipped, mut stepped, mut stepped_skipped) = (0u64, 0u64, 0u64, 0u64);
                 for (i, r) in reactions.iter().enumerate() {
                     let current = read_node(&nodes, &node(&r.watched));
                     let fired = match &r.equals {
@@ -1078,14 +1097,15 @@ async fn service_loop(
                         continue;
                     }
                     set(&node(tag.id.trim()), draw(tag, r, &mut rng));
-                    if let Ok(mut s) = status.lock() {
-                        s.draws += 1;
-                    }
+                    drew += 1;
                     // The next draw is due an interval after this one was due, never after the
                     // tick that served it: a due time set from the tick's clock falls just past
                     // a tick boundary and waits one more, stretching every interval by a tick.
                     // A stall skips the draws it missed and keeps the phase.
-                    due[i] = Some(next_due(at, Duration::from_millis(r.interval_ms), now));
+                    let every = Duration::from_millis(r.interval_ms);
+                    let next = next_due(at, every, now);
+                    drew_skipped += skipped(at, every, next);
+                    due[i] = Some(next);
                 }
                 for (i, tag) in cfg.tags.iter().enumerate() {
                     let (Some(r), Some(at)) = (&tag.ramp, ramp_due[i]) else { continue };
@@ -1100,12 +1120,21 @@ async fn service_loop(
                     };
                     let next = ramp_next(current, r);
                     set(&id, if tag.ty == TagType::Int { Variant::Int32(next as i32) } else { Variant::Double(next) });
-                    if let Ok(mut s) = status.lock() {
-                        s.ramp_steps += 1;
-                    }
+                    stepped += 1;
                     // As a draw: due an interval after this one was due, a stall skipping the
                     // steps it missed and keeping the phase.
-                    ramp_due[i] = Some(next_due(at, Duration::from_millis(r.interval_ms), now));
+                    let every = Duration::from_millis(r.interval_ms);
+                    let next_at = next_due(at, every, now);
+                    stepped_skipped += skipped(at, every, next_at);
+                    ramp_due[i] = Some(next_at);
+                }
+                if let Ok(mut s) = status.lock() {
+                    s.ticks += 1;
+                    s.elapsed_ms = u64::try_from(now.duration_since(start).as_millis()).unwrap_or(u64::MAX);
+                    s.draws += drew;
+                    s.draws_skipped += drew_skipped;
+                    s.ramp_steps += stepped;
+                    s.ramp_steps_skipped += stepped_skipped;
                 }
                 for (i, r) in reactions.iter().enumerate() {
                     // A step or a draw this tick changed the watched value: seen, not a write.

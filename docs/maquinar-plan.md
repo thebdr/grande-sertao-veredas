@@ -893,10 +893,14 @@ Recorded as the port meets them.
   clock, a rate, a tick or an upper bound on how soon something happens. Free: a test that reads a
   file, checks a refusal, or talks over a socket with a deadline that only bounds a wait, and a
   test whose only time check is a lower bound (a delay can only grow under load; not so against a
-  runner that takes its late steps at once, whose own steps are then the measure). The timed ones,
-  as a filter a run (a critic's mutant run too) leaves out to go free:
-  `test(draws_come_at_their_interval) | test(ramps_come_at_their_interval_counted_apart_from_draws)
-  | test(a_stall_skips_the_draws_and_steps_it_missed) | test(a_draw_or_a_step_is_next_due_an_interval_after_it_was_due)
+  runner that takes its late steps at once, whose own steps are then the measure). The lock keeps
+  grouped tests apart from each other, not from other sessions' builds and critics, so a rate is
+  judged on the code's own clock where the code can report it (the orchestrator's order of
+  2026-12-10, 18:24: the OPC UA server's draws, steps and stalls counted against its own ticks and
+  clock, C-026), the wall clock kept as a bound from below; only what needs a quiet host (the
+  tick's own length) stays timed. The timed ones, as a filter a run (a critic's mutant run too)
+  leaves out to go free:
+  `test(the_tick_is_20_ms_on_a_quiet_host)
   | test(a_reaction_answers_a_write_with_a_timed_sequence) | test(a_stop_is_prompt_whatever_the_interval)
   | test(the_machine_announces_awaits_the_answer_and_reports_the_outcome_tick_by_tick)
   | test(a_destination_s_state_forces_the_outcome_and_the_bench_s_knobs_set_it)

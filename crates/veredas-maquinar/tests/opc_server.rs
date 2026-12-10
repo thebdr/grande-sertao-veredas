@@ -166,7 +166,9 @@ async fn a_client_reads_the_tags_the_bench_configured() {
     until("the set to land", Duration::from_secs(2), || server.get("line1.temp") == Some(Variant::Double(30.25)));
     let (status, got) = read(&session, &NodeId::new(ns, "line1.temp")).await;
     assert_eq!((status, got), (StatusCode::Good, Some(Variant::Double(30.25))));
-    assert_eq!(server.status(), OpcStatus::default(), "nothing drawn, nothing fired");
+    // Nothing drawn, stepped, fired or refused; the ticks and the clock are the loop's own.
+    let st = server.status();
+    assert_eq!((st.draws, st.ramp_steps, st.draws_skipped, st.ramp_steps_skipped, st.reactions_fired, st.type_mismatches, st.last_mismatch.clone()), (0, 0, 0, 0, 0, 0, None), "nothing drawn, nothing fired: {st:?}");
     server.stop();
 }
 
@@ -223,31 +225,31 @@ async fn randomized_tags_move_and_stay_inside_their_range() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn draws_come_at_their_interval() {
-    // A draw is due an interval after the last was due, never after the tick that served it:
-    // a 100 ms tag draws 20 times in 2 s on either platform (the tick adds nothing to the
-    // interval; a due time taken from the tick's clock gave 16), and a 20 ms tag draws on every
-    // tick. The tick is 20 ms as asked of the runtime's timer, which lands it at the host's
-    // timer quantum, held at a millisecond while the server runs (`timer::FineTimer`;
-    // `docs/questions.md` Q13, decided): 20 ms on both platforms, where it was about 31 on
-    // Windows before. The 20 ms count is a bound against the quantum, not a pace: the tick's
-    // `MissedTickBehavior::Delay` turns a late wake-up into a longer period, and a loaded host
-    // wakes late (a shared CI runner drew 81), so the floor sits where a 31 ms tick (64 draws)
-    // cannot reach it and the ceiling where two draws a tick would.
-    let mut slow = tag("slow", TagType::Int, Access::Read, "0");
-    slow.randomize = Some(Randomize { low: 0.0, high: 9.0, decimals: 0, interval_ms: 100 });
-    let server = start(&config(vec![slow])).expect("starts");
-    tokio::time::sleep(Duration::from_millis(2000)).await;
-    let draws = server.status().draws;
-    server.stop();
-    assert!((19..=21).contains(&draws), "a 100 ms tag drew {draws} times in 2 s");
-
-    let mut fast = tag("fast", TagType::Int, Access::Read, "0");
-    fast.randomize = Some(Randomize { low: 0.0, high: 9.0, decimals: 0, interval_ms: 20 });
-    let server = start(&config(vec![fast])).expect("starts");
-    tokio::time::sleep(Duration::from_millis(2000)).await;
-    let draws = server.status().draws;
-    server.stop();
-    assert!((70..=102).contains(&draws), "a 20 ms tag drew {draws} times in 2 s: under 70 is a 31 ms tick (64), the host's quantum not held at a millisecond, not a loaded host's late wake-ups (81 on a shared CI runner); over 102 is two draws a tick");
+    // Judged on the server's own clock (re-based 2026-12-10: two seconds of the test's own clock
+    // failed by the machine, a loaded host waking the loop late; 69 draws of a 20 ms tag against a
+    // floor of 70). A draw is due an interval after the last was due, never after the tick that
+    // served it, and a stall skips what it missed: every due slot the server's clock has passed is
+    // drawn or skipped, once (a due time taken from the tick stretched each interval by a tick, 16
+    // slots in 20). A tick draws a tag once at most. The wall clock keeps a bound from below
+    // alone, which no load breaks: no more draws than the intervals in the time the test waited.
+    // How long a tick is on a quiet host (the timer's quantum held at a millisecond, Q13) is
+    // `the_tick_is_20_ms_on_a_quiet_host`'s, the one test of the server's rate that needs the
+    // machine to itself.
+    for interval_ms in [100u64, 20] {
+        let mut t = tag("t", TagType::Int, Access::Read, "0");
+        t.randomize = Some(Randomize { low: 0.0, high: 9.0, decimals: 0, interval_ms });
+        let started = Instant::now();
+        let server = start(&config(vec![t])).expect("starts");
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let st = server.status();
+        let waited = started.elapsed();
+        server.stop();
+        assert!(st.ticks > 1 && st.draws > 0, "{st:?}");
+        assert_eq!(st.draws + st.draws_skipped, st.elapsed_ms / interval_ms, "a {interval_ms} ms tag: every due slot of the server's clock drawn or skipped, once: {st:?}");
+        assert!(u128::from(st.elapsed_ms) <= waited.as_millis(), "the server's clock runs no faster than the test's: {st:?} in {waited:?}");
+        assert!(u128::from(st.draws) <= waited.as_millis() / u128::from(interval_ms) + 1, "a {interval_ms} ms tag never draws twice in an interval: {st:?} in {waited:?}");
+        assert!(st.draws <= st.ticks, "a tick draws a tag once at most: {st:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -908,47 +910,34 @@ fn a_ramp_steps_by_its_step_and_wraps_by_the_range_s_width() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stall_skips_the_draws_and_steps_it_missed() {
-    // The service loop held: a 500 ms ramp and a 100 ms draw miss what fell in it and skip it,
-    // keeping their phase; catching it up would step and draw once a tick after.
+    // The service loop held 1200 ms: a 500 ms ramp and a 100 ms draw take, at the tick that ends
+    // the stall, the one each owed, skip the rest and keep their phase; catching up would draw and
+    // step once a tick after, skipping none. Judged on the server's own clock (re-based
+    // 2026-12-10: the test's own clock timed when the ramp changed after the stall, and failed by
+    // the machine): every due slot drawn or skipped once, before the stall and right after it.
     let mut ramped = tag("ramped", TagType::Int, Access::Read, "0");
     ramped.ramp = Some(Ramp { low: 0.0, high: 1000.0, step: 1.0, decimals: None, interval_ms: 500 });
     let mut drawn = tag("drawn", TagType::Int, Access::Read, "0");
     drawn.randomize = Some(Randomize { low: 0.0, high: 9.0, decimals: 0, interval_ms: 100 });
     let server = start(&config(vec![ramped, drawn])).expect("starts");
-    let read = |s: &OpcHandle| match s.get("ramped") {
-        Some(Variant::Int32(x)) => x,
-        other => panic!("{other:?}"),
-    };
-    // Begun just after a step of a 500 ms ramp (seen within a tick or two of it), a stall of
-    // 1200 ms ends some 250 ms before the ramp's next point on its old phase; a schedule restarted
-    // from the tick that served the step it owed would put that point a whole interval after.
+    let slots = |st: &OpcStatus| (st.ramp_steps + st.ramp_steps_skipped, st.draws + st.draws_skipped);
+    let due = |st: &OpcStatus| (st.elapsed_ms / 500, st.elapsed_ms / 100);
+    tokio::time::sleep(Duration::from_millis(600)).await;
     let before = server.status();
-    let v0 = read(&server);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while read(&server) == v0 {
-        assert!(Instant::now() < deadline, "the ramp never stepped");
-    }
-    let stepped = read(&server);
+    assert_eq!(slots(&before), due(&before), "{before:?}");
     let t = Instant::now();
     server.stall(Duration::from_millis(1200));
-    let resumed_at = Instant::now();
-    assert!(resumed_at - t >= Duration::from_millis(1200), "the loop was held: {:?}", resumed_at - t);
-    // After it: the one step it owed, then the next on the old phase.
-    let mut changes: Vec<Duration> = Vec::new();
-    let mut last = stepped;
-    while changes.len() < 2 && resumed_at.elapsed() < Duration::from_millis(1500) {
-        let v = read(&server);
-        if v != last {
-            changes.push(resumed_at.elapsed());
-            last = v;
-        }
-    }
+    assert!(t.elapsed() >= Duration::from_millis(1200), "the loop was held: {:?}", t.elapsed());
+    // The status is served at the next tick: the stall's tick has taken what it owed.
     let after = server.status();
     server.stop();
-    assert_eq!(changes.len(), 2, "{changes:?}");
-    assert!(changes[0] < Duration::from_millis(100), "the step it owed, at once: {changes:?}");
-    assert!(changes[1] > Duration::from_millis(150) && changes[1] < Duration::from_millis(400), "the next on the old phase, some 250 ms after (500 had the schedule restarted): {changes:?}");
-    assert!(after.ramp_steps - before.ramp_steps <= 3 && after.draws - before.draws <= 12, "nothing caught up (the draws: some 5 before, none in, 4 after; 12 more caught up): {before:?} / {after:?}");
+    assert!(after.elapsed_ms >= before.elapsed_ms + 1200, "{before:?} / {after:?}");
+    assert_eq!(slots(&after), due(&after), "the phase kept: every slot of the server's clock once: {before:?} / {after:?}");
+    // Over the stall's 1200 ms some 12 draws and 2 steps fell due: one of each taken at its end, the
+    // rest skipped, none caught up.
+    let missed = (after.draws_skipped - before.draws_skipped, after.ramp_steps_skipped - before.ramp_steps_skipped);
+    assert!(missed.0 >= 10 && missed.1 >= 1, "skipped, not caught up: {missed:?}, {before:?} / {after:?}");
+    assert!(after.draws - before.draws <= after.ticks - before.ticks && after.ramp_steps - before.ramp_steps <= after.ticks - before.ticks, "{before:?} / {after:?}");
 }
 
 #[test]
@@ -1100,30 +1089,58 @@ async fn a_ramped_tag_steps_on_the_wire_and_moves_on_from_what_it_holds() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_tick_is_20_ms_on_a_quiet_host() {
+    // Timed (the runner's `timed` group): the one rate a quiet host alone can hold. The tick is 20
+    // ms as asked of the runtime's timer, which lands it at the host's timer quantum, held at a
+    // millisecond while the server runs (`timer::FineTimer`; `docs/questions.md` Q13, decided):
+    // 20 ms on both platforms, where it was about 31 on Windows before. Measured on the server's
+    // own clock, its mean over a second: under 25 ms is the quantum held (a 31 ms tick is not),
+    // and no tick shorter than asked.
+    let mut t = tag("t", TagType::Int, Access::Read, "0");
+    t.randomize = Some(Randomize { low: 0.0, high: 9.0, decimals: 0, interval_ms: 20 });
+    let server = start(&config(vec![t])).expect("starts");
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let st = server.status();
+    server.stop();
+    assert!(st.ticks > 10, "{st:?}");
+    let mean = st.elapsed_ms as f64 / (st.ticks - 1) as f64;
+    assert!((19.0..25.0).contains(&mean), "a tick of {mean:.1} ms on the server's own clock: {st:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ramps_come_at_their_interval_counted_apart_from_draws() {
-    // As a draw is (`draws_come_at_their_interval`): due an interval after the last was due, the
-    // tick adding nothing; a 100 ms ramp steps 20 times in 2 s, a 20 ms ramp on every tick (the
-    // same bounds, against the timer's quantum and not a pace). Beside a 100 ms draw, each counts
-    // its own.
+    // As a draw is (`draws_come_at_their_interval`), on the server's own clock: every due slot of
+    // a ramp stepped or skipped once, a tick stepping a ramp once at most, the wall clock a bound
+    // from below alone. Beside a 100 ms draw, each counts its own.
     let mut ramped = tag("ramped", TagType::Int, Access::Read, "0");
     ramped.ramp = Some(Ramp { low: 0.0, high: 1000.0, step: 1.0, decimals: None, interval_ms: 100 });
     let mut floated = tag("floated", TagType::Float, Access::Read, "0");
     floated.ramp = Some(Ramp { low: 0.0, high: 1.0, step: 0.3, decimals: Some(1), interval_ms: 100 });
     let mut drawn = tag("drawn", TagType::Int, Access::Read, "0");
     drawn.randomize = Some(Randomize { low: 0.0, high: 9.0, decimals: 0, interval_ms: 100 });
+    let started = Instant::now();
     let server = start(&config(vec![ramped, floated, drawn])).expect("starts");
-    tokio::time::sleep(Duration::from_millis(2000)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
     let st = server.status();
+    let waited = started.elapsed();
     server.stop();
-    assert!((38..=42).contains(&st.ramp_steps) && (19..=21).contains(&st.draws), "an int and a float 100 ms ramp and a 100 ms draw in 2 s: {st:?}");
+    let slots = st.elapsed_ms / 100;
+    assert!(slots > 0, "{st:?}");
+    assert_eq!((st.ramp_steps + st.ramp_steps_skipped, st.draws + st.draws_skipped), (2 * slots, slots), "an int and a float 100 ms ramp and a 100 ms draw, each slot once: {st:?}");
+    assert!(u128::from(st.ramp_steps) <= 2 * (waited.as_millis() / 100 + 1) && u128::from(st.draws) <= waited.as_millis() / 100 + 1, "{st:?} in {waited:?}");
 
     let mut fast = tag("fast", TagType::Int, Access::Read, "0");
     fast.ramp = Some(Ramp { low: 0.0, high: 1000.0, step: 1.0, decimals: None, interval_ms: 20 });
+    let started = Instant::now();
     let server = start(&config(vec![fast])).expect("starts");
-    tokio::time::sleep(Duration::from_millis(2000)).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
     let st = server.status();
+    let waited = started.elapsed();
     server.stop();
-    assert!((70..=102).contains(&st.ramp_steps) && st.draws == 0, "a 20 ms ramp in 2 s: {st:?}");
+    assert!(st.ticks > 1, "{st:?}");
+    assert!(st.ramp_steps <= st.ticks && st.draws == 0 && st.draws_skipped == 0, "a tick steps a ramp once at most, and a ramp draws nothing: {st:?}");
+    assert_eq!(st.ramp_steps + st.ramp_steps_skipped, st.elapsed_ms / 20, "{st:?}");
+    assert!(u128::from(st.ramp_steps) <= waited.as_millis() / 20 + 1, "{st:?} in {waited:?}");
 }
 
 #[test]
