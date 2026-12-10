@@ -377,3 +377,78 @@ fn a_flag_is_an_argument_that_starts_with_two_dashes_whatever_follows() {
         }
     }
 }
+
+/// Without the flag, standard output holds the lines a person reads and nothing else, read to its
+/// end once standard input closes: the address, each session's, the way to stop it (C-049's lines),
+/// no ready line among them.
+#[test]
+fn without_the_flag_standard_output_holds_the_lines_a_person_reads_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = plant(&dir.path().join("bench-a"));
+    let b = plant(&dir.path().join("bench-b"));
+    let path = two_plants(dir.path(), &a, &b);
+    let mut child = exe().arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    out.read_line(&mut first).unwrap();
+    let addr: SocketAddr = first.trim_end().strip_prefix("serving on http://").and_then(|r| r.strip_suffix('/')).and_then(|a| a.parse().ok()).unwrap_or_else(|| panic!("{first:?}"));
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert_eq!(format!("{first}{rest}"), format!("serving on http://{addr}/\nsession `loop` at http://{addr}/s/loop/\nsession `hall` at http://{addr}/s/hall/\nrunning; close stdin to stop\n"));
+}
+
+/// Each literal the executable matches (`--check`, `--ready`, `json`) misspelt, in its place in
+/// each form the executable takes: its case changed (all capitals, the first letter a capital) and
+/// each one-character deletion, insertion and replacement. Each is a usage error: exit 64, the usage
+/// line alone on standard error, nothing on standard output.
+#[test]
+fn a_misspelt_flag_or_word_is_a_usage_error() {
+    let dir = tempfile::tempdir().unwrap();
+    // A file the reader refuses: a misspelling taken as a run would answer 2, never 64.
+    let file = dir.path().join("supervisao.toml");
+    std::fs::write(&file, "not a supervisão file").unwrap();
+    let f = file.as_os_str().to_owned();
+    let near = |word: &str| -> Vec<String> {
+        let chars: Vec<char> = word.chars().collect();
+        let mut out = vec![word.to_uppercase()];
+        let first = chars.iter().position(|c| c.is_alphabetic()).unwrap();
+        out.push(chars.iter().enumerate().map(|(i, c)| if i == first { c.to_ascii_uppercase() } else { *c }).collect());
+        for i in 0..chars.len() {
+            out.push(chars.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, c)| c).collect());
+            let other = if chars[i] == 'x' { 'y' } else { 'x' };
+            out.push(chars.iter().enumerate().map(|(j, c)| if j == i { other } else { *c }).collect());
+        }
+        for i in 0..=chars.len() {
+            let mut v = chars.clone();
+            v.insert(i, 'x');
+            out.push(v.into_iter().collect());
+        }
+        out.sort();
+        out.dedup();
+        out.retain(|v| v != word);
+        out
+    };
+    let mut runs = 0;
+    let mut check = |args: Vec<std::ffi::OsString>| {
+        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        assert_eq!(out.status.code(), Some(64), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{USAGE}\n"), "{args:?}");
+        runs += 1;
+    };
+    for v in near("--check") {
+        check(vec![f.clone(), v.clone().into()]);
+        check(vec![v.into(), f.clone()]);
+    }
+    for v in near("--ready") {
+        check(vec![f.clone(), v.clone().into(), "json".into()]);
+        check(vec![v.into(), "json".into(), f.clone()]);
+    }
+    for v in near("json") {
+        check(vec![f.clone(), "--ready".into(), v.clone().into()]);
+        check(vec!["--ready".into(), v.into(), f.clone()]);
+    }
+    assert!(runs > 100, "{runs} misspellings run");
+}
