@@ -1,6 +1,6 @@
 {
   "clause": "C-205",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test executable",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^executable::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,20 @@
     "-p",
     "veredas-comissionador",
     "--test",
-    "executable"
+    "suite",
+    "-E",
+    "test(/^executable::/)"
   ],
   "exitCode": 0,
-  "outputSha": "4f5f0ac1507193af22b7b3f1da924edb653726f55b352e84792f8bba019acdc0",
-  "outputTail": "        PASS [   1.148s] ( 9/21) veredas-comissionador::executable replay_reads_the_window_the_project_s_start_fills\n        PASS [   1.310s] (10/21) veredas-comissionador::executable what_needs_no_session_is_refused_before_one_starts\n        PASS [   1.343s] (11/21) veredas-comissionador::executable a_late_line_in_a_rotated_member_does_not_end_the_read_in\n        PASS [   2.117s] (12/21) veredas-comissionador::executable a_window_opening_before_the_session_s_start_is_refused\n        PASS [   3.220s] (13/21) veredas-comissionador::executable a_family_s_backfill_holds_its_table_from_the_first_row_it_stored\n        PASS [   6.155s] (14/21) veredas-comissionador::executable a_replay_waits_for_portal_to_say_each_history_is_read\n        PASS [   6.585s] (15/21) veredas-comissionador::executable a_stdout_nobody_reads_ends_no_run_and_an_argument_not_utf_8_is_a_wrong_command_line\n        PASS [   7.822s] (16/21) veredas-comissionador::executable a_store_another_run_is_still_making_is_a_name_taken\n        PASS [   9.142s] (17/21) veredas-comissionador::executable a_replay_waits_until_the_store_holds_what_the_start_reads\n        PASS [  11.871s] (18/21) veredas-comissionador::executable replays_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_run_side_by_side\n        PASS [  13.698s] (19/21) veredas-comissionador::executable a_family_written_while_its_first_values_are_read_is_still_held_from_them\n        PASS [  16.238s] (20/21) veredas-comissionador::executable run_starts_the_session_runs_live_keeps_the_run_and_answers_by_its_verdict\n        PASS [  17.240s] (21/21) veredas-comissionador::executable a_live_run_reads_a_log_s_latest_line_once_its_history_is_read\n────────────\n     Summary [  17.240s] 21 tests run: 21 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:11:07.381Z",
-  "headCommit": "36a0b3e4a70311a2b2845840ddd19e0ff4dda0d0",
+  "outputSha": "9345ebc67b67a36dcbc13646e73de55e0f734b2ea95ba4cab62252f53cab8b6d",
+  "outputTail": "        PASS [   1.466s] ( 9/21) veredas-comissionador::suite executable::a_late_line_in_a_rotated_member_does_not_end_the_read_in\n        PASS [   1.642s] (10/21) veredas-comissionador::suite executable::replay_reads_the_window_the_project_s_start_fills\n        PASS [   2.311s] (11/21) veredas-comissionador::suite executable::what_needs_no_session_is_refused_before_one_starts\n        PASS [   2.444s] (12/21) veredas-comissionador::suite executable::a_family_s_backfill_holds_its_table_from_the_first_row_it_stored\n        PASS [   2.672s] (13/21) veredas-comissionador::suite executable::a_window_opening_before_the_session_s_start_is_refused\n        PASS [   6.703s] (14/21) veredas-comissionador::suite executable::a_replay_waits_for_portal_to_say_each_history_is_read\n        PASS [   7.201s] (15/21) veredas-comissionador::suite executable::a_stdout_nobody_reads_ends_no_run_and_an_argument_not_utf_8_is_a_wrong_command_line\n        PASS [   7.623s] (16/21) veredas-comissionador::suite executable::a_store_another_run_is_still_making_is_a_name_taken\n        PASS [  11.599s] (17/21) veredas-comissionador::suite executable::replays_of_a_project_whose_store_is_named_by_its_second_follow_each_other_and_run_side_by_side\n        PASS [  15.481s] (18/21) veredas-comissionador::suite executable::a_replay_waits_until_the_store_holds_what_the_start_reads\n        PASS [  21.269s] (19/21) veredas-comissionador::suite executable::a_live_run_reads_a_log_s_latest_line_once_its_history_is_read\n        PASS [  21.499s] (20/21) veredas-comissionador::suite executable::a_family_written_while_its_first_values_are_read_is_still_held_from_them\n        PASS [  21.946s] (21/21) veredas-comissionador::suite executable::run_starts_the_session_runs_live_keeps_the_run_and_answers_by_its_verdict\n────────────\n     Summary [  21.954s] 21 tests run: 21 passed, 155 skipped",
+  "ranAt": "2026-12-10T16:36:05.055Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/executable.rs",
-      "file": "crates/veredas-comissionador/tests/executable.rs",
-      "fileSha": "decfcfaaf01212af6c194c8eafc9b294a04803e625a2940ef35c9bb368986135"
+      "name": "crates/veredas-comissionador/tests/suite/executable.rs",
+      "file": "crates/veredas-comissionador/tests/suite/executable.rs",
+      "fileSha": "6c4a46211253b40e4a89f4a27a3cf05e77f0627eed6a66d5b842c8a3fdf24d53"
     }
   ]
 }

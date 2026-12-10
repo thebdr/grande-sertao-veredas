@@ -1,6 +1,6 @@
 {
   "clause": "C-201",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test grammar",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^grammar::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,20 @@
     "-p",
     "veredas-comissionador",
     "--test",
-    "grammar"
+    "suite",
+    "-E",
+    "test(/^grammar::/)"
   ],
   "exitCode": 0,
-  "outputSha": "446e2331c7196defa5cacdc93a17d9b1851b630cb389fbc1df09b9223f70c95c",
-  "outputTail": "        PASS [   0.098s] (48/60) veredas-comissionador::grammar nesting_past_its_limits_is_named_not_a_crash\n        PASS [   0.134s] (49/60) veredas-comissionador::grammar a_duration_is_read_exactly\n        PASS [   0.147s] (50/60) veredas-comissionador::grammar the_operator_limit_holds_in_patterns_ranges_parentheses_and_strings\n        PASS [   0.210s] (51/60) veredas-comissionador::grammar the_inputs_a_call_leaves_out_are_one_problem_named_by_the_first_five\n        PASS [   0.345s] (52/60) veredas-comissionador::grammar a_duration_s_exponent_is_read_without_a_loop_over_it\n        PASS [   0.779s] (53/60) veredas-comissionador::grammar a_way_back_of_five_and_six_is_counted_right\n        PASS [   1.353s] (54/60) veredas-comissionador::grammar problems_sharing_one_line_are_placed_at_once\n        PASS [   1.439s] (55/60) veredas-comissionador::grammar a_test_using_a_large_function_file_is_checked_at_once\n        PASS [   1.828s] (56/60) veredas-comissionador::grammar a_function_s_inputs_reads_and_calls_are_looked_up_at_once\n        PASS [   2.962s] (57/60) veredas-comissionador::grammar places_on_a_line_past_ascii_are_counted_in_any_order\n        PASS [   3.282s] (58/60) veredas-comissionador::grammar every_start_of_a_key_is_its_own_and_the_first_names_it\n        PASS [   3.606s] (59/60) veredas-comissionador::grammar a_long_call_chain_and_a_long_cycle_are_checked_at_once\n        PASS [   5.341s] (60/60) veredas-comissionador::grammar many_used_files_and_many_blocks_are_checked_in_linear_time\n────────────\n     Summary [   5.355s] 60 tests run: 60 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:20:38.800Z",
-  "headCommit": "5ea3f31cc0f0a59062e44f531e10c79c67fc78a5",
+  "outputSha": "955d9eb3e9ba1a7be33002f3e0c06fe16e2eb6d498e4c13c3562809c51f6b944",
+  "outputTail": "        PASS [   0.117s] (48/60) veredas-comissionador::suite grammar::nesting_past_its_limits_is_named_not_a_crash\n        PASS [   0.128s] (49/60) veredas-comissionador::suite grammar::the_operator_limit_holds_in_patterns_ranges_parentheses_and_strings\n        PASS [   0.205s] (50/60) veredas-comissionador::suite grammar::the_inputs_a_call_leaves_out_are_one_problem_named_by_the_first_five\n        PASS [   0.294s] (51/60) veredas-comissionador::suite grammar::a_duration_is_read_exactly\n        PASS [   0.404s] (52/60) veredas-comissionador::suite grammar::a_duration_s_exponent_is_read_without_a_loop_over_it\n        PASS [   1.097s] (53/60) veredas-comissionador::suite grammar::a_way_back_of_five_and_six_is_counted_right\n        PASS [   1.446s] (54/60) veredas-comissionador::suite grammar::problems_sharing_one_line_are_placed_at_once\n        PASS [   1.491s] (55/60) veredas-comissionador::suite grammar::a_test_using_a_large_function_file_is_checked_at_once\n        PASS [   1.941s] (56/60) veredas-comissionador::suite grammar::a_function_s_inputs_reads_and_calls_are_looked_up_at_once\n        PASS [   2.622s] (57/60) veredas-comissionador::suite grammar::a_long_call_chain_and_a_long_cycle_are_checked_at_once\n        PASS [   3.233s] (58/60) veredas-comissionador::suite grammar::every_start_of_a_key_is_its_own_and_the_first_names_it\n        PASS [   4.671s] (59/60) veredas-comissionador::suite grammar::places_on_a_line_past_ascii_are_counted_in_any_order\n        PASS [   5.682s] (60/60) veredas-comissionador::suite grammar::many_used_files_and_many_blocks_are_checked_in_linear_time\n────────────\n     Summary [   5.715s] 60 tests run: 60 passed, 116 skipped",
+  "ranAt": "2026-12-10T16:34:31.879Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/grammar.rs",
-      "file": "crates/veredas-comissionador/tests/grammar.rs",
-      "fileSha": "8b9bcad6285bdafca31111a9a5757c0f64e31b8dd0a2f43a40a8b963fd79941b"
+      "name": "crates/veredas-comissionador/tests/suite/grammar.rs",
+      "file": "crates/veredas-comissionador/tests/suite/grammar.rs",
+      "fileSha": "5bb08bc1358fdb949924a7fda0fdc66075673a87b1e93d6ec694ed298a380957"
     }
   ]
 }

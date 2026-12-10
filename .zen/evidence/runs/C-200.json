@@ -1,6 +1,6 @@
 {
   "clause": "C-200",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador -p leis --test component --test real_tree",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador -p leis --test suite --test real_tree -E test(/^component::/) | binary(real_tree)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -12,19 +12,21 @@
     "-p",
     "leis",
     "--test",
-    "component",
+    "suite",
     "--test",
-    "real_tree"
+    "real_tree",
+    "-E",
+    "test(/^component::/) | binary(real_tree)"
   ],
   "exitCode": 0,
-  "outputSha": "be393f00c8fa7795ee6f35e22d14f366c046376ead5902ac33ffa2c60d817d10",
-  "outputTail": "        PASS [   0.018s] ( 6/18) veredas-comissionador::component the_reading_finds_every_refused_form\n        PASS [   0.019s] ( 7/18) veredas-comissionador::component the_instance_is_reached_by_the_run_s_calls_alone\n        PASS [   0.020s] ( 8/18) veredas-comissionador::component its_library_and_executable_are_built_from_its_src_folder_alone\n        PASS [   0.023s] ( 9/18) veredas-comissionador::component its_members_are_core_and_portal_at_most\n        PASS [   0.024s] (10/18) veredas-comissionador::component the_executable_hands_the_run_its_arming_as_given\n        PASS [   0.027s] (11/18) veredas-comissionador::component the_executable_starts_its_session_from_the_project_as_it_read_it\n        PASS [   0.036s] (12/18) veredas-comissionador::component its_normal_dependencies_are_the_reviewed_ones\n        PASS [   0.042s] (13/18) veredas-comissionador::component comissionador_is_one_library_and_one_executable_named_for_it\n        PASS [   0.060s] (14/18) veredas-comissionador::component portal_is_reached_through_what_the_engine_takes_from_it_alone\n        PASS [   0.071s] (15/18) veredas-comissionador::component the_executable_alone_reads_a_project_and_starts_a_session\n        PASS [   0.085s] (16/18) veredas-comissionador::component files_are_reached_where_the_engine_keeps_its_own\n        PASS [   0.457s] (17/18) leis::real_tree the_real_tree_obeys_every_law\n        PASS [   0.527s] (18/18) veredas-comissionador::component its_sources_reach_the_plant_through_portal_alone_and_arm_the_switch_in_one_place\n────────────\n     Summary [   0.527s] 18 tests run: 18 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:10:45.662Z",
-  "headCommit": "36a0b3e4a70311a2b2845840ddd19e0ff4dda0d0",
+  "outputSha": "92b41dbd0ea7dedaa23fdbf5595f975f78dd5924b50e2ccec6c7c0aa6e54de43",
+  "outputTail": "        PASS [   0.017s] ( 6/18) veredas-comissionador::suite component::the_plant_s_arming_is_named_where_the_run_arms_and_disarms_alone\n        PASS [   0.012s] ( 7/18) veredas-comissionador::suite component::the_rule_of_targets_refuses_what_it_should\n        PASS [   0.018s] ( 8/18) veredas-comissionador::suite component::the_executable_hands_the_run_its_arming_as_given\n        PASS [   0.027s] ( 9/18) veredas-comissionador::suite component::the_executable_starts_its_session_from_the_project_as_it_read_it\n        PASS [   0.028s] (10/18) veredas-comissionador::suite component::its_normal_dependencies_are_the_reviewed_ones\n        PASS [   0.036s] (11/18) veredas-comissionador::suite component::its_members_are_core_and_portal_at_most\n        PASS [   0.036s] (12/18) veredas-comissionador::suite component::comissionador_is_one_library_and_one_executable_named_for_it\n        PASS [   0.037s] (13/18) veredas-comissionador::suite component::its_library_and_executable_are_built_from_its_src_folder_alone\n        PASS [   0.066s] (14/18) veredas-comissionador::suite component::files_are_reached_where_the_engine_keeps_its_own\n        PASS [   0.071s] (15/18) veredas-comissionador::suite component::the_executable_alone_reads_a_project_and_starts_a_session\n        PASS [   0.090s] (16/18) veredas-comissionador::suite component::portal_is_reached_through_what_the_engine_takes_from_it_alone\n        PASS [   0.386s] (17/18) leis::real_tree the_real_tree_obeys_every_law\n        PASS [   0.588s] (18/18) veredas-comissionador::suite component::its_sources_reach_the_plant_through_portal_alone_and_arm_the_switch_in_one_place\n────────────\n     Summary [   0.592s] 18 tests run: 18 passed, 159 skipped",
+  "ranAt": "2026-12-10T16:34:25.591Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/component.rs",
-      "file": "crates/veredas-comissionador/tests/component.rs",
+      "name": "crates/veredas-comissionador/tests/suite/component.rs",
+      "file": "crates/veredas-comissionador/tests/suite/component.rs",
       "fileSha": "017905f100894dc8d56ee33609054413c7729e1156589788f030d31587244d0d"
     },
     {

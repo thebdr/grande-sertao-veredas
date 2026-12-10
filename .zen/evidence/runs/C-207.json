@@ -1,6 +1,6 @@
 {
   "clause": "C-207",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test instance",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^instance::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,20 @@
     "-p",
     "veredas-comissionador",
     "--test",
-    "instance"
+    "suite",
+    "-E",
+    "test(/^instance::/)"
   ],
   "exitCode": 0,
-  "outputSha": "ce47f4831317374305666314e345481812618a6370c76db9de985fa2d1334191",
-  "outputTail": "        PASS [   0.086s] ( 1/13) veredas-comissionador::instance a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept\n        PASS [   5.771s] ( 2/13) veredas-comissionador::instance a_run_killed_mid_run_is_let_go_by_the_instance_its_hold_with_it\n        PASS [   6.103s] ( 3/13) veredas-comissionador::instance an_instance_of_an_edited_project_is_refused_by_name_and_joined_by_choice\n        PASS [   6.189s] ( 4/13) veredas-comissionador::instance a_project_file_that_is_a_link_is_read_from_its_target_s_folder\n        PASS [   9.294s] ( 5/13) veredas-comissionador::instance a_run_is_a_member_beside_another_its_hold_seen_while_it_runs_and_gone_after\n        PASS [   9.432s] ( 6/13) veredas-comissionador::instance a_switch_held_by_another_member_is_said_held_beside_the_run_s_own_and_left_as_found\n        PASS [  11.402s] ( 7/13) veredas-comissionador::instance files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold\n        PASS [  11.462s] ( 8/13) veredas-comissionador::instance under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_both_arm_it\n        PASS [  15.483s] ( 9/13) veredas-comissionador::instance a_run_that_would_hold_never_runs_through_an_edited_instance_whose_replies_differ\n        PASS [  16.322s] (10/13) veredas-comissionador::instance a_run_with_no_instance_running_starts_one_and_it_stops_after_its_grace\n        PASS [  16.432s] (11/13) veredas-comissionador::instance a_write_whose_answer_never_came_through_the_instance_is_kept_sent\n        PASS [  24.001s] (12/13) veredas-comissionador::instance files_changed_between_the_run_s_reading_and_portal_s_are_an_edit\n        PASS [  30.048s] (13/13) veredas-comissionador::instance a_run_no_instance_answers_for_is_refused_at_portal_s_wait\n────────────\n     Summary [  30.049s] 13 tests run: 13 passed, 0 skipped",
-  "ranAt": "2026-12-09T23:31:45.974Z",
-  "headCommit": "5d2017bcd0223abd21a67d1c29a45a1c309b22cd",
+  "outputSha": "fccb38038bbe4af5902dc7cd06b04ceda5173de6333281a3afb9d739e0f5f154",
+  "outputTail": "        PASS [   0.137s] ( 1/13) veredas-comissionador::suite instance::a_run_that_cannot_join_is_refused_by_its_cause_nothing_run_and_nothing_kept\n        PASS [   6.105s] ( 2/13) veredas-comissionador::suite instance::a_run_killed_mid_run_is_let_go_by_the_instance_its_hold_with_it\n        PASS [   6.377s] ( 3/13) veredas-comissionador::suite instance::an_instance_of_an_edited_project_is_refused_by_name_and_joined_by_choice\n        PASS [   6.555s] ( 4/13) veredas-comissionador::suite instance::a_project_file_that_is_a_link_is_read_from_its_target_s_folder\n        PASS [   9.462s] ( 5/13) veredas-comissionador::suite instance::a_run_is_a_member_beside_another_its_hold_seen_while_it_runs_and_gone_after\n        PASS [   9.605s] ( 6/13) veredas-comissionador::suite instance::a_switch_held_by_another_member_is_said_held_beside_the_run_s_own_and_left_as_found\n        PASS [  12.023s] ( 7/13) veredas-comissionador::suite instance::files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold\n        PASS [  12.907s] ( 8/13) veredas-comissionador::suite instance::under_join_edited_the_switch_is_the_project_s_only_where_file_and_instance_both_arm_it\n        PASS [  16.035s] ( 9/13) veredas-comissionador::suite instance::a_run_that_would_hold_never_runs_through_an_edited_instance_whose_replies_differ\n        PASS [  16.648s] (10/13) veredas-comissionador::suite instance::a_run_with_no_instance_running_starts_one_and_it_stops_after_its_grace\n        PASS [  16.722s] (11/13) veredas-comissionador::suite instance::a_write_whose_answer_never_came_through_the_instance_is_kept_sent\n        PASS [  24.064s] (12/13) veredas-comissionador::suite instance::files_changed_between_the_run_s_reading_and_portal_s_are_an_edit\n        PASS [  30.036s] (13/13) veredas-comissionador::suite instance::a_run_no_instance_answers_for_is_refused_at_portal_s_wait\n────────────\n     Summary [  30.042s] 13 tests run: 13 passed, 163 skipped",
+  "ranAt": "2026-12-10T16:37:45.201Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/instance.rs",
-      "file": "crates/veredas-comissionador/tests/instance.rs",
-      "fileSha": "9ab136dd1cea3b6d8a0730aa8bd74ae0bf259a90b200e9b45592945e8b73f006"
+      "name": "crates/veredas-comissionador/tests/suite/instance.rs",
+      "file": "crates/veredas-comissionador/tests/suite/instance.rs",
+      "fileSha": "67806158acc869ede637eef39c36ba5d751ce3d6de4491ee9ceeef93d87bd39f"
     }
   ]
 }

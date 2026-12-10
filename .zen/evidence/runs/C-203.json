@@ -1,24 +1,29 @@
 {
   "clause": "C-203",
-  "command": "cargo nextest run --workspace -E package(veredas-comissionador) & binary(replay)",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^replay::/)",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
-    "--workspace",
+    "--profile",
+    "no-browser",
+    "-p",
+    "veredas-comissionador",
+    "--test",
+    "suite",
     "-E",
-    "package(veredas-comissionador) & binary(replay)"
+    "test(/^replay::/)"
   ],
   "exitCode": 0,
-  "outputSha": "d2a6fc8b7eab8d6506b58721894e430c244261ecbb29aa2a233c0e1bc8db635c",
-  "outputTail": "        PASS [   1.098s] ( 1/13) veredas-comissionador::replay a_window_before_the_store_holds_a_table_the_test_reads_is_refused\n        PASS [   1.098s] ( 2/13) veredas-comissionador::replay a_window_is_judged_per_value_read_and_per_table_awaited\n        PASS [   1.253s] ( 3/13) veredas-comissionador::replay a_write_that_failed_live_replays_not_sent_and_passing\n        PASS [   1.297s] ( 4/13) veredas-comissionador::replay a_window_past_the_store_s_present_is_refused_and_one_ending_at_it_meets_its_last_rows\n        PASS [   1.356s] ( 5/13) veredas-comissionador::replay a_live_run_the_tester_stopped_replays_to_its_own_verdict\n        PASS [   1.557s] ( 6/13) veredas-comissionador::replay a_run_s_bound_passed_by_a_write_s_answer_replays_on_past_it\n        PASS [   1.658s] ( 7/13) veredas-comissionador::replay a_replay_reads_the_plant_right_after_a_write_as_it_stood_before_it\n        PASS [   1.749s] ( 8/13) veredas-comissionador::replay a_replay_s_write_moves_no_clock_where_the_live_one_moved_to_the_plant_s_answer\n        PASS [   1.757s] ( 9/13) veredas-comissionador::replay a_replay_never_writes_and_reads_the_stamps_a_write_caused\n        PASS [   2.513s] (10/13) veredas-comissionador::replay a_replay_ends_where_its_window_ends_and_times_out_on_its_own_clock\n        PASS [   3.448s] (11/13) veredas-comissionador::replay a_replay_s_clock_stays_the_write_s_lag_behind_until_a_wait_meets_a_row\n        PASS [   4.335s] (12/13) veredas-comissionador::replay a_row_stored_late_in_the_live_run_is_met_by_its_replay\n        PASS [   7.080s] (13/13) veredas-comissionador::replay a_live_run_s_own_window_replays_to_the_same_verdict_and_values\n────────────\n     Summary [   7.080s] 13 tests run: 13 passed, 0 skipped",
-  "ranAt": "2026-12-09T05:39:05.597Z",
-  "headCommit": "0b261849c83f82a879440da25f56c719a6c26924",
+  "outputSha": "464c8e7a183bd985b74e6c1a79c64e0b984b939c7e1938403dc2106c897ace86",
+  "outputTail": "        PASS [   0.819s] ( 1/13) veredas-comissionador::suite replay::a_window_is_judged_per_value_read_and_per_table_awaited\n        PASS [   0.889s] ( 2/13) veredas-comissionador::suite replay::a_window_before_the_store_holds_a_table_the_test_reads_is_refused\n        PASS [   0.999s] ( 3/13) veredas-comissionador::suite replay::a_write_that_failed_live_replays_not_sent_and_passing\n        PASS [   1.107s] ( 4/13) veredas-comissionador::suite replay::a_window_past_the_store_s_present_is_refused_and_one_ending_at_it_meets_its_last_rows\n        PASS [   1.166s] ( 5/13) veredas-comissionador::suite replay::a_live_run_the_tester_stopped_replays_to_its_own_verdict\n        PASS [   1.377s] ( 6/13) veredas-comissionador::suite replay::a_run_s_bound_passed_by_a_write_s_answer_replays_on_past_it\n        PASS [   1.436s] ( 7/13) veredas-comissionador::suite replay::a_replay_reads_the_plant_right_after_a_write_as_it_stood_before_it\n        PASS [   1.530s] ( 8/13) veredas-comissionador::suite replay::a_replay_s_write_moves_no_clock_where_the_live_one_moved_to_the_plant_s_answer\n        PASS [   1.568s] ( 9/13) veredas-comissionador::suite replay::a_replay_never_writes_and_reads_the_stamps_a_write_caused\n        PASS [   2.426s] (10/13) veredas-comissionador::suite replay::a_replay_ends_where_its_window_ends_and_times_out_on_its_own_clock\n        PASS [   3.387s] (11/13) veredas-comissionador::suite replay::a_replay_s_clock_stays_the_write_s_lag_behind_until_a_wait_meets_a_row\n        PASS [   4.050s] (12/13) veredas-comissionador::suite replay::a_row_stored_late_in_the_live_run_is_met_by_its_replay\n        PASS [   6.881s] (13/13) veredas-comissionador::suite replay::a_live_run_s_own_window_replays_to_the_same_verdict_and_values\n────────────\n     Summary [   6.884s] 13 tests run: 13 passed, 163 skipped",
+  "ranAt": "2026-12-10T16:34:50.980Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/replay.rs",
-      "file": "crates/veredas-comissionador/tests/replay.rs",
-      "fileSha": "37367c6b8dd4813a767502672fe4be8201688e749466d983390ce7b388abf0e6"
+      "name": "crates/veredas-comissionador/tests/suite/replay.rs",
+      "file": "crates/veredas-comissionador/tests/suite/replay.rs",
+      "fileSha": "97270a58e7ecd6ab7f2264ba13529510a6e4c5f5a680a116b26c0e19b8e91de8"
     }
   ]
 }

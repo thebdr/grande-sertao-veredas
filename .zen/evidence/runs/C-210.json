@@ -1,6 +1,6 @@
 {
   "clause": "C-210",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test record_commands",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^record_commands::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,20 @@
     "-p",
     "veredas-comissionador",
     "--test",
-    "record_commands"
+    "suite",
+    "-E",
+    "test(/^record_commands::/)"
   ],
   "exitCode": 0,
-  "outputSha": "40a593e08fcab88a792c349cb993d4d37fb1d12b7cf10c6b194e2d9f82bf208f",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s\n────────────\n Nextest run ID 5fc97c17-aa88-4cd3-820b-98ead1a5961d with nextest profile: no-browser\n    Starting 3 tests across 1 binary\n        PASS [   2.200s] (1/3) veredas-comissionador::record_commands a_refused_change_leaves_its_folder_as_it_was_and_a_note_says_anything\n        PASS [   2.400s] (2/3) veredas-comissionador::record_commands a_kept_run_is_noted_and_signed_and_then_frozen\n        PASS [   2.452s] (3/3) veredas-comissionador::record_commands a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line\n────────────\n     Summary [   2.452s] 3 tests run: 3 passed, 0 skipped",
-  "ranAt": "2026-12-09T18:40:59.168Z",
-  "headCommit": "53b5bf45467c4e4b92136288ce146e0015a673e4",
+  "outputSha": "8cbe58d52bddb4ca053cdbf408eb1e65a1a8621d50b51e2bdb1691447afb6670",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s\n────────────\n Nextest run ID 5d50d47a-a753-4c05-9362-862bd544b59a with nextest profile: no-browser\n    Starting 3 tests across 1 binary (173 tests skipped)\n        PASS [   1.159s] (1/3) veredas-comissionador::suite record_commands::a_signature_or_a_folder_the_record_refuses_and_a_wrong_command_line\n        PASS [   1.335s] (2/3) veredas-comissionador::suite record_commands::a_refused_change_leaves_its_folder_as_it_was_and_a_note_says_anything\n        PASS [   1.529s] (3/3) veredas-comissionador::suite record_commands::a_kept_run_is_noted_and_signed_and_then_frozen\n────────────\n     Summary [   1.537s] 3 tests run: 3 passed, 173 skipped",
+  "ranAt": "2026-12-10T16:39:27.676Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/record_commands.rs",
-      "file": "crates/veredas-comissionador/tests/record_commands.rs",
-      "fileSha": "6140e821a5fc1d3177c2ea40f9089eb06aad34899e5e5f660273047bfff0ae48"
+      "name": "crates/veredas-comissionador/tests/suite/record_commands.rs",
+      "file": "crates/veredas-comissionador/tests/suite/record_commands.rs",
+      "fileSha": "6e0e952790d35f336534c9226f844dafe13ce32e380570f7bbcb54d97425d2d5"
     }
   ]
 }

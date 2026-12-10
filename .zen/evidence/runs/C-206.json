@@ -1,6 +1,6 @@
 {
   "clause": "C-206",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test conveyor",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^conveyor::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,20 @@
     "-p",
     "veredas-comissionador",
     "--test",
-    "conveyor"
+    "suite",
+    "-E",
+    "test(/^conveyor::/)"
   ],
   "exitCode": 0,
-  "outputSha": "30e7fa1901cbb83884ac582b5114862c78d191c883584107a259c6a12904acd6",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 37195875-7a31-457f-80fd-06208ba70aea with nextest profile: no-browser\n    Starting 1 test across 1 binary\n        PASS [  41.816s] (1/1) veredas-comissionador::conveyor the_tester_s_conveyor_runs_as_its_page_says\n────────────\n     Summary [  41.816s] 1 test run: 1 passed, 0 skipped",
-  "ranAt": "2026-12-09T17:29:17.616Z",
-  "headCommit": "dea823a0239ddf61d44e099f6b36dfed50442a17",
+  "outputSha": "f9361cfacea23e79126daf538267c5061339f850800c73596d592f022bffc1cb",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s\n────────────\n Nextest run ID ad443677-9dad-47eb-be67-1c2025735fa8 with nextest profile: no-browser\n    Starting 1 test across 1 binary (175 tests skipped)\n        PASS [  42.211s] (1/1) veredas-comissionador::suite conveyor::the_tester_s_conveyor_runs_as_its_page_says\n────────────\n     Summary [  42.216s] 1 test run: 1 passed, 175 skipped",
+  "ranAt": "2026-12-10T16:37:05.784Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/conveyor.rs",
-      "file": "crates/veredas-comissionador/tests/conveyor.rs",
-      "fileSha": "738811c0a5dda69a1aa3f28c01dcfa3adba59c827fed33c46ba9c4aa2ecd22ca"
+      "name": "crates/veredas-comissionador/tests/suite/conveyor.rs",
+      "file": "crates/veredas-comissionador/tests/suite/conveyor.rs",
+      "fileSha": "dd785af1b9f8dce673fb0e938598984570cf66706ae6c7090ffe415e17cc2809"
     }
   ]
 }

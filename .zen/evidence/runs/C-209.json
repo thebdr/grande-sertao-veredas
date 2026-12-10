@@ -1,6 +1,6 @@
 {
   "clause": "C-209",
-  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test events",
+  "command": "cargo nextest run --profile no-browser -p veredas-comissionador --test suite -E test(/^events::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,20 @@
     "-p",
     "veredas-comissionador",
     "--test",
-    "events"
+    "suite",
+    "-E",
+    "test(/^events::/)"
   ],
   "exitCode": 0,
-  "outputSha": "dc00552eb9e572b8561573c703fe19cd8943c4132cf4bc2810089f196231c4b8",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 17b94972-79ad-4fb0-86f2-73da484670bd with nextest profile: no-browser\n    Starting 4 tests across 1 binary\n        PASS [   0.390s] (1/4) veredas-comissionador::events the_instance_s_refusals_by_their_kind\n        PASS [   1.656s] (2/4) veredas-comissionador::events a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [   5.146s] (3/4) veredas-comissionador::events a_kept_run_says_where_before_its_session_ends\n        PASS [  15.847s] (4/4) veredas-comissionador::events a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  15.847s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-09T23:16:24.530Z",
-  "headCommit": "eb1db9910da65916f3fd2718d3bd1f4665bc9170",
+  "outputSha": "335e77408ded70e2de864dc1a099fb7b8af58ee7dd18217f1ab5cfd72277c917",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s\n────────────\n Nextest run ID ba8916ee-48fc-4179-a5d1-8fcc99748df9 with nextest profile: no-browser\n    Starting 4 tests across 1 binary (172 tests skipped)\n        PASS [   0.702s] (1/4) veredas-comissionador::suite events::the_instance_s_refusals_by_their_kind\n        PASS [   3.075s] (2/4) veredas-comissionador::suite events::a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [   5.268s] (3/4) veredas-comissionador::suite events::a_kept_run_says_where_before_its_session_ends\n        PASS [  16.990s] (4/4) veredas-comissionador::suite events::a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  17.005s] 4 tests run: 4 passed, 172 skipped",
+  "ranAt": "2026-12-10T16:39:25.038Z",
+  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/events.rs",
-      "file": "crates/veredas-comissionador/tests/events.rs",
-      "fileSha": "0946fca3cd4c6aa4ddb9202b09c72bd4f28ef92ceb948c7b59babd590dda6589"
+      "name": "crates/veredas-comissionador/tests/suite/events.rs",
+      "file": "crates/veredas-comissionador/tests/suite/events.rs",
+      "fileSha": "e35edf8fe43109d241fb188695fba74a9dd615c15fc2522a396d2027564cfadf"
     }
   ]
 }
