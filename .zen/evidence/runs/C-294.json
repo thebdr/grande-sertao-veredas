@@ -15,10 +15,10 @@
     "bundle"
   ],
   "exitCode": 0,
-  "outputSha": "46382a0579609fa2664b5667c3e7532ad139f38eab77d2e09c0b0b6cfa5c6053",
-  "outputTail": "        PASS [   0.631s] (46/58) alforge::licences a_bundles_licences_name_every_entry_of_its_component_list_with_its_files\n        PASS [   0.533s] (47/58) alforge::licences a_manifest_stating_an_empty_licence_states_none\n        PASS [   0.216s] (48/58) alforge::licences a_package_at_the_repositorys_root_names_its_licence_file_from_there\n        PASS [   0.005s] (49/58) alforge::licences a_packages_licence_files_are_known_by_their_names\n        PASS [   0.155s] (50/58) alforge::licences a_vendored_crates_attribution_is_kept_as_cargo_vendor_writes_it\n        PASS [   0.005s] (51/58) alforge::licences an_entry_stating_no_licence_is_named\n        PASS [   0.042s] (52/58) alforge::licences qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licence_carried\n        PASS [   0.005s] (53/58) alforge::licences qt_webengines_documents_reach_chromiums_and_a_text_a_document_states_is_carried\n        PASS [   1.935s] (54/58) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [   0.006s] (55/58) alforge::licences the_vendored_crates_licence_files_are_kept_and_nothing_else\n        PASS [   1.105s] (56/58) alforge::licences the_file_a_license_file_names_ships_wherever_it_lies\n        PASS [   9.043s] (57/58) alforge::bundle portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name\n        PASS [  11.566s] (58/58) alforge::bundle on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it\n────────────\n     Summary [  14.559s] 58 tests run: 58 passed, 0 skipped",
-  "ranAt": "2026-12-10T01:25:06.519Z",
-  "headCommit": "4558f376bcba0505b59cebd9f61749b960d46582",
+  "outputSha": "56fdf43bef40a72a47552d6b98aa754017d6da1f47e8a2ae1beaf23f535b6e15",
+  "outputTail": "        PASS [   1.368s] (46/58) alforge::licences a_bundles_licences_name_every_entry_of_its_component_list_with_its_files\n        PASS [   2.540s] (47/58) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [   0.980s] (48/58) alforge::licences a_manifest_stating_an_empty_licence_states_none\n        PASS [   0.005s] (49/58) alforge::licences a_packages_licence_files_are_known_by_their_names\n        PASS [   0.368s] (50/58) alforge::licences a_package_at_the_repositorys_root_names_its_licence_file_from_there\n        PASS [   0.006s] (51/58) alforge::licences an_entry_stating_no_licence_is_named\n        PASS [   0.044s] (52/58) alforge::licences qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licence_carried\n        PASS [   0.007s] (53/58) alforge::licences qt_webengines_documents_reach_chromiums_and_a_text_a_document_states_is_carried\n        PASS [   0.178s] (54/58) alforge::licences a_vendored_crates_attribution_is_kept_as_cargo_vendor_writes_it\n        PASS [   0.007s] (55/58) alforge::licences the_vendored_crates_licence_files_are_kept_and_nothing_else\n        PASS [   1.412s] (56/58) alforge::licences the_file_a_license_file_names_ships_wherever_it_lies\n        PASS [  11.184s] (57/58) alforge::bundle portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name\n        PASS [  12.499s] (58/58) alforge::bundle on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it\n────────────\n     Summary [  15.654s] 58 tests run: 58 passed, 0 skipped",
+  "ranAt": "2026-12-10T01:29:52.207Z",
+  "headCommit": "0677863c3226d7f2ca5571bcb5f1e6a82c476fe2",
   "tests": [
     {
       "name": "tools/alforge/tests/licences.rs",
@@ -28,7 +28,7 @@
     {
       "name": "tools/alforge/tests/bundle.rs",
       "file": "tools/alforge/tests/bundle.rs",
-      "fileSha": "7866f24b9c780af08d02d0915a01716ae1b230aaef95dc467b1e0cbc0fb616ec"
+      "fileSha": "e671ac7fca2e73a1009048f9dbc10b9a4a094d98b5b4ea29180b7368acd03caa"
     }
   ]
 }
