@@ -220,6 +220,10 @@ the critic's replay folder). What is left:
   "Finished" line. A script that captured the listing's stderr would then take the lock on every
   run; only the script's body held whole is red for it. For the next touch of `gate.rs`: the
   stand-in prints that line.
+- **The test files (2026-12-10).** Pending its critic: every Rust file under a member's `tests/`
+  in a test binary, the manifest's `autotests` followed. Known limits, stated in the clause: a
+  file brought in by `include!` alone is named as left out, a module behind a `cfg` counts as
+  held, a folder of inputs is excepted by a list in the test.
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
 - **A grouped test beside another session's builds and unlocked pass** has the lock and not the

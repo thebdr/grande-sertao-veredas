@@ -80,34 +80,49 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   folder. The orchestrator adds a tree, then stops the cache's server (`sccache --stop-server`):
   it reads the list only when it starts, and the next compile starts it again. On an error naming sccache, rerun that command with
   `RUSTC_WRAPPER=` in front and tell the orchestrator.
-- **A crate's tests are one program** (decided 2026-12-10 from a trial on comissionador, which
-  moved first, 18646a84; each other crate at a clause boundary the orchestrator names). Every
-  program under `tests/` links its crate's whole dependency tree again: the suite's 161 test
-  programs were 12 GiB, and a gate of a crate low in the graph wrote 8 to 12 GiB. On
-  comissionador 13 programs of 1102 MB became one of 161 MB, a line changed in its library
-  writes 246 MB where it wrote 1187, and the same 176 tests run in the same time.
-  - **The move.** `tests/<x>.rs` becomes `tests/suite/<x>.rs`; `tests/suite/main.rs` holds
-    `mod common;` and a `mod` for each file; in each file `mod common;` becomes
-    `use crate::common;`. No test is renamed: its name gains its module (`x::name`), and a
-    `test()` filter of the runner's file still matches it.
+- **A crate's tests are one program, its test files left in place** (decided 2026-12-10 from a
+  trial on comissionador, the pilot, 18646a84; each other crate at a clause boundary the
+  orchestrator names). Every program under `tests/` links its crate's whole dependency tree
+  again: the suite's 161 test programs were 12 GiB, and a gate of a crate low in the graph wrote
+  8 to 12 GiB. On comissionador 13 programs of 1102 MB became one of 161 MB, a line changed in
+  its library writes 246 MB where it wrote 1187, and the same 176 tests run in the same time.
+  - **The form.** In the crate's manifest, `autotests = false` under `[package]` and one
+    `[[test]]` with `name = "suite"` and `path = "tests/suite.rs"`. In `tests/suite.rs`, the one
+    new file, each shared module once and a line for each test file:
+    `#[path = "common/mod.rs"] mod common;` then `#[path = "x.rs"] mod x;`. In each test file,
+    `mod common;` becomes `use crate::common;` (the same for any other shared module it
+    declared). No file moves and no test is renamed: its name gains its module (`x::name`), and
+    a `test()` filter of the runner's file still matches it.
+  - **Why in place.** A test file's path is read from outside its crate (aranha's `component`
+    test reads supervisão's `tests/component.rs` and core's `tests/foundation.rs`) and named by
+    every clause's test link, by docs and by relative `include_str!` in the file; moving the
+    files, as the pilot did, changes all of them for nothing. A module a test file declares
+    beside itself (`mod helper;`) is still looked for beside it. A file's `mod common;` left as
+    it is would still compile, as a copy of the shared module of that file's own: one copy,
+    declared in `suite.rs`, is what cuts the bytes, and two copies of a module with a static in
+    it are two statics.
   - **A second program only where cargo needs one**: a `[[test]]` with `required-features` or
     `harness = false` (Oficina's window tests behind `driver`, beside its model's tests).
-  - **In the same commit**: the contract's Verification links (`tests/suite/<x>.rs`; a run
-    record hashes its own module's file, so a clause's record still stales alone); the plan and
-    the docs that name a test's path, with the copies tests hold of them; every `binary()` of the
-    crate in `.config/nextest.toml`, which becomes test names by module (the law reads
-    `tests/<dir>/main.rs` and is red on a name left behind; a timed test that lost its group
-    would run under load); any test of the crate that reads its own `tests/` folder.
+  - **In the same commit**: every `binary()` of the crate in `.config/nextest.toml`, which
+    becomes `binary(suite) & test(x::)` by plain names no other test of the crate contains. A
+    name under a `not` is looked up by no law (the `no-browser` profile's `default-filter`): the
+    member checks it by the runner's lists, before and after equal by name less the module, for
+    each group and for that profile, the counts in the commit's message.
+  - **Held by the laws** (C-300, `tools/leis/tests/gate_names.rs`): every Rust file under a
+    member's `tests/` is in one of its test binaries, so a file `suite.rs` forgot is named and
+    not silently gone; a `binary()` of a file that is a binary no longer is named. A folder of
+    Rust files that are a test's input joins the law's list on its member's word.
   - **After it**: each clause's run recorded again, `cargo nextest run --profile no-browser -p
     <crate> --test suite -E 'test(/^<module>::/)'`, behind the suite's lock where its tests are
-    grouped; a line in each clause's evidence that the move changed no assertion, so its
-    critic's verdict stands.
+    grouped; a line in each clause's evidence that the change touched no assertion, so its
+    critic's verdict stands. The clauses' test links do not change.
   - **What it costs**: a test-file edit and a mutant's build compile all of the crate's tests
     (one to two and a half seconds more on comissionador, more on a crate with many window
     tests); one test file that does not compile stops every module; under a bare `cargo test`
     the tests of former programs share a process, where nextest runs each alone.
   - The laws' tests (`tools/leis`) stay one program a law: they are small, and a law's record
-    is read by its file.
+    is read by its file. Comissionador, which moved its files to `tests/suite/` as the pilot,
+    is brought to this form by its member.
   - Measuring a build's writes: read the build's gross `write_bytes` or `sync` first, since a
     file replaced within thirty seconds of its writing cancels the earlier bytes; and count the
     compile cache's server apart, since a crate that misses the cache is compiled under the
@@ -207,7 +222,7 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
 - Its brief says to `cd` into the scratch tree in every shell and script. A log naming another
   path is a run that did not happen: check the path before taking a "held" or a "green".
 - A mutant run builds the test program its clause's tests are in and runs those tests alone,
-  never a package's whole tests. In a crate whose tests are one program (`tests/suite/main.rs`, a
+  never a package's whole tests. In a crate whose tests are one program (`tests/suite.rs`, a
   module per file), the mutant is built with `cargo nextest run -p <crate> --test suite --no-run`
   and run with `--test suite -E 'test(/^a::/) | test(/^b::/)'`, one module for each file the
   clause links. The build is the whole program whatever the clause; the filter keeps the run to

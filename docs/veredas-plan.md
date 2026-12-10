@@ -565,19 +565,23 @@ program standing on it. Comissionador tried its 13 as one, in a scratch tree: 11
 became 161, a line in its library writes 246 MB where it wrote 1187, the same 176 tests pass in
 the same time; a test-file edit and a critic's mutant build compile all of the crate's tests, one
 to two and a half seconds more there.
-1. What is decided. A crate's tests are one test program (`tests/suite/main.rs`, a module for each
-   file), with a second only where cargo needs one for a feature or a harness. The laws' tests
-   stay one program a law.
+1. What is decided. A crate's tests are one test program, its test files left in place
+   (`autotests = false`, a `[[test]]` named `suite`, a `tests/suite.rs` naming each file by
+   `#[path]`), with a second only where cargo needs one for a feature or a harness. The laws'
+   tests stay one program a law. The form in place was taken the same evening, in place of
+   moving the files as the pilot did: supervisão found that aranha's test reads supervisão's
+   and core's test files by path, and a moved file changes every clause's test link, every doc
+   that names it and every relative include in it.
 2. Its scope and order. Comissionador moved first, as the pilot (18646a84). Each other crate moves
    at a clause boundary of its member, named by the orchestrator, one crate a commit; portal's
    waits for its session. One `git revert` takes a crate back.
-3. What changes for a member. Its clauses' test links, its run records' commands, its plan and
-   docs' paths and its names in the runner's file move with the files; a clause's run and a
-   mutant's run filter by module. The practice file has the move, the two commands and the cost
+3. What changes for a member. Its manifest, one new file, a line in each test file, its run
+   records' commands and its names in the runner's file; a clause's run and a mutant's run
+   filter by module. Its clauses' test links and its docs' paths stay. The practice file has the move, the two commands and the cost
    (`.zen/practice.md`, "Builds" and "Refute critics").
 4. How it is checked. The runner lists the same tests before and after, by name less the module;
-   the law that reads the runner's file is red on a name left behind; each clause's run is
-   recorded again; the orchestrator's whole-suite run reports what its build writes.
+   the law that reads the runner's file is red on a name left behind and on a test file that no
+   test program names (C-300); each clause's run is recorded again; the orchestrator's whole-suite run reports what its build writes.
 Two levers the trial named are not decided: what the compile cache's server writes (its cache is
 at its cap, so each miss writes an entry and evicts another), and a test program's symbol names
 and line tables, about half of its bytes.

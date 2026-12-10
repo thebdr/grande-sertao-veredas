@@ -6,7 +6,7 @@
 //! sources, read as Rust: a test is a function with a `test` attribute, named by its modules from
 //! its binary's root file, as the runner names it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -212,6 +212,8 @@ struct Tree {
     read: BTreeMap<String, Vec<(String, Vec<String>)>>,
     /// What could not be read, so a test that may be there is never taken as missing in silence.
     unread: Vec<String>,
+    /// Every source file a test binary read so far holds: its root and the modules reached from it.
+    files: BTreeSet<PathBuf>,
 }
 
 impl Tree {
@@ -223,12 +225,13 @@ impl Tree {
             let own: toml::Table = toml::from_str(&fs::read_to_string(dir.join("Cargo.toml")).unwrap()).unwrap();
             members.insert(own["package"]["name"].as_str().unwrap().to_string(), dir);
         }
-        Tree { members, read: BTreeMap::new(), unread: Vec::new() }
+        Tree { members, read: BTreeMap::new(), unread: Vec::new(), files: BTreeSet::new() }
     }
 
     /// The test binaries of a member, as cargo finds them: the library, the executables, every
     /// file and every folder with a `main.rs` under `tests/`, and a test target the manifest
-    /// places elsewhere.
+    /// places elsewhere. A manifest that says `autotests = false` (or `autobins = false`) has
+    /// only the targets it names: a file under `tests/` is then a binary of its own no longer.
     fn binaries(&mut self, package: &str) -> &[(String, Vec<String>)] {
         if !self.read.contains_key(package) {
             let dir = self.members[package].clone();
@@ -237,7 +240,8 @@ impl Tree {
             let library = manifest.get("lib").and_then(|l| l.get("name")).and_then(toml::Value::as_str).map_or(package.replace('-', "_"), str::to_string);
             roots.push((library, dir.join("src/lib.rs")));
             roots.push((package.to_string(), dir.join("src/main.rs")));
-            for folder in ["src/bin", "tests"] {
+            let found = |key: &str| manifest.get("package").and_then(|p| p.get(key)).and_then(toml::Value::as_bool).unwrap_or(true);
+            for folder in [("src/bin", found("autobins")), ("tests", found("autotests"))].into_iter().filter(|(_, by_cargo)| *by_cargo).map(|(folder, _)| folder) {
                 let mut entries: Vec<PathBuf> = fs::read_dir(dir.join(folder)).map(|all| all.map(|e| e.unwrap().path()).collect()).unwrap_or_default();
                 entries.sort();
                 for path in entries {
@@ -259,7 +263,7 @@ impl Tree {
                 if root.is_file() {
                     let mut tests = Vec::new();
                     let below = root.parent().unwrap().to_path_buf();
-                    read_file(&root, &below, &mut Vec::new(), &mut tests, &mut self.unread);
+                    read_file(&root, &below, &mut Vec::new(), &mut tests, &mut self.unread, &mut self.files);
                     binaries.push((name, tests));
                 }
             }
@@ -319,18 +323,19 @@ impl Tree {
 
 /// The tests of one source file and of the modules it declares, each by its modules' names and its
 /// own. `below` is the folder where a module this file declares without a body keeps its file.
-fn read_file(file: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>) {
+fn read_file(file: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>, seen: &mut BTreeSet<PathBuf>) {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) => return unread.push(format!("{} is not read: {e}", file.display())),
     };
+    seen.insert(fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf()));
     match syn::parse_file(&text) {
-        Ok(parsed) => read_items(&parsed.items, file.parent().unwrap(), below, modules, out, unread),
+        Ok(parsed) => read_items(&parsed.items, file.parent().unwrap(), below, modules, out, unread, seen),
         Err(e) => unread.push(format!("{} is not read as Rust: {e}", file.display())),
     }
 }
 
-fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>) {
+fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>, seen: &mut BTreeSet<PathBuf>) {
     for item in items {
         match item {
             // `#[test]`, and a runtime's own (`#[tokio::test(...)]`): an attribute whose last word
@@ -344,7 +349,7 @@ fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Ve
                 let name = module.ident.to_string();
                 modules.push(name.clone());
                 match &module.content {
-                    Some((_, inner)) => read_items(inner, beside, &below.join(&name), modules, out, unread),
+                    Some((_, inner)) => read_items(inner, beside, &below.join(&name), modules, out, unread, seen),
                     None => {
                         // A module in a file of its own: where `#[path]` puts it beside this file,
                         // else `<name>.rs` or `<name>/mod.rs` below. One that is not there (kept
@@ -361,7 +366,7 @@ fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Ve
                             None => [below.join(format!("{name}.rs")), below.join(&name).join("mod.rs")].into_iter().find(|f| f.is_file()).map(|f| (f, below.join(&name))),
                         };
                         if let Some((file, its_below)) = found.filter(|(f, _)| f.is_file()) {
-                            read_file(&file, &its_below, modules, out, unread);
+                            read_file(&file, &its_below, modules, out, unread, seen);
                         }
                     }
                 }
@@ -396,6 +401,128 @@ fn names_missing(root: &Path, runner: &str) -> Vec<String> {
     out.extend(tree.unread);
     out.dedup();
     out
+}
+
+/// Folders under a member's `tests/` whose Rust files are a test's input, not its code: read as
+/// text by the tests beside them, compiled by cargo only where a test names one as a module. A
+/// folder joins this list on its member's word, with what its files are.
+const INPUTS: &[&str] = &[
+    // The ORCL front end's conformance programs (C-156): `lowering` reads each as the text it
+    // lowers, and compiles some as modules to run them as Rust beside the lowered form.
+    "crates/orcl-front/tests/programs",
+];
+
+/// The Rust files under a member's `tests/` that none of its test binaries holds, one finding a
+/// line; `inputs` are the folders whose files are a test's input. Cargo compiles a file there only
+/// as a test target's root or as a module reached from one. In a crate whose tests are one program
+/// with its files left in place (`autotests = false`, a `tests/suite.rs` naming each file), a file
+/// the program does not name is compiled by nothing and says nothing: its tests are gone and every
+/// run is green.
+fn test_files_left_out(root: &Path, inputs: &[&str]) -> Vec<String> {
+    let mut tree = Tree::open(root);
+    let members: Vec<(String, PathBuf)> = tree.members.iter().map(|(name, dir)| (name.clone(), dir.clone())).collect();
+    let mut out = Vec::new();
+    for (package, dir) in members {
+        tree.binaries(&package);
+        let (mut folders, mut files) = (vec![dir.join("tests")], Vec::new());
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).into_iter().flatten() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        for file in files {
+            let written = file.strip_prefix(root).unwrap_or(&file);
+            if !inputs.iter().any(|folder| written.starts_with(folder)) && !tree.files.contains(&fs::canonicalize(&file).unwrap_or_else(|_| file.clone())) {
+                out.push(format!("`{}` is in no test binary of `{package}`", written.display()));
+            }
+        }
+    }
+    out.extend(tree.unread);
+    out
+}
+
+#[test]
+fn every_rust_file_under_a_member_s_tests_is_in_one_of_its_test_binaries() {
+    assert_eq!(
+        test_files_left_out(&repo(), INPUTS),
+        Vec::<String>::new(),
+        "a file under `tests/` that no test binary names is compiled by nothing: name it in the crate's test program (`tests/suite.rs`), or remove it"
+    );
+}
+
+#[test]
+fn every_folder_of_inputs_is_there_and_holds_a_rust_file_no_test_binary_compiles() {
+    let all = test_files_left_out(&repo(), &[]);
+    for folder in INPUTS {
+        assert!(repo().join(folder).is_dir(), "`{folder}` is listed as a folder of inputs and is no folder");
+        assert!(all.iter().any(|finding| finding.starts_with(&format!("`{folder}/"))), "`{folder}` is listed as a folder of inputs and every Rust file in it is compiled: the exception is spent");
+    }
+}
+
+/// A member whose tests are one program with its files left in place, as `.zen/practice.md` has
+/// the form: `autotests = false`, a `tests/suite.rs` naming the shared module and one test file,
+/// which declares a module beside itself; a second test file and a file in a folder that nothing
+/// names; and a folder of inputs.
+fn planted_program(name: &str, manifest: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("program-{name}"));
+    let _ = fs::remove_dir_all(&root);
+    for (path, text) in [
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/veredas-tres\"]\n"),
+        ("crates/veredas-tres/Cargo.toml", manifest),
+        ("crates/veredas-tres/src/lib.rs", "pub fn f() {}\n"),
+        ("crates/veredas-tres/tests/suite.rs", "#[path = \"common/mod.rs\"]\nmod common;\n#[path = \"a.rs\"]\nmod a;\n"),
+        ("crates/veredas-tres/tests/common/mod.rs", "pub fn h() {}\n"),
+        ("crates/veredas-tres/tests/a.rs", "use crate::common;\nmod beside;\n#[test]\nfn one() {}\n"),
+        ("crates/veredas-tres/tests/beside.rs", "#[test]\nfn two() {}\n"),
+        ("crates/veredas-tres/tests/b.rs", "#[test]\nfn lost() {}\n"),
+        ("crates/veredas-tres/tests/deep/c.rs", "#[test]\nfn deeper() {}\n"),
+        ("crates/veredas-tres/tests/given/input.rs", "fn not_ours() {}\n"),
+    ] {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    root
+}
+
+const ONE_PROGRAM: &str = "[package]\nname = \"veredas-tres\"\nautotests = false\n\n[[test]]\nname = \"suite\"\npath = \"tests/suite.rs\"\n";
+
+#[test]
+fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longer_found() {
+    let root = planted_program("one", ONE_PROGRAM);
+    let lost = |file: &str| format!("`crates/veredas-tres/tests/{file}` is in no test binary of `veredas-tres`");
+    // What the program names, and what its files declare beside themselves, is held; the rest is
+    // named, a folder of inputs excepted only when it is listed.
+    assert_eq!(test_files_left_out(&root, &["crates/veredas-tres/tests/given"]), [lost("b.rs"), lost("deep/c.rs")]);
+    assert_eq!(test_files_left_out(&root, &[]), [lost("b.rs"), lost("deep/c.rs"), lost("given/input.rs")]);
+    // The runner's names follow: a file is a binary no longer, its tests are the program's by
+    // module, and a test in a file left out is no test of the crate.
+    let runner = |filter: &str| format!("[profile.default]\n[[profile.default.overrides]]\nfilter = '{filter}'\ntest-group = 'timed'\n");
+    let none = Vec::<String>::new();
+    assert_eq!(names_missing(&root, &runner("package(veredas-tres) & binary(suite) & test(a::one)")), none);
+    assert_eq!(names_missing(&root, &runner("package(veredas-tres) & test(a::beside::two)")), none);
+    assert_eq!(names_missing(&root, &runner("package(veredas-tres) & binary(a)")), ["override 0 of `default`: `binary(a)` is no test binary of `veredas-tres`"]);
+    assert_eq!(names_missing(&root, &runner("package(veredas-tres) & test(lost)")), ["override 0 of `default`: `test(lost)` names no test of `veredas-tres`"]);
+}
+
+#[test]
+fn where_cargo_finds_the_tests_itself_every_file_at_the_top_is_a_binary_and_only_a_stray_one_below_is_named() {
+    // The same files under a manifest that leaves cargo to find them: `a.rs`, `b.rs`, `beside.rs`
+    // and `suite.rs` are each a binary, `common/` is reached from `suite.rs`, and a file in a
+    // folder with no `main.rs` that nothing names is still compiled by nothing.
+    let root = planted_program("auto", "[package]\nname = \"veredas-tres\"\n");
+    assert_eq!(
+        test_files_left_out(&root, &["crates/veredas-tres/tests/given"]),
+        ["`crates/veredas-tres/tests/deep/c.rs` is in no test binary of `veredas-tres`"]
+    );
+    let runner = "[profile.default]\n[[profile.default.overrides]]\nfilter = 'package(veredas-tres) & binary(b) & test(lost)'\ntest-group = 'timed'\n";
+    assert_eq!(names_missing(&root, runner), Vec::<String>::new());
 }
 
 #[test]
