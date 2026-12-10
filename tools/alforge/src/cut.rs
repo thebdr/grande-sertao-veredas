@@ -431,11 +431,14 @@ pub fn after_build(
         return Err(refused(why));
     }
     // And the text of every licence those documents name, from Qt's source archives and ICU's
-    // release (Q450, ruled 2026-12-08 "Every licence text"), fetched before the build.
+    // release (Q450, ruled 2026-12-08 "Every licence text"), fetched before the build, or as a
+    // document states it itself (Chromium's parts', in Qt WebEngine's).
     let qt_texts = match recipe.builder.qt.as_ref() {
         Some(q) if !qt_docs.is_empty() => {
             let texts = crate::cache::qt_licence_texts(q)?;
-            crate::licences::qt_texts(&qt_docs, &texts).map_err(refused)?
+            let stated = work.join("qt-stated");
+            let _ = std::fs::remove_dir_all(&stated);
+            crate::licences::qt_texts(&qt_docs, &texts, &stated).map_err(refused)?
         }
         _ => Vec::new(),
     };
@@ -453,6 +456,11 @@ pub fn after_build(
     let missing = bundle::missing_beside(&extracted, &joining);
     if !missing.is_empty() {
         return Err(refused(missing.join("\n")));
+    }
+    // Qt WebEngine's runtime whole where a window loads WebEngine, and none of it elsewhere.
+    let partial = bundle::webengine_faults(&extracted);
+    if !partial.is_empty() {
+        return Err(refused(partial.join("\n")));
     }
     Ok((packed, extracted))
 }

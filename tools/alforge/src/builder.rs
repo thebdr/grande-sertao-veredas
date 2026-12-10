@@ -29,10 +29,11 @@ pub fn reuse(disk: &Path, base: &Path) -> Result<(), VmError> {
 }
 
 /// The builder's disk for a toolchain (`1.100.0`), built once and kept in the cache: the base, the
-/// recipe's packages, and the toolchain from rustup's official source under `/opt`.
+/// recipe's packages for it (its own and Qt WebEngine's runtime's, [`Recipe::builder_packages`]),
+/// and the toolchain from rustup's official source under `/opt`.
 pub fn image(r: &Recipe, toolchain: &str, work: &Path) -> Result<PathBuf, VmError> {
     let base = cache::base_image(r)?;
-    let key = cache::sha256_text(&format!("{PROVISIONING}\n{}\n{}\n{toolchain}\n", r.base.sha512, r.builder.packages.join(" ")));
+    let key = cache::sha256_text(&format!("{PROVISIONING}\n{}\n{}\n{toolchain}\n", r.base.sha512, r.builder_packages().join(" ")));
     let path = cache::dir()?.join(format!("builder-{toolchain}-{}.qcow2", &key[..16]));
     if path.exists() {
         reuse(&path, &base)?;
@@ -42,7 +43,7 @@ pub fn image(r: &Recipe, toolchain: &str, work: &Path) -> Result<PathBuf, VmErro
     std::fs::create_dir_all(work)?;
     let part = path.with_extension("part.qcow2");
     vm::overlay(&base, &part, r.builder.disk_gb)?;
-    let packages: String = r.builder.packages.iter().map(|p| format!("  - {p}\n")).collect();
+    let packages: String = r.builder_packages().iter().map(|p| format!("  - {p}\n")).collect();
     let user_data = format!(
         "#cloud-config\npackage_update: true\npackages:\n{packages}runcmd:\n  - [ sh, -c, 'set -e; export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo; curl -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh; sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain {toolchain} > /dev/ttyS0 2>&1; /opt/cargo/bin/rustc --version > /dev/ttyS0; /opt/cargo/bin/cargo --version > /dev/ttyS0; echo ALFORGE-BUILDER-OK > /dev/ttyS0' ]\npower_state:\n  mode: poweroff\n  delay: now\n  timeout: 120\n"
     );
@@ -161,43 +162,65 @@ pub fn script(r: &Recipe, builds: &[Build]) -> String {
 pub const QT_ENV: &str = "if [ -x /opt/qt/qt/bin/qmake ]; then export QMAKE=/opt/qt/qt/bin/qmake OFICINA_DEPS=/opt/qt/deps; fi";
 
 /// The builder script's function run, once every executable is copied out, on each (`stage_qt <bin>
-/// <its component's folder>`) and doing its work for one that loads Qt (its `ldd` naming
-/// `/opt/qt`): what it loads at run time staged in `/build/out/qt/` as Qt lays itself
-/// out (`lib/`, `plugins/`, `qml/`), so the bundle's `lib/qt/` holds it (docs/questions.md Q446):
-/// the X and offscreen platform plugins and X's OpenGL integrations; the QML modules its
-/// component's folder imports, as Qt's own `qmlimportscanner` reads them, each module's own files and its
-/// folders that are no module; every library of Qt and KDDockWidgets it, those plugins and those
-/// modules load, under the name each is loaded by (KDDockWidgets' looking beside itself). The
-/// libraries they take from the system are listed (`/build/out/qt-system-needs`), and the
-/// executable's `RUNPATH` becomes `$ORIGIN/../lib/qt/lib`, so it loads the bundle's Qt and no
-/// other; Qt finds its plugins and modules from where its own library lies. Then the executable is
-/// started from that layout, offscreen, for ten seconds: what it says and how it ended are logged
-/// (`ALFORGE-QT-SAYS`, `ALFORGE-QT-RUN <name> <code>`), for [`outcome`] to judge.
+/// <its component's folder>`) and doing its work for one that loads Qt (its `ldd` naming a library
+/// under Qt's or KDDockWidgets' folder): what it loads at run time staged in `<out>/qt/` as Qt lays
+/// itself out (`lib/`, `plugins/`, `qml/`), so the bundle's `lib/qt/` holds it (docs/questions.md
+/// Q446): the X and offscreen platform plugins and X's OpenGL integrations; the QML modules its
+/// component's folder imports, as Qt's own `qmlimportscanner` reads them, each module's own files
+/// and its folders that are no module; Qt WebEngine's runtime when the executable loads WebEngine
+/// (its `ldd` naming `libQt6WebEngineCore`; docs/alforge-plan.md, "Qt WebEngine in the bundle"):
+/// the process Chromium's pages run in (`libexec/QtWebEngineProcess`), every file of `resources/`'s
+/// top and the locales (`translations/qtwebengine_locales/`), where Qt looks for them from its own
+/// library's folder, and none of it otherwise; every library of Qt and KDDockWidgets it, those
+/// plugins and modules and that process load, under the name each is loaded by (KDDockWidgets'
+/// looking beside itself). The libraries they take from the system are listed
+/// (`<out>/qt-system-needs`), and the executable's `RUNPATH` becomes `$ORIGIN/../lib/qt/lib`, so it
+/// loads the bundle's Qt and no other; Qt finds its plugins, modules and WebEngine's runtime from
+/// where its own library lies. Then the executable is started from that layout, offscreen, for ten
+/// seconds: what it says and how it ended are logged (`ALFORGE-QT-SAYS`, `ALFORGE-QT-RUN <name>
+/// <code>`), for [`outcome`] to judge. Its folders are the builder's (`/opt/qt/qt`, `/opt/qt/deps`,
+/// `/build/out`, `/build/src`) unless `ALFORGE_QT`, `ALFORGE_QT_DEPS`, `ALFORGE_OUT` and
+/// `ALFORGE_SRC` name others, as the staging's tests do; the run's folder is `try/` beside `<out>`.
 pub const QT_STAGE: &str = r#"stage_qt() {
-exe=/build/out/bin/$1
-[ -d /opt/qt/qt/lib ] || return 0
-ldd "$exe" 2>/dev/null | grep -q '=> /opt/qt/' || return 0
-q=/build/out/qt
+qt=${ALFORGE_QT:-/opt/qt/qt}
+deps=${ALFORGE_QT_DEPS:-/opt/qt/deps}
+out=${ALFORGE_OUT:-/build/out}
+src=${ALFORGE_SRC:-/build/src}
+exe=$out/bin/$1
+[ -d "$qt/lib" ] || return 0
+qt_under() { awk -v a="$qt/" -v b="$deps/" -v want="$1" '$2 == "=>" { o = index($3, a) == 1 || index($3, b) == 1; if (want == "ours" && o) print $1, $3; if (want == "theirs" && !o) print $1 }'; }
+ldd "$exe" 2>/dev/null | qt_under ours | grep -q . || return 0
+q=$out/qt
 name=$1
 mkdir -p "$q/lib" "$q/plugins/platforms" "$q/plugins/xcbglintegrations" "$q/qml"
-cp /opt/qt/qt/plugins/platforms/libqxcb.so /opt/qt/qt/plugins/platforms/libqoffscreen.so "$q/plugins/platforms/"
-cp /opt/qt/qt/plugins/xcbglintegrations/*.so "$q/plugins/xcbglintegrations/"
-/opt/qt/qt/libexec/qmlimportscanner -rootPath "/build/src/$2" -importPath /opt/qt/qt/qml > /build/out/qt-imports.json
-for m in $(grep -o '"path": *"/opt/qt/qt/qml/[^"]*"' /build/out/qt-imports.json | sed 's/^"path": *"//; s/"$//' | sort -u); do
-rel=${m#/opt/qt/qt/qml/}
+cp "$qt/plugins/platforms/libqxcb.so" "$qt/plugins/platforms/libqoffscreen.so" "$q/plugins/platforms/"
+cp "$qt"/plugins/xcbglintegrations/*.so "$q/plugins/xcbglintegrations/"
+"$qt/libexec/qmlimportscanner" -rootPath "$src/$2" -importPath "$qt/qml" > "$out/qt-imports.json"
+for m in $(grep -o '"path": *"[^"]*"' "$out/qt-imports.json" | sed 's/^"path": *"//; s/"$//' | sort -u); do
+case "$m" in "$qt/qml/"*) ;; *) continue;; esac
+rel=${m#"$qt/qml/"}
 mkdir -p "$q/qml/$rel"
 find "$m" -maxdepth 1 -type f -exec cp {} "$q/qml/$rel/" \;
 for d in "$m"/*/; do if [ -d "$d" ] && [ ! -f "$d/qmldir" ]; then cp -r "$d" "$q/qml/$rel/"; fi; done
 done
-loaded=$(cd "$q" && find plugins qml -name '*.so' | sed 's#^#/opt/qt/qt/#')
-for f in "$exe" $loaded; do ldd "$f" | awk '$2 == "=>" && $3 ~ /^\/opt\/qt\// {print $1, $3}'; done | sort -u > /build/out/qt-libs
-while read -r so path; do cp -L "$path" "$q/lib/$so"; case "$path" in /opt/qt/deps/*) patchelf --set-rpath '$ORIGIN' "$q/lib/$so";; esac; done < /build/out/qt-libs
-for f in "$exe" $loaded; do ldd "$f" | awk '$2 == "=>" && $3 !~ /^\/opt\/qt\// {print $1}'; done | sort -u > /build/out/qt-system-needs
+web=
+if ldd "$exe" | qt_under ours | grep -q '^libQt6WebEngineCore\.so'; then
+web=$qt/libexec/QtWebEngineProcess
+mkdir -p "$q/libexec" "$q/resources" "$q/translations"
+cp "$web" "$q/libexec/"
+find "$qt/resources" -maxdepth 1 -type f -exec cp {} "$q/resources/" \;
+cp -r "$qt/translations/qtwebengine_locales" "$q/translations/"
+fi
+loaded=$(cd "$q" && find plugins qml -name '*.so' | sed "s#^#$qt/#")
+for f in "$exe" $loaded $web; do ldd "$f" | qt_under ours; done | sort -u > "$out/qt-libs"
+while read -r so path; do cp -L "$path" "$q/lib/$so"; case "$path" in "$deps"/*) patchelf --set-rpath '$ORIGIN' "$q/lib/$so";; esac; done < "$out/qt-libs"
+for f in "$exe" $loaded $web; do ldd "$f" | qt_under theirs; done | sort -u > "$out/qt-system-needs"
 patchelf --set-rpath '$ORIGIN/../lib/qt/lib' "$exe"
-rm -rf /build/try && mkdir -p /build/try/bin /build/try/lib && cp "$exe" /build/try/bin/ && cp -r "$q" /build/try/lib/qt
+try=${out%/*}/try
+rm -rf "$try" && mkdir -p "$try/bin" "$try/lib" && cp "$exe" "$try/bin/" && cp -r "$q" "$try/lib/qt"
 rc=0
-QT_QPA_PLATFORM=offscreen timeout 10 /build/try/bin/"$name" > /build/out/qt-run.log 2>&1 || rc=$?
-sed 's/^/ALFORGE-QT-SAYS /' /build/out/qt-run.log
+QT_QPA_PLATFORM=offscreen timeout 10 "$try/bin/$name" > "$out/qt-run.log" 2>&1 || rc=$?
+sed 's/^/ALFORGE-QT-SAYS /' "$out/qt-run.log"
 echo "ALFORGE-QT-RUN $name $rc"
 }"#;
 

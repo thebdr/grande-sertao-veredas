@@ -267,7 +267,8 @@ fn the_recipe_is_read_through_cores_header_and_refused_by_key() {
     // The ICU Qt loads, listed with it (C-295's twelfth round), a version of dotted digits.
     assert_eq!(q.icu.as_deref(), Some("73.2"));
     assert_eq!(refused("icu = \"73.2\"", "icu = \"v73\""), "a machine recipe: `builder.qt.icu` is `v73`, not a version of dotted digits");
-    assert_eq!(q.licences.iter().map(|s| s.file_name()).collect::<Vec<_>>(), ["qtbase-everywhere-src-6.12.0.tar.xz", "qtdeclarative-everywhere-src-6.12.0.tar.xz", "icu4c-73_2-src.tgz"]);
+    // qtpositioning's for its three bundled parts, which a window loading Qt WebEngine carries.
+    assert_eq!(q.licences.iter().map(|s| s.file_name()).collect::<Vec<_>>(), ["qtbase-everywhere-src-6.12.0.tar.xz", "qtdeclarative-everywhere-src-6.12.0.tar.xz", "qtpositioning-everywhere-src-6.12.0.tar.xz", "icu4c-73_2-src.tgz"]);
     assert_eq!(
         refused("{ url = \"https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase", "{ url = \"http://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase"),
         "a machine recipe: `builder.qt.licences` holds `http://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase-everywhere-src-6.12.0.tar.xz`, not the https address of a .tar.xz, .tgz or .tar.gz archive"
@@ -282,7 +283,22 @@ fn the_recipe_is_read_through_cores_header_and_refused_by_key() {
         assert!(q.licences.is_empty(), "{to}");
         assert_eq!(q.licence_sources().unwrap_err(), "`builder.qt.licences` names no source of the texts of Qt's licences (docs/questions.md Q450)");
     }
-    assert_eq!(q.licence_sources().unwrap().len(), 3);
+    assert_eq!(q.licence_sources().unwrap().len(), 4);
+    // Qt WebEngine's runtime's packages (docs/alforge-plan.md, "Qt WebEngine in the bundle"): the
+    // builder always holds them after its own, the machine only for a bundle that carries WebEngine;
+    // a recipe from before names none, reads, and refuses such a bundle; a name that is no
+    // package's refused.
+    let web = ["libnss3", "libnspr4", "libxcomposite1", "libxdamage1", "libxfixes3", "libxext6", "libxrender1", "libxrandr2", "libxtst6", "libxkbfile1", "libxcb-dri3-0", "libgbm1", "libdrm2", "libasound2t64", "libudev1"];
+    assert_eq!(r.webengine_packages(), web);
+    assert_eq!(r.builder_packages(), r.builder.packages.iter().map(String::as_str).chain(web).collect::<Vec<_>>());
+    assert_eq!(r.machine_packages(false).unwrap(), r.machine.packages);
+    assert_eq!(r.machine_packages(true).unwrap(), r.machine.packages.iter().map(String::as_str).chain(web).collect::<Vec<_>>());
+    let before = Recipe::load(&text[..text.find("\n# What Qt WebEngine's runtime takes").unwrap() + 1]).unwrap();
+    assert!(before.webengine.is_none() && before.webengine_packages().is_empty());
+    assert_eq!((before.builder_packages(), before.machine_packages(false).unwrap()), (before.builder.packages.clone(), before.machine.packages.clone()));
+    assert_eq!(before.machine_packages(true).unwrap_err(), "the bundle carries Qt WebEngine's runtime and the recipe names none of the packages it takes from the system (`[webengine] packages`)");
+    assert_eq!(refused("\"libxkbfile1\"", "\"libxkbfile1 && reboot\""), "a machine recipe: `libxkbfile1 && reboot` is not a package's name");
+    assert!(refused("[webengine]\npackages", "[webengine]\npackage").starts_with("a machine recipe: unknown field `package`"));
     assert_eq!(refused("sha512 = \"e53a", "sha512 = \"E53a"), "a machine recipe: `base.sha512` is not 128 lowercase hexadecimal characters");
     assert_eq!(refused("\"chromium\"", "\"chromium; rm\""), "a machine recipe: `chromium; rm` is not a package's name");
     assert_eq!(refused("user = \"veredas\"", "user = \"Veredas\""), "a machine recipe: `machine.user` is `Veredas`, not a lowercase login");
@@ -2661,4 +2677,225 @@ fn on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it(
     let line = cut::portal_beside_joiners(c.path(), &commit, &held, &left_out).unwrap();
     assert!(line.contains("`veredas-oficina` (veredas-oficina)"), "{line}");
     assert!(line.ends_with(&format!("`veredas-portal` of veredas-portal {}, built at {commit}, ships beside them in `bin/`", held["veredas-portal"].version)), "{line}");
+}
+
+/// A Qt of the test's own, made of real libraries and executables (`cc`) and laid out as Qt lays
+/// itself out, at `d/qt`, and KDDockWidgets at `d/deps`: Core, Quick, WebEngine's two libraries and
+/// Positioning, which only WebEngine's process loads; the platform plugins and X's OpenGL
+/// integration; QtQuick's QML module (and `QtQuick/Controls`, a module of its own no window
+/// imports) and QtWebEngine's (its `images/`, a folder that is no module); WebEngine's process
+/// beside `qmlimportscanner` in `libexec/`, its resources (and `locales/` beside them, as a run of
+/// WebEngine leaves one) and locales, a translation of Qt's own; `qmlimportscanner` a script
+/// listing the modules a folder's QML imports, and the folder itself, as Qt's does. Each library
+/// finds the others as Qt's do (`$ORIGIN`). Hands back the two folders, canonical.
+fn qt_of_our_own(d: &Path) -> (PathBuf, PathBuf) {
+    let d = d.canonicalize().unwrap();
+    let (qt, deps) = (d.join("qt"), d.join("deps"));
+    let c = d.join("c");
+    for f in ["qt/lib", "qt/plugins/platforms", "qt/plugins/xcbglintegrations", "qt/qml/QtQuick/Controls", "qt/qml/QtWebEngine/images", "qt/libexec", "qt/resources/locales", "qt/translations/qtwebengine_locales", "deps/lib", "c"] {
+        std::fs::create_dir_all(d.join(f)).unwrap();
+    }
+    std::fs::write(c.join("empty.c"), "int alforge_fixture;\n").unwrap();
+    std::fs::write(c.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    let cc = |out: &Path, shared: bool, needs: &[&str], rpath: &str| {
+        let mut cmd = Command::new("cc");
+        if shared {
+            let soname = out.file_name().unwrap().to_string_lossy().into_owned();
+            cmd.args(["-shared", "-fPIC"]).arg(format!("-Wl,-soname,{soname}")).arg(c.join("empty.c"));
+        } else {
+            cmd.arg(c.join("main.c"));
+        }
+        cmd.arg("-o").arg(out).arg("-Wl,--no-as-needed").arg(format!("-L{}", qt.join("lib").display())).arg(format!("-L{}", deps.join("lib").display()));
+        cmd.arg(format!("-Wl,-rpath-link,{}", qt.join("lib").display()));
+        for n in needs {
+            cmd.arg(format!("-l:{n}"));
+        }
+        cmd.arg(format!("-Wl,-rpath,{rpath}")).arg("-Wl,--enable-new-dtags");
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "cc {}: {}", out.display(), String::from_utf8_lossy(&o.stderr));
+    };
+    let lib = |name: &str| qt.join("lib").join(name);
+    cc(&lib("libQt6Core.so.6"), true, &[], "$ORIGIN");
+    cc(&lib("libQt6Quick.so.6"), true, &["libQt6Core.so.6"], "$ORIGIN");
+    cc(&lib("libQt6Positioning.so.6"), true, &["libQt6Core.so.6"], "$ORIGIN");
+    cc(&lib("libQt6WebEngineCore.so.6"), true, &["libQt6Quick.so.6"], "$ORIGIN");
+    cc(&lib("libQt6WebEngineQuick.so.6"), true, &["libQt6WebEngineCore.so.6", "libQt6Quick.so.6"], "$ORIGIN");
+    cc(&deps.join("lib/libkddockwidgets-qt6.so.4"), true, &["libQt6Quick.so.6"], &qt.join("lib").display().to_string());
+    for p in ["platforms/libqxcb.so", "platforms/libqoffscreen.so", "xcbglintegrations/libqxcb-glx-integration.so"] {
+        cc(&qt.join("plugins").join(p), true, &["libQt6Core.so.6"], "$ORIGIN/../../lib");
+    }
+    cc(&qt.join("qml/QtQuick/libqtquick2plugin.so"), true, &["libQt6Quick.so.6"], "$ORIGIN/../../lib");
+    cc(&qt.join("qml/QtWebEngine/libqtwebenginequickplugin.so"), true, &["libQt6WebEngineQuick.so.6"], "$ORIGIN/../../lib");
+    cc(&qt.join("libexec/QtWebEngineProcess"), false, &["libQt6WebEngineCore.so.6", "libQt6Positioning.so.6"], "$ORIGIN/../lib");
+    for (f, t) in [
+        ("qml/QtQuick/qmldir", "module QtQuick\n"),
+        ("qml/QtQuick/Controls/qmldir", "module QtQuick.Controls\n"),
+        ("qml/QtWebEngine/qmldir", "module QtWebEngine\n"),
+        ("qml/QtWebEngine/images/arrow.png", "png\n"),
+        ("resources/icudtl.dat", "icu\n"),
+        ("resources/qtwebengine_resources.pak", "pak\n"),
+        ("resources/qtwebengine_resources_100p.pak", "pak\n"),
+        ("resources/qtwebengine_resources_200p.pak", "pak\n"),
+        ("resources/qtwebengine_devtools_resources.pak", "pak\n"),
+        ("resources/v8_context_snapshot.bin", "v8\n"),
+        ("resources/locales/left-by-a-run", "\n"),
+        ("translations/qtwebengine_locales/en-US.pak", "en\n"),
+        ("translations/qtwebengine_locales/pt-BR.pak", "pt\n"),
+        ("translations/qtbase_pt.qm", "qm\n"),
+    ] {
+        std::fs::write(qt.join(f), t).unwrap();
+    }
+    let scanner = qt.join("libexec/qmlimportscanner");
+    std::fs::write(
+        &scanner,
+        "#!/bin/sh\n# -rootPath <folder> -importPath <qml>: the modules its QML imports, and the folder itself.\nroot=$2; qml=$4\necho '['\ngrep -rhoE '^import [A-Za-z.]+' \"$root\" | sed 's/^import //' | sort -u | while read -r m; do echo \"{\\\"name\\\": \\\"$m\\\", \\\"path\\\": \\\"$qml/$(echo \"$m\" | tr . /)\\\", \\\"type\\\": \\\"module\\\"},\"; done\necho \"{\\\"path\\\": \\\"$root\\\", \\\"type\\\": \\\"directory\\\"}\"\necho ']'\n",
+    )
+    .unwrap();
+    Command::new("chmod").arg("755").arg(&scanner).status().unwrap();
+    (qt, deps)
+}
+
+/// The builder's staging (`builder::QT_STAGE`), run on this machine against [`qt_of_our_own`]:
+/// `stage_qt <exe> <its component's folder>` for an executable built against it, with a stand-in
+/// `patchelf` logging what it is asked. Hands back the staged folder's files, what the function
+/// printed, and what `patchelf` was asked.
+fn staged_for(d: &Path, qt: &Path, deps: &Path, exe: &str, needs: &[&str], imports: &str) -> (Vec<String>, String, String, String) {
+    let case = d.join(exe);
+    let (out, src) = (case.join("out"), case.join("src"));
+    std::fs::create_dir_all(out.join("bin")).unwrap();
+    std::fs::create_dir_all(src.join("crates/window/qml")).unwrap();
+    std::fs::write(src.join("crates/window/qml/Main.qml"), imports).unwrap();
+    let mut cmd = Command::new("cc");
+    cmd.arg(d.join("c/main.c")).arg("-o").arg(out.join("bin").join(exe)).arg("-Wl,--no-as-needed").arg(format!("-L{}", qt.join("lib").display())).arg(format!("-L{}", deps.join("lib").display()));
+    cmd.arg(format!("-Wl,-rpath-link,{}", qt.join("lib").display()));
+    for n in needs {
+        cmd.arg(format!("-l:{n}"));
+    }
+    cmd.arg(format!("-Wl,-rpath,{}:{}", deps.join("lib").display(), qt.join("lib").display())).arg("-Wl,--enable-new-dtags");
+    let o = cmd.output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let stub = case.join("stub");
+    std::fs::create_dir_all(&stub).unwrap();
+    std::fs::write(stub.join("patchelf"), "#!/bin/sh\necho \"$@\" >> \"$PATCHELF_LOG\"\n").unwrap();
+    Command::new("chmod").arg("755").arg(stub.join("patchelf")).status().unwrap();
+    let log = case.join("patchelf.log");
+    let run = Command::new("sh")
+        .arg("-c")
+        .arg(format!("{}\nstage_qt {exe} crates/window", builder::QT_STAGE))
+        .env("ALFORGE_QT", qt)
+        .env("ALFORGE_QT_DEPS", deps)
+        .env("ALFORGE_OUT", &out)
+        .env("ALFORGE_SRC", &src)
+        .env("PATCHELF_LOG", &log)
+        .env("PATH", format!("{}:{}", stub.display(), std::env::var("PATH").unwrap()))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+    let staged = if out.join("qt").is_dir() { bundle::files(&out.join("qt")).unwrap() } else { Vec::new() };
+    let needs_said = std::fs::read_to_string(out.join("qt-system-needs")).unwrap_or_default();
+    (staged, String::from_utf8_lossy(&run.stdout).into_owned(), std::fs::read_to_string(&log).unwrap_or_default().replace(&format!("{}/", out.display()), "<out>/"), needs_said)
+}
+
+/// Qt WebEngine's runtime in the bundle exactly when a window loads WebEngine (docs/alforge-plan.md,
+/// "Qt WebEngine in the bundle"), the builder's staging run on this machine against a Qt of the
+/// test's own: a window that links WebEngine gets its process, its resources (not what a run left
+/// beside them), its locales (not Qt's own translations), the libraries the process alone loads and
+/// the QML module its folder imports (with its folder that is no module); a window that does not
+/// gets none of it, a module of its own no window imports neither; an executable loading no Qt
+/// stages nothing. Each said by its run, and the bundle's own check of the runtime holding both.
+#[test]
+fn a_window_that_loads_webengine_gets_its_runtime_whole_and_one_that_does_not_none_of_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let (qt, deps) = qt_of_our_own(d.path());
+    let base = d.path().canonicalize().unwrap();
+    let common = [
+        "lib/libQt6Core.so.6",
+        "lib/libQt6Quick.so.6",
+        "lib/libkddockwidgets-qt6.so.4",
+        "plugins/platforms/libqoffscreen.so",
+        "plugins/platforms/libqxcb.so",
+        "plugins/xcbglintegrations/libqxcb-glx-integration.so",
+        "qml/QtQuick/libqtquick2plugin.so",
+        "qml/QtQuick/qmldir",
+    ];
+    let web_only = [
+        "lib/libQt6Positioning.so.6",
+        "lib/libQt6WebEngineCore.so.6",
+        "lib/libQt6WebEngineQuick.so.6",
+        "libexec/QtWebEngineProcess",
+        "qml/QtWebEngine/images/arrow.png",
+        "qml/QtWebEngine/libqtwebenginequickplugin.so",
+        "qml/QtWebEngine/qmldir",
+        "resources/icudtl.dat",
+        "resources/qtwebengine_devtools_resources.pak",
+        "resources/qtwebengine_resources.pak",
+        "resources/qtwebengine_resources_100p.pak",
+        "resources/qtwebengine_resources_200p.pak",
+        "resources/v8_context_snapshot.bin",
+        "translations/qtwebengine_locales/en-US.pak",
+        "translations/qtwebengine_locales/pt-BR.pak",
+    ];
+    let sorted = |v: Vec<&str>| {
+        let mut v: Vec<String> = v.into_iter().map(str::to_string).collect();
+        v.sort();
+        v
+    };
+
+    let (web, said, patched, needs) = staged_for(&base, &qt, &deps, "janela-web", &["libQt6WebEngineQuick.so.6", "libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\nimport QtWebEngine\n");
+    assert_eq!(web, sorted(common.iter().chain(&web_only).copied().collect()));
+    assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela-web 0"), "{said}");
+    assert_eq!(patched, "--set-rpath $ORIGIN <out>/qt/lib/libkddockwidgets-qt6.so.4\n--set-rpath $ORIGIN/../lib/qt/lib <out>/bin/janela-web\n");
+    assert_eq!(needs, "libc.so.6\n", "what the window, its plugins and modules and WebEngine's process take from the system, Qt's own left out");
+    let staged_web = base.join("janela-web/out/qt");
+    assert!(std::fs::metadata(staged_web.join("libexec/QtWebEngineProcess")).unwrap().permissions().mode() & 0o111 != 0, "the process stays executable");
+
+    let (plain, said, patched, needs) = staged_for(&base, &qt, &deps, "janela", &["libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\n");
+    assert_eq!(plain, sorted(common.to_vec()));
+    assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela 0"), "{said}");
+    assert_eq!(patched, "--set-rpath $ORIGIN <out>/qt/lib/libkddockwidgets-qt6.so.4\n--set-rpath $ORIGIN/../lib/qt/lib <out>/bin/janela\n");
+    assert_eq!(needs, "libc.so.6\n");
+
+    // An executable loading no Qt: nothing staged, nothing run, nothing patched.
+    let (none, said, patched, needs) = staged_for(&base, &qt, &deps, "ferramenta", &[], "import QtQuick\n");
+    assert_eq!((none, said, patched, needs), (Vec::new(), String::new(), String::new(), String::new()));
+
+    // The bundle's own check (the cut's, after packing): each staging, laid out as the bundle holds
+    // it, passes; a runtime missing a part, and a part without the library, each refused by name.
+    let as_bundle = |staged: &Path, name: &str| -> PathBuf {
+        let b = base.join("bundles").join(name);
+        std::fs::create_dir_all(b.join("lib")).unwrap();
+        assert!(Command::new("cp").arg("-r").arg(staged).arg(b.join("lib/qt")).status().unwrap().success());
+        b
+    };
+    let b_web = as_bundle(&staged_web, "web");
+    let b_plain = as_bundle(&base.join("janela/out/qt"), "plain");
+    assert_eq!(bundle::webengine_faults(&b_web), Vec::<String>::new());
+    assert_eq!(bundle::webengine_faults(&b_plain), Vec::<String>::new());
+    std::fs::remove_file(b_web.join("lib/qt/resources/v8_context_snapshot.bin")).unwrap();
+    std::fs::remove_file(b_web.join("lib/qt/translations/qtwebengine_locales/en-US.pak")).unwrap();
+    assert_eq!(
+        bundle::webengine_faults(&b_web),
+        [
+            "the bundle holds Qt WebEngine's library and no lib/qt/resources/v8_context_snapshot.bin, which its runtime needs",
+            "the bundle holds Qt WebEngine's library and no lib/qt/translations/qtwebengine_locales/en-US.pak, its locales' fallback",
+        ]
+    );
+    std::fs::create_dir_all(b_plain.join("lib/qt/libexec")).unwrap();
+    std::fs::write(b_plain.join("lib/qt/libexec/QtWebEngineProcess"), "").unwrap();
+    std::fs::create_dir_all(b_plain.join("lib/qt/translations/qtwebengine_locales")).unwrap();
+    std::fs::write(b_plain.join("lib/qt/translations/qtwebengine_locales/en-US.pak"), "").unwrap();
+    assert_eq!(
+        bundle::webengine_faults(&b_plain),
+        [
+            "the bundle holds lib/qt/libexec/QtWebEngineProcess of Qt WebEngine's runtime, and no window it ships loads WebEngine",
+            "the bundle holds lib/qt/translations/qtwebengine_locales/en-US.pak of Qt WebEngine's runtime, and no window it ships loads WebEngine",
+        ]
+    );
+    // The tester machine reads whether a bundle carries it from the archive's listing.
+    let dir = "veredas-2.0.0-x86_64-unknown-linux-gnu";
+    assert!(bundle::carries_webengine(&format!("{dir}/\n{dir}/bin/veredas-oficina\n{dir}/lib/qt/libexec/QtWebEngineProcess\n"), dir));
+    for listing in [format!("{dir}/\n{dir}/bin/veredas-oficina\n"), "other/lib/qt/libexec/QtWebEngineProcess\n".to_string(), format!("{dir}/lib/qt/libexec/QtWebEngineProcess.old\n"), format!("{dir}/lib/qt/libexec/\n")] {
+        assert!(!bundle::carries_webengine(&listing, dir), "{listing}");
+    }
 }

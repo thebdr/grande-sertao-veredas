@@ -369,11 +369,12 @@ beside its manifest, the copyright holder thebdr; Oficina is `GPL-3.0-or-later` 
     double-conversion, libpng, libjpeg, HarfBuzz, md4c) and its licences, and KDDockWidgets' (its
     `LICENSE.txt` and every file of its `LICENSES/`), and where their sources are (Q446);
   - with them, the text of every licence Qt's documents name (Q450, ruled 2026-12-08 "Every licence
-    text"): each SPDX id's from the `LICENSES/` folders of Qt's own source archives (`qt/texts/`),
-    each third-party part's licence files as its `qt_attribution.json` names them
-    (`qt/attributions/`), and ICU's terms from ICU's release (`qt/icu/`). The recipe's
-    `[builder.qt] licences` names the archives (qtbase's and qtdeclarative's sources, ICU 73.2's,
-    about 117 MB) and pins their SHA-256; they are downloaded once per Qt version into
+    text"): each SPDX id's from the `LICENSES/` folders of Qt's own source archives, or as a
+    document states it itself (Chromium's, for a window loading Qt WebEngine: "Qt WebEngine in the
+    bundle") (`qt/texts/`), each third-party part's licence files as its `qt_attribution.json`
+    names them (`qt/attributions/`), and ICU's terms from ICU's release (`qt/icu/`). The recipe's
+    `[builder.qt] licences` names the archives (qtbase's, qtdeclarative's and qtpositioning's
+    sources, ICU 73.2's, about 118 MB) and pins their SHA-256; they are downloaded once per Qt version into
     `~/.cache/veredas/alforge/qt-licences/`, refused when a digest differs, and the cut refuses a
     licence named with no text in them, and, before anything runs, a recipe naming Qt and no source
     (one from before the ruling still reads, for `alforge components`);
@@ -423,6 +424,65 @@ that lands this, before or after Oficina's switch to `default = ["shell"]` (Q370
   priority", the architect, 2026-12-09); the proof requires all three.
 - **The real cut's suite run** builds the workspace on the development machine, where cargo's
   configuration names Qt, and Oficina's own tests built alone run with `shell` on.
+
+### Qt WebEngine in the bundle (decided 2026-12-10)
+Oficina's C-256 shows supervisão's pages as tabs: its window links Qt WebEngine
+(`libQt6WebEngineQuick`, its QML importing `QtWebEngine`) and needs it to start. WebEngine is
+Oficina's ruled foundation (docs/oficina-plan.md, "Foundations"), so the bundle follows it. Main
+stays cuttable at every commit: the release tool takes WebEngine in before Oficina's push, and
+exactly when a window links it, so a release from either side of that push is cut whole.
+- **How the link is read: from the built executable.** In the builder, a window whose `ldd` names
+  `libQt6WebEngineCore` under Qt's folder loads WebEngine; one whose `ldd` does not, does not.
+  What ships is what the executable loads, whatever Oficina's build script states. Everything after
+  the build reads that staging: the licences by the staged files' Qt documents, the tester machine
+  by its bundle's `lib/qt/libexec/QtWebEngineProcess`, the cut's check by `lib/qt/lib/`.
+- **What the staging adds** (`builder::QT_STAGE`) for a window that loads WebEngine: its process,
+  `lib/qt/libexec/QtWebEngineProcess`, and every library of Qt that process loads (Positioning,
+  WebChannel); every file at the top of Qt's `resources/` (`icudtl.dat`, the four `.pak` files,
+  `v8_context_snapshot.bin`; not a folder a run of WebEngine left there); the locales,
+  `lib/qt/translations/qtwebengine_locales/` (not Qt's own translations); and, as for any window,
+  the QML modules its folder imports (`QtWebEngine` and its `ControlsDelegates`, `QtWebChannel`).
+  Qt finds them from where its own library lies, as it finds its plugins. For a window that does not
+  load WebEngine, none of it. On the development machine, the staging run on Oficina's held build
+  of C-256 took 385 MB (53 locales), on main's window 115 MB; the WebEngine window loaded Qt and
+  WebEngine from the staged folder and stayed up ten seconds offscreen.
+- **What the cut checks after packing** (`bundle::webengine_faults`): a bundle holding
+  `lib/qt/lib/libQt6WebEngineCore.so.6` holds the process, each of those resources and
+  `en-US.pak` among the locales; one without it holds nothing in `lib/qt/libexec/`,
+  `lib/qt/resources/` or `lib/qt/translations/`. Each fault is refused by name.
+- **The licences** (C-294): Qt's documents are those of the modules the staging holds, as before,
+  and of what those modules are made from that another document names: the documents a taken
+  document's own package, or a package holding a staged file, depends on. Qt WebEngine's document
+  names Chromium's (`qtwebengine-chromium-webengine`, which names no file: its parts are compiled
+  into `libQt6WebEngineCore`). Chromium's 131 licence texts are stated in that document itself
+  (`hasExtractedLicensingInfos`) and carried as `qt/texts/<id>.txt`. Qt Positioning's three bundled
+  parts (poly2tri, clipper, clip2tri) take their files from its source archive, which the recipe
+  now pins (0.66 MB, its SHA-256 the one Qt's server publishes). On the development machine: for the
+  WebEngine window, six documents and 160 texts; for main's window, the same 75 entries as before,
+  byte for byte.
+- **The builder** holds WebEngine's system packages always (the recipe's `[webengine] packages`),
+  because a window linking WebEngine is linked and started against them. A build that does not link
+  WebEngine takes nothing of them. The builder's disk is made again once, its packages being part of
+  its key.
+- **The tester machine** (C-292) installs those packages only when its bundle carries WebEngine.
+  Its boot check asks the package database for them too. A bundle carrying WebEngine with a recipe
+  naming none is refused. The names are those the WebEngine window's `ldd` named on the development
+  machine (NSS and NSPR, X's composite, damage, fixes, extension, render, randr, test and
+  keyboard-file libraries, DRI3, GBM and DRM, ALSA, udev), as the package database of Ubuntu 26.10
+  names them, which shares Debian 13's 64-bit-time names (`libasound2t64`).
+- **The component list** (C-295) names Qt as one entry. It does not list Qt's modules or their
+  third-party parts (C-295's round 13, deferred), so it names neither WebEngine nor Chromium; both
+  are in `licenses/` (the Qt row's documents and texts).
+- **An update:** a machine built from a bundle without WebEngine lacks its packages. Its update
+  command (C-293) refuses a newer bundle whose executables miss a library, naming it, and installs
+  no package; such a machine needs a new OVA. 2.0.0-alpha.1's machine carries Chromium and Xfce,
+  whose dependencies likely bring these libraries; that is not verified.
+- **Limits, waiting for the first ordered cut and machine:** that the staged window draws a page
+  in the bundle (its process found, its resources and locales read, Chromium's sandbox as the
+  machine's user); that the builder links and runs the window against its packages; that Debian 13
+  installs the packages under those names. The builder's and the machine's trial runs start the
+  window with no project. That starts no Chromium process (seen on the development machine with
+  Oficina's held build), so they do not meet Chromium's refusal of a sandbox run as root.
 
 ### The component list (Q31 entry 38, "(b) Security file, component list")
 Each release says what it is made of in a CycloneDX 1.6 JSON document, the form vulnerability

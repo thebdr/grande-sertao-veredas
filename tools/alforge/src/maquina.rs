@@ -11,7 +11,7 @@ use crate::machine::Recipe;
 use crate::vm::{self, DataDisk, Hardware, Spec, Vm, VmError};
 
 /// Bumped when what the provisioning does changes.
-pub const PROVISIONING: u32 = 4;
+pub const PROVISIONING: u32 = 5;
 
 /// The machine's update command (docs/questions.md Q437, ruled "Update command"), installed by the
 /// provisioning as `/usr/local/sbin/veredas-atualizar`: a newer release's bundle, given by path,
@@ -19,14 +19,16 @@ pub const PROVISIONING: u32 = 4;
 /// the plant's files left alone.
 pub const ATUALIZAR: &str = include_str!("veredas-atualizar.py");
 
-/// The provisioning script run as root in the guest, its network up: the packages, the user, the
-/// release under `/opt/veredas/`, the plant in the user's home, the services, the desktop's
-/// automatic login and browser, the update command, the network handed to NetworkManager,
-/// cloud-init and the SSH server gone, the disk's free space trimmed.
-pub fn provision_script(r: &Recipe, bundle_dir: &str) -> String {
+/// The provisioning script run as root in the guest, its network up: the packages (`packages`, the
+/// recipe's for the machine and, when its bundle carries Qt WebEngine's runtime, WebEngine's:
+/// [`Recipe::machine_packages`]), the user, the release under `/opt/veredas/`, the plant in the
+/// user's home, the services, the desktop's automatic login and browser, the update command, the
+/// network handed to NetworkManager, cloud-init and the SSH server gone, the disk's free space
+/// trimmed.
+pub fn provision_script(r: &Recipe, bundle_dir: &str, packages: &[String]) -> String {
     let m = &r.machine;
     let u = &m.user;
-    let packages = m.packages.join(" ");
+    let packages = packages.join(" ");
     let remove = m.remove.join(" ");
     let port = m.supervisao_port;
     format!(
@@ -315,7 +317,10 @@ pub fn build(r: &Recipe, bundle: &Path, bundle_dir: &str, release: &str, guide: 
     std::fs::create_dir_all(&input)?;
     std::fs::copy(bundle, input.join("bundle.tar.gz"))?;
     std::fs::write(input.join("guide.md"), guide)?;
-    std::fs::write(input.join("provision.sh"), provision_script(r, bundle_dir))?;
+    // The packages it installs: Qt WebEngine's runtime's among them exactly when the bundle carries it.
+    let listing = vm::run("tar", &["-tzf", &bundle.display().to_string()], None)?;
+    let packages = r.machine_packages(crate::bundle::carries_webengine(&listing, bundle_dir)).map_err(|stderr| VmError::Failed { program: "the tester machine".into(), status: "refused".into(), stderr })?;
+    std::fs::write(input.join("provision.sh"), provision_script(r, bundle_dir, &packages))?;
     let in_tar = work.join("maquina-in.tar");
     vm::run("tar", &["-cf", &in_tar.display().to_string(), "-C", &input.display().to_string(), "."], None)?;
     let disk = work.join("maquina.qcow2");

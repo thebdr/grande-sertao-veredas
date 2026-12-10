@@ -113,11 +113,14 @@ fn a_trial_cut_builds_in_the_builder_packs_and_runs_the_bundle_together() {
     }
     assert!(!files.iter().any(|f| f.starts_with("tools/") || f.starts_with("crates/") || f.ends_with(".rs")), "{files:?}");
     // Oficina's window with the Qt it loads, laid out as Qt lays itself out (Q446): its RUNPATH the
-    // bundle's own, its libraries, its platform plugins and QML modules there, no WebEngine.
+    // bundle's own, its libraries, its platform plugins and QML modules there; Qt WebEngine's
+    // runtime whole when the window loads WebEngine, and none of it otherwise.
     for f in ["lib/qt/lib/libQt6Core.so.6", "lib/qt/lib/libQt6Quick.so.6", "lib/qt/lib/libkddockwidgets-qt6.so.4", "lib/qt/plugins/platforms/libqxcb.so", "lib/qt/plugins/platforms/libqoffscreen.so", "lib/qt/qml/QtQuick/Controls/qmldir"] {
         assert!(files.iter().any(|x| x == f), "the bundle holds no {f}");
     }
-    assert!(!files.iter().any(|f| f.contains("WebEngine")), "only what the window imports");
+    assert_eq!(bundle::webengine_faults(&c.extracted), Vec::<String>::new());
+    let web = files.iter().any(|f| f == bundle::WEBENGINE_CORE);
+    assert_eq!(files.iter().any(|f| f.contains("WebEngine")), web, "only what the window loads");
     let dynamic = std::process::Command::new("readelf").arg("-d").arg(c.extracted.join("bin/veredas-oficina")).output().unwrap();
     assert!(String::from_utf8_lossy(&dynamic.stdout).contains("Library runpath: [$ORIGIN/../lib/qt/lib]"), "{}", String::from_utf8_lossy(&dynamic.stdout));
     let kdd = std::process::Command::new("readelf").arg("-d").arg(c.extracted.join("lib/qt/lib/libkddockwidgets-qt6.so.4")).output().unwrap();

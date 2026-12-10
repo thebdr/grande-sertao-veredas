@@ -164,7 +164,12 @@ pub fn keep_vendored(vendor: &Path, dest: &Path) -> std::io::Result<()> {
 
 /// Qt's own SPDX documents (`<module>-<version>.spdx.json` of the install's `sbom/`) of the modules
 /// whose files the bundle's `lib/qt/` (`staged`) holds, matched by file name (a library by its
-/// name up to `.so`, a plugin or a QML module's file by its path), in name order.
+/// name up to `.so`, a plugin or a QML module's file by its path), and of what those modules are
+/// made from that another document names: what a taken document's own package (the one it
+/// `DESCRIBES`) or a package holding a staged file `DEPENDS_ON` in another document
+/// (`DocumentRef-<module>-<id>:…`, read as `<module>-<version>.spdx.json`), as Qt WebEngine's
+/// names Chromium's, whose parts its library is built from, and so on from each document taken;
+/// in name order. A document so named that the folder does not hold refuses them, naming it.
 pub fn qt_documents(sbom_dir: &Path, staged: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
     let key = |p: &str| -> String {
         let p = p.trim_start_matches("./");
@@ -174,17 +179,57 @@ pub fn qt_documents(sbom_dir: &Path, staged: &Path) -> std::io::Result<Vec<std::
         }
     };
     let held: std::collections::BTreeSet<String> = files_under(staged)?.iter().map(|f| key(f)).collect();
-    let mut out = Vec::new();
     let mut names: Vec<_> = std::fs::read_dir(sbom_dir)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.to_string_lossy().ends_with(".spdx.json")).collect();
     names.sort();
-    for doc in names {
-        let text = std::fs::read_to_string(&doc)?;
-        let v: Value = serde_json::from_str(&text).unwrap_or_default();
+    let mut docs: std::collections::BTreeMap<std::path::PathBuf, Value> = std::collections::BTreeMap::new();
+    for doc in &names {
+        docs.insert(doc.clone(), serde_json::from_str(&std::fs::read_to_string(doc)?).unwrap_or_default());
+    }
+    let strings = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(str::to_string).collect() };
+    let mut taken: std::collections::BTreeSet<std::path::PathBuf> = std::collections::BTreeSet::new();
+    for (doc, v) in &docs {
         if v["files"].as_array().into_iter().flatten().filter_map(|f| f["fileName"].as_str()).any(|f| held.contains(&key(f))) {
-            out.push(doc);
+            taken.insert(doc.clone());
         }
     }
-    Ok(out)
+    let mut queue: Vec<std::path::PathBuf> = taken.iter().cloned().collect();
+    while let Some(doc) = queue.pop() {
+        let v = &docs[&doc];
+        let rels: Vec<(String, String, String)> = v["relationships"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| Some((r["spdxElementId"].as_str()?.to_string(), r["relationshipType"].as_str()?.to_string(), r["relatedSpdxElement"].as_str()?.to_string())))
+            .collect();
+        let staged_files: std::collections::BTreeSet<&str> = v["files"].as_array().into_iter().flatten().filter(|f| f["fileName"].as_str().is_some_and(|n| held.contains(&key(n)))).filter_map(|f| f["SPDXID"].as_str()).collect();
+        let mut from: std::collections::BTreeSet<String> = strings(&v["documentDescribes"]).into_iter().collect();
+        for (a, kind, b) in &rels {
+            if (kind == "DESCRIBES" && a == "SPDXRef-DOCUMENT") || (kind == "CONTAINS" && staged_files.contains(b.as_str())) {
+                from.insert(if kind == "DESCRIBES" { b.clone() } else { a.clone() });
+            }
+        }
+        for (a, kind, b) in &rels {
+            if kind != "DEPENDS_ON" || !from.contains(a) {
+                continue;
+            }
+            let Some(reference) = b.split_once(':').and_then(|(r, _)| r.strip_prefix("DocumentRef-")) else { continue };
+            let module = reference.rsplit_once('-').map_or(reference, |(m, _)| m);
+            let prefix = format!("{module}-");
+            let found = names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix(&prefix)).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())));
+            match found {
+                Some(p) => {
+                    if taken.insert(p.clone()) {
+                        queue.push(p.clone());
+                    }
+                }
+                None => {
+                    let name = doc.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    return Err(std::io::Error::other(format!("Qt's document {name} names what its module is made from in a document of {module}, which {} does not hold", sbom_dir.display())));
+                }
+            }
+        }
+    }
+    Ok(taken.into_iter().collect())
 }
 
 /// The texts of the licences Qt's own documents `docs` name (docs/questions.md Q450, ruled
@@ -197,12 +242,17 @@ pub fn qt_documents(sbom_dir: &Path, staged: &Path) -> std::io::Result<Vec<std::
 ///   attribution file its package's comment names lists them (`Information extracted from:
 ///   /src_dir/<module>/<folder>/qt_attribution.json`, its entry by `Id`, else `Entry index`;
 ///   `LicenseFile` and `LicenseFiles`), carried as `attributions/<module>/<path>`;
-/// - every top-level `LICENSE` (ICU's terms) as `<its folder>/LICENSE`.
+/// - every top-level `LICENSE` (ICU's terms) as `<its folder>/LICENSE`;
+/// - every licence whose text a document states itself (`hasExtractedLicensingInfos`, as Qt
+///   WebEngine's document of Chromium's parts states theirs) and no `LICENSES/` folder holds,
+///   written into `stated` and carried as `texts/<id>.txt` (an identifier of letters, digits,
+///   `.`, `-` and `+` alone, not starting with `.`; two documents stating one licence's text
+///   differently refused, both named).
 ///
-/// A licence named whose text is in no `LICENSES/` folder passes only where the packages naming it
-/// each carry their own licence files; else it is refused, as a part's attribution file, its entry
-/// or a licence file it names not found is.
-pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
+/// A licence named whose text is in no `LICENSES/` folder and that no document states passes only
+/// where the packages naming it each carry their own licence files; else it is refused, as a
+/// part's attribution file, its entry or a licence file it names not found is.
+pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path, stated: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
     let read_dir = |p: &Path| -> Vec<std::path::PathBuf> {
         let mut v: Vec<_> = std::fs::read_dir(p).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect();
         v.sort();
@@ -231,8 +281,25 @@ pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String
     let mut by_part: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut parts: std::collections::BTreeMap<String, std::path::PathBuf> = std::collections::BTreeMap::new();
     let mut missing: Vec<String> = Vec::new();
+    // The texts the documents state themselves, by identifier: the text and the document stating it.
+    let mut said: std::collections::BTreeMap<String, (String, String)> = std::collections::BTreeMap::new();
+    let mut differ: Vec<String> = Vec::new();
     for d in docs {
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(d).map_err(|e| format!("{}: {e}", d.display()))?).map_err(|e| format!("{} does not read: {e}", d.display()))?;
+        let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for x in doc["hasExtractedLicensingInfos"].as_array().into_iter().flatten() {
+            let (Some(id), Some(text)) = (x["licenseId"].as_str(), x["extractedText"].as_str()) else { continue };
+            if id.starts_with('.') || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.+".contains(&b)) || by_id.contains_key(id) {
+                continue;
+            }
+            match said.get(id) {
+                Some((t, first)) if t != text => differ.push(format!("the text of {id}, which {first} and {name} state differently")),
+                Some(_) => {}
+                None => {
+                    said.insert(id.to_string(), (text.to_string(), name.clone()));
+                }
+            }
+        }
         for p in doc["packages"].as_array().into_iter().flatten() {
             let mut ids: Vec<String> = Vec::new();
             for k in ["licenseConcluded", "licenseDeclared"] {
@@ -302,11 +369,25 @@ pub fn qt_texts(docs: &[std::path::PathBuf], texts: &Path) -> Result<Vec<(String
             }
         }
     }
-    missing.extend(needed.iter().filter(|id| !by_id.contains_key(*id)).map(|id| format!("the text of {id}")));
+    missing.extend(needed.iter().filter(|id| !by_id.contains_key(*id) && !said.contains_key(*id)).map(|id| format!("the text of {id}")));
+    missing.extend(differ);
     if !missing.is_empty() {
         return Err(format!("Qt's documents name what its sources hold not: {} (docs/questions.md Q450)", missing.join(", ")));
     }
-    let mut out: Vec<(String, std::path::PathBuf)> = needed.iter().chain(by_part.iter().filter(|id| by_id.contains_key(*id))).collect::<std::collections::BTreeSet<_>>().into_iter().map(|id| (format!("texts/{id}.txt"), by_id[id].clone())).collect();
+    let mut out: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for id in needed.iter().chain(by_part.iter().filter(|id| by_id.contains_key(*id) || said.contains_key(*id))).collect::<std::collections::BTreeSet<_>>() {
+        let from = match (by_id.get(id), said.get(id)) {
+            (Some(f), _) => f.clone(),
+            (None, Some((text, _))) => {
+                std::fs::create_dir_all(stated).map_err(|e| format!("{}: {e}", stated.display()))?;
+                let f = stated.join(format!("{id}.txt"));
+                std::fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display()))?;
+                f
+            }
+            (None, None) => continue,
+        };
+        out.push((format!("texts/{id}.txt"), from));
+    }
     out.extend(parts);
     out.extend(terms);
     Ok(out)

@@ -32,6 +32,20 @@ pub struct Recipe {
     pub base: Base,
     pub builder: Builder,
     pub machine: Machine,
+    /// What Qt WebEngine's runtime takes from the system, when stated (docs/alforge-plan.md, "Qt
+    /// WebEngine in the bundle"). A recipe from before names none and still reads.
+    #[serde(default)]
+    pub webengine: Option<WebEngine>,
+}
+
+/// The distribution's packages holding the libraries Qt WebEngine's runtime loads from the system
+/// beside the bundle's own Qt: the builder always holds them (a window that links WebEngine is
+/// linked and started against them), the tester machine installs them only when its release's
+/// bundle carries WebEngine ([`crate::bundle::carries_webengine`]).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebEngine {
+    pub packages: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -147,7 +161,7 @@ impl Recipe {
                 return Err(RecipeError::Invalid(format!("`{key}` is `{v}`, not a version of dotted digits")));
             }
         }
-        for p in r.builder.packages.iter().chain(&r.machine.packages).chain(&r.machine.remove) {
+        for p in r.builder.packages.iter().chain(&r.machine.packages).chain(&r.machine.remove).chain(r.webengine.iter().flat_map(|w| &w.packages)) {
             if !is_package(p) {
                 return Err(RecipeError::Invalid(format!("`{p}` is not a package's name")));
             }
@@ -164,6 +178,30 @@ impl Recipe {
     pub fn load_file(path: &Path) -> Result<Recipe, RecipeError> {
         let text = std::fs::read_to_string(path).map_err(|source| RecipeError::Read { path: path.to_path_buf(), source })?;
         Recipe::load(&text)
+    }
+
+    /// The packages of Qt WebEngine's runtime, none when the recipe names none.
+    pub fn webengine_packages(&self) -> &[String] {
+        self.webengine.as_ref().map_or(&[], |w| &w.packages)
+    }
+
+    /// The packages the builder machine is provisioned with: its own, then Qt WebEngine's runtime's,
+    /// which a window that links WebEngine is linked and started against.
+    pub fn builder_packages(&self) -> Vec<String> {
+        self.builder.packages.iter().chain(self.webengine_packages()).cloned().collect()
+    }
+
+    /// The packages the tester machine installs for a bundle (`carries_webengine`: whether it holds
+    /// Qt WebEngine's runtime, [`crate::bundle::carries_webengine`]): the machine's own, and
+    /// WebEngine's runtime's when the bundle carries it, refused when the recipe names none of them.
+    pub fn machine_packages(&self, carries_webengine: bool) -> Result<Vec<String>, String> {
+        if !carries_webengine {
+            return Ok(self.machine.packages.clone());
+        }
+        if self.webengine_packages().is_empty() {
+            return Err("the bundle carries Qt WebEngine's runtime and the recipe names none of the packages it takes from the system (`[webengine] packages`)".into());
+        }
+        Ok(self.machine.packages.iter().chain(self.webengine_packages()).cloned().collect())
     }
 
     /// The base image's file name, the last part of its address.

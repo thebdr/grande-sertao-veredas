@@ -5,7 +5,7 @@
 //! each crate's as its vendored sources ship them, Qt's and KDDockWidgets' texts with where their
 //! sources are, and `THIRD-PARTY.md` naming every entry.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 struct Repo {
@@ -516,7 +516,7 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
         .unwrap()
     };
     write_doc("");
-    let got: Vec<String> = alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts).unwrap().into_iter().map(|(rel, p)| format!("{rel} {}", std::fs::read_to_string(p).unwrap().trim())).collect();
+    let got: Vec<String> = alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts, &d.path().join("stated")).unwrap().into_iter().map(|(rel, p)| format!("{rel} {}", std::fs::read_to_string(p).unwrap().trim())).collect();
     assert_eq!(
         got,
         [
@@ -542,9 +542,100 @@ fn qt_licence_texts_are_fetched_once_held_to_their_digest_and_every_named_licenc
          {\"name\": \"Gui_Attribution_far\", \"licenseConcluded\": \"MIT\", \"comment\": \"Information extracted from: /src_dir/qtx/src/3rdparty/two/qt_attribution.json\\n Entry index: 5\"}",
     );
     assert_eq!(
-        alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts).unwrap_err(),
+        alforge::licences::qt_texts(std::slice::from_ref(&doc), &texts, &d.path().join("stated")).unwrap_err(),
         "Qt's documents name what its sources hold not: Gui_Attribution_bar's attribution file qtx/src/3rdparty/bar/qt_attribution.json, \
          Gui_Attribution_gone's licence file qtx/src/3rdparty/gone/LICENSE.GONE, Gui_Attribution_nope's entry nope of qtx/src/3rdparty/two/qt_attribution.json, \
          Gui_Attribution_far's entry 5 of qtx/src/3rdparty/two/qt_attribution.json, the text of BSD-3-Clause, the text of Zlib (docs/questions.md Q450)"
     );
+}
+
+/// Qt WebEngine's licences (docs/alforge-plan.md, "Qt WebEngine in the bundle"): Qt's documents of
+/// the modules the staged window holds, and of what those modules are made from that another
+/// document names (Chromium's, whose parts WebEngine's library is built from and which names no
+/// file), followed from the module's own package and from a package holding a staged file, never
+/// from a package the bundle does not hold (a plugin of Qt's designer); a document so named that the
+/// folder lacks refused. Then the texts a document states itself carried as written, a text of a
+/// `LICENSES/` folder winning over one stated, one licence stated two ways and one stated under an
+/// identifier that is no file's name each refused.
+#[test]
+fn qt_webengines_documents_reach_chromiums_and_a_text_a_document_states_is_carried() {
+    let d = tempfile::tempdir().unwrap();
+    let sbom = d.path().join("sbom");
+    std::fs::create_dir_all(&sbom).unwrap();
+    let doc = |name: &str, v: serde_json::Value| std::fs::write(sbom.join(name), v.to_string()).unwrap();
+    doc("qtx-1.0.spdx.json", serde_json::json!({"files": [{"SPDXID": "F-core", "fileName": "./lib/libQtxCore.so.1.0"}], "relationships": [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "P-qtx"}]}));
+    doc(
+        "qtweb-1.0.spdx.json",
+        serde_json::json!({
+            "files": [{"SPDXID": "F-web", "fileName": "./lib/libQtxWeb.so.1.0"}, {"SPDXID": "F-designer", "fileName": "./plugins/designer/libweb.so"}],
+            "relationships": [
+                {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "P-qtweb"},
+                {"spdxElementId": "P-qtweb", "relationshipType": "CONTAINS", "relatedSpdxElement": "P-Web"},
+                {"spdxElementId": "P-Web", "relationshipType": "CONTAINS", "relatedSpdxElement": "F-web"},
+                {"spdxElementId": "P-Designer", "relationshipType": "CONTAINS", "relatedSpdxElement": "F-designer"},
+                {"spdxElementId": "P-qtweb", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qtweb-chromium-3c07a79ae1b8:SPDXRef-Internal"},
+                {"spdxElementId": "P-Web", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qtpos-26e521b0fc36:SPDXRef-Pos"},
+                {"spdxElementId": "P-Designer", "relationshipType": "DEPENDS_ON", "relatedSpdxElement": "DocumentRef-qttools-9d4930dc8774:SPDXRef-Designer"}
+            ]
+        }),
+    );
+    doc("qtweb-chromium-1.0.spdx.json", serde_json::json!({"documentDescribes": ["P-Internal"], "relationships": [{"spdxElementId": "P-Internal", "relationshipType": "CONTAINS", "relatedSpdxElement": "P-zlib"}]}));
+    doc("qtpos-1.0.spdx.json", serde_json::json!({"files": [{"SPDXID": "F-pos", "fileName": "./lib/libQtxPos.so.1.0"}]}));
+    doc("qttools-1.0.spdx.json", serde_json::json!({"files": [{"SPDXID": "F-tools", "fileName": "./lib/libQtxDesigner.so.1.0"}]}));
+    let staged = |files: &[&str]| -> PathBuf {
+        let s = d.path().join(format!("staged-{}", files.len()));
+        for f in files {
+            std::fs::create_dir_all(s.join(f).parent().unwrap()).unwrap();
+            std::fs::write(s.join(f), "").unwrap();
+        }
+        s
+    };
+    let names = |docs: Vec<PathBuf>| -> Vec<String> { docs.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect() };
+    // The window that loads the web module: its document, Chromium's by the module's own package,
+    // Positioning's by the package holding the staged library (`qtweb-chromium` read as no
+    // `qtweb` document), not the designer's tools.
+    let web = staged(&["lib/libQtxCore.so.1", "lib/libQtxWeb.so.1"]);
+    assert_eq!(names(alforge::licences::qt_documents(&sbom, &web).unwrap()), ["qtpos-1.0.spdx.json", "qtweb-1.0.spdx.json", "qtweb-chromium-1.0.spdx.json", "qtx-1.0.spdx.json"]);
+    // The window that does not: none of them.
+    let plain = staged(&["lib/libQtxCore.so.1"]);
+    assert_eq!(names(alforge::licences::qt_documents(&sbom, &plain).unwrap()), ["qtx-1.0.spdx.json"]);
+    // Chromium's document not in the folder: refused, naming it.
+    std::fs::rename(sbom.join("qtweb-chromium-1.0.spdx.json"), d.path().join("away.json")).unwrap();
+    let e = alforge::licences::qt_documents(&sbom, &web).unwrap_err().to_string();
+    assert_eq!(e, format!("Qt's document qtweb-1.0.spdx.json names what its module is made from in a document of qtweb-chromium, which {} does not hold", sbom.display()));
+    assert_eq!(names(alforge::licences::qt_documents(&sbom, &plain).unwrap()), ["qtx-1.0.spdx.json"], "and the window without it is not refused");
+
+    // The texts: MIT from a `LICENSES/` folder of Qt's sources, Chromium's zlib terms as its
+    // document states them; MIT stated too, the folder's text carried.
+    let texts = d.path().join("texts");
+    std::fs::create_dir_all(texts.join("qtx-src/qtx-src/LICENSES")).unwrap();
+    std::fs::write(texts.join("qtx-src/qtx-src/LICENSES/MIT.txt"), "the MIT text\n").unwrap();
+    let chromium = d.path().join("chromium.spdx.json");
+    let write = |path: &Path, extracted: serde_json::Value| {
+        std::fs::write(
+            path,
+            serde_json::json!({
+                "packages": [{"name": "Chromium-zlib", "licenseConcluded": "LicenseRef-Chromium-zlib"}, {"name": "Chromium-x", "licenseConcluded": "MIT"}],
+                "hasExtractedLicensingInfos": extracted
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    write(&chromium, serde_json::json!([{"licenseId": "LicenseRef-Chromium-zlib", "extractedText": "zlib's terms, as Chromium ships them\n"}, {"licenseId": "MIT", "extractedText": "another MIT\n"}]));
+    let stated = d.path().join("stated");
+    let got: Vec<String> = alforge::licences::qt_texts(std::slice::from_ref(&chromium), &texts, &stated).unwrap().into_iter().map(|(rel, p)| format!("{rel} {}", std::fs::read_to_string(p).unwrap().trim())).collect();
+    assert_eq!(got, ["texts/LicenseRef-Chromium-zlib.txt zlib's terms, as Chromium ships them", "texts/MIT.txt the MIT text"]);
+    assert_eq!(std::fs::read_to_string(stated.join("LicenseRef-Chromium-zlib.txt")).unwrap(), "zlib's terms, as Chromium ships them\n");
+    // One licence stated two ways by two documents; an identifier that is no file's name, stated
+    // and named: refused, each named.
+    let other = d.path().join("other.spdx.json");
+    write(&other, serde_json::json!([{"licenseId": "LicenseRef-Chromium-zlib", "extractedText": "other terms\n"}]));
+    let odd = d.path().join("odd.spdx.json");
+    std::fs::write(&odd, serde_json::json!({"packages": [{"name": "odd", "licenseConcluded": "../escape"}], "hasExtractedLicensingInfos": [{"licenseId": "../escape", "extractedText": "x\n"}]}).to_string()).unwrap();
+    assert_eq!(
+        alforge::licences::qt_texts(&[chromium.clone(), other, odd], &texts, &d.path().join("stated-2")).unwrap_err(),
+        "Qt's documents name what its sources hold not: the text of ../escape, the text of LicenseRef-Chromium-zlib, which chromium.spdx.json and other.spdx.json state differently (docs/questions.md Q450)"
+    );
+    assert!(!d.path().join("escape.txt").exists() && !d.path().join("stated-2").exists(), "nothing written for a refusal");
 }

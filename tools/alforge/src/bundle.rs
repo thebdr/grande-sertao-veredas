@@ -73,6 +73,62 @@ pub fn check_libraries(bin: &str, dump: &str) -> Vec<String> {
     out
 }
 
+/// Where a bundle holds the process Qt WebEngine runs Chromium's pages in, staged exactly when a
+/// window it ships loads WebEngine (crate::builder::QT_STAGE): the mark that the bundle carries
+/// WebEngine's runtime, which the tester machine reads (docs/alforge-plan.md, "Qt WebEngine in the
+/// bundle").
+pub const WEBENGINE_PROCESS: &str = "lib/qt/libexec/QtWebEngineProcess";
+
+/// Qt WebEngine's library, staged when a window it ships loads WebEngine.
+pub const WEBENGINE_CORE: &str = "lib/qt/lib/libQt6WebEngineCore.so.6";
+
+/// Qt WebEngine's runtime, where Qt looks for it from its own library's folder: the process, and
+/// every resource Qt's deployment of WebEngine on Linux names.
+pub const WEBENGINE_RUNTIME: [&str; 7] = [
+    WEBENGINE_PROCESS,
+    "lib/qt/resources/icudtl.dat",
+    "lib/qt/resources/qtwebengine_devtools_resources.pak",
+    "lib/qt/resources/qtwebengine_resources.pak",
+    "lib/qt/resources/qtwebengine_resources_100p.pak",
+    "lib/qt/resources/qtwebengine_resources_200p.pak",
+    "lib/qt/resources/v8_context_snapshot.bin",
+];
+
+/// Its locales' folder, which holds Chromium's `en-US.pak` at least (its fallback).
+pub const WEBENGINE_LOCALES: &str = "lib/qt/translations/qtwebengine_locales";
+
+/// Whether a bundle, by its archive's listing (`tar -tzf`, its folder `bundle_dir`), carries Qt
+/// WebEngine's runtime: it holds [`WEBENGINE_PROCESS`].
+pub fn carries_webengine(listing: &str, bundle_dir: &str) -> bool {
+    let process = format!("{bundle_dir}/{WEBENGINE_PROCESS}");
+    listing.lines().any(|l| l == process)
+}
+
+/// Refusals for a bundle (the folder `dir`) holding Qt WebEngine's runtime in part: one holding
+/// WebEngine's library ([`WEBENGINE_CORE`]) without each file of [`WEBENGINE_RUNTIME`] or without
+/// its locales, each named; one without that library holding anything of the folders only its
+/// runtime fills (`lib/qt/libexec/`, `lib/qt/resources/`, `lib/qt/translations/`), each named.
+pub fn webengine_faults(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if dir.join(WEBENGINE_CORE).is_file() {
+        for f in WEBENGINE_RUNTIME {
+            if !dir.join(f).is_file() {
+                out.push(format!("the bundle holds Qt WebEngine's library and no {f}, which its runtime needs"));
+            }
+        }
+        if !dir.join(WEBENGINE_LOCALES).join("en-US.pak").is_file() {
+            out.push(format!("the bundle holds Qt WebEngine's library and no {WEBENGINE_LOCALES}/en-US.pak, its locales' fallback"));
+        }
+    } else {
+        for folder in ["lib/qt/libexec", "lib/qt/resources", "lib/qt/translations"] {
+            for f in files(&dir.join(folder)).unwrap_or_default() {
+                out.push(format!("the bundle holds {folder}/{f} of Qt WebEngine's runtime, and no window it ships loads WebEngine"));
+            }
+        }
+    }
+    out
+}
+
 /// The files of the repository at `commit` the bundle's docs are: the README, the suite's plan,
 /// every `docs/*-schema.md`, the plans of `components` (where one exists) and `docs/design/`.
 pub fn doc_paths(root: &Path, commit: &str, components: &[String]) -> Result<Vec<String>, VmError> {

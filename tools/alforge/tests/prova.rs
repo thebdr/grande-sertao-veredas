@@ -443,7 +443,7 @@ fn the_provisioning_is_judged_finished_and_trimmed_and_its_boot_check_said_befor
     // before a login starts on the serial console (whose agetty hangs the line up).
     let r = Recipe::load_file(&repo_root().join("tools/alforge/maquina/maquina.toml")).unwrap();
     assert_eq!(r.machine.remove, ["openssh-server"]);
-    let s = maquina::provision_script(&r, "veredas-9.9.9-x86_64-unknown-linux-gnu");
+    let s = maquina::provision_script(&r, "veredas-9.9.9-x86_64-unknown-linux-gnu", &r.machine.packages);
     for line in [
         "if [ -n \"openssh-server\" ]; then apt-get purge -y openssh-server; fi",
         // `current` a relative link, as the update command moves it (C-293).
@@ -760,6 +760,30 @@ echo "VEREDAS-PORTAL-INSTANCE $instance""##
     match Recipe::load(&without) {
         Err(e) => assert!(e.to_string().contains("missing field `remove`"), "{e}"),
         Ok(_) => panic!("a recipe without `remove` was read"),
+    }
+}
+
+/// The machine installs Qt WebEngine's runtime's packages exactly when its bundle carries WebEngine
+/// (docs/alforge-plan.md, "Qt WebEngine in the bundle"): the provisioning installs, and the boot's
+/// check asks the package database for, the packages it is given, the recipe's for the machine and
+/// WebEngine's after them for such a bundle, and the machine's alone for another.
+#[test]
+fn a_machine_installs_webengines_packages_exactly_when_its_bundle_carries_it() {
+    let r = Recipe::load_file(&repo_root().join("tools/alforge/maquina/maquina.toml")).unwrap();
+    let dir = "veredas-9.9.9-x86_64-unknown-linux-gnu";
+    for carries in [true, false] {
+        let packages = r.machine_packages(carries).unwrap();
+        let s = maquina::provision_script(&r, dir, &packages);
+        let installed = s.lines().find(|l| l.starts_with("apt-get install -y ")).unwrap();
+        assert_eq!(installed, format!("apt-get install -y {} python3", packages.join(" ")));
+        let asked = s.lines().find(|l| l.starts_with("for p in ") && l.contains("dpkg-query")).unwrap();
+        assert!(asked.starts_with(&format!("for p in {}; do ", packages.join(" "))), "{asked}");
+        for p in r.webengine_packages() {
+            let named = installed.split(' ').any(|w| w == p);
+            // libudev1, NSS's and X's libraries are WebEngine's alone here: none is the machine's own.
+            assert!(!r.machine.packages.contains(p), "{p}");
+            assert_eq!(named, carries, "{p}");
+        }
     }
 }
 

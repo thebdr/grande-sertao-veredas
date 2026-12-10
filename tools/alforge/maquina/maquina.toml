@@ -41,10 +41,14 @@ kddockwidgets = "2.5.1"
 icu = "73.2"
 # The texts of the licences Qt's own documents name, and ICU's terms (docs/questions.md Q450, ruled
 # 2026-12-08 "Every licence text"): Qt's source archives of the modules the window loads and ICU's
-# release of the ICU Qt carries, downloaded once into the cache and held to these digests.
+# release of the ICU Qt carries, downloaded once into the cache and held to these digests. A
+# bundle carries what the documents of the modules it holds name: qtpositioning's three bundled
+# parts when the window loads Qt WebEngine, which loads Qt Positioning; Chromium's texts come in
+# its own document (docs/alforge-plan.md, "Qt WebEngine in the bundle").
 licences = [
   { url = "https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtbase-everywhere-src-6.12.0.tar.xz", sha256 = "a951bd163c7b80fc6b8c88d7668fb56abf91c152373e13c10666763238131307" },
   { url = "https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtdeclarative-everywhere-src-6.12.0.tar.xz", sha256 = "311f3a2603e1973bb59baef9dfa740a376de713157d4782ee043681e889c9260" },
+  { url = "https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/qtpositioning-everywhere-src-6.12.0.tar.xz", sha256 = "b060d410fac7413b05a0e7938bbf3325f7ad08d7df14af3956270f0696e76763" },
   { url = "https://github.com/unicode-org/icu/releases/download/release-73-2/icu4c-73_2-src.tgz", sha256 = "818a80712ed3caacd9b652305e01afc7fa167e6f2e94996da44b90c2ab604ce1" },
 ]
 
@@ -74,3 +78,16 @@ packages = [
 remove = ["openssh-server"]
 # The port supervisão serves the plant on inside the machine (Q439).
 supervisao_port = 8902
+
+# What Qt WebEngine's runtime takes from the system beside the bundle's own Qt (Oficina's pages,
+# C-256; docs/alforge-plan.md, "Qt WebEngine in the bundle"): NSS and NSPR, X's composite, damage,
+# fixes, extension, render, randr, test and keyboard-file libraries, DRI3, GBM and DRM, ALSA and
+# udev, as the window's `ldd` names them. The builder always holds them (a window that links
+# WebEngine is linked and started against them); the tester machine installs them only when its
+# release's bundle carries WebEngine (`lib/qt/libexec/QtWebEngineProcess`).
+[webengine]
+packages = [
+  "libnss3", "libnspr4", "libxcomposite1", "libxdamage1", "libxfixes3", "libxext6", "libxrender1",
+  "libxrandr2", "libxtst6", "libxkbfile1", "libxcb-dri3-0", "libgbm1", "libdrm2", "libasound2t64",
+  "libudev1",
+]
