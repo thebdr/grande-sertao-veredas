@@ -43,14 +43,19 @@ fn the_plan_s_example_is_the_worked_example_s_line() {
 #[test]
 fn the_line_is_one_line_whatever_a_title_holds() {
     // An IPv6 address in brackets; a title's quote, backslash, line break, tab, control character
-    // and letters beyond ASCII written as JSON writes them, the line one line, read back whole.
-    let title = "The \"hall\" \\ west\nnext\ttab \u{1} ação";
+    // and letters beyond ASCII written as JSON writes them, a C1 control (the next line, U+0085, and
+    // U+009F) and Unicode's line and paragraph separators escaped too: the line one line by any
+    // reader's splitting (Unicode's line boundaries, as Python's `splitlines` takes them), read back
+    // whole.
+    let title = "The \"hall\" \\ west\nnext\ttab \u{1} ação\u{85}nel\u{9f}\u{2028}ls\u{2029}ps";
     let line = ready_line("[::1]:8902".parse().unwrap(), &[("loop".into(), "The loop".into()), ("hall".into(), title.into())]);
     assert_eq!(
         line,
-        "{\"format\":\"veredas-supervisao-ready\",\"version\":1,\"address\":\"http://[::1]:8902/\",\"sessions\":[{\"name\":\"loop\",\"title\":\"The loop\",\"path\":\"/s/loop/\"},{\"name\":\"hall\",\"title\":\"The \\\"hall\\\" \\\\ west\\nnext\\ttab \\u0001 ação\",\"path\":\"/s/hall/\"}]}"
+        "{\"format\":\"veredas-supervisao-ready\",\"version\":1,\"address\":\"http://[::1]:8902/\",\"sessions\":[{\"name\":\"loop\",\"title\":\"The loop\",\"path\":\"/s/loop/\"},{\"name\":\"hall\",\"title\":\"The \\\"hall\\\" \\\\ west\\nnext\\ttab \\u0001 ação\\u0085nel\\u009f\\u2028ls\\u2029ps\",\"path\":\"/s/hall/\"}]}"
     );
-    assert!(!line.contains(['\n', '\r']));
+    let boundaries = ['\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}'];
+    assert!(!line.contains(boundaries), "{line}");
+    assert!(!line.chars().any(|c| c.is_control()), "{line}");
     let v: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(v["sessions"][1]["title"], json!(title));
 }
@@ -85,13 +90,25 @@ fn the_executable_with_the_flag_writes_the_line_alone_once_it_answers() {
         // To the letter: the line the code writes for that address and the file's sessions.
         assert_eq!(line, ready_line(addr, &[("loop".into(), "The loop".into()), ("hall".into(), hall_title.into())]), "{args:?}");
         assert_eq!(v["sessions"][1]["title"], json!(hall_title));
-        // Answering as it is read: the sessions the host lists are the line's, each page served.
+        // Answering as it is read: the sessions the host lists are the line's, each page served, its
+        // script, and each view's data under each session's path (the views themselves are proven by
+        // their clauses: C-051 the layout and the alarms, C-052 the dashboards, C-053 the tables and
+        // the series).
         let (status, listed) = get(addr, "/api/sessions");
         assert_eq!((status, &listed["sessions"]), (200, &v["sessions"]), "{args:?}");
+        let (status, head, _) = http(addr, "GET", "/assets/app.js", None);
+        assert!(status == 200 && head.to_ascii_lowercase().contains("content-type: text/javascript"), "{args:?}: {status} {head}");
         for s in v["sessions"].as_array().unwrap() {
-            let (status, head, body) = http(addr, "GET", s["path"].as_str().unwrap(), None);
+            let path = s["path"].as_str().unwrap();
+            let (status, head, body) = http(addr, "GET", path, None);
             assert!(status == 200 && head.to_ascii_lowercase().contains("content-type: text/html") && body.contains("<html"), "{args:?} {s}: {status} {head}");
+            for data in ["binding", "objects.json", "dashboard/0", "portal/api/tables", "portal/api/series"] {
+                let (status, _, body) = http(addr, "GET", &format!("{path}{data}"), None);
+                assert_eq!(status, 200, "{args:?}: {path}{data}: {body}");
+            }
         }
+        let (status, _, _) = http(addr, "GET", "/s/loop/layout.svg", None);
+        assert_eq!(status, 200, "the layout's drawing");
         // Nothing else on standard output: standard input closed, the host stops, the stream ends.
         drop(child.stdin.take());
         let closed = Instant::now();
@@ -109,8 +126,51 @@ fn the_executable_with_the_flag_writes_the_line_alone_once_it_answers() {
     }
 }
 
+/// Every arrangement of the file, `--ready`, `json` and `--check`, one to four of them, repeats
+/// among them, is a usage error but the five forms the executable takes (a file alone, with
+/// `--check` after it or before it, with `--ready json` after it or before it), an argument that is
+/// no flag being a file's name to it (`json` alone among them): exit 64, the usage line alone on
+/// standard error, nothing on standard output; and so is no argument at all.
+#[test]
+fn every_other_arrangement_of_the_arguments_is_a_usage_error() {
+    let dir = tempfile::tempdir().unwrap();
+    // A file the reader refuses: an arrangement taken as a run would answer 2, never 64.
+    let file = dir.path().join("supervisao.toml");
+    std::fs::write(&file, "not a supervisão file").unwrap();
+    let tokens: [std::ffi::OsString; 4] = [file.as_os_str().to_owned(), "--ready".into(), "json".into(), "--check".into()];
+    let file = |i: usize| i == 0 || i == 2;
+    let takes = |a: &[usize]| match *a {
+        [f] | [f, 3] | [3, f] | [f, 1, 2] | [1, 2, f] => file(f),
+        _ => false,
+    };
+    let mut arrangements: Vec<Vec<usize>> = vec![vec![]];
+    for len in 1..=4u32 {
+        for n in 0..4usize.pow(len) {
+            arrangements.push((0..len).map(|i| n / 4usize.pow(i) % 4).collect());
+        }
+    }
+    assert_eq!(arrangements.len(), 1 + 4 + 16 + 64 + 256);
+    let mut refused = 0;
+    for a in &arrangements {
+        let args: Vec<&std::ffi::OsString> = a.iter().map(|&i| &tokens[i]).collect();
+        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        if takes(a) {
+            assert_eq!(out.status.code(), Some(2), "{args:?}: taken, the file refused or missing");
+            assert!(out.stdout.is_empty(), "{args:?}");
+            continue;
+        }
+        refused += 1;
+        assert_eq!(out.status.code(), Some(64), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{USAGE}\n"), "{args:?}");
+    }
+    assert_eq!(refused, arrangements.len() - 10, "ten taken: five forms, each with the file or `json` in the file's place");
+}
+
 /// A host that does not start writes nothing on standard output, its reason on standard error,
-/// exit 2; a `--ready` with another word, or beside `--check`, is a usage error, exit 64.
+/// exit 2, for each way it does not start: a file missing, a file the reader refuses, its address
+/// taken, a session that does not start; a `--ready` with another word, or beside `--check`, is a
+/// usage error, exit 64.
 #[test]
 fn no_line_for_a_host_that_does_not_start_nor_for_another_word() {
     let dir = tempfile::tempdir().unwrap();
@@ -121,11 +181,31 @@ fn no_line_for_a_host_that_does_not_start_nor_for_another_word() {
     let taken = held.local_addr().unwrap();
     let text = std::fs::read_to_string(&path).unwrap().replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{taken}\""));
     std::fs::write(&path, text).unwrap();
-    let out = exe().arg(&path).args(["--ready", "json"]).stdin(Stdio::null()).output().unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty(), "no line: {}", String::from_utf8_lossy(&out.stdout));
-    assert!(String::from_utf8_lossy(&out.stderr).starts_with(&format!("cannot bind {taken}: ")), "{}", String::from_utf8_lossy(&out.stderr));
+    let no_line = |args: Vec<std::ffi::OsString>, reason: &dyn Fn(&str) -> bool| {
+        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
+        assert!(out.stdout.is_empty(), "{args:?}: no line: {}", String::from_utf8_lossy(&out.stdout));
+        assert!(reason(&err), "{args:?}: {err}");
+    };
+    let ready = |p: &std::path::Path| vec![p.as_os_str().to_owned(), "--ready".into(), "json".into()];
+    no_line(ready(&path), &|e| e.starts_with(&format!("cannot bind {taken}: ")));
     drop(held);
+    // A file missing, a file the reader refuses (its address no address).
+    let missing = dir.path().join("none.toml");
+    no_line(ready(&missing), &|e| e.starts_with(&format!("{}: ", missing.display())));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let nowhere = dir.path().join("nowhere.toml");
+    std::fs::write(&nowhere, text.replace(&format!("bind = \"{taken}\""), "bind = \"nowhere\"")).unwrap();
+    no_line(ready(&nowhere), &|e| e.starts_with(&format!("{}: ", nowhere.display())) && e.contains("bind"));
+    // A session that does not start: the second's store pinned to a file that is no database.
+    std::fs::write(&path, text.replace(&format!("bind = \"{taken}\""), "bind = \"127.0.0.1:0\"")).unwrap();
+    let hall = dir.path().join("hall/project.toml");
+    let project = std::fs::read_to_string(&hall).unwrap();
+    assert!(project.contains("store = \"ram\""));
+    std::fs::write(&hall, project.replace("store = \"ram\"", "store = { disk = \"taken.duckdb\" }")).unwrap();
+    std::fs::write(dir.path().join("hall/taken.duckdb"), b"not a database").unwrap();
+    no_line(ready(&path), &|e| e.starts_with("session `hall` did not start: ") && e.contains("taken.duckdb"));
     let p = path.as_os_str().to_owned();
     for args in [
         vec![p.clone(), "--ready".into()],
@@ -142,4 +222,25 @@ fn no_line_for_a_host_that_does_not_start_nor_for_another_word() {
         assert!(out.stdout.is_empty(), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{USAGE}\n"), "{args:?}");
     }
+}
+
+/// The views the plan names are the page's own: its routing's cases (`main.ts`'s `route`), the
+/// layout its default, each named as its `#` fragment.
+#[test]
+fn the_views_the_plan_names_are_the_page_s_routing() {
+    let plan = doc("supervisao-plan.md");
+    let block = &plan[plan.find("## The ready line for a program").unwrap()..];
+    let block = &block[..block[3..].find("\n## ").map(|i| i + 3).unwrap_or(block.len())];
+    let said = block.find("its views are its").map(|i| &block[i..]).unwrap();
+    let said = &said[..said.find('.').unwrap()];
+    let mut plan_views: Vec<String> = said.split('`').filter(|t| t.starts_with('#')).map(|t| t.trim_start_matches('#').split('/').next().unwrap().to_string()).collect();
+    plan_views.sort();
+    let main_ts = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/main.ts")).unwrap();
+    let route = &main_ts[main_ts.find("function route()").unwrap()..];
+    let route = &route[..route.find("\n  }\n").unwrap()];
+    let default = route.split("switch (view || \"").nth(1).and_then(|r| r.split('"').next()).unwrap().to_string();
+    let mut page_views: Vec<String> = route.split("case \"").skip(1).map(|c| c.split('"').next().unwrap().to_string()).chain([default]).collect();
+    page_views.sort();
+    assert_eq!(plan_views, page_views);
+    assert_eq!(page_views, ["alarms", "dashboards", "layout", "series", "tables"]);
 }

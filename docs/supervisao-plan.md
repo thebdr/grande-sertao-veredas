@@ -312,9 +312,13 @@ the file `bind = "127.0.0.1:8902"` with the worked example's one session:
   or a version it does not know, and a later version of the line changes `version`.
 - `address` is where the host serves, `http://<address>:<port>/`: the port the system chose when
   the file says `0`, and an IPv6 address in brackets.
-- `sessions` lists each session in the file's order: its `name`, its binding's `title` (a quote or
-  a line break in it escaped, so the line stays one), and its `path`, `/s/<name>/`. It is the same
-  list `/api/sessions` serves.
+- `sessions` lists each session in the file's order: its `name`, its binding's `title`, and its
+  `path`, `/s/<name>/`. It is the same list `/api/sessions` serves. A quote, a control character, a
+  line break, or one of Unicode's line or paragraph separators in a title is escaped, so the line
+  stays one however a reader splits it.
+- A program reads up to the line's one line break, because a long line may arrive in more than one
+  read. An IPv6 address with a zone (`%`) is written as Rust writes it, and some URL readers refuse
+  that form.
 - A host that does not start writes nothing on standard output: its reason goes to standard error,
   with exit status 2, as without the flag. A `--ready` with any other word, or beside `--check`, is
   a usage error (exit 64).
@@ -323,7 +327,8 @@ the file `bind = "127.0.0.1:8902"` with the worked example's one session:
 
 Each view's address is served already, so Oficina builds to one page per session. The session's
 page is the address followed by its `path`, and its views are its `#layout`, `#dashboards/<n>`,
-`#tables`, `#series` and `#alarms`. The pages refuse a frame (`frame-ancestors 'none'`), so Oficina
+`#tables`, `#series` and `#alarms`, each proven by its own clause: C-051 the layout and the alarms,
+C-052 the dashboards, C-053 the tables and the series. The pages refuse a frame (`frame-ancestors 'none'`), so Oficina
 opens them as top-level pages.
 
 ## A page left open (C-056)
