@@ -458,16 +458,19 @@ critic's mutants named there):
   wait's check showing the membership itself, and a press while waiting leaving a membership of
   the project the wait took and the pane has not shown.
 
-## C-257, a test run and its report: verified 2026-12-09 after five rounds
+## C-257, a test run and its report: verified 2026-12-10 after nine rounds
 
-Rounds 4 and 5 found gaps in the tests only, answered by tests. Left, as limits the statement names
-(the accounts are the last sections of `.zen/evidence/C-257.md`):
+Rounds 4 and 5 found gaps in the tests only; comissionador's repairs of an edited instance then
+brought `edited_hold`, the run again and the restart on the saved files, judged in rounds 6 to 9:
+rounds 6 and 7 found the code wrong, round 8 gaps in the tests alone, round 9 nothing. Left, as
+limits the statement names (the accounts are the last sections of `.zen/evidence/C-257.md`):
 
-- **A run refused `edited_hold`, `edited` or `project`** (comissionador's repairs, 22f98e47 and
-  fa950b38): the restart on the saved files, the run again, built after the rounds and judged in
-  rounds of their own (the evidence's last sections). The restart's leaving of the window's own
-  membership, only of an instance running other files than the saved ones, is not driven by a
-  window test (the tests' window holds no membership while it runs a test).
+- **The restart's leaving of the window's own membership** (rounds 6 to 9): only of an instance
+  running other files than the saved ones, not driven by a window test (the tests' window holds
+  no membership while it runs a test).
+- **A failed look during the restart** (round 9, not a finding): a look that times out, or an
+  instance stopping as it is looked at, runs at once; comissionador refuses `edited_hold` again
+  and the pane returns to `held`.
 - **A kept report is read for the keys the pane shows** (round 3): a report comissionador refuses
   for another key may show a standing, the engine refusing at the first change; C-259's reader of
   the whole report closes it.
