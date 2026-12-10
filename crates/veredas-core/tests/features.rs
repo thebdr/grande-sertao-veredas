@@ -247,7 +247,8 @@ fn without_its_default_features_core_stands_on_serde_toml_and_thiserror_alone() 
 }
 
 /// The library compiles in each form: the default alone, without its default features (the
-/// header reader, the PCG32, the state text), with the OPC UA server alone, and with each fieldbus
+/// header reader, the PCG32, the state text and the description model), with the OPC UA server
+/// alone, and with each fieldbus
 /// master alone and both. Built in a folder of the test's
 /// own, so the run's build folder is not shared.
 #[test]
@@ -719,7 +720,7 @@ fn each_form_holds_the_layers_it_promises() {
     }
 }
 
-/// Every `cfg` in core's source is one of the expected list: `net` on the four plant-facing
+/// Every `cfg` in core's source is one of the expected list: `net` on the five plant-facing
 /// modules and the crate root's two re-exports, `opc-server` on the OPC UA server, `demo-server` on
 /// the demo plant, each master on its
 /// own module, and `test` on the schema's own tests; no `cfg_attr`. So a form holds the same items
@@ -1779,9 +1780,23 @@ fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<Str
     // orchestrator's tree after two days, the test from 220 s to its limit of 2400 s, about 80 s
     // more a run; measured 2026-12-10). The pages a view reads are the same either way.
     let doc = target.join("doc");
-    match std::fs::remove_dir_all(&doc) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{}: {e}", doc.display()),
-        _ => {}
+    // With it, cargo's record of the toolchain that documented the folder: when that record names
+    // another rustc (after a toolchain update), cargo empties the doc folder before rustdoc runs,
+    // the crates' folders below included, and rustdoc then links a dependency's type by its bare
+    // name (C-073 round 30). Absent, cargo writes it and clears nothing.
+    for (path, gone) in [
+        (&doc, std::fs::remove_dir_all(&doc)),
+        (
+            &target.join(".rustdoc_fingerprint.json"),
+            std::fs::remove_file(target.join(".rustdoc_fingerprint.json")),
+        ),
+    ] {
+        match gone {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                panic!("{}: {e}", path.display())
+            }
+            _ => {}
+        }
     }
     // Rustdoc links a dependency's type, with its full path as the link's title, only when a
     // folder of that crate's name stands in the doc folder; without one it writes the bare name,
@@ -1881,6 +1896,15 @@ fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<Str
         out.status.success(),
         "cargo {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
+    );
+    // And rustdoc ran with them: cargo cleared none of them before it started.
+    let cleared: Vec<&String> = crates
+        .iter()
+        .filter(|name| !doc.join(name).is_dir())
+        .collect();
+    assert!(
+        cleared.is_empty(),
+        "the crates' folders gone after a view of {features:?} (private items {private}): {cleared:?}"
     );
     let mut found = BTreeMap::new();
     let mut dirs = vec![docs.clone()];

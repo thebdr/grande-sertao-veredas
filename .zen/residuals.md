@@ -85,7 +85,7 @@ and KDDockWidgets' compiled-in third parties, the release's dependencies). Named
   its own, is refused (cargo reads it as a patch, yet cannot read it alone), as C-290 refuses such a
   package for a component that uses it: declared in the statement.
 
-## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds, its amendment by C-075 after round 28
+## C-073, core's layers by feature: verified 2026-12-09 after twenty-seven rounds, its amendment by C-075 after round 28, the repair of its test's time by the stopping rule after rounds 29 and 30 (2026-12-10)
 
 Rounds 25 and 26 found gaps in the tests only, both answered, and round 27 held: no finding is left
 from them (`.zen/evidence/C-073.md`, its last section). Left unattacked:
@@ -97,16 +97,30 @@ from them (`.zen/evidence/C-073.md`, its last section). Left unattacked:
 Round 28 (2026-12-09) attacked C-075's amendment and held. Left from it:
 
 - **Developer docs that leave out C-075's modules**, to be put right with core's next change of
-  code (a change to `lib.rs` rebuilds every member, and to `features.rs` stales the clause's run):
-  the crate doc's Features paragraph in `crates/veredas-core/src/lib.rs` (`net` without `describe`),
-  the `[features]` comment in `crates/veredas-core/Cargo.toml` (the slim form without `form`), and
-  the doc comments of `every_feature_gate_is_where_it_belongs` and
-  `the_library_compiles_without_its_default_features_and_with_the_masters_alone` in `features.rs`
-  ("four" modules).
+  code (a change to `lib.rs` rebuilds every member): the crate doc's Features paragraph in
+  `crates/veredas-core/src/lib.rs` (`net` without `describe`) and the `[features]` comment in
+  `crates/veredas-core/Cargo.toml` (the slim form without `form`). The two doc comments in
+  `features.rs` were put right with round 30's answer (2026-12-10).
 - **The probe never writes or reads back a description** and gives every field no default; today no
   form can differ there (no gate, serde's and toml's features alike in every form), but a lock that
   turned on `toml/preserve_order` in a plant-facing form would go unseen. Within the clause's limit
   to what the probe's calls write.
+
+Rounds 29 and 30 (2026-12-10) attacked the repair of the test's time: each view of rustdoc
+starting from a cleared doc folder. Both found faults of the test alone, the code right, each
+answered: round 29 a gap, round 30 a false red after a toolchain update. So they ended by the
+stopping rule. Left from them:
+
+- **Windows.** The check on a bare doc folder was argued there and not run: the crates' names
+  collide in no case-folding, and none is a reserved device name.
+- **A real toolchain change.** An edited fingerprint stood for one, version string 1.100.0 to
+  1.99.0. A `rustup update` that moves rustdoc's output itself (another layout of the search index,
+  of `trait.impl`) is met when it comes, by the test's own checks.
+- **The other tests of `features.rs`** were not attacked in rounds 29 and 30. Only the compiler
+  test changed.
+- **maquinar's walk of the whole build folder.** It met this test's removals. The critic judged it
+  no finding: cargo leaves `CARGO_TARGET_TMPDIR` to the tests. It is the orchestrator's, being
+  repaired in maquinar.
 
 ## C-049, the host: verified 2026-12-09 by the stopping rule
 
