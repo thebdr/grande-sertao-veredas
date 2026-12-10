@@ -417,6 +417,27 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
 
+## C-033, the bench file and the executable: verified 2026-12-10 by the stopping rule
+
+Rounds 1 to 8 (2026-11-07 to 11-27) found the code wrong and were answered in it; rounds 9 and 10
+(2026-12-10) found it right, round 9 the stdin limit unpinned (answered, `round_9`), round 10 three
+gaps of the test (the rounds' accounts are in `.zen/evidence/C-033.md`; the critic's probes,
+mutants and logs in `~/.cache/veredas/maquinar/critic-c033-work/`). Left:
+
+- **The start's lines are queued however far behind the writer is.** A start whose plan and status
+  lines are offered like a tick's drops them past 1024 waiting, and no test reads the start of a
+  bench that large. The critic's
+  `round_10::the_start_s_lines_are_all_queued_however_far_behind_the_writer_is` (1200 servers,
+  stdout read from 3 s, `stop` at 8 s; `probes/round_10.rs` there) holds it; it needs the machine to
+  itself, so it is to be adopted with its name in the runner's `timed` group.
+- **The end's `stopped` is queued however far behind the writer is.** Offered like a status line, a
+  status line comes last; round 6's pin reads from the moment of `stop` and drains the queue first.
+  The critic's `round_10::the_end_s_line_is_queued_however_far_behind_the_writer_is` (400 servers,
+  a one-page pipe nobody reads for 3 s) holds it, on the end's two seconds: to be adopted the same
+  way.
+- **"Read again a moment later" and "written again a moment later"** (stdin and stdout left
+  non-blocking) state no bound a pin could hold.
+
 ## C-117, the bench file's description: verified 2026-12-09 by the stopping rule
 
 Rounds 1 and 2 found the code wrong (bounds and lengths the reader checks, left unstated) and were

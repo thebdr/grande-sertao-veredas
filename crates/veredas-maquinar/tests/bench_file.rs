@@ -2825,3 +2825,31 @@ mod round_9 {
         assert_eq!((early, ended, rest.lines().last()), (None, Some(Some(0)), Some("stopped")), "a line of 4097 bytes is no `stop`, one of 4096 is");
     }
 }
+
+/// C-033's tenth refute round (2026-12-10): the code right for the second round in a row. The
+/// output folder is created however deep (made one level deep, it had passed every test of the
+/// file). The round's two other probes, the start's and the end's lines queued past 1024, need the
+/// machine to themselves and are in `.zen/residuals.md`.
+mod round_10 {
+    use super::*;
+
+    /// The output folder is created however deep: `out_dir = "a/b/c"`, none of it there, and the
+    /// emitter writes in it (made one level deep, it had passed every test of the file).
+    #[test]
+    fn an_out_dir_of_several_levels_is_created() {
+        let dir = scratch("r10-deep");
+        let text = format!("{}out_dir = \"a/b/c\"\n[[emitter]]\nname = \"e\"\ntemplate = \"{{ts}}\"\nts_format = \"%H\"\ninterval_ms = 10\nfile = \"e.log\"\n", header());
+        let started = Bench::start(load(&text, &dir).unwrap());
+        let ok = match started {
+            Ok(bench) => {
+                let wrote = wait(Duration::from_secs(5), || bench.emitters[0].1.status().total_lines >= 1);
+                bench.stop();
+                wrote.then_some(()).ok_or_else(|| "no line written".to_string())
+            }
+            Err(e) => Err(e.to_string()),
+        };
+        let file = dir.join("a/b/c/e.log").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((ok, file), (Ok(()), true));
+    }
+}
