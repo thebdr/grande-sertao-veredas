@@ -15,20 +15,20 @@
     "record_model"
   ],
   "exitCode": 0,
-  "outputSha": "e183563788e12d54330267de88f9a1bfa091e19cf20d832f8e90db2a1bd8de26",
-  "outputTail": "    Starting 12 tests across 2 binaries\n        PASS [   0.013s] ( 1/12) veredas-oficina::record_model a_moment_is_the_reference_s_form_on_the_calendar\n        PASS [   0.014s] ( 2/12) veredas-oficina::record_model the_reference_s_report_is_read_whole\n        PASS [   0.016s] ( 3/12) veredas-oficina::record_model a_record_is_read_whole_and_its_document_says_it_block_by_block\n        PASS [   0.018s] ( 4/12) veredas-oficina::record_model an_evidence_file_is_named_by_its_table_when_plain_else_by_its_place\n        PASS [   0.022s] ( 5/12) veredas-oficina::record_model a_document_s_name_is_the_test_s_id_and_the_run_s_number\n        PASS [   0.025s] ( 6/12) veredas-oficina::record_model a_pipe_in_a_record_s_place_is_refused_without_waiting_for_a_writer\n        PASS [   0.027s] ( 7/12) veredas-oficina::record_model what_a_report_lacks_or_names_otherwise_is_said_in_the_document\n        PASS [   0.029s] ( 8/12) veredas-oficina::record_model long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size\n        PASS [   0.044s] ( 9/12) veredas-oficina::record_model what_the_reference_says_the_engine_refuses_is_refused\n        PASS [   0.045s] (10/12) veredas-oficina::record_model a_record_not_whole_is_refused_with_what_is_missing_or_differs\n        PASS [   0.340s] (11/12) veredas-oficina::record the_record_s_reader_refuses_what_comissionador_s_own_refuses_in_its_words\n        PASS [   4.196s] (12/12) veredas-oficina::record a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says\n────────────\n     Summary [   4.197s] 12 tests run: 12 passed, 0 skipped",
-  "ranAt": "2026-12-10T06:44:44.193Z",
-  "headCommit": "a27941a2e64e9035402d23060c9d2581f6698bd4",
+  "outputSha": "fe7b7075b519fde7aa6b7561265685f3d3fbb754b6c6545eb981fa9f9522e405",
+  "outputTail": "        PASS [   0.013s] ( 1/13) veredas-oficina::record_model a_moment_is_the_reference_s_form_on_the_calendar\n        PASS [   0.014s] ( 2/13) veredas-oficina::record_model the_reference_s_report_is_read_whole\n        PASS [   0.014s] ( 3/13) veredas-oficina::record_model a_document_s_name_is_the_test_s_id_and_the_run_s_number\n        PASS [   0.016s] ( 4/13) veredas-oficina::record_model what_a_report_lacks_or_names_otherwise_is_said_in_the_document\n        PASS [   0.022s] ( 5/13) veredas-oficina::record_model a_record_is_read_whole_and_its_document_says_it_block_by_block\n        PASS [   0.028s] ( 6/13) veredas-oficina::record_model an_evidence_file_is_named_by_its_table_when_plain_else_by_its_place\n        PASS [   0.035s] ( 7/13) veredas-oficina::record_model a_pipe_in_a_record_s_place_is_refused_without_waiting_for_a_writer\n        PASS [   0.035s] ( 8/13) veredas-oficina::record_model what_the_reference_says_the_engine_refuses_is_refused\n        PASS [   0.045s] ( 9/13) veredas-oficina::record_model long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size\n        PASS [   0.058s] (10/13) veredas-oficina::record_model a_record_not_whole_is_refused_with_what_is_missing_or_differs\n        PASS [   0.339s] (11/13) veredas-oficina::record the_record_s_reader_refuses_what_comissionador_s_own_refuses_in_its_words\n        PASS [   4.209s] (12/13) veredas-oficina::record a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says\n        PASS [  27.806s] (13/13) veredas-oficina::record a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole\n────────────\n     Summary [  27.806s] 13 tests run: 13 passed, 0 skipped",
+  "ranAt": "2026-12-10T07:43:23.504Z",
+  "headCommit": "bf8a4b45770130788de88bd060fe4b152eb10dec",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/record.rs",
       "file": "crates/veredas-oficina/tests/record.rs",
-      "fileSha": "15282a979414ce5592d1127d9e490193ab4e787694e0255506e57af347c042af"
+      "fileSha": "39e0962ce04a34caabd684e750772af080221cfc33fa46c7c94596aab5af39cb"
     },
     {
       "name": "crates/veredas-oficina/tests/record_model.rs",
       "file": "crates/veredas-oficina/tests/record_model.rs",
-      "fileSha": "78f7b16b866230cd1a3fc51c163df1a83d9ce545b7b34a3b152739cf63b94a52"
+      "fileSha": "2fc6fe44ab8fb9489639d73154f6efd9c5cdc39436b4e0a263e725928c6a5a1f"
     }
   ]
 }
