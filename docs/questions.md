@@ -4787,11 +4787,22 @@ by a client that cannot tell the server from another machine answering at its ad
   refused until a person accepts it. Less to do at a first connection; the first one is taken on
   faith.
 
+**What (b) costs in core** (core's reading of the OPC UA crate in use, async-opcua 0.19, no trial;
+e505825e, `docs/core-plan.md`): no new crate and no new feature. The client crate already brings
+its own cryptography into core's `net` form, pure Rust: the signed and the signed-and-encrypted
+modes over Basic256Sha256 and the two Aes policies, a client certificate made by itself or read
+from a path, and a folder of trusted and rejected server certificates. Core's own OPC UA server
+serves the same policies, so the test needs no other member's fixture; core's slim form carries
+none of it. Core's part is one clause: a policy and a mode in a source's poll settings, the folder
+in the client, listing it and moving a certificate between trusted and rejected. Portal's (the
+project file's keys) and Oficina's (the surface) are not costed.
+
 A fact only the architect has decides how soon this matters: whether the first plant's OPC UA
 server accepts None.
 
-**Taken meanwhile**: (a). Nothing is built; core is asked to state the limit in its plan, and
-portal in its plan and reference once its session runs.
+**Taken meanwhile**: (a). Nothing is built. Core states the limit in its plan and marks the
+client `// DECISION PENDING (Q52)` (e505825e); portal states it in its plan and reference once its
+session runs.
 
 **Reversible?** Yes: (b) and (c) add a policy and a folder beside what (a) keeps; a project file
 written under (a) names no policy and reads as None.
