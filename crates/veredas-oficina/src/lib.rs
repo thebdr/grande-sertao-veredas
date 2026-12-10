@@ -14,6 +14,7 @@
 //! - [`run`]: a test run and its report, as comissionador's executable prints them for a program.
 //! - [`pages`]: supervisão's pages as tabs, the host's ready line read and each page's address.
 //! - [`record`]: a kept run's record read in full and what its document says, drawn as PDF.
+//! - [`search`]: grep over logs at rest: the rows a search finds, its totals and end, its copy.
 //!
 //! The window is behind the `shell` feature: Qt Quick, its logic in Rust through the cxx-qt bridge,
 //! and the one seam between them, a private module nothing else names ("One seam for the bridge").
@@ -25,6 +26,7 @@ pub mod formats;
 pub mod pages;
 pub mod record;
 pub mod run;
+pub mod search;
 pub mod session;
 pub mod trail;
 pub mod tree;

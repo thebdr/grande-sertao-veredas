@@ -1141,6 +1141,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Evidence:** .zen/evidence/C-260.md
 - **Status:** verified
 
+
+## C-261: Grep over logs at rest: the project's logs searched where they lie by portal's search, the hits drawn as they are found
+- **Date:** 2026-12-10
+- **Source:** user (docs/oficina-plan.md "The first release": "log trailing, and grep over logs at rest, very large files included"; the orchestrator's order of 2026-12-10, 13:06, item 3: the first buildable surface in the plan's order; docs/oficina-plan.md "Grep over logs at rest: what the window does")
+- **Description:** The window's Search pane lists the project's logs as portal's project reader reads the project file (one file, or a family resolved when a search starts into its members in rotation order) and searches the chosen ones where they lie with portal's search over logs at rest, in the client build Oficina links (nothing new linked, no session): patterns, regular expressions or literal text, each negatable, combined per line (every, any, or an odd number), with or without case, whole words, context lines, binary files on request; a pattern that does not compile refused in portal's words before any file is read. The hits are drawn as they arrive, under their files, with their numbers and their text as characters, the matches marked, context lines and breaks as grep draws them; the totals live as portal counts them and the end said (done, stopped, 10 000 matching lines reached, or 64 MiB of lines held, with its time); a file that cannot be read said in its row and passed. A search is stopped by the person or the next search; selected rows are copied exactly or as grep prints them. Overlaps C-255 (the same logs trailed live, through the same project file) and C-250 (the window); stands on C-094 (portal's search, its engine and its decoding, which portal's tests hold). Its limits and the cases its tests hold are its evidence file's section "The clause in full".
+- **Verification:** automated → crates/veredas-oficina/tests/search.rs, crates/veredas-oficina/tests/search_model.rs
+- **Evidence:** .zen/evidence/C-261.md
+- **Status:** pending verification
 ## C-300: A gate in two passes: the machine's lock held only for the tests the runner's file groups
 - **Date:** 2026-12-09
 - **Source:** user (CLAUDE.md, "Several sessions at once", the rule of 2026-11-22 that a run holding a test that measures time or drives a browser goes one at a time on the machine; docs/veredas-plan.md, decisions log, 2026-12-09, "a gate in two passes")

@@ -135,13 +135,13 @@ ApplicationWindow {
 
         // Where a dock's pane is drawn in the window, for a test to read: left, top, width, height.
         function paneRect(name) {
-            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : name === "pages" ? pagesPane : name.startsWith("page_") ? dockNamed(name).page : dockNamed(name).editor;
+            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : name === "pages" ? pagesPane : name === "search" ? searchPane : name.startsWith("page_") ? dockNamed(name).page : dockNamed(name).editor;
             const at = pane.mapToItem(null, 0, 0);
             return JSON.stringify([at.x, at.y, pane.width, pane.height]);
         }
 
         function dockNamed(name) {
-            return [projectDock, logsDock, sessionDock, runsDock, pagesDock].concat(editors, pages).find((d) => d.uniqueName === name);
+            return [projectDock, logsDock, sessionDock, runsDock, pagesDock, searchDock].concat(editors, pages).find((d) => d.uniqueName === name);
         }
 
         // Where the logs dock sits, for a test to read: open, floating, its pane inside this
@@ -286,8 +286,26 @@ ApplicationWindow {
             }
         }
 
+        // The project's logs searched where they lie (C-261): a tab beside the logs, the session,
+        // the runs and the pages.
+        KDDW.DockWidget {
+            id: searchDock
+            uniqueName: "search"
+            title: qsTr("Search")
+            SearchPane {
+                id: searchPane
+                objectName: "searchPane"
+                anchors.fill: parent
+                folder: projectPane.folder
+            }
+        }
+
         function showPages() {
             pagesDock.setAsCurrentTab();
+        }
+
+        function showSearch() {
+            searchDock.setAsCurrentTab();
         }
 
         // The session dock brought forward, as a person clicks its tab.
@@ -311,6 +329,7 @@ ApplicationWindow {
             logsDock.addDockWidgetAsTab(sessionDock);
             logsDock.addDockWidgetAsTab(runsDock);
             logsDock.addDockWidgetAsTab(pagesDock);
+            logsDock.addDockWidgetAsTab(searchDock);
             logsDock.setAsCurrentTab();
         }
     }

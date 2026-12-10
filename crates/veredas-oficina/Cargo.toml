@@ -92,6 +92,10 @@ name = "tree"
 required-features = ["driver"]
 
 [[test]]
+name = "search"
+required-features = ["driver"]
+
+[[test]]
 name = "platform"
 required-features = ["driver"]
 

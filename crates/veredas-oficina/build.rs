@@ -72,14 +72,14 @@ mod shell {
         let lib = deps.join("lib");
         let include = deps.join("include");
 
-        let qml = QmlModule::new("Oficina").qml_files(["qml/Main.qml", "qml/ProjectPane.qml", "qml/EditorPane.qml", "qml/TrailPane.qml", "qml/SessionPane.qml", "qml/RunsPane.qml", "qml/PagesPane.qml", "qml/PagePane.qml"]);
+        let qml = QmlModule::new("Oficina").qml_files(["qml/Main.qml", "qml/ProjectPane.qml", "qml/EditorPane.qml", "qml/TrailPane.qml", "qml/SessionPane.qml", "qml/RunsPane.qml", "qml/PagesPane.qml", "qml/PagePane.qml", "qml/SearchPane.qml"]);
         let builder = CxxQtBuilder::new_qml_module(qml)
             .qt_module("Gui")
             .qt_module("Quick")
             .qt_module("QuickControls2")
             // Supervisão's pages, shown as top-level pages (C-256).
             .qt_module("WebEngineQuick")
-            .files(["src/shell/glue.rs", "src/shell/tree.rs", "src/shell/document.rs", "src/shell/trail.rs", "src/shell/session.rs", "src/shell/runs.rs", "src/shell/pages.rs"])
+            .files(["src/shell/glue.rs", "src/shell/tree.rs", "src/shell/document.rs", "src/shell/trail.rs", "src/shell/session.rs", "src/shell/runs.rs", "src/shell/pages.rs", "src/shell/search.rs"])
             .cpp_file("cpp/shell.cpp")
             // A kept run's record drawn as PDF by QtGui's own writer (C-259).
             .cpp_file("cpp/record.cpp");

@@ -9,6 +9,7 @@ mod glue;
 mod link;
 mod pages;
 mod runs;
+mod search;
 mod session;
 mod trail;
 mod tree;

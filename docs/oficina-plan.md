@@ -572,6 +572,42 @@ keeps, as it opens the one a run just kept, so the record is noted, signed and d
 - **Not offered**: a replay over a stored window (comissionador's C-203), a record opened from the
   project's tree, records kept elsewhere (`--runs`), a record deleted or moved.
 
+**Grep over logs at rest: what the window does** (C-261, 2026-12-10, the orchestrator's order of
+13:06: the first of the first release's surfaces that can be built now). Built on portal's search
+over logs at rest (C-094, `veredas_portal::grep`: Veredas 1's grep engine carried "for the workbench
+that shows it") and its project reader (`veredas_portal::project`), both in the client build Oficina
+already links: nothing new is linked, no session is needed, and every file is read where it lies,
+for reading alone.
+- **The Search pane**, a tab beside the logs, the session, the runs and the pages, lists the
+  project's logs as portal's own reader reads the project file (a file portal refuses is said in
+  portal's words): each by its name and what it reads, one file or a family (a folder and a
+  pattern), the family resolved when a search starts into its members in rotation order, oldest
+  first, as the log itself reads. The person searches one, several or all of them (all at first).
+- **The query**: one or more patterns, each a regular expression in the suite's one syntax
+  (portal's) or, all of them at once, literal text; each may be negated; combined per line (every
+  one holds, any one, or an odd number of them); with or without case; whole words alone; up to 20
+  lines of context before and after a match; a file that looks binary searched only when asked. A
+  pattern that does not compile is refused before any file is read, in portal's words.
+- **The search** runs on portal's worker thread and the pane draws as it finds: each file's matching
+  lines under the file's name (its path from the project's folder when inside it), each line with
+  its number and its text drawn as its characters (terminal escapes as their pictures, entry 34; a
+  tab as the spaces to the next of every eighth column, as a terminal draws it; a line past 2 000
+  characters drawn to there, the rest counted), the patterns' matches marked; context lines apart
+  from matching ones, and a break between blocks, as grep draws them; a file's head says its
+  matching lines once it is done. The totals run live, as portal counts them (files searched, files
+  matched, matching lines, files that could not be read, binary files passed over; a file that
+  cannot be read is not counted searched), and the end is said in words: done, stopped by the
+  person, stopped at 10 000 matching lines (portal's cap, which the pane asks), or stopped at 64 MiB
+  of lines held (each line is held whole, so that a copy is exact; the pane takes no line past it),
+  with the time taken. A file of any size is searched whole (portal searches a line past 4 MiB in
+  its first 4 MiB). A file that cannot be read, or a family whose folder cannot be listed, is said
+  in its row, and the search goes on.
+- **Stopped** by the person, or by the next search; a search's rows stay until the next starts.
+- **Copy**: the selected rows, exactly (each line's whole text, one a line), or as grep prints them
+  (`<file>:<line>:` before a matching line, `<file>-<line>-` before a context line, `--` for a break).
+- **Not yet**: a folder that is not one of the project's logs; a hit opened in the trail or the
+  editor; compressed members; queries kept. Never a replace: portal opens every file for reading.
+
 **Supervisão's pages as tabs: what the window does** (C-256, 2026-12-10). Built on supervisão's
 host as a program drives it: `veredas-supervisao <supervisao.toml> --ready json` writes one line,
 `veredas-supervisao-ready` 1 (`docs/supervisao-plan.md`, "The ready line for a program (C-057)"),
