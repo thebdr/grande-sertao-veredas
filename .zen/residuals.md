@@ -637,3 +637,19 @@ critic's mutants, exact edits and killing probes are in the scratch tree's `mut/
   `after_build` calling `bundle::webengine_faults` (m25; a `corte` cut of a whole runtime asserts no
   fault, none hands it a partial one); `maquina::build` taking the machine's packages from
   `carries_webengine_at` (m26). Each part is tested; their call is read from the code.
+
+## C-056, a page left open: verified 2026-12-10 by the stopping rule
+
+Rounds 1 and 2 found the code right; round 1's gap was answered by the test (d78c85fc). Left from
+round 2 (its account is the last round's section of `.zen/evidence/C-056.md`; the critic's edits,
+probes and logs are in the scratch tree's `mut/C-056/r2/`):
+
+- **The layout's following after the host's restart.** The page keeps each object's last state
+  while its feed is lost, so the six objects read fresh after the restart are the states held from
+  before the stop; the headline's 6.5 is the one value read through the restarted host. A page
+  letting its layout go once the feed is lost (its M2) passes every event. The suggested hold: after
+  the restart, the plant's source stopped once more and all six read stale, then fresh (it fits the
+  settle window), or the source's stop and start moved after the host's restart; and the 6.5 read
+  on the speed's own figure (`[data-object="speed"] .mono`), not the page's whole text.
+- **The trial's guard.** `VEREDAS_LONG_RUN_MIN=8`, which the guard allows, measures two samples and
+  always fails the count of three; the guard at 9 (the clause states the 8 minutes' failure).
