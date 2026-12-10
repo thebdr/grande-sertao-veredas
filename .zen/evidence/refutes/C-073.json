@@ -1,13 +1,15 @@
 {
   "clause": "C-073",
-  "verdict": "refuted",
-  "ranAt": "2026-12-10T12:47:30.892Z",
-  "headCommit": "e9266733d46ddff90cc266edf65199bf904a00ed",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T13:05:28.079Z",
+  "headCommit": "d355b93e3b92541971b6d5ecf67f6ed61495294b",
   "tests": [
     {
       "name": "crates/veredas-core/tests/features.rs",
       "file": "crates/veredas-core/tests/features.rs",
-      "symbolSha": "d120e14b083bf14c8cc2732a3d1f598cbeffde3a167760935b659e04980a0013"
+      "symbolSha": "f567c6d428e972640fd790a724ce2ef2faced3dbc7242d4b2fbfc08f2b835e6b"
     }
-  ]
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "the stopping rule of 2026-12-10: rounds 29 (at cd1f3888, a gap in the test) and 30 (at 5dc2e62d, a false red after a toolchain update) found faults of the test alone, the code right, each answered (5dc2e62d, d355b93e) and its mutants killed; what they left is in .zen/residuals.md"
 }
