@@ -475,9 +475,9 @@ report, showing it and drawing it are Oficina's (C-257, C-259).
   role (`sign … --role … --name … --json`, `veredas-record-change` 1), the pane showing the note,
   the signatures, who is awaited and the standing; a refusal (`signed`, `signature`, `record`)
   with its kind. Drawing the record as a document (Q312's PDF) is C-259's.
-- **Not yet:** a replay over a stored window (`replay … --from --to`), the record of an earlier run
-  opened from the tree. The record drawn as a document is C-259's (below), and the kept report is
-  read through C-259's reader.
+- **Not yet:** a replay over a stored window (`replay … --from --to`). The record drawn as a
+  document is C-259's (below), the kept report read through C-259's reader; an earlier run's record
+  opened is C-260's (below), from the pane's list rather than the tree.
 
 **A kept run's record drawn as a document: what the window does** (C-259, 2026-12-10). Q312 left
 the PDF's layout with the screen: Oficina draws it from the record a run keeps (`docs/report-schema.md`),
@@ -549,9 +549,28 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   `tests/record.rs`, behind the `driver` feature like every window test, so a cut's suite run and
   GitHub's build, which enable no `driver`, run none of them; the model's (`tests/record_model.rs`)
   run everywhere.
-- **Not yet:** an earlier run's record opened (the pane draws the record of the run it kept, as
-  C-257 shows it): next, since a witness signs later; a replay over a stored window; the document
-  opened in the system's viewer from the pane; the evidence's rows past the first 500 drawn.
+- **Not yet:** a replay over a stored window; the document opened in the system's viewer from the
+  pane; the evidence's rows past the first 500 drawn. An earlier run's record, opened, is drawn as
+  the one a run kept (C-260).
+
+**An earlier run's record opened: what the window does** (C-260, 2026-12-10, the orchestrator's
+order of 11:14: a witness signs later). A test's roles sign when they can: the witness of an
+acceptance seldom stands beside the tester at the run. The Runs pane opens any record the project
+keeps, as it opens the one a run just kept, so the record is noted, signed and drawn whenever.
+- **The project's records listed**: every folder `runs/<test's folder>/<nnnn>/` under the project's
+  folder (the folder `runs` beside each test, where comissionador keeps a test's runs unless told
+  otherwise), the run's folder named as comissionador names one (its number in four digits at
+  least, from 1); hidden folders and links not followed, a `runs` folder's own records not searched
+  for further `runs`. A run's folder without its report (a run being kept, or cut short) is passed
+  over, as comissionador's own list does. Each record by its folder, and, read by C-259's reader,
+  `<test id> run <n>: <verdict>, <standing>`, or why its report cannot be read; by test folder,
+  newest run first. The list is read again each time a person opens it, on a thread of its own.
+- **One opened**: it becomes the pane's record, the run shown before cleared (its rows, its verdict,
+  its record) so the two never mix: its folder, note, signatures, the roles awaited and its standing,
+  as C-257 shows a record kept; noted and signed through comissionador's `note` and `sign` (C-210),
+  drawn as C-259 draws, as for the record a run kept.
+- **Not offered**: a replay over a stored window (comissionador's C-203), a record opened from the
+  project's tree, records kept elsewhere (`--runs`), a record deleted or moved.
 
 **Supervisão's pages as tabs: what the window does** (C-256, 2026-12-10). Built on supervisão's
 host as a program drives it: `veredas-supervisao <supervisao.toml> --ready json` writes one line,

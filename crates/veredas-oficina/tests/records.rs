@@ -1,0 +1,184 @@
+//! An earlier run's record opened (C-260), driven through the window as a person drives it, over
+//! the real executables (comissionador's runs, portal's instance, the bench's plant): the project's
+//! kept records listed, one opened becoming the pane's record, signed by a witness later (in a
+//! window started afresh), noted and drawn as a record a run just kept is (C-257, C-259).
+//!
+//! The executables must be built in the same build folder as Oficina's: `cargo build -p
+//! veredas-comissionador -p veredas-portal -p veredas-maquinar --bins` (under the engine lock).
+#![cfg(target_os = "linux")]
+
+mod common;
+mod plant;
+
+use std::path::Path;
+use std::time::Duration;
+
+use common::{Shell, X};
+use plant::Plant;
+
+const PANE: &str = "oficina/runsPane";
+const KEY_ESCAPE: i64 = 0x0100_0000;
+
+fn item(name: &str) -> String {
+    format!("{PANE}/{name}")
+}
+
+fn reveal(shell: &Shell, name: &str) {
+    assert_eq!(shell.invoke(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
+    std::thread::sleep(Duration::from_millis(100));
+}
+
+fn phase(shell: &Shell, expected: &str, within: Duration) {
+    shell.wait_until(PANE, "phase", within, |p| p == expected, expected);
+}
+
+/// Run the test named `name`, writing nothing, to its end: its record's folder.
+fn run(shell: &Shell, name: &str) -> String {
+    let tests: Vec<String> = serde_json::from_str(&shell.property(PANE, "testsJson")).expect("the tests");
+    let index = tests.iter().position(|t| t == name).unwrap_or_else(|| panic!("{name} in {tests:?}")).to_string();
+    shell.set_property(&item("testPick"), "currentIndex", &index);
+    shell.wait_for(&item("testPick"), "currentText", name);
+    reveal(shell, "checkRun");
+    shell.click(&item("checkRun"));
+    phase(shell, "ready", Duration::from_secs(30));
+    reveal(shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(shell, "ended", Duration::from_secs(90));
+    let kept = shell.property(&item("runKept"), "text");
+    kept.strip_prefix("kept in ").unwrap_or_else(|| panic!("{kept}")).to_string()
+}
+
+/// The records' list opened as a person opens it (read again then), and closed: what it says.
+fn listed(shell: &Shell, before: &str) -> Vec<(String, String, bool)> {
+    reveal(shell, "recordPick");
+    shell.click(&item("recordPick"));
+    shell.wait_for(PANE, "recordsOpen", "true");
+    let json = shell.wait_until(PANE, "recordsJson", Duration::from_secs(20), |j| j != before, "the list read again");
+    shell.key(&item("recordPick"), KEY_ESCAPE, 0);
+    shell.wait_for(PANE, "recordsOpen", "false");
+    let v: Vec<serde_json::Value> = serde_json::from_str(&json).expect("the list");
+    v.iter().map(|r| (r["folder"].as_str().expect("a folder").to_string(), r["said"].as_str().expect("its words").to_string(), r["read"].as_bool().expect("read"))).collect()
+}
+
+/// Open the record at `index` of the list, as a person picks it and presses Open.
+fn open(shell: &Shell, index: usize, folder: &str) {
+    shell.set_property(&item("recordPick"), "currentIndex", &index.to_string());
+    reveal(shell, "openRecord");
+    shell.click(&item("openRecord"));
+    shell.wait_for(&item("runKept"), "text", &format!("kept in {folder}"));
+}
+
+fn signed_as(shell: &Shell, role: usize, name: &str) {
+    reveal(shell, "record");
+    shell.set_property(&item("signRole"), "currentIndex", &role.to_string());
+    shell.set_property(&item("signName"), "text", name);
+    shell.click(&item("signRecord"));
+}
+
+#[test]
+fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
+    let t = Plant::new();
+    // A record of another version kept beside the tests', and a run being kept (no report yet).
+    std::fs::create_dir_all(t.dir.path().join("runs/x/0001")).expect("a run's folder");
+    std::fs::write(t.dir.path().join("runs/x/0001/report.toml"), "format = \"veredas-report\"\nversion = 2\n").expect("a report");
+    std::fs::create_dir_all(t.dir.path().join("runs/x/0002")).expect("a run being kept");
+    let shell = t.start();
+    shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
+    // Two runs of the test naming its signers, the first signed by its tester; one of the test in
+    // a folder of its own (its runs beside it).
+    assert_eq!(run(&shell, "none.test"), "runs/n/0001");
+    signed_as(&shell, 0, "Ana Lima");
+    shell.wait_for(&item("recordStanding"), "text", "awaiting witness");
+    assert_eq!(run(&shell, "none.test"), "runs/n/0002");
+    assert_eq!(run(&shell, "sub/deep.test"), "sub/runs/d/0001");
+    let list = listed(&shell, "[]");
+    assert_eq!(
+        list,
+        [
+            ("runs/n/0002".to_string(), "N run 2: passed, awaiting tester, witness".to_string(), true),
+            ("runs/n/0001".to_string(), "N run 1: passed, awaiting witness".to_string(), true),
+            ("runs/x/0001".to_string(), "runs/x/0001: report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone".to_string(), false),
+            ("sub/runs/d/0001".to_string(), "D run 1: passed, unsigned".to_string(), true),
+        ]
+    );
+
+    // The earlier one opened: the pane's record, the run shown before cleared.
+    open(&shell, 1, "runs/n/0001");
+    assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting witness");
+    let signatures = shell.property(&item("recordSignatures"), "text");
+    assert!(signatures.starts_with("tester: Ana Lima, "), "{signatures}");
+    assert_eq!(shell.property(&item("runVerdict"), "text"), "", "the run shown before cleared");
+    shell.invoke(PANE, "describe", &[]);
+    assert_eq!(shell.property(PANE, "rowsJson"), "[]", "its rows cleared");
+    assert_eq!(shell.property(&item("runStatus"), "text"), "opened the record kept in runs/n/0001");
+    // Signed by the witness, noted refused (signed), drawn as a record kept.
+    signed_as(&shell, 1, "Rui Costa");
+    shell.wait_for(&item("recordStanding"), "text", "signed");
+    let signatures = shell.property(&item("recordSignatures"), "text");
+    assert!(signatures.contains("\nwitness: Rui Costa, "), "{signatures}");
+    reveal(&shell, "record");
+    shell.set_property(&item("recordNote"), "text", "late");
+    shell.click(&item("setNote"));
+    shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("signed: "), "the note refused once signed");
+    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the document");
+    let pdf = out.path().join("n-1.pdf");
+    shell.invoke(PANE, "drawAt", &[X::Str(format!("file://{}", pdf.display()))]);
+    shell.wait_until(&item("drawStatus"), "text", Duration::from_secs(60), |s| s.starts_with(&format!("drawn in {}: ", pdf.display())), "drawn");
+    let text = pdftotext(&pdf);
+    for said in ["N · run 1", "passed · signed", "tester Ana Lima", "witness Rui Costa", "Record runs/n/0001/report.toml"] {
+        assert!(flat(&text).contains(&flat(said)), "{said:?} in:\n{text}");
+    }
+    // The list read again: as the records now stand.
+    let now = listed(&shell, &shell.property(PANE, "recordsJson"));
+    assert_eq!(now[1].1, "N run 1: passed, signed");
+    // The record that cannot be read, opened: why, no standing.
+    open(&shell, 2, "runs/x/0001");
+    shell.wait_for(&item("recordError"), "text", "report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
+    assert_eq!(shell.property(&item("recordStanding"), "text"), "");
+    // A folder the list does not name a run's: refused, the record shown kept.
+    shell.invoke(PANE, "openRecordAt", &[X::Str("runs/n".into())]);
+    shell.wait_for(&item("recordError"), "text", "runs/n is no run's folder of the project");
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+    shell.close_window();
+    drop(shell);
+
+    // Later, a window started afresh: the second run's record opened and signed by its tester and
+    // its witness, the record as comissionador keeps it.
+    let shell = t.start();
+    shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
+    let list = listed(&shell, "[]");
+    assert_eq!(list[0].1, "N run 2: passed, awaiting tester, witness");
+    open(&shell, 0, "runs/n/0002");
+    signed_as(&shell, 1, "Rui Costa");
+    shell.wait_for(&item("recordStanding"), "text", "awaiting tester");
+    signed_as(&shell, 0, "Ana Lima");
+    shell.wait_for(&item("recordStanding"), "text", "signed");
+    let kept = std::fs::read_to_string(t.dir.path().join("runs/n/0002/report.toml")).expect("the report");
+    let r = veredas_oficina::record::parse(&kept).expect("the report reads");
+    assert_eq!(r.signatures.iter().map(|g| (g.role.as_str(), g.name.as_str())).collect::<Vec<_>>(), [("witness", "Rui Costa"), ("tester", "Ana Lima")]);
+    // While a run is under way, no record opens.
+    let tests: Vec<String> = serde_json::from_str(&shell.property(PANE, "testsJson")).expect("the tests");
+    let long = tests.iter().position(|t| t == "long.test").expect("long.test").to_string();
+    shell.set_property(&item("testPick"), "currentIndex", &long);
+    reveal(&shell, "checkRun");
+    shell.click(&item("checkRun"));
+    phase(&shell, "ready", Duration::from_secs(30));
+    reveal(&shell, "startRun");
+    shell.click(&item("startRun"));
+    phase(&shell, "running", Duration::from_secs(30));
+    shell.invoke(PANE, "openRecordAt", &[X::Str("runs/n/0001".into())]);
+    shell.wait_for(&item("recordError"), "text", "a run is under way: a record opens once it ends");
+    shell.click(&item("stopRun"));
+    phase(&shell, "ended", Duration::from_secs(60));
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+fn pdftotext(pdf: &Path) -> String {
+    let out = std::process::Command::new("pdftotext").args(["-raw"]).arg(pdf).arg("-").output().expect("pdftotext (poppler-utils)");
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).expect("UTF-8")
+}
+
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect()
+}

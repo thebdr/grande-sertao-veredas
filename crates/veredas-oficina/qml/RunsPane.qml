@@ -109,6 +109,16 @@ Rectangle {
         runs.draw(url);
     }
 
+    // The project's kept records, for a test to read, and one opened by its place in the list.
+    readonly property string recordsJson: runs.recordsJson
+    readonly property var records: JSON.parse(runs.recordsJson)
+    // For a test: a record opened by a folder no list gives (the pane's guard against one).
+    function openRecordAt(folder) {
+        runs.openRecord(folder);
+    }
+    // Whether the records' list is open, for a test to wait on.
+    readonly property bool recordsOpen: recordPick.popup.visible
+
     ScrollView {
         id: scroll
         anchors.fill: parent
@@ -142,6 +152,53 @@ Rectangle {
                     color: "#E8E8EC"
                     elide: Text.ElideRight
                     Layout.fillWidth: true
+                }
+            }
+
+            // The project's kept records (C-260): one opened becomes the pane's record, noted,
+            // signed and drawn as a run's kept one is; the list read again each time it opens.
+            RowLayout {
+                spacing: 6
+                ComboBox {
+                    id: recordPick
+                    objectName: "recordPick"
+                    model: pane.records
+                    textRole: "said"
+                    enabled: runs.phase !== "running"
+                    displayText: currentIndex >= 0 ? currentText : qsTr("The project's records")
+                    Layout.preferredWidth: 280
+                    // The list read again each time it is opened, so a record kept or signed since
+                    // shows as it stands.
+                    Connections {
+                        target: recordPick.popup
+                        function onAboutToShow() {
+                            runs.listRecords();
+                        }
+                    }
+                    contentItem: Text {
+                        objectName: "recordPickText"
+                        leftPadding: 8
+                        text: recordPick.displayText
+                        textFormat: Text.PlainText
+                        color: "#E8E8EC"
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    delegate: ItemDelegate {
+                        width: recordPick.width
+                        contentItem: Text {
+                            text: modelData.said
+                            textFormat: Text.PlainText
+                            color: modelData.read ? "#E8E8EC" : "#FF8F8F"
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+                Button {
+                    objectName: "openRecord"
+                    text: qsTr("Open the record")
+                    enabled: recordPick.currentIndex >= 0 && runs.phase !== "running"
+                    onClicked: runs.openRecord(pane.records[recordPick.currentIndex].folder)
                 }
             }
 

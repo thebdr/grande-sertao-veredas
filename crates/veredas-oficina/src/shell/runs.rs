@@ -76,6 +76,7 @@ pub mod qobject {
         #[qproperty(QString, record_error, cxx_name = "recordError")]
         #[qproperty(QString, drawn)]
         #[qproperty(bool, drawing)]
+        #[qproperty(QString, records_json, cxx_name = "recordsJson")]
         type TestRuns = super::TestRunsRust;
 
         #[cxx_override]
@@ -142,6 +143,14 @@ pub mod qobject {
         /// Draw the record kept as a PDF document at `target` (C-259).
         #[qinvokable]
         fn draw(self: Pin<&mut TestRuns>, target: &QUrl);
+        /// Read the project's kept records again, on a thread of its own (C-260).
+        #[qinvokable]
+        #[cxx_name = "listRecords"]
+        fn list_records(self: Pin<&mut TestRuns>);
+        /// Open the record kept in `folder` (as the list names it): the pane's record from now on.
+        #[qinvokable]
+        #[cxx_name = "openRecord"]
+        fn open_record(self: Pin<&mut TestRuns>, folder: &QString);
         /// The name offered, shown in Qt Quick's own save dialog, in the window of `item` (C-259).
         #[qinvokable]
         #[cxx_name = "offerName"]
@@ -196,6 +205,9 @@ pub struct TestRunsRust {
     record_error: QString,
     drawn: QString,
     drawing: bool,
+    records_json: QString,
+    /// Each listing's number: a listing that ends after a later one began says nothing.
+    listings: Arc<std::sync::atomic::AtomicU64>,
     /// Each record shown's number: a drawing of an earlier one says nothing of the record shown.
     records: u64,
 }
@@ -233,6 +245,8 @@ impl Default for TestRunsRust {
             record_error: QString::default(),
             drawn: QString::default(),
             drawing: false,
+            records_json: qs("[]"),
+            listings: Arc::default(),
             records: 0,
         }
     }
@@ -757,6 +771,50 @@ impl qobject::TestRuns {
         // SAFETY: QML hands over the pane, alive for the call; the C++ side checks it is an item
         // in a window.
         unsafe { qobject::oficina_offer_file_name(item, name) }
+    }
+
+    fn list_records(self: Pin<&mut Self>) {
+        let Some(folder) = self.folder.clone() else { return };
+        let listings = self.listings.clone();
+        let mine = listings.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let kept = record::kept_runs(&folder);
+            let listed: Vec<Value> = kept.iter().map(|k| json!({"folder": k.folder, "said": k.said(), "read": k.read.is_ok()})).collect();
+            let text = Value::from(listed).to_string();
+            let _ = thread.queue(move |s| {
+                if s.listings.load(std::sync::atomic::Ordering::SeqCst) == mine {
+                    s.set_records_json(qs(&text));
+                }
+            });
+        });
+    }
+
+    fn open_record(mut self: Pin<&mut Self>, folder: &QString) {
+        let folder = folder.to_string();
+        if self.child.lock().ok().and_then(|c| *c).is_some() {
+            self.as_mut().set_record_error(qs("a run is under way: a record opens once it ends"));
+            return;
+        }
+        let Some(project) = self.folder.clone() else { return };
+        // A record the list named: a run's folder under a `runs` folder of the project, its report there.
+        let parts: Vec<&str> = folder.split('/').collect();
+        let named = parts.len() >= 3
+            && parts[parts.len() - 3] == "runs"
+            && record::is_run_folder(parts[parts.len() - 1])
+            && parts.iter().all(|p| !p.is_empty() && *p != "." && *p != ".." && !p.starts_with('.'));
+        if !named {
+            self.as_mut().set_record_error(qs(&format!("{folder} is no run's folder of the project")));
+            return;
+        }
+        // The run shown before cleared, so the two never mix; the record opened shown as a record
+        // kept (C-257) and drawn as one (C-259).
+        self.as_mut().clear_run();
+        self.as_mut().set_status(qs(&format!("opened the record kept in {folder}")));
+        self.as_mut().set_kept(qs(&folder));
+        self.as_mut().forget_drawing();
+        let read = record::report(&project.join(&folder)).map(|(r, _)| crate::run::changed(&folder, &r));
+        self.as_mut().changed(read);
     }
 
     fn draw(mut self: Pin<&mut Self>, target: &QUrl) {

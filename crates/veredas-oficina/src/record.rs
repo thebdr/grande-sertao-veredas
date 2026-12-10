@@ -517,6 +517,78 @@ pub fn read(dir: &Path, folder: &str) -> Result<Record, String> {
     Ok(Record { folder: folder.to_string(), report, sha256, test, functions, evidence: tables })
 }
 
+/// A record the project keeps, as the Runs pane lists it (C-260): its run's folder (relative to the
+/// project's folder, `/` between its parts) and, read by [`report`], its test's id, its run's
+/// number, its verdict and its standing, or why its report cannot be read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    pub folder: String,
+    pub read: Result<(String, u32, String, String), String>,
+}
+
+impl Kept {
+    /// The record as the list says it: `<id> run <n>: <verdict>, <standing>`, or `<folder>: <why>`.
+    pub fn said(&self) -> String {
+        match &self.read {
+            Ok((id, n, verdict, standing)) => format!("{id} run {n}: {verdict}, {standing}"),
+            Err(why) => format!("{}: {why}", self.folder),
+        }
+    }
+}
+
+/// Whether `name` is a run's folder as comissionador names one: its number from 1, in four digits
+/// at least (`0001`, `10000`), no other leading zero.
+pub fn is_run_folder(name: &str) -> bool {
+    name.bytes().all(|b| b.is_ascii_digit()) && name.parse::<u32>().is_ok_and(|n| n >= 1 && format!("{n:04}") == name)
+}
+
+/// The records kept under the project's folder `project` (C-260): every `runs/<test's folder>/<run>/`
+/// holding a report, wherever a `runs` folder stands (beside each test, as comissionador keeps a
+/// test's runs unless told otherwise); hidden folders (a name beginning with `.`) and links not
+/// followed, a `runs` folder's own folders not searched for further `runs`, a run's folder with no
+/// report (a run being kept, or cut short) passed over. In the order of their test folders' paths,
+/// then newest run first. A folder that cannot be read is passed over.
+pub fn kept_runs(project: &Path) -> Vec<Kept> {
+    fn dirs(dir: &Path) -> Vec<(String, std::path::PathBuf)> {
+        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+        let mut out: Vec<(String, std::path::PathBuf)> = entries
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter_map(|e| e.file_name().into_string().ok().map(|n| (n, e.path())))
+            .filter(|(n, _)| !n.starts_with('.'))
+            .collect();
+        out.sort();
+        out
+    }
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<Kept>) {
+        for (name, path) in dirs(dir) {
+            let here = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            if name != "runs" {
+                walk(&path, &here, out);
+                continue;
+            }
+            for (test, test_path) in dirs(&path) {
+                let mut runs: Vec<(u32, String, std::path::PathBuf)> = dirs(&test_path)
+                    .into_iter()
+                    .filter(|(n, p)| is_run_folder(n) && p.join(REPORT_FILE).symlink_metadata().is_ok())
+                    .map(|(n, p)| (n.parse().unwrap_or(0), n, p))
+                    .collect();
+                runs.sort_by(|a, b| b.0.cmp(&a.0));
+                for (_, n, run) in runs {
+                    let read = report(&run).map(|(r, _)| {
+                        let standing = r.standing();
+                        (r.test.id, r.run.number, r.run.verdict, standing)
+                    });
+                    out.push(Kept { folder: format!("{here}/{test}/{n}"), read });
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(project, "", &mut out);
+    out
+}
+
 /// The default name of a record's document: the test's id and the run's number, `<id>-<nnnn>.pdf`
 /// as the run's folder numbers it; a character a file name cannot hold on Windows or Linux (`<>:"/\|?*`
 /// or a control) written `_`.
