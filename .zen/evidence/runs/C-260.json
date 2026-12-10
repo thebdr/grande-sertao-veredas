@@ -15,15 +15,15 @@
     "records_model"
   ],
   "exitCode": 0,
-  "outputSha": "7d07baccea8ef75929e060b247377d1a1021a240a233edbdeac910958f3b7b26",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s\n────────────\n Nextest run ID 1d4ce8ca-f6e5-4cd5-bcaf-cb23d87a9089 with nextest profile: default\n    Starting 4 tests across 2 binaries\n        PASS [   0.022s] (1/4) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   6.184s] (2/4) veredas-oficina::records a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_style\n        PASS [   7.237s] (3/4) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  22.666s] (4/4) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  22.666s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-10T11:34:10.659Z",
-  "headCommit": "e96d2cfc717fab60ae26fd8989a9a61bf024f140",
+  "outputSha": "2a5a9d1aa52543d9d7717db7095e10bcc665ee0ee2fa6a267b4895bb636c56aa",
+  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n   Compiling veredas-oficina v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/oficina-98b1d6/crates/veredas-oficina)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.10s\n────────────\n Nextest run ID fbe0730e-713a-4b76-81b7-2596c4e9c756 with nextest profile: default\n    Starting 4 tests across 2 binaries\n        PASS [   0.028s] (1/4) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   4.458s] (2/4) veredas-oficina::records a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_style\n        PASS [   6.314s] (3/4) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  22.516s] (4/4) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  22.516s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-10T12:35:45.959Z",
+  "headCommit": "8c8d503b3f9654d34144af640dddeb7ed523ad6a",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/records.rs",
       "file": "crates/veredas-oficina/tests/records.rs",
-      "fileSha": "20b00c9f790bb5e8afc86a94a75e2fd4a4be12a3b114a032ef046343084d148f"
+      "fileSha": "d5216525249eafd47380acce7e1e4d92fccf51c57a3d3dbcfb201e176e441580"
     },
     {
       "name": "crates/veredas-oficina/tests/records_model.rs",
