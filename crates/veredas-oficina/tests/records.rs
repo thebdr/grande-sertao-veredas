@@ -25,7 +25,6 @@ const KEY_RETURN: i64 = 0x0100_0004;
 use plant::Plant;
 
 const PANE: &str = "oficina/runsPane";
-#[cfg(target_os = "linux")]
 const KEY_ESCAPE: i64 = 0x0100_0000;
 
 fn item(name: &str) -> String {
