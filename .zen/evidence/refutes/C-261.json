@@ -1,0 +1,20 @@
+{
+  "clause": "C-261",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T15:17:35.508Z",
+  "headCommit": "20db00d664038888dcaf0aff73b11a8ea6b4623a",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/search.rs",
+      "file": "crates/veredas-oficina/tests/search.rs",
+      "symbolSha": "ccef1adec0f7953cab4059f0f8df51c58af49ef9332601f69a67da74e7d2924f"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/search_model.rs",
+      "file": "crates/veredas-oficina/tests/search_model.rs",
+      "symbolSha": "045dac0d67ac5d393f5e826859f9baf016ec99964e765ada5475f62b3c6c3e0b"
+    }
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "round 3 held at 35224d92 (rounds 1 and 2 refuted, answered in fb00b018 and ab891afa)"
+}
