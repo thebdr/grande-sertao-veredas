@@ -11,15 +11,15 @@
     "status_line"
   ],
   "exitCode": 0,
-  "outputSha": "f9158fda66f16c933db77005c89000360199ed0c2ab5553a0b3285619e2b2bca",
-  "outputTail": "        PASS [   0.006s] ( 4/16) veredas-maquinar::status_line the_plan_s_example_is_the_line_the_code_writes\n        PASS [   0.014s] ( 5/16) veredas-maquinar::status_line the_conveyor_example_names_its_scene_and_its_models\n        PASS [   0.018s] ( 6/16) veredas-maquinar::status_line every_kind_s_keys_are_written_in_their_order_and_the_last_line_stops_them_all\n        PASS [   0.030s] ( 7/16) veredas-maquinar::status_line every_other_arrangement_of_the_flag_is_a_usage_error\n        PASS [   0.097s] ( 8/16) veredas-maquinar::status_line a_termination_signal_ends_with_the_last_line\n        PASS [   0.109s] ( 9/16) veredas-maquinar::status_line a_reader_gone_before_the_last_line_is_74\n        PASS [   0.159s] (10/16) veredas-maquinar::status_line an_ipv6_bind_is_written_in_brackets_and_a_client_reaches_it_there\n        PASS [   0.166s] (11/16) veredas-maquinar::status_line the_raw_parts_name_their_interfaces_station_and_mac\n        PASS [   0.249s] (12/16) veredas-maquinar::status_line a_reader_gone_stops_the_bench_with_74\n        PASS [   0.328s] (13/16) veredas-maquinar::status_line every_character_of_a_name_is_written_as_it_is_or_escaped\n        PASS [   1.030s] (14/16) veredas-maquinar::status_line the_flag_may_come_before_the_file_and_a_dial_that_fails_is_retrying\n        PASS [   1.224s] (15/16) veredas-maquinar::status_line the_executable_s_lines_name_every_part_where_it_answers_and_end_stopped\n        PASS [   3.035s] (16/16) veredas-maquinar::status_line an_emitter_s_file_is_absolute_and_a_failed_write_is_failed_till_one_succeeds\n────────────\n     Summary [   8.267s] 16 tests run: 16 passed, 0 skipped",
-  "ranAt": "2026-12-10T15:44:21.189Z",
-  "headCommit": "7504462c7b778103817ecce56133b89968c32077",
+  "outputSha": "0c77f768b2475571a6c4f5a850b0c3f4beddd2af237d2fdd4d7305971f722c8e",
+  "outputTail": "        PASS [   0.017s] ( 6/18) veredas-maquinar::status_line every_kind_s_keys_are_written_in_their_order_and_the_last_line_stops_them_all\n        PASS [   0.006s] ( 7/18) veredas-maquinar::status_line the_plan_s_example_is_the_line_the_code_writes\n        PASS [   0.031s] ( 8/18) veredas-maquinar::status_line every_other_arrangement_of_the_flag_is_a_usage_error\n        PASS [   0.107s] ( 9/18) veredas-maquinar::status_line a_reader_gone_before_the_last_line_is_74\n        PASS [   0.157s] (10/18) veredas-maquinar::status_line a_termination_signal_ends_with_the_last_line\n        PASS [   0.182s] (11/18) veredas-maquinar::status_line the_raw_parts_name_their_interfaces_station_and_mac\n        PASS [   0.211s] (12/18) veredas-maquinar::status_line an_ipv6_bind_is_written_in_brackets_and_a_client_reaches_it_there\n        PASS [   0.248s] (13/18) veredas-maquinar::status_line a_reader_gone_stops_the_bench_with_74\n        PASS [   0.301s] (14/18) veredas-maquinar::status_line every_character_of_a_name_is_written_as_it_is_or_escaped\n        PASS [   1.015s] (15/18) veredas-maquinar::status_line a_path_that_is_no_utf_8_is_written_with_its_bytes_replaced\n        PASS [   1.045s] (16/18) veredas-maquinar::status_line the_flag_may_come_before_the_file_and_a_dial_that_fails_is_retrying\n        PASS [   1.201s] (17/18) veredas-maquinar::status_line the_executable_s_lines_name_every_part_where_it_answers_and_end_stopped\n        PASS [   3.029s] (18/18) veredas-maquinar::status_line an_emitter_s_file_is_absolute_and_a_failed_write_is_failed_till_one_succeeds\n────────────\n     Summary [   8.241s] 18 tests run: 18 passed, 0 skipped",
+  "ranAt": "2026-12-10T17:31:07.211Z",
+  "headCommit": "46b436d76c26c5c729a17ff8fceba6798cc64333",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/status_line.rs",
       "file": "crates/veredas-maquinar/tests/status_line.rs",
-      "fileSha": "78269d3c02fb0e08665266fbb5f43edceab72507bbe519516bc3666ebcabfb90"
+      "fileSha": "33c42f7b686df87e9d363e33dde2fdf34a92587ce10ba082b69327abbff388f1"
     }
   ]
 }
