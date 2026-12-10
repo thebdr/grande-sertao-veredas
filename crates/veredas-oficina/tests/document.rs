@@ -417,8 +417,11 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     pick(&shell, "kept.toml");
     let shown = text.replace("\r\n", "\n");
     wait_viewed(&shell, 0, &shown);
-    let keys: Vec<String> = (0..9).map(|i| shell.property(&ed(0, &format!("fieldRow{i}/key")), "text")).collect();
-    assert_eq!(keys, ["format", "version", "link.host", "name", "link.port", "note", "list[0]", "list[1]", "wide"]);
+    // The form's rows are laid out after the text shows: each key waited for, never read once (a
+    // read under the suite's load found the first rows not yet bound, 2026-12-10).
+    for (i, key) in ["format", "version", "link.host", "name", "link.port", "note", "list[0]", "list[1]", "wide"].into_iter().enumerate() {
+        shell.wait_for(&ed(0, &format!("fieldRow{i}/key")), "text", key);
+    }
     let comments: Vec<String> = [4, 6, 7].iter().map(|i| shell.property(&ed(0, &format!("fieldRow{i}/comment")), "text")).collect();
     assert_eq!(comments, ["seven", "one", "two"], "an array's elements show their own comments");
     // Opened, nothing is unsaved: its lines ended both ways are kept as they are.
