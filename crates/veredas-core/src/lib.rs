@@ -19,10 +19,11 @@
 //! - [`form`]: a format's description, what a form shows of a file field by field; [`describe`]
 //!   generates one from its reader's own types and keeps it as a file (with `net`).
 //!
-//! Features: `net`, on by default, holds `types`, `source`, `telegram` and `opc` and what they
-//! stand on; without it (`default-features = false`) core is `schema`, `rng`, `state` and the
-//! description model of `form`, on serde, toml and thiserror alone. `demo-server` adds the OPC UA demo plant, `modbus` and `enip`
-//! the fieldbus masters; none of the three is on by default.
+//! Features: `net`, on by default, holds `types`, `source`, `telegram`, `opc` and `describe` and
+//! what they stand on; without it (`default-features = false`) core is `schema`, `rng`, `state`
+//! and the description model of `form`, on serde, toml and thiserror alone. `opc-server` adds the
+//! OPC UA server, `demo-server` the OPC UA demo plant on it, `modbus` and `enip` the fieldbus
+//! masters; none of the four is on by default.
 //!
 //! Nothing here names its first caller: each type says what it means on the wire or in the
 //! plant, as if a second consumer already existed. Nothing here names a device or a vendor

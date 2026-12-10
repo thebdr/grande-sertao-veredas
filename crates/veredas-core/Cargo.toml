@@ -15,8 +15,8 @@ description = "The foundation of Veredas 2: the shared types and content-agnosti
 [features]
 # What every component gets unless it asks otherwise: the plant-facing layers and what they stand
 # on. Without them (`default-features = false`) core is the header reader every file of the suite
-# shares (schema), the PCG32 (rng) and the controller's state text (state), on serde, toml and
-# thiserror alone, for a component that reads the suite's files and never a plant
+# shares (schema), the PCG32 (rng), the controller's state text (state) and a format's description
+# (form), on serde, toml and thiserror alone, for a component that reads the suite's files and never a plant
 # (docs/core-plan.md, "Features").
 default = ["net"]
 # The value model and its samples (types: chrono), the worker plumbing (source: regex), the TCP

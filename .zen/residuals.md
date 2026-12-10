@@ -96,11 +96,9 @@ from them (`.zen/evidence/C-073.md`, its last section). Left unattacked:
 
 Round 28 (2026-12-09) attacked C-075's amendment and held. Left from it:
 
-- **Developer docs that leave out C-075's modules**, to be put right with core's next change of
-  code (a change to `lib.rs` rebuilds every member): the crate doc's Features paragraph in
-  `crates/veredas-core/src/lib.rs` (`net` without `describe`) and the `[features]` comment in
-  `crates/veredas-core/Cargo.toml` (the slim form without `form`). The two doc comments in
-  `features.rs` were put right with round 30's answer (2026-12-10).
+- **Developer docs that left out C-075's modules**: put right, the two doc comments in `features.rs`
+  with round 30's answer and the crate doc's Features paragraph and the `[features]` comment with
+  core's next change of code, Q52's mark (2026-12-10).
 - **The probe never writes or reads back a description** and gives every field no default; today no
   form can differ there (no gate, serde's and toml's features alike in every form), but a lock that
   turned on `toml/preserve_order` in a plant-facing form would go unseen. Within the clause's limit
