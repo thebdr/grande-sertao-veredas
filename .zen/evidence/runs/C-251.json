@@ -1,6 +1,6 @@
 {
   "clause": "C-251",
-  "command": "cargo nextest run -p veredas-oficina --features driver --test tree",
+  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test tree --test formats_model",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -8,20 +8,27 @@
     "-p",
     "veredas-oficina",
     "--features",
-    "driver",
+    "veredas-oficina/driver",
     "--test",
-    "tree"
+    "tree",
+    "--test",
+    "formats_model"
   ],
   "exitCode": 0,
-  "outputSha": "6a64c51fd03e3dae3af02dd12b316f543dcd28812a19237d21be0fe484d4be1c",
-  "outputTail": "   Compiling veredas-oficina v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/oficina-98b1d6/crates/veredas-oficina)\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.20s\n────────────\n Nextest run ID fe42e08b-b87a-4f5a-a1de-ec6c62d3ccfb with nextest profile: default\n    Starting 5 tests across 1 binary (1 test skipped)\n        PASS [   0.063s] (1/5) veredas-oficina::tree only_the_refresh_button_reads_again\n        PASS [   1.216s] (2/5) veredas-oficina::tree the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp\n        PASS [   1.257s] (3/5) veredas-oficina::tree names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read\n        PASS [   2.188s] (4/5) veredas-oficina::tree a_refresh_keeps_the_open_folders_and_the_selection\n        PASS [   3.191s] (5/5) veredas-oficina::tree a_folder_is_read_when_it_opens_and_again_only_when_refreshed\n────────────\n     Summary [   3.192s] 5 tests run: 5 passed, 1 skipped",
-  "ranAt": "2026-11-25T01:41:10.282Z",
-  "headCommit": "364bf0dbb457b756b3ba4953d5fc84fe6b6c8ead",
+  "outputSha": "2dfdb138a0cf1f3bd55dbe29e623153e698c3191df770a3ef78270182eecc2f9",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s\n────────────\n Nextest run ID 79d406a2-b2e9-4fad-befa-52f591f593e3 with nextest profile: default\n    Starting 7 tests across 2 binaries (1 test skipped)\n        PASS [   0.013s] (1/7) veredas-oficina::formats_model a_mark_lets_a_row_stand_before_its_first_text_and_after_its_last_and_nothing_else\n        PASS [   0.013s] (2/7) veredas-oficina::tree only_the_refresh_button_reads_again\n        PASS [   0.063s] (3/7) veredas-oficina::formats_model the_table_of_formats_owes_the_suite_s_texts_a_row_each_and_no_row_without_a_text_or_a_mark\n        PASS [   1.047s] (4/7) veredas-oficina::tree names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read\n        PASS [   1.078s] (5/7) veredas-oficina::tree the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp\n        PASS [   3.074s] (6/7) veredas-oficina::tree a_refresh_keeps_the_open_folders_and_the_selection\n        PASS [   4.088s] (7/7) veredas-oficina::tree a_folder_is_read_when_it_opens_and_again_only_when_refreshed\n────────────\n     Summary [   4.089s] 7 tests run: 7 passed, 1 skipped",
+  "ranAt": "2026-12-10T10:17:00.936Z",
+  "headCommit": "6381291b6ba4f910a72950567511b68163889455",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/tree.rs",
       "file": "crates/veredas-oficina/tests/tree.rs",
       "fileSha": "47b600866d416a43ac046702e7e1e25f189785e4f16e6ca149f6b384a050a2b7"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/formats_model.rs",
+      "file": "crates/veredas-oficina/tests/formats_model.rs",
+      "fileSha": "3f4b884d451d70cbd4a213533cb3b969ad68bcfa139d509decd1453a55cb86c9"
     }
   ]
 }
