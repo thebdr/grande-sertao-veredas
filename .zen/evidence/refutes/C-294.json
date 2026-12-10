@@ -1,18 +1,18 @@
 {
   "clause": "C-294",
   "verdict": "holds",
-  "ranAt": "2026-12-08T21:56:42.968Z",
-  "headCommit": "211ec39ef7d9abebc49b6642684bcaa5092d0088",
+  "ranAt": "2026-12-10T01:36:53.627Z",
+  "headCommit": "0677863c3226d7f2ca5571bcb5f1e6a82c476fe2",
   "tests": [
     {
       "name": "tools/alforge/tests/licences.rs",
       "file": "tools/alforge/tests/licences.rs",
-      "symbolSha": "089d3b195e3119d6ca8f0b18569ff9d3622c56e8cc487d385db76c8f38739b6f"
+      "symbolSha": "2f25fcc55971f5c93439351926420f3bd8e028edd75738acc1e054e57b84b087"
     },
     {
       "name": "tools/alforge/tests/bundle.rs",
       "file": "tools/alforge/tests/bundle.rs",
-      "symbolSha": "197a83d6f1ec19b7c13e4b28fc3dce744e45968525c2d23545f35eff3df8a9a1"
+      "symbolSha": "e671ac7fca2e73a1009048f9dbc10b9a4a094d98b5b4ea29180b7368acd03caa"
     }
   ]
 }

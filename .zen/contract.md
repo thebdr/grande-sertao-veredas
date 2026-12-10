@@ -620,7 +620,7 @@ It is P-022's update, the release C-290 states and C-291 cuts.
 It is Q35's ruling held at every cut; the list it reads is C-295's, the bundle C-291's.
 - **Verification:** automated → tools/alforge/tests/licences.rs, tools/alforge/tests/bundle.rs
 - **Evidence:** .zen/evidence/C-294.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-295: The component list: a commit's CycloneDX document, the same from `alforge components` and from the cut, carried in every bundle
 - **Date:** 2026-11-26

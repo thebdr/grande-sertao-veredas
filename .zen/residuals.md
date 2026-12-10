@@ -601,7 +601,7 @@ critic's mutants, exact edits and killing probes are in the scratch tree's `mut/
   phases within `WEIGH_EVERY_MS` (0, 200, 400, 600 and 800 ms) would drive it. A weighing clock
   rounded down to the second (its M4) stays green.
 
-## C-291, Qt WebEngine's runtime (round 1 of its part, 2026-12-10)
+## C-291, C-292, Qt WebEngine's runtime (its part's rounds 1 to 3, 2026-12-10; holds at 0677863c)
 - Qt's position plugins (`plugins/position/`) are not staged: WebEngine's geolocation would find
   none. No statement claims them.
 - The staged layout under the real `patchelf`, and a page drawn from it, are proven only by the first
@@ -611,3 +611,8 @@ critic's mutants, exact edits and killing probes are in the scratch tree's `mut/
   270 MB). Oficina's folder holds none today. A QML module the window loads from another crate's
   folder is not seen by the scan (not WebEngine's alone; the builder's ten-second run refuses a
   window that cannot load a module).
+- Wiring held by no test, each run only with a machine (round 3's surviving mutants): the builder
+  disk's key and its cloud-init naming WebEngine's packages (`builder::image`, m21, m22); the cut's
+  `after_build` calling `bundle::webengine_faults` (m25; a `corte` cut of a whole runtime asserts no
+  fault, none hands it a partial one); `maquina::build` taking the machine's packages from
+  `carries_webengine_at` (m26). Each part is tested; their call is read from the code.
