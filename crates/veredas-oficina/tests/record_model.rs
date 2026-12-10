@@ -337,6 +337,13 @@ fn long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size
     let at = blocks.iter().position(|b| b["text"] == "outcome: evidence/outcome.csv").expect("the outcome's");
     assert_eq!(blocks[at + 2], json!({"kind": "para", "text": format!("The first {EVIDENCE_ROWS} of its {many} rows; every one is in evidence/outcome.csv.")}));
     assert_eq!(block_after(&doc, "test.test"), json!({"kind": "para", "text": "Not drawn: 1048577 bytes, over the 1 MiB a text is drawn to."}));
+    // A test that is empty, a function file of blanks alone: said, not drawn as lines that show
+    // nothing.
+    std::fs::write(run.join("test.test"), "").expect("an empty test");
+    std::fs::write(run.join("functions/1.fn"), "\n \t\r\n\n").expect("blanks alone");
+    let doc = document(&record::read(&run, "r").expect("reads"));
+    assert_eq!(block_after(&doc, "test.test"), json!({"kind": "para", "text": "It is empty."}));
+    assert_eq!(block_after(&doc, "functions/1.fn, used as functions/routing.fn"), json!({"kind": "para", "text": "It holds blanks alone: 6 bytes."}));
     // A table with no row in the window.
     std::fs::write(run.join("evidence/status.csv"), csv(&STATUS_HEAD, &[])).expect("no row");
     std::fs::write(run.join("report.toml"), reference().replacen("rows = 31", &format!("rows = {many}"), 1).replacen("rows = 1\n", "rows = 0\n", 1)).expect("the report");

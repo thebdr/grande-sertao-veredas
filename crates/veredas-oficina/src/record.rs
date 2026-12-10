@@ -626,6 +626,9 @@ pub fn document(r: &Record) -> Value {
     let mut code = |name: String, t: &Text| {
         add(json!({"kind": "subheading", "text": name}));
         match t {
+            // A text of no character but blanks is said, not drawn as lines that show nothing.
+            Text::Whole(s) if s.is_empty() => add(para("It is empty.")),
+            Text::Whole(s) if s.trim().is_empty() => add(para(&format!("It holds blanks alone: {} bytes.", s.len()))),
             Text::Whole(s) => add(json!({"kind": "code", "text": s})),
             Text::Over(len) => add(para(&format!("Not drawn: {len} bytes, over the 1 MiB a text is drawn to."))),
         }

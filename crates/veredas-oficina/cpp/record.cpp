@@ -254,6 +254,9 @@ struct Unit
     qreal above = 0;
     qreal height = 0;
     qreal least = 0;
+    // Its first lines alone: what a page must hold of it at the end of a chain that fits on no page
+    // whole (its height for a line of text).
+    qreal first = 0;
     bool keep = false;
     bool blank = false;
     int table = -1;
@@ -289,7 +292,7 @@ public:
         for (const Placed &p : m_texts.lines(text, font, m_width)) {
             Unit u;
             u.above = first ? m_below + above * m_pt : 0;
-            u.height = u.least = p.height;
+            u.height = u.least = u.first = p.height;
             u.keep = heading;
             u.blank = blank(p);
             u.layout = p.layout;
@@ -453,7 +456,8 @@ public:
             // A row a fresh page cannot hold whole (below its table's head) asks of a page its
             // first lines alone; a row it can, the whole row.
             std::vector<size_t> first;
-            u.least = u.height <= m_body - headHeight ? u.height : r->piece(none, 0, true, first);
+            u.first = r->piece(none, 0, true, first);
+            u.least = u.height <= m_body - headHeight ? u.height : u.first;
             u.keep = isHead;
             u.table = ruled ? table : -1;
             u.head = isHead;
@@ -483,11 +487,13 @@ private:
 };
 
 // The pieces cut into pages of `body` height. A piece begins a new page when the least of it, with
-// the least of the pieces that stay with it, does not fit below what the page holds; a blank line
-// never begins a page (it is dropped there); a table's row beginning a page has its table's head
-// drawn above it; a row is drawn whole where it fits, on a new page when it does not fit here and
-// a page holds it whole, else cut between its cells' lines where each page ends. A page left with
-// nothing at the end is dropped.
+// the least of the pieces that stay with it, does not fit below what the page holds: a heading, or a
+// table's head, with the pieces after it up to the first that draws something (blank lines passed
+// through), and, when that chain fits on no page whole, with its rows' first lines alone. A blank
+// line never begins a page (it is dropped there); a table's row beginning a page has its table's
+// head drawn above it; a row is drawn whole where it fits, on a new page when it does not fit here
+// and a page holds it whole (unless it is held to the heading or head above it, when it is cut),
+// else cut between its cells' lines where each page ends. A page left with nothing is dropped.
 std::vector<Page> paginate(const std::vector<Unit> &units, const std::vector<int> &heads, qreal body)
 {
     std::vector<Page> pages(1);
@@ -509,29 +515,51 @@ std::vector<Page> paginate(const std::vector<Unit> &units, const std::vector<int
         y += height;
         start = y;
     };
+    // What a piece needs of a page with the pieces held to it: each piece's least, or its first
+    // lines alone (`first`); a heading's or a head's chain runs on through blank lines to the first
+    // piece that draws something, and on again when that one keeps with the next.
+    const auto need = [&](size_t i, bool first) {
+        const auto of = [&](const Unit &v) { return first ? v.first : v.least; };
+        qreal n = of(units[i]);
+        bool carry = units[i].keep;
+        for (size_t j = i + 1; carry && j < units.size(); ++j) {
+            n += units[j].above + of(units[j]);
+            carry = units[j].keep || units[j].blank;
+        }
+        return n;
+    };
+    // Whether the piece placed last on this page keeps with the one after it.
+    bool held = false;
     for (size_t i = 0; i < units.size(); ++i) {
         const Unit &u = units[i];
         if (u.blank && y == 0)
             continue;
-        qreal need = u.least;
-        for (size_t j = i; j + 1 < units.size() && units[j].keep; ++j)
-            need += units[j + 1].above + units[j + 1].least;
-        if (y > 0 && y + u.above + need > body)
+        // A piece held to the one above it on this page goes where that chain's choice put it: it
+        // asks for its first lines alone (the chain fitting here whole, they fit as well).
+        qreal n = held ? need(i, true) : need(i, false);
+        if (n > body)
+            n = need(i, true);
+        if (y > 0 && y + u.above + n > body) {
             open();
+            held = false;
+        }
         if (u.blank && y == 0)
             continue;
         if (y == 0 && u.table >= 0 && !u.head)
             headOf(u.table);
         else if (y > 0)
             y += u.above;
+        const bool heldHere = held;
+        held = u.keep || (held && u.blank);
         if (!u.row) {
             pages.back().push_back({Op::Line, u.layout, u.index, QPointF(0, y), {}});
             y += u.height;
             continue;
         }
         const Row &r = *u.row;
-        // Whole on a new page, when it does not fit here and a page holds it whole.
-        if (y + u.height > body && y > start && u.least == u.height) {
+        // Whole on a new page, when it does not fit here and a page holds it whole, unless it is
+        // held to the heading or head above it (then cut where the page ends).
+        if (y + u.height > body && y > start && u.least == u.height && !heldHere) {
             open();
             if (!u.head)
                 headOf(u.table);
@@ -555,6 +583,7 @@ std::vector<Page> paginate(const std::vector<Unit> &units, const std::vector<int
             if (r.done(next))
                 break;
             open();
+            held = false;
             if (!u.head)
                 headOf(u.table);
         }

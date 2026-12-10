@@ -436,19 +436,28 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     let families: std::collections::BTreeSet<String> = poppler("pdffonts", &[], &pdf).lines().skip(2).filter_map(|l| l.split_whitespace().next()).map(|n| n.split('+').next_back().unwrap_or(n).to_string()).collect();
     assert!(families.contains("DejaVuSans") && families.iter().all(|f| f.starts_with("DejaVuSans")), "{families:?}");
 
-    // The writing test's record, its note lengthened line by line so that each heading, each
-    // table's end and the note's own lines fall at every height of a page in turn.
+    // The writing test's record, its reason lengthened one line at a time so that every heading
+    // below it, every table's end and the note's lines fall at every height of a page in turn; the
+    // note and the test that ran each beginning with a blank line under their heading.
     let folder = run(&shell, "slow.test", true);
     let report = t.dir.path().join(&folder).join("report.toml");
     let kept = std::fs::read_to_string(&report).expect("the report");
     assert!(kept.contains("\nnote = \"\"\n"), "{kept}");
+    let reason_line = "\nreason = \"the run passed its last step\"\n";
+    assert!(kept.contains(reason_line), "{kept}");
     let head = ["W · run 1".to_string(), "passed · unsigned".to_string()];
     let foot = format!("Drawn from {folder}/report.toml by Oficina {version}");
+    let test_file = t.dir.path().join(&folder).join("test.test");
+    let test_text = std::fs::read_to_string(&test_file).expect("the test that ran");
+    assert!(test_text.ends_with('\n'));
+    std::fs::write(&test_file, format!("\n{test_text}")).expect("the test, a blank line first");
+    let note: Vec<String> = (1..=3).map(|l| (1..=24).map(|w| format!("n{l:03}w{w:02}")).collect::<Vec<_>>().join(" ")).collect();
+    let noted = kept.replacen("\nnote = \"\"\n", &format!("\nnote = {}\n", serde_json::to_string(&format!("\n{}", note.join("\n"))).expect("a TOML string")), 1);
     for lines in 0..=70usize {
-        // Each line long enough to wrap, each word of it once in the record.
-        let note: Vec<String> = (1..=lines).map(|l| (1..=24).map(|w| format!("n{l:03}w{w:02}")).collect::<Vec<_>>().join(" ")).collect();
-        std::fs::write(&report, kept.replacen("\nnote = \"\"\n", &format!("\nnote = {}\n", serde_json::to_string(&note.join("\n")).expect("a TOML string")), 1)).expect("the note");
-        let pdf = out.path().join(format!("note-{lines}.pdf"));
+        let reason: Vec<String> = (1..=lines).map(|l| format!("q{l:03}")).collect();
+        let text = format!("{}the run passed its last step", reason.iter().map(|q| format!("{q}\n")).collect::<String>());
+        std::fs::write(&report, noted.replacen(reason_line, &format!("\nreason = {}\n", serde_json::to_string(&text).expect("a TOML string")), 1)).expect("the reason");
+        let pdf = out.path().join(format!("reason-{lines}.pdf"));
         let status = draw_to(&shell, &pdf);
         let n = pages(&status, &pdf);
         holds_its_band(&pdf, n, &head, &foot);
@@ -456,23 +465,35 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
         for heading in ["Signatures", "Steps", "Criteria", "Evidence"] {
             assert_eq!(all.get(heading), Some(&1), "{lines} lines: {heading}");
         }
-        for l in &note {
-            for w in l.split(' ') {
-                assert_eq!(all.get(w), Some(&1), "{lines} lines: {w}");
-            }
+        for w in reason.iter().chain(note.iter().flat_map(|l| l.split(' ').map(str::to_string)).collect::<Vec<_>>().iter()) {
+            assert_eq!(all.get(w.as_str()), Some(&1), "{lines} lines: {w}");
         }
         for s in ["w", "hold", "c", "r"] {
             assert!(all.contains_key(s), "{lines} lines: the step {s}");
         }
     }
+    std::fs::write(&report, &kept).expect("the report as kept");
+    std::fs::write(&test_file, &test_text).expect("the test as kept");
 
+    // A first row a page holds whole but not with its heading and the table's head above it: the
+    // first step's detail from 40 to 66 lines, through the band where heading, head and row fit
+    // on no page. The heading never alone, the row cut under it, each line once.
+    for lines in 40..=66usize {
+        let detail: Vec<String> = (1..=lines).map(|l| format!("e{l:03}")).collect();
+        edit(&report, &kept, "detail = \"plc_main.run := 1: Good\"", &format!("detail = {}", serde_json::to_string(&detail.join("\n")).expect("a TOML string")));
+        let pdf = out.path().join(format!("row-{lines}.pdf"));
+        let n = pages(&draw_to(&shell, &pdf), &pdf);
+        holds_its_band(&pdf, n, &head, &foot);
+        let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+        assert_eq!(all.get("Steps"), Some(&1), "{lines} lines");
+        for w in &detail {
+            assert_eq!(all.get(w.as_str()), Some(&1), "{lines} lines: {w}");
+        }
+    }
     std::fs::write(&report, &kept).expect("the report as kept");
 
     // The test that ran, its lines added one by one, each ending in a line feed, so that its last
     // line falls at every height of a page in turn: no page left with no text of the record.
-    let test_file = t.dir.path().join(&folder).join("test.test");
-    let test_text = std::fs::read_to_string(&test_file).expect("the test that ran");
-    assert!(test_text.ends_with('\n'));
     for added in 0..=70usize {
         let more: String = (1..=added).map(|l| format!("# t{l:03}\n")).collect();
         std::fs::write(&test_file, format!("{test_text}{more}")).expect("the test");
