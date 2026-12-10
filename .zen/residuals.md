@@ -194,6 +194,11 @@ the critic's replay folder). What is left:
   stand-in prints that line.
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
+- **A grouped test beside another session's unlocked pass** has the lock and not the machine: seen
+  red once (2026-12-10, the bench's ramps test, green three times alone; `.zen/evidence/C-300.md`,
+  "The trial"). The lock was never said to keep ungrouped work off the machine. If it recurs, the
+  answer to weigh is the unlocked pass taking the lock shared and a grouped pass taking it whole,
+  against what that makes an ungrouped gate wait.
 
 ## C-053, tables and series over portal's REST: verified 2026-12-09 by the stopping rule
 
