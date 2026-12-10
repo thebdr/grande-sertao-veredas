@@ -27,6 +27,11 @@
 #include <kddockwidgets/qtquick/Platform.h>
 
 #ifdef Q_OS_WIN
+// Windows' headers, brought in by DXGI's, define `min` and `max` as macros unless told not to:
+// they would stand for `std::min` and `std::max` below.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 #endif
