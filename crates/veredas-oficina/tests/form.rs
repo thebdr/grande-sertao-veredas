@@ -64,6 +64,20 @@ fn keys(shell: &Shell) -> Vec<String> {
     .collect()
 }
 
+/// Wait up to ten seconds for the form's keys to be `expected`: the rows are laid out after the
+/// form is said, so a read straight after may find none (one did under the suite's load).
+fn wait_keys(shell: &Shell, expected: &[&str], what: &str) {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let got = keys(shell);
+        if got == expected {
+            return;
+        }
+        assert!(Instant::now() < until, "{what}: {got:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The row drawn for `key` (as its key reads, without the required mark), waiting for it.
 fn row(shell: &Shell, key: &str) -> usize {
     let until = Instant::now() + Duration::from_secs(10);
@@ -192,7 +206,7 @@ fn a_version_or_a_format_with_no_description_keeps_the_form_of_its_values_and_sa
     let shell = start(dir.path());
     pick(&shell, "a-later.toml");
     shell.wait_for(&ed("formSchema"), "text", "veredas-binding 2: this Oficina knows version 1; the form of the file's values");
-    assert_eq!(keys(&shell), ["format", "version", "title"], "the values alone, nothing missing, nothing required");
+    wait_keys(&shell, &["format", "version", "title"], "the values alone, nothing missing, nothing required");
     for i in 0..3 {
         assert_eq!(prop(&shell, i, "marks", "visible"), "false");
     }
