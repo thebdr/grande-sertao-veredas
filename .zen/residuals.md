@@ -761,4 +761,6 @@ scratch tree's `mut/C-056/r4/`):
 - **Windows**: the records' window test is Linux's alone; the model's runs there.
 - **A listing that ends after a later one began** says nothing (its number checked); no test drives
   the two at once.
+- **A note's and a signature's answers crossing on one record** (round 3): the pane matched the disk
+  in both orders as the critic drove it; no test drives the crossing.
 

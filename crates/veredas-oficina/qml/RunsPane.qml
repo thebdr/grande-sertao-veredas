@@ -123,7 +123,8 @@ Rectangle {
         recordPick.currentIndex = at;
         // The list open as it was replaced: its highlight still at the old place, where Return
         // would pick another record. Opened again, it highlights the pick (no listing for that).
-        if (recordPick.popup.visible) {
+        // Fully open only: one closing (a style's closing transition still showing it) stays closed.
+        if (recordPick.popup.opened) {
             pane.reopening = true;
             recordPick.popup.close();
             recordPick.popup.open();

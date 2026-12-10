@@ -821,14 +821,15 @@ impl qobject::TestRuns {
         let Some(project) = self.folder.clone() else { return };
         // A record the last listing named, still there, reached through no link (one made since
         // the listing).
-        let (mut gone, mut linked) = (false, false);
+        let (mut gone, mut linked, mut unread) = (false, false, None);
         let mut at = project.clone();
         for part in folder.split('/') {
             at.push(part);
             match at.symlink_metadata() {
                 Ok(m) if m.file_type().is_symlink() => linked = true,
                 Ok(_) => {}
-                Err(_) => gone = true,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone = true,
+                Err(e) => unread = unread.or(Some(e.to_string())),
             }
         }
         if !self.listed.contains(&folder) || linked {
@@ -837,6 +838,10 @@ impl qobject::TestRuns {
         }
         if gone {
             self.as_mut().set_record_error(qs(&format!("the record kept in {folder} is gone since the list was read: read the list again")));
+            return;
+        }
+        if let Some(why) = unread {
+            self.as_mut().set_record_error(qs(&format!("the record kept in {folder} cannot be reached since the list was read: {why}")));
             return;
         }
         // The run shown before cleared, so the two never mix; the record opened shown as a record

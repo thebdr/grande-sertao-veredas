@@ -309,6 +309,24 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     shell.key(&item("recordPick"), KEY_RETURN, 0);
     shell.wait_for(PANE, "recordsOpen", "false");
     assert_eq!(shell.property(PANE, "pickedFolder"), "runs/n/0002");
+    // The person's next opening reads the list again (the opening that followed the pick was the
+    // window's own, which reads nothing): a record kept since is in it.
+    std::fs::create_dir_all(t.dir.path().join("runs/c/0001")).expect("a run's folder");
+    std::fs::write(t.dir.path().join("runs/c/0001/report.toml"), &kept).expect("a report");
+    let again = listed(&shell, &shell.property(PANE, "recordsJson"));
+    assert!(again.iter().any(|r| r.0 == "runs/c/0001"), "{again:?}");
+    // A record's folder that cannot be read since the listing: said with the system's words, not
+    // as gone.
+    let pick = again.iter().position(|r| r.0 == "runs/c/0001").expect("runs/c/0001");
+    shell.invoke(PANE, "pick", &[X::Int(pick as i64)]);
+    shell.wait_for(PANE, "pickedFolder", "runs/c/0001");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(t.dir.path().join("runs/c"), std::fs::Permissions::from_mode(0o000)).expect("unreadable");
+    reveal(&shell, "openRecord");
+    shell.click(&item("openRecord"));
+    let said = shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("the record kept in runs/c/0001 cannot be reached since the list was read: "), "unreachable");
+    std::fs::set_permissions(t.dir.path().join("runs/c"), std::fs::Permissions::from_mode(0o755)).expect("readable again");
+    assert!(said.contains("ermission denied"), "{said}");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 
