@@ -622,6 +622,48 @@ fn raw_prgs_and_bodies(sock: &mut std::net::TcpStream, wait: Duration) -> Vec<(u
 }
 
 #[test]
+fn a_burst_past_a_wake_ups_commands_loses_no_frame() {
+    use std::io::Read;
+    // The channel handles at most 4096 queued commands a wake-up; a burst three times past that,
+    // to a reading peer, arrives whole and in order (every 4097th send was once lost, the command
+    // taken at the end of a full wake-up and then left; C-076's test found it, 2026-12-10).
+    let port = free_port();
+    let server = listener(port, 600_000);
+    until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
+    let mut peer_socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    peer_socket.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    let peer = wait_connected(&server);
+    let n = 3 * 4096 + 7;
+    for i in 0..n as u32 {
+        server.send(peer, payload(1, &i.to_le_bytes()));
+    }
+    let mut got = Vec::new();
+    let mut chunk = vec![0u8; 65536];
+    let mut frames: Vec<Frame> = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    // The connect keep-alive, then the n frames.
+    while frames.len() < n + 1 {
+        assert!(Instant::now() < deadline, "{} of {} frames arrived: {:?}", frames.len(), n + 1, server.status());
+        match peer_socket.read(&mut chunk) {
+            Ok(0) => panic!("the link closed"),
+            Ok(k) => got.extend_from_slice(&chunk[..k]),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => panic!("{e}"),
+        }
+        while let Ok((frame, used)) = layout().decode(&got) {
+            got.drain(..used);
+            frames.push(frame);
+        }
+    }
+    let bodies: Vec<u32> = frames[1..]
+        .iter()
+        .map(|f| u32::from_le_bytes(f.segments[0].body.clone().try_into().unwrap()))
+        .collect();
+    assert_eq!(bodies, (0..n as u32).collect::<Vec<_>>());
+    assert_eq!(server.status().sent, n as u64 + 1);
+}
+
+#[test]
 fn a_burst_reaches_a_reading_peer_quickly_with_other_peers_connected() {
     let port = free_port();
     let server = listener(port, 600_000);

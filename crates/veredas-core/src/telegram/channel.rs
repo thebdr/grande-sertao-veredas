@@ -531,15 +531,23 @@ async fn run(
             cmd = commands.recv() => {
                 // This command and every one already queued behind it, so a burst never waits
                 // a tick per frame and a Stop is never stuck behind a backlog.
+                // A command is taken from the queue only when it will be handled: one taken at the
+                // end of a full wake-up and then left would be lost (a burst past the bound lost
+                // every 4097th send, found by C-076's test, 2026-12-10).
                 let mut next = cmd;
                 let mut stop = false;
-                for _ in 0..COMMANDS_PER_WAKE {
+                let mut handled = 0;
+                loop {
                     match next {
                         None | Some(ChannelCommand::Stop) => {
                             stop = true;
                             break;
                         }
                         Some(cmd) => handle_command(cmd, &mut peers, spec, &status, &events),
+                    }
+                    handled += 1;
+                    if handled == COMMANDS_PER_WAKE {
+                        break;
                     }
                     match commands.try_recv() {
                         Ok(cmd) => next = Some(cmd),
