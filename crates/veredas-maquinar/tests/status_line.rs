@@ -120,12 +120,12 @@ impl Drop for Run {
 fn order(kind: &str) -> &'static [&'static str] {
     match kind {
         "emitter" => &["kind", "name", "state", "file", "error"],
-        "opc" => &["kind", "name", "state", "endpoint"],
-        "modbus" => &["kind", "name", "state", "address"],
-        "ethernetip" => &["kind", "name", "state", "address", "io_address"],
-        "profinet" => &["kind", "name", "state", "interface", "station", "mac"],
-        "ethercat" => &["kind", "name", "state", "interface"],
-        "fisica" => &["kind", "name", "state"],
+        "opc" => &["kind", "name", "state", "endpoint", "error"],
+        "modbus" => &["kind", "name", "state", "address", "error"],
+        "ethernetip" => &["kind", "name", "state", "address", "io_address", "error"],
+        "profinet" => &["kind", "name", "state", "interface", "station", "mac", "error"],
+        "ethercat" => &["kind", "name", "state", "interface", "error"],
+        "fisica" => &["kind", "name", "state", "error"],
         "reflexo" => &["kind", "name", "state", "error"],
         "channel" => &["kind", "name", "state", "role", "address", "peers", "error"],
         other => panic!("a kind the line does not have: {other}"),
@@ -175,8 +175,8 @@ fn the_plan_s_example_is_the_line_the_code_writes() {
     let plan = blocks("maquinar-plan.md", "json");
     assert_eq!(plan.len(), 1, "the plan's one JSON block");
     let parts = [
-        Part::Emitter { name: "scanner".into(), state: State::Running, file: Some("logs/20261210_scanner1.log".into()), error: None },
-        Part::Opc { name: "plc".into(), state: State::Running, endpoint: "opc.tcp://127.0.0.1:49152/".into() },
+        Part::Emitter { name: "scanner".into(), state: State::Running, file: Some("/srv/plant/logs/20261210_scanner1.log".into()), error: None },
+        Part::Opc { name: "plc".into(), state: State::Running, endpoint: "opc.tcp://127.0.0.1:49152/".into(), error: None },
         Part::Channel { name: "machine".into(), state: State::Connected, role: "listen".into(), address: "127.0.0.1:5020".into(), peers: 1, error: None },
         Part::Channel { name: "unit".into(), state: State::Connected, role: "connect".into(), address: "127.0.0.1:5020".into(), peers: 1, error: None },
     ];
@@ -187,13 +187,13 @@ fn the_plan_s_example_is_the_line_the_code_writes() {
 #[test]
 fn every_kind_s_keys_are_written_in_their_order_and_the_last_line_stops_them_all() {
     let parts = vec![
-        Part::Emitter { name: "e".into(), state: State::Running, file: None, error: Some("disk full".into()) },
-        Part::Opc { name: "o".into(), state: State::Running, endpoint: "opc.tcp://[::1]:4855/".into() },
-        Part::Modbus { name: "m".into(), state: State::Running, address: "[::1]:502".into() },
-        Part::Ethernetip { name: "i".into(), state: State::Running, address: "127.0.0.1:44818".into(), io_address: "127.0.0.1:2222".into() },
-        Part::Profinet { name: "p".into(), state: State::Running, interface: "b0".into(), station: "".into(), mac: "02:00:00:00:00:01".into() },
-        Part::Ethercat { name: "c".into(), state: State::Running, interface: "b1".into() },
-        Part::Fisica { name: "f".into(), state: State::Running },
+        Part::Emitter { name: "e".into(), state: State::Failed, file: None, error: Some("disk full".into()) },
+        Part::Opc { name: "o".into(), state: State::Running, endpoint: "opc.tcp://[::1]:4855/".into(), error: None },
+        Part::Modbus { name: "m".into(), state: State::Running, address: "[::1]:502".into(), error: None },
+        Part::Ethernetip { name: "i".into(), state: State::Running, address: "127.0.0.1:44818".into(), io_address: "127.0.0.1:2222".into(), error: None },
+        Part::Profinet { name: "p".into(), state: State::Running, interface: "b0".into(), station: "".into(), mac: "02:00:00:00:00:01".into(), error: None },
+        Part::Ethercat { name: "c".into(), state: State::Running, interface: "b1".into(), error: None },
+        Part::Fisica { name: "f".into(), state: State::Running, error: None },
         Part::Reflexo { name: "r".into(), state: State::Running, error: None },
         Part::Channel { name: "l".into(), state: State::Listening, role: "listen".into(), address: "0.0.0.0:5020".into(), peers: 0, error: None },
         Part::Channel { name: "d".into(), state: State::Retrying, role: "connect".into(), address: "plant.local:5020".into(), peers: 0, error: Some("refused".into()) },
@@ -202,13 +202,13 @@ fn every_kind_s_keys_are_written_in_their_order_and_the_last_line_stops_them_all
         status::line(State::Running, &parts),
         concat!(
             r#"{"format":"veredas-bench-status","version":1,"state":"running","parts":["#,
-            r#"{"kind":"emitter","name":"e","state":"running","file":null,"error":"disk full"},"#,
-            r#"{"kind":"opc","name":"o","state":"running","endpoint":"opc.tcp://[::1]:4855/"},"#,
-            r#"{"kind":"modbus","name":"m","state":"running","address":"[::1]:502"},"#,
-            r#"{"kind":"ethernetip","name":"i","state":"running","address":"127.0.0.1:44818","io_address":"127.0.0.1:2222"},"#,
-            r#"{"kind":"profinet","name":"p","state":"running","interface":"b0","station":"","mac":"02:00:00:00:00:01"},"#,
-            r#"{"kind":"ethercat","name":"c","state":"running","interface":"b1"},"#,
-            r#"{"kind":"fisica","name":"f","state":"running"},"#,
+            r#"{"kind":"emitter","name":"e","state":"failed","file":null,"error":"disk full"},"#,
+            r#"{"kind":"opc","name":"o","state":"running","endpoint":"opc.tcp://[::1]:4855/","error":null},"#,
+            r#"{"kind":"modbus","name":"m","state":"running","address":"[::1]:502","error":null},"#,
+            r#"{"kind":"ethernetip","name":"i","state":"running","address":"127.0.0.1:44818","io_address":"127.0.0.1:2222","error":null},"#,
+            r#"{"kind":"profinet","name":"p","state":"running","interface":"b0","station":"","mac":"02:00:00:00:00:01","error":null},"#,
+            r#"{"kind":"ethercat","name":"c","state":"running","interface":"b1","error":null},"#,
+            r#"{"kind":"fisica","name":"f","state":"running","error":null},"#,
             r#"{"kind":"reflexo","name":"r","state":"running","error":null},"#,
             r#"{"kind":"channel","name":"l","state":"listening","role":"listen","address":"0.0.0.0:5020","peers":0,"error":null},"#,
             r#"{"kind":"channel","name":"d","state":"retrying","role":"connect","address":"plant.local:5020","peers":0,"error":"refused"}]}"#,
@@ -256,12 +256,12 @@ fn escaped(text: &str) -> String {
 #[test]
 fn a_text_s_characters_are_escaped_so_the_line_stays_one() {
     let name = "a\"b\\c\nd\te\u{1}f\u{7f}g\u{85}h\u{9f}i\u{2028}j\u{2029}k é ü 漢";
-    let line = status::line(State::Running, &[Part::Fisica { name: name.into(), state: State::Running }]);
+    let line = status::line(State::Running, &[Part::Fisica { name: name.into(), state: State::Running, error: None }]);
     let expected = concat!(
         r#"{"format":"veredas-bench-status","version":1,"state":"running","parts":[{"kind":"fisica","name":"#,
         r#""a\"b\\c\nd\te\u0001f\u007fg\u0085h\u009fi"#,
         "\\u2028j\\u2029k \u{e9} \u{fc} \u{6f22}",
-        r#"","state":"running"}]}"#
+        r#"","state":"running","error":null}]}"#
     );
     assert_eq!(line, expected);
     let back: Value = serde_json::from_str(&line).unwrap();
@@ -271,11 +271,11 @@ fn a_text_s_characters_are_escaped_so_the_line_stays_one() {
 #[test]
 fn every_character_of_a_name_is_written_as_it_is_or_escaped() {
     let name: String = (0..=0x10FFFFu32).filter_map(char::from_u32).collect();
-    let line = status::line(State::Running, &[Part::Fisica { name: name.clone(), state: State::Running }, Part::Reflexo { name: "r".into(), state: State::Running, error: Some(name.clone()) }]);
+    let line = status::line(State::Running, &[Part::Fisica { name: name.clone(), state: State::Running, error: None }, Part::Reflexo { name: "r".into(), state: State::Running, error: Some(name.clone()) }]);
     assert_eq!(
         line,
         format!(
-            r#"{{"format":"veredas-bench-status","version":1,"state":"running","parts":[{{"kind":"fisica","name":"{e}","state":"running"}},{{"kind":"reflexo","name":"r","state":"running","error":"{e}"}}]}}"#,
+            r#"{{"format":"veredas-bench-status","version":1,"state":"running","parts":[{{"kind":"fisica","name":"{e}","state":"running","error":null}},{{"kind":"reflexo","name":"r","state":"running","error":"{e}"}}]}}"#,
             e = escaped(&name)
         ),
         "every character written as it is, or escaped"
@@ -383,7 +383,9 @@ fn the_conveyor_example_names_its_scene_and_its_models() {
     let first = run.line(Duration::from_secs(20));
     let kinds: Vec<(&str, &str)> = first["parts"].as_array().unwrap().iter().map(|p| (p["kind"].as_str().unwrap(), p["name"].as_str().unwrap())).collect();
     assert_eq!(kinds, [("modbus", "plc-io"), ("fisica", "line"), ("reflexo", "line-models")]);
-    assert_eq!((part(&first, "line")["state"].as_str(), part(&first, "line-models")["error"].is_null()), (Some("running"), true));
+    for name in ["plc-io", "line", "line-models"] {
+        assert_eq!((part(&first, name)["state"].as_str(), part(&first, name)["error"].is_null()), (Some("running"), true), "{first}");
+    }
     let (rest, code, _) = run.end();
     assert_eq!((rest.last().map(|l| l["state"].clone()), code), (Some(Value::from("stopped")), Some(0)));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -405,14 +407,42 @@ fn the_raw_parts_name_their_interfaces_station_and_mac() {
         assert_eq!(
             first["parts"],
             serde_json::json!([
-                { "kind": "profinet", "name": "fresh", "state": "running", "interface": "b0", "station": "", "mac": mac },
-                { "kind": "ethercat", "name": "line", "state": "running", "interface": "b1" },
+                { "kind": "profinet", "name": "fresh", "state": "running", "interface": "b0", "station": "", "mac": mac, "error": null },
+                { "kind": "ethercat", "name": "line", "state": "running", "interface": "b1", "error": null },
             ])
         );
         let (rest, code, err) = run.end();
         assert_eq!((rest.last().map(|l| l["state"].clone()), code, err.as_str()), (Some(Value::from("stopped")), Some(0), ""));
         std::fs::remove_dir_all(&dir).unwrap();
     });
+}
+
+#[cfg(unix)]
+#[test]
+fn an_emitter_s_file_is_absolute_and_a_failed_write_is_failed_till_one_succeeds() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("emitter");
+    // A new file for every line, so every line opens one in the folder.
+    bench(&dir, "out_dir = \"logs\"\n\n[[emitter]]\nname = \"scanner\"\ntemplate = \"SCAN\"\nts_format = \"%H\"\ninterval_ms = 50\nfile = \"scan{n}.log\"\nmax_lines = 1\n");
+    // The bench file named from its folder: the emitter's path absolute all the same.
+    let run = Run::start(&["bench.toml", "--ready", "json"], &dir);
+    let writing = run.until(Duration::from_secs(20), |l| !part(l, "scanner")["file"].is_null());
+    let file = PathBuf::from(part(&writing, "scanner")["file"].as_str().unwrap());
+    assert!(file.is_absolute() && file.parent() == Some(dir.join("logs").as_path()), "{}", file.display());
+    assert_eq!((part(&writing, "scanner")["state"].as_str(), part(&writing, "scanner")["error"].is_null()), (Some("running"), true));
+    // Its folder made read-only: the next file cannot be made.
+    let logs = dir.join("logs");
+    std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let failed = run.until(Duration::from_secs(20), |l| part(l, "scanner")["state"] == "failed");
+    let error = part(&failed, "scanner")["error"].as_str().unwrap_or_else(|| panic!("a failed part says why: {failed}")).to_string();
+    assert!(error.contains("ermission denied"), "{error}");
+    // Writable again: running, no error.
+    std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let again = run.until(Duration::from_secs(20), |l| part(l, "scanner")["state"] == "running");
+    assert!(part(&again, "scanner")["error"].is_null(), "{again}");
+    let (rest, code, err) = run.end();
+    assert_eq!((rest.last().map(|l| l["state"].clone()), code, err.as_str()), (Some(Value::from("stopped")), Some(0), ""));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

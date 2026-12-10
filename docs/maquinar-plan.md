@@ -465,11 +465,12 @@ nothing else. Each line is one JSON object, its keys in this order, ending at on
 - Then **one line a second** while the bench runs.
 - The **last** line comes once every part has stopped, its `state` `"stopped"`.
 
-For the worked example of `docs/bench-schema.md`, with the OPC UA server given port 49152 and the
-unit connected to the machine, a line while it runs is:
+For the worked example of `docs/bench-schema.md`, run from `/srv/plant` (the bench file
+`/srv/plant/bench.toml`), with the OPC UA server given port 49152 and the unit connected to the
+machine, a line while it runs is:
 
 ```json
-{"format":"veredas-bench-status","version":1,"state":"running","parts":[{"kind":"emitter","name":"scanner","state":"running","file":"logs/20261210_scanner1.log","error":null},{"kind":"opc","name":"plc","state":"running","endpoint":"opc.tcp://127.0.0.1:49152/"},{"kind":"channel","name":"machine","state":"connected","role":"listen","address":"127.0.0.1:5020","peers":1,"error":null},{"kind":"channel","name":"unit","state":"connected","role":"connect","address":"127.0.0.1:5020","peers":1,"error":null}]}
+{"format":"veredas-bench-status","version":1,"state":"running","parts":[{"kind":"emitter","name":"scanner","state":"running","file":"/srv/plant/logs/20261210_scanner1.log","error":null},{"kind":"opc","name":"plc","state":"running","endpoint":"opc.tcp://127.0.0.1:49152/","error":null},{"kind":"channel","name":"machine","state":"connected","role":"listen","address":"127.0.0.1:5020","peers":1,"error":null},{"kind":"channel","name":"unit","state":"connected","role":"connect","address":"127.0.0.1:5020","peers":1,"error":null}]}
 ```
 
 - `format` is always `"veredas-bench-status"` and `version` is `1`. A reader refuses a format or a
@@ -479,11 +480,11 @@ unit connected to the machine, a line while it runs is:
   servers, the Modbus servers, the EtherNet/IP adapters, the PROFINET devices, the EtherCAT
   segments, the scenes (`fisica`), the model sets (`reflexo`), then the channels. Within a kind
   the parts are in the file's order. Each part has its `kind` (one of those nine words, as the
-  file names its table), its `name`, its `state`, and the keys of its kind:
-  - `emitter`: `file`, the path of the file it writes now (the emitters' folder as the bench
-    resolved it, against the bench file's folder as the command named it, joined with the file's
-    name), `null` before its first. `error`, its last error,
-    or `null`.
+  file names its table), its `name`, its `state`, the keys of its kind, and last its `error`, the
+  part's last error or `null`, on every kind:
+  - `emitter`: `file`, the absolute path of the file it writes now (the emitters' folder as the
+    bench resolved it against the bench file's folder, made absolute against the bench's working
+    folder, joined with the file's name), `null` before its first.
   - `opc`: `endpoint`, the endpoint URL with the port it bound.
   - `modbus`: `address`, the address and port it bound.
   - `ethernetip`: `address`, the address and encapsulation port it bound (TCP and UDP), and
@@ -491,15 +492,30 @@ unit connected to the machine, a line while it runs is:
   - `profinet`: `interface`, `station` (its name of station now, `""` while it has none) and
     `mac`, its MAC address as `aa:bb:cc:dd:ee:ff`.
   - `ethercat`: `interface`.
-  - `fisica` and `reflexo`: no address. `reflexo` has `error`, its last error, or `null`.
+  - `fisica` and `reflexo`: no address.
   - `channel`: `role`, `"listen"` or `"connect"`; `address`, the address and port it listens on
     (the port the system chose when the file says `0`) or the host and port it dials; `peers`,
-    how many are connected; `error`, its last error or its link's, or `null`.
-- A part's `state` is `"running"` while the bench runs and `"stopped"` on the last line, but for
-  a channel, whose `state` is its link's: `"listening"` (listening, no peer), `"connecting"`
-  (dialling, no peer yet), `"connected"` (a peer or more), `"retrying"` (a dial failed, another
-  comes), `"failed"` (it cannot listen: a bench whose listening channel cannot listen does not
-  start, so no line names it today) or `"stopped"`.
+    how many are connected.
+- A part's `state` is `"stopped"` on the last line. While the bench runs it is one of
+  `"running"`, `"failed"` (the part not doing its work, its `error` saying why), or for a channel
+  its link's: `"listening"` (listening, no peer), `"connecting"` (dialling, no peer yet),
+  `"connected"` (a peer or more) or `"retrying"` (a dial failed, another comes). What the bench
+  notices after the start, kind by kind, in version 1:
+  - `emitter`: a write that fails (its folder gone or not writable, a disk full, no free file name)
+    makes it `"failed"`, its `error` the write's; it tries again at its next line and is
+    `"running"` again, `error` `null`, once a write succeeds.
+  - `reflexo`: a point a model could not write sets `error`, kept once set; its models step on,
+    so it stays `"running"`.
+  - `channel`: its link's state and its last error or its link's: a refused dial is `"retrying"`
+    with the refusal. A channel that cannot listen stops the start, so no line names one
+    `"failed"`.
+  - `opc`, `modbus`, `ethernetip`: nothing watches their sockets once they serve (an accept that
+    fails is passed over, the server task is not watched): they stay `"running"`, `error` `null`.
+  - `profinet`, `ethercat`: a receive that fails on the raw link is taken as no frame: they stay
+    `"running"`, `error` `null`.
+  - `fisica`: nothing reports from a running scene: `"running"`, `error` `null`.
+  Watching what is unwatched here is a capability of its own, with its fixture, and a later
+  version of the line.
 - An address is written as Rust writes a socket address: an IPv6 address in brackets.
 - A name, a path or an error that holds a quote, a backslash, a control character (DEL and the
   C1 controls among them) or Unicode's line or paragraph separator is escaped, so the line stays
@@ -526,6 +542,11 @@ takes the word `json` and nothing else. Without its word, with another word, twi
 `--check`, it is a usage error: exit 1, the reason and the usage line on standard error, nothing on
 standard output. `--ready=json` is an unknown option, as any argument that starts with a dash but
 `-` alone. Without the flag, the lines a person reads are unchanged (C-033).
+
+Amended in place on 2026-12-10, before any reader (Oficina built nothing against it): `error` on
+every kind, `"failed"` a state any part may take with what each kind can reach stated, the
+emitter's path absolute. The line stays version 1, a version being owed to readers and none
+existing yet.
 
 What it takes from supervisão's ready line (C-057, `docs/supervisao-plan.md`, "The ready line for
 a program"): the format and version in the object, a reader refusing what it does not know, keys

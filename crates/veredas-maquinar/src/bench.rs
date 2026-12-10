@@ -855,7 +855,8 @@ pub struct Bench {
     pub fisica: Vec<(String, FisicaHandle)>,
     pub reflexo: Vec<(String, ReflexoHandle)>,
     pub channels: Vec<(String, BenchChannel)>,
-    /// Where the emitters write, as the bench resolved it: an emitter's file is named in it.
+    /// Where the emitters write, as the bench resolved it, made absolute against the working
+    /// folder: an emitter's file is named in it.
     out_dir: PathBuf,
 }
 
@@ -880,7 +881,7 @@ impl Bench {
             fisica: Vec::new(),
             reflexo: Vec::new(),
             channels: Vec::new(),
-            out_dir: spec.out_dir.clone(),
+            out_dir: std::path::absolute(&spec.out_dir).unwrap_or_else(|_| spec.out_dir.clone()),
         };
         for (i, mut e) in spec.emitters.into_iter().enumerate() {
             if e.seed.is_none() {
@@ -999,24 +1000,27 @@ impl Bench {
             .status()
             .into_iter()
             .filter_map(|(name, part)| {
+                // What the bench notices after the start (the plan's section, kind by kind): an
+                // emitter's failed write; a model's error, its models stepping on. Nothing watches a
+                // server's socket, a raw link or a scene once started.
                 let running = status::State::Running;
                 Some(match part {
                     PartStatus::Emitter(s) => status::Part::Emitter {
                         name,
-                        state: running,
+                        state: if s.last_error.is_some() { status::State::Failed } else { running },
                         file: s.current_file.map(|f| self.out_dir.join(f).display().to_string()),
                         error: s.last_error.map(|e| e.to_string()),
                     },
-                    PartStatus::Opc { endpoint_url, .. } => status::Part::Opc { name, state: running, endpoint: endpoint_url },
-                    PartStatus::Modbus { addr, .. } => status::Part::Modbus { name, state: running, address: addr.to_string() },
+                    PartStatus::Opc { endpoint_url, .. } => status::Part::Opc { name, state: running, endpoint: endpoint_url, error: None },
+                    PartStatus::Modbus { addr, .. } => status::Part::Modbus { name, state: running, address: addr.to_string(), error: None },
                     PartStatus::Enip { addr, io_addr, .. } => {
-                        status::Part::Ethernetip { name, state: running, address: addr.to_string(), io_address: io_addr.to_string() }
+                        status::Part::Ethernetip { name, state: running, address: addr.to_string(), io_address: io_addr.to_string(), error: None }
                     }
                     PartStatus::Profinet { interface, station, status } => {
-                        status::Part::Profinet { name, state: running, interface, station, mac: status.mac.to_string() }
+                        status::Part::Profinet { name, state: running, interface, station, mac: status.mac.to_string(), error: None }
                     }
-                    PartStatus::Ethercat { interface, .. } => status::Part::Ethercat { name, state: running, interface },
-                    PartStatus::Fisica(_) => status::Part::Fisica { name, state: running },
+                    PartStatus::Ethercat { interface, .. } => status::Part::Ethercat { name, state: running, interface, error: None },
+                    PartStatus::Fisica(_) => status::Part::Fisica { name, state: running, error: None },
                     PartStatus::Reflexo { status, .. } => status::Part::Reflexo { name, state: running, error: status.last_error },
                     // Channels are taken below, with their roles.
                     PartStatus::Channel(_) => return None,

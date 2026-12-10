@@ -11,8 +11,8 @@ pub const FORMAT: &str = "veredas-bench-status";
 /// The line's version: any change to the line changes it.
 pub const VERSION: u32 = 1;
 
-/// A part's state, or the bench's. Every part is `running` while the bench runs and `stopped` on
-/// the last line, but a channel, whose state is its link's.
+/// A part's state, or the bench's. A part is `running` while the bench runs and `stopped` on the
+/// last line; an emitter whose last write failed is `failed`; a channel's state is its link's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
@@ -26,27 +26,29 @@ pub enum State {
     Connected,
     /// A dialling channel whose dial failed, another to come.
     Retrying,
-    /// A channel that cannot listen.
+    /// A part not doing its work, its error saying why: an emitter whose last write failed (a
+    /// channel that cannot listen does not start, so no line names one).
     Failed,
 }
 
 /// One part as the line names it: its kind (the key `kind`, the word the bench file names its
-/// table by), then its name, its state and the keys of its kind, in this order.
+/// table by), then its name, its state, the keys of its kind and its `error` (its last error, or
+/// `None`), in this order.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Part {
-    /// `file`: the path of the file it writes now, `None` before its first.
+    /// `file`: the absolute path of the file it writes now, `None` before its first.
     Emitter { name: String, state: State, file: Option<String>, error: Option<String> },
     /// `endpoint`: the endpoint URL with the port it bound.
-    Opc { name: String, state: State, endpoint: String },
+    Opc { name: String, state: State, endpoint: String, error: Option<String> },
     /// `address`: the address and port it bound.
-    Modbus { name: String, state: State, address: String },
+    Modbus { name: String, state: State, address: String, error: Option<String> },
     /// `address`: the encapsulation's (TCP and UDP); `io_address`: Class 1's (UDP).
-    Ethernetip { name: String, state: State, address: String, io_address: String },
+    Ethernetip { name: String, state: State, address: String, io_address: String, error: Option<String> },
     /// `station`: its name of station now, empty while it has none; `mac` as `aa:bb:cc:dd:ee:ff`.
-    Profinet { name: String, state: State, interface: String, station: String, mac: String },
-    Ethercat { name: String, state: State, interface: String },
-    Fisica { name: String, state: State },
+    Profinet { name: String, state: State, interface: String, station: String, mac: String, error: Option<String> },
+    Ethercat { name: String, state: State, interface: String, error: Option<String> },
+    Fisica { name: String, state: State, error: Option<String> },
     Reflexo { name: String, state: State, error: Option<String> },
     /// `role`: `listen` or `connect`; `address`: where it listens (the port bound) or what it
     /// dials; `peers`: how many are connected.
