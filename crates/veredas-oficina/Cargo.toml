@@ -96,6 +96,10 @@ name = "search"
 required-features = ["driver"]
 
 [[test]]
+name = "store"
+required-features = ["driver"]
+
+[[test]]
 name = "platform"
 required-features = ["driver"]
 

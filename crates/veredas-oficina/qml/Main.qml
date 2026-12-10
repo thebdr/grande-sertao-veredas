@@ -135,13 +135,13 @@ ApplicationWindow {
 
         // Where a dock's pane is drawn in the window, for a test to read: left, top, width, height.
         function paneRect(name) {
-            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : name === "pages" ? pagesPane : name === "search" ? searchPane : name.startsWith("page_") ? dockNamed(name).page : dockNamed(name).editor;
+            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : name === "pages" ? pagesPane : name === "search" ? searchPane : name === "store" ? storePane : name.startsWith("page_") ? dockNamed(name).page : dockNamed(name).editor;
             const at = pane.mapToItem(null, 0, 0);
             return JSON.stringify([at.x, at.y, pane.width, pane.height]);
         }
 
         function dockNamed(name) {
-            return [projectDock, logsDock, sessionDock, runsDock, pagesDock, searchDock].concat(editors, pages).find((d) => d.uniqueName === name);
+            return [projectDock, logsDock, sessionDock, runsDock, pagesDock, searchDock, storeDock].concat(editors, pages).find((d) => d.uniqueName === name);
         }
 
         // Where the logs dock sits, for a test to read: open, floating, its pane inside this
@@ -308,6 +308,23 @@ ApplicationWindow {
             searchDock.setAsCurrentTab();
         }
 
+        // The project's store read through its portal instance (C-262): a tab beside the search.
+        KDDW.DockWidget {
+            id: storeDock
+            uniqueName: "store"
+            title: qsTr("Store")
+            StorePane {
+                id: storePane
+                objectName: "storePane"
+                anchors.fill: parent
+                folder: projectPane.folder
+            }
+        }
+
+        function showStore() {
+            storeDock.setAsCurrentTab();
+        }
+
         // The session dock brought forward, as a person clicks its tab.
         function showSession() {
             sessionDock.setAsCurrentTab();
@@ -330,6 +347,7 @@ ApplicationWindow {
             logsDock.addDockWidgetAsTab(runsDock);
             logsDock.addDockWidgetAsTab(pagesDock);
             logsDock.addDockWidgetAsTab(searchDock);
+            logsDock.addDockWidgetAsTab(storeDock);
             logsDock.setAsCurrentTab();
         }
     }

@@ -620,6 +620,33 @@ for reading alone.
 - **Not yet**: a folder that is not one of the project's logs; a hit opened in the trail or the
   editor; compressed members; queries kept. Never a replace: portal opens every file for reading.
 
+**The store's explorer: what the window does** (C-262, 2026-12-10, the orchestrator's order of
+13:06, (b) of the buildable list). Built on portal's client (C-095: `tables`, `table_page`, `sql`)
+through the window's one membership of the project's instance (C-254), over portal's routes (C-044's
+tables and pages, C-100's read-only SQL): nothing new linked, nothing written to the store.
+- **The Store pane**, a tab beside the logs, the session, the runs, the pages and the search. "Read
+  the store" joins the project's instance as the logs pane does (starting it when none runs) and
+  lists the store's tables and views: each by its name, its kind, its columns with their types, and
+  a table's count of rows. A failure to join or to read is said in portal's words.
+- **A table or a view picked** shows its rows a page at a time, newest first (portal's
+  `table_page`, 200 a page), with the next and the previous page and the rows in all.
+- **A query**: one SELECT typed and run through portal's read-only route, which refuses anything
+  else before any of it runs (portal's words shown); its rows a page of 200 at a time by offset,
+  "more rows follow" when portal says so; portal stops a query at 30 s.
+- **The grid**: the columns' names and types over the rows; every cell drawn as plain text, its
+  characters as the trail draws them (terminal escapes as pictures, entry 34), a null drawn apart
+  from an empty text, numbers and booleans as portal sends them.
+- **CSV export** of what the grid shows from (a table or a query), every row of it, read from
+  portal 2 000 at a time, to a file the person names in a save dialog: a header row of the
+  columns' names, then the rows; fields separated by commas, lines ended by a line feed, a field
+  quoted (its quotes doubled) when it holds a comma, a quote, a carriage return or a line feed; a
+  null an empty field; numbers and booleans as portal sends them; a text that begins with `=`,
+  `+`, `-`, `@`, a tab or a carriage return written with a `'` before it, so that a spreadsheet
+  reads it as text and not as a formula (entry 34). The rows written said, or why the file could
+  not be written. A query's export runs the query again, page by page.
+- **Not yet**: the store's snapshot (a route portal does not serve, on the list held for portal's
+  session); a view made from the pane; a column charted (the scope, (d)).
+
 **Supervisão's pages as tabs: what the window does** (C-256, 2026-12-10). Built on supervisão's
 host as a program drives it: `veredas-supervisao <supervisao.toml> --ready json` writes one line,
 `veredas-supervisao-ready` 1 (`docs/supervisao-plan.md`, "The ready line for a program (C-057)"),

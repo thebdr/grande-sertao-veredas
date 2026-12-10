@@ -11,6 +11,7 @@ mod pages;
 mod runs;
 mod search;
 mod session;
+mod store;
 mod trail;
 mod tree;
 
