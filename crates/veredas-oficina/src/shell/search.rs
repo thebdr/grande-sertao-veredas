@@ -408,6 +408,8 @@ impl qobject::LogSearch {
                                 }
                             }
                             GrepEvent::Done(_) | GrepEvent::FileError { .. } | GrepEvent::WalkError { .. } => true,
+                            // A break opens a block whose lines would not be taken: none past 64 MiB.
+                            GrepEvent::Break { .. } => !cut && held < HELD,
                             _ => !cut,
                         };
                         if keep {

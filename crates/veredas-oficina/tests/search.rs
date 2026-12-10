@@ -303,6 +303,10 @@ fn the_project_is_read_again_at_each_search_and_each_file_searched_once() {
             ("deep/sub/part2.log", b"ERROR p2\n"),
             ("fixed/current.log", b"ERROR now\n"),
             ("fixed/old1.log", b"ERROR then\n"),
+            ("two/app_1.log", b"ERROR one\n"),
+            ("two/app_2.log", b"ERROR two\n"),
+            ("ctor.log", b"ERROR ctor\n"),
+            ("proto.log", b"ERROR proto\n"),
         ],
     );
     std::fs::write(dir.path().join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"x\"\n\n[[log]]\nid = \"both\"\nfile = \"a.log\"\ndir = \"d\"\npattern = \"p\"\n").expect("a refused project");
@@ -347,6 +351,38 @@ fn the_project_is_read_again_at_each_search_and_each_file_searched_once() {
     order.extend(members_of(dir.path(), &FamilySpec::new(dir.path().join("fixed"), fixed, None, ActiveMode::Fixed("current.log".into())).expect("a family")));
     assert_eq!(order.len(), 4, "{order:?}");
     assert_eq!(heads(&shell).into_iter().map(|h| h.0).collect::<Vec<_>>(), order, "every member, in portal's order");
+    // A file two logs name searched where it first comes: the file log first, then its family's
+    // other member.
+    write_project(dir.path(), &["id = \"second\"\nfile = \"two/app_2.log\"", "id = \"twos\"\ndir = \"two\"\npattern = 'app_(?P<idx>\\d+)\\.log'"]);
+    search(&shell);
+    let two = |f: &str| Path::new("two").join(f).display().to_string();
+    assert_eq!(heads(&shell), [(two("app_2.log"), 1), (two("app_1.log"), 1)], "app_2 where the first log names it");
+    // Logs whose ids are names a script's objects inherit: ticked and searched, unticked and not.
+    write_project(dir.path(), &["id = \"constructor\"\nfile = \"ctor.log\"", "id = \"__proto__\"\nfile = \"proto.log\""]);
+    search(&shell);
+    assert_eq!(shell.property(&item("log0"), "checked"), "true");
+    assert_eq!(shell.property(&item("log1"), "checked"), "true");
+    assert_eq!(matched(&rows(&shell), "ctor.log"), [1]);
+    assert_eq!(matched(&rows(&shell), "proto.log"), [1]);
+    shell.click(&item("log0"));
+    shell.wait_for(&item("log0"), "checked", "false");
+    shell.click(&item("log1"));
+    shell.wait_for(&item("log1"), "checked", "false");
+    shell.click(&item("searchButton"));
+    shell.wait_for(&refusal, "text", "no log chosen");
+    shell.click(&item("log1"));
+    search(&shell);
+    assert!(matched(&rows(&shell), "ctor.log").is_empty(), "constructor left out");
+    assert_eq!(matched(&rows(&shell), "proto.log"), [1], "__proto__ searched");
+    // A project that names no log (an OPC UA source alone): said at the click.
+    std::fs::write(
+        dir.path().join("project.toml"),
+        "format = \"veredas-project\"\nversion = 1\nname = \"no logs\"\n\n[[opc]]\nsource_id = \"plc\"\nendpoint_url = \"opc.tcp://127.0.0.1:4840/\"\npoll_ms = 500\nrules = [ { name = \"plc_main\", tags = [ { node_id = \"ns=2;s=speed\", series = \"speed\", type = \"float\" } ] } ]\n",
+    )
+    .expect("a project without logs");
+    shell.click(&item("searchButton"));
+    shell.wait_for(&refusal, "text", "the project names no log");
+    assert!(!shell.visible(&item("log0")), "no log listed");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 
@@ -481,54 +517,76 @@ fn refusals_and_what_cannot_be_read_are_said() {
 fn a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters() {
     let big: String = (1..=5_000).map(|n| format!("hit {n}\n")).collect();
     let many: String = (1..=12_000).map(|n| format!("hit {n}\n")).collect();
-    // Lines of 7 999 bytes and their line break, 9 000 of them: past 64 MiB before 10 000 matching
-    // lines.
-    let long_line = format!("{}hit\n", "x".repeat(7_996));
-    let long: String = long_line.repeat(9_000);
+    // Blocks of a line before, a hit and a line after, each 7 998 bytes, apart by a line no block
+    // holds: with one line of context, 2 800 blocks hold 64 MiB of lines well before their end,
+    // and 64 MiB is crossed by the 8 391st line taken, the third of its block.
+    let width = 7_998;
+    let block = format!("b{}\n{}hit\na{}\ng{}\n", "x".repeat(width - 1), "x".repeat(width - 3), "x".repeat(width - 1), "x".repeat(width - 1));
+    let blocks = block.repeat(2_800);
+    // 8 390 lines of 7 999 bytes, every one a hit: the last crosses 64 MiB, and no line comes past.
+    let exact = format!("{}hit\n", "x".repeat(7_996)).repeat(8_390);
     let dir = project(
-        &["id = \"many\"\nfile = \"many.log\"", "id = \"long\"\nfile = \"long.log\"", "id = \"big\"\nfile = \"big.log\""],
-        &[("many.log", many.as_bytes()), ("long.log", long.as_bytes()), ("big.log", big.as_bytes())],
+        &["id = \"many\"\nfile = \"many.log\"", "id = \"blocks\"\nfile = \"blocks.log\"", "id = \"big\"\nfile = \"big.log\"", "id = \"exact\"\nfile = \"exact.log\""],
+        &[("many.log", many.as_bytes()), ("blocks.log", blocks.as_bytes()), ("big.log", big.as_bytes()), ("exact.log", exact.as_bytes())],
     );
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
     let shell = start(dir.path(), home.path());
     pattern(&shell, 0, "hit");
+    let only = |shell: &Shell, keep: usize| {
+        for i in 0..4 {
+            let want = if i == keep { "true" } else { "false" };
+            if shell.property(&item(&format!("log{i}")), "checked") != want {
+                shell.click(&item(&format!("log{i}")));
+                shell.wait_for(&item(&format!("log{i}")), "checked", want);
+            }
+        }
+    };
     // A file's head drawn with its count when its end comes batches after its head.
-    shell.click(&item("log0"));
-    shell.click(&item("log1"));
+    only(&shell, 2);
     let status = search(&shell);
     assert!(status.starts_with("5000 matching lines in 1 of 1 file searched: done in "), "{status}");
     shell.invoke(PANE, "describe", &[]);
     let drawn: Vec<serde_json::Value> = serde_json::from_str(&shell.property(PANE, "rowsJson")).expect("the drawn rows");
     assert_eq!(drawn[0][1], "big.log: 5000 matching lines");
     // Portal's cap.
-    shell.click(&item("log2"));
-    shell.click(&item("log0"));
+    only(&shell, 0);
     let status = search(&shell);
     assert!(status.starts_with("10000 matching lines in 1 of 1 file searched: stopped at 10000 matching lines, after "), "{status}");
     assert_eq!(shell.property(PANE, "searching"), "false");
     let got = rows(&shell);
     assert_eq!(got.len(), 10_001, "a head and the 10 000 lines");
     assert_eq!(got[10_000].number, "10000");
-    // The pane's: lines are taken until 64 MiB of their text is held, the line that crosses it
-    // whole, and the search stopped there (portal counts fewer than the file's 9 000).
-    shell.click(&item("log0"));
-    shell.click(&item("log1"));
+    // The pane's: lines taken while less than 64 MiB of their text is held, the line that crosses
+    // it whole; nothing past it, a break among them. (Portal may have read the whole file before
+    // the stop reaches it: that the cut stops the search is held over a pipe without end, below.)
+    only(&shell, 1);
+    shell.set_property(&item("before"), "value", "1");
+    shell.set_property(&item("after"), "value", "1");
     let status = search(&shell);
     assert!(status.contains(": stopped at 64 MiB of lines held, after "), "{status}");
-    let counted: u64 = status.split(' ').next().and_then(|n| n.parse().ok()).expect("a count");
-    assert!(counted < 9_000, "portal stopped: {status}");
     let got = rows(&shell);
     let lines = got.iter().filter(|r| r.kind == "line").count();
-    assert_eq!(lines, (64 * 1024 * 1024usize).div_ceil(7_999), "the lines held");
-    assert_eq!(lines, 8_390);
+    assert_eq!(lines, (64 * 1024 * 1024usize).div_ceil(width), "the lines held");
+    assert_eq!(lines, 8_391);
+    let last = got.last().expect("rows");
+    assert_eq!((last.kind.as_str(), last.number.as_str(), last.matching), ("line", "11187", false), "the rows end on the crossing line, no break after it");
     assert_eq!(got[0].matches, -1, "the cut file's head says no count: its end is not taken");
     let first = &got[1];
-    assert_eq!(first.more, 7_999 - 2_000, "the characters past the first 2 000 counted");
-    assert_eq!(first.pieces, [("x".repeat(2_000), false)], "drawn to its first 2 000 characters, the match past them");
+    assert_eq!(first.more, (width - 2_000) as i64, "the characters past the first 2 000 counted");
+    assert_eq!(first.pieces, [(format!("b{}", "x".repeat(1_999)), false)], "drawn to its first 2 000 characters");
     shell.invoke(PANE, "describe", &[]);
     let drawn: Vec<serde_json::Value> = serde_json::from_str(&shell.property(PANE, "rowsJson")).expect("the drawn rows");
     let text = drawn[1][3].as_str().expect("a line's text");
-    assert!(text.ends_with(&format!("{}</span> … 5999 more characters", "x".repeat(10))), "{}", &text[text.len() - 80..]);
+    assert!(text.ends_with(&format!("{}</span> … {} more characters", "x".repeat(10), width - 2_000)), "{}", &text[text.len() - 80..]);
+    // A file whose last line crosses 64 MiB: every line taken, done, its head's count said.
+    shell.set_property(&item("before"), "value", "0");
+    shell.set_property(&item("after"), "value", "0");
+    only(&shell, 3);
+    let status = search(&shell);
+    assert!(status.starts_with("8390 matching lines in 1 of 1 file searched: done in "), "{status}");
+    let got = rows(&shell);
+    assert_eq!(got.len(), 8_391, "its head and its 8 390 lines");
+    assert_eq!(got[0].matches, 8_390);
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 
@@ -539,6 +597,12 @@ fn a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters()
 /// test runs (10 000 of them would take a quarter of an hour).
 #[cfg(target_os = "linux")]
 fn endless(pipe: &Path) -> (std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
+    endless_lines(pipe, |n| format!("{} {n} {}", if n % 100 == 0 { "hit" } else { "pass" }, "x".repeat(1_000)), Duration::from_millis(1))
+}
+
+/// [`endless`], each line `line(n)`, `pause` between two.
+#[cfg(target_os = "linux")]
+fn endless_lines(pipe: &Path, line: fn(u64) -> String, pause: Duration) -> (std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>) {
     let made = std::process::Command::new("mkfifo").arg(pipe).status().expect("mkfifo");
     assert!(made.success());
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -547,15 +611,15 @@ fn endless(pipe: &Path) -> (std::sync::Arc<std::sync::atomic::AtomicBool>, std::
         std::thread::spawn(move || {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().write(true).open(&pipe).expect("the pipe opened");
-            let pad = "x".repeat(1_000);
             let mut n = 0;
             while !done.load(std::sync::atomic::Ordering::Relaxed) {
                 n += 1;
-                let word = if n % 100 == 0 { "hit" } else { "pass" };
-                if writeln!(f, "{word} {n} {pad}").is_err() {
+                if writeln!(f, "{}", line(n)).is_err() {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(1));
+                if !pause.is_zero() {
+                    std::thread::sleep(pause);
+                }
             }
         })
     };
@@ -641,6 +705,36 @@ fn a_new_search_stops_the_one_running_and_none_of_its_rows_land_after() {
     let until = std::time::Instant::now() + Duration::from_secs(20);
     while !writer.is_finished() {
         assert!(std::time::Instant::now() < until, "the first search still reads the pipe");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = writer.join();
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+/// The 64 MiB cut stops the search: a log that is a pipe written without end (Linux, as fast as
+/// portal reads it), lines of 256 KiB, one in 41 a hit, searched with 20 lines of context each side
+/// (so every line is taken, and 64 MiB is held after 256 of them, a few hits in, where portal's cap
+/// of 10 000 matching lines would take 100 GiB): the search stops at 64 MiB, its end said, its lines
+/// exactly those that fit, and the pipe's reader closed.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_cut_at_64_mib_stops_a_search_that_would_not_end() {
+    let dir = project(&["id = \"pipe\"\nfile = \"pipe.log\""], &[]);
+    let pipe = dir.path().join("pipe.log");
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
+    let (done, writer) = endless_lines(&pipe, |n| if n % 41 == 21 { format!("{}hit", "x".repeat(262_141)) } else { "y".repeat(262_144) }, Duration::ZERO);
+    let shell = start(dir.path(), home.path());
+    pattern(&shell, 0, "hit");
+    shell.set_property(&item("before"), "value", "20");
+    shell.set_property(&item("after"), "value", "20");
+    let status = search(&shell);
+    assert!(status.contains(": stopped at 64 MiB of lines held, after "), "{status}");
+    let lines = rows(&shell).iter().filter(|r| r.kind == "line").count();
+    assert_eq!(lines, 256, "lines of 256 KiB up to 64 MiB");
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while !writer.is_finished() {
+        assert!(std::time::Instant::now() < until, "the search still reads the pipe");
         std::thread::sleep(Duration::from_millis(50));
     }
     done.store(true, std::sync::atomic::Ordering::Relaxed);

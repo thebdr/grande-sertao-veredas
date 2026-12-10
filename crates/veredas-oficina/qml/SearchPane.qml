@@ -14,7 +14,12 @@ Rectangle {
     // The project folder whose logs are searched (the tree's).
     property string folder: ""
     // The logs left out of the next search, by id: every log is searched unless a person unticks it.
-    property var leftOut: ({})
+    // An object without a prototype, read by its own keys alone, so that an id like `constructor`
+    // or `__proto__` is a key like any other.
+    property var leftOut: Object.create(null)
+    function isLeftOut(id) {
+        return Object.prototype.hasOwnProperty.call(pane.leftOut, id) && pane.leftOut[id] === true;
+    }
     // What the last copy put on the clipboard, for a test to read.
     property string lastCopied: ""
     // The rows as drawn, for a test to read: set by `describe`.
@@ -56,7 +61,7 @@ Rectangle {
 
     // The search as the form stands: every log of the project but those left out.
     function start() {
-        const leftOutIds = Object.keys(pane.leftOut).filter((id) => pane.leftOut[id]);
+        const leftOutIds = Object.keys(pane.leftOut).filter((id) => pane.isLeftOut(id));
         const patterns = [];
         const negated = [];
         for (let i = 0; i < patternRows.count; i++) {
@@ -107,9 +112,9 @@ Rectangle {
                     required property string modelData
                     objectName: "log" + index
                     text: search.logs[index] ?? modelData
-                    checked: !pane.leftOut[modelData]
+                    checked: !pane.isLeftOut(modelData)
                     onToggled: {
-                        const next = Object.assign({}, pane.leftOut);
+                        const next = Object.assign(Object.create(null), pane.leftOut);
                         next[modelData] = !checked;
                         pane.leftOut = next;
                     }
