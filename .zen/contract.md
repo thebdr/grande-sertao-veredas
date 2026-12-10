@@ -1187,7 +1187,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** With `--frames <host:port>`, the bench dials the program's address before any part starts and writes there an opening line with the starter's token (`VEREDAS_BENCH_FRAMES_TOKEN`), then every frame its Modbus servers read or write, one JSON line a frame stamped `veredas-bench-frame` version 1, with its bytes, direction, peer, decoded fields and the request an answer names, then a closing line at the stop; a queue of 4096 drops and counts what a slow reader leaves, never holding a part, and a dial that fails stops the start. It overlaps C-033 (the executable, whose usage line names the flag), C-110 (the Modbus server, whose frames these are), C-119 (the status line, which it leaves untouched) and core's C-076 (the wire tap, through which channel frames are to come); the plan's section "The bench's frames for a program" states it.
 - **Verification:** automated → crates/veredas-maquinar/tests/frames.rs
 - **Evidence:** .zen/evidence/C-120.md
-- **Status:** pending
+- **Status:** pending verification
 
 ## Pending Contract Deltas
 

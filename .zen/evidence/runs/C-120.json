@@ -1,0 +1,25 @@
+{
+  "clause": "C-120",
+  "command": "cargo nextest run -p veredas-maquinar --test frames",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-maquinar",
+    "--test",
+    "frames"
+  ],
+  "exitCode": 0,
+  "outputSha": "406e3aab2b8cda9186c74632fb9e2975ce0340117218b860590436e719b4ad5e",
+  "outputTail": "   Compiling veredas-maquinar v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/maquinar-2c8247/crates/veredas-maquinar)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s\n────────────\n Nextest run ID b5358c2c-35c5-4cae-a0f6-8f42eaa614a0 with nextest profile: default\n    Starting 8 tests across 1 binary\n        PASS [   0.011s] (1/8) veredas-maquinar::frames the_plan_s_example_is_the_lines_the_code_writes\n        PASS [   0.018s] (2/8) veredas-maquinar::frames every_function_s_fields_are_read_as_stated\n        PASS [   0.037s] (3/8) veredas-maquinar::frames a_dial_that_fails_starts_nothing\n        PASS [   0.051s] (4/8) veredas-maquinar::frames without_the_variable_the_token_is_null_and_an_empty_one_is_empty\n        PASS [   0.056s] (5/8) veredas-maquinar::frames the_flag_s_other_arrangements_are_usage_errors\n        PASS [   0.088s] (6/8) veredas-maquinar::frames every_modbus_frame_goes_to_the_program_with_its_bytes_and_fields\n        PASS [   3.035s] (7/8) veredas-maquinar::frames a_connection_lost_ends_the_frames_and_the_bench_runs_on\n        PASS [   9.932s] (8/8) veredas-maquinar::frames a_reader_that_does_not_read_holds_no_answer_and_every_drop_is_counted\n────────────\n     Summary [   9.934s] 8 tests run: 8 passed, 0 skipped",
+  "ranAt": "2026-12-10T15:13:03.979Z",
+  "headCommit": "24c5468d57d577d124aa5c1933e9e28e74e5832d",
+  "tests": [
+    {
+      "name": "crates/veredas-maquinar/tests/frames.rs",
+      "file": "crates/veredas-maquinar/tests/frames.rs",
+      "fileSha": "ff48477f933573cca8fbdb9335c3e5f20358f411355ed895eac96ec40bc90f45"
+    }
+  ]
+}
