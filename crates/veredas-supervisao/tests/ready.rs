@@ -513,3 +513,58 @@ fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
         assert!(out.stdout.is_empty(), "{args:?}");
     }
 }
+
+/// The stop's reasons. A supervisão file whose source ends in error while the host serves (the
+/// worked example's log as a family from midnight, its one file's lines carrying no stamp and its
+/// name no date, so the backfill finds no start point): with the flag, once the session's health
+/// says the source failed, standard input closed, the reason said at the stop on standard error
+/// word for word, standard output holding the line alone, exit 0; the same with standard error's
+/// reader gone (the reason lost, the exit 0 all the same); with standard output's reader gone, 74,
+/// standard error the 74 reason and, when the source had failed before the stop (no wait being
+/// possible there), the stop's reason after it.
+#[test]
+fn the_stop_says_a_source_s_end_in_error_on_standard_error_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ex = example();
+    assert!(ex.host.contains("bind = \"127.0.0.1:8902\""));
+    ex.host = ex.host.replace("bind = \"127.0.0.1:8902\"", "bind = \"127.0.0.1:0\"");
+    for (from, to) in [("store = \"ram\"\n", "store = \"ram\"\nstart = \"midnight\"\n"), ("file = \"sorts.log\"", "dir = \"logs\"\npattern = \"sorts-(?P<idx>\\\\d+)\\\\.log\"")] {
+        assert!(ex.project.contains(from), "{from}");
+        ex.project = ex.project.replace(from, to);
+    }
+    let path = write_example(dir.path(), &ex);
+    std::fs::create_dir_all(dir.path().join("loop/logs")).unwrap();
+    std::fs::write(dir.path().join("loop/logs/sorts-1.log"), "no stamp here SORT outlet=1 travel=1.0 rate=2.0\n").unwrap();
+    let said = "session `loop`, sorter: backfill: cannot locate the start point: no line timestamps parse and the file names carry no dates; check the timestamp spec\n";
+    // With the flag, standard error read or its reader gone: the line, the source failed, the stop.
+    for errors_gone in [false, true] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let errors = if errors_gone { Stdio::from(writer) } else { Stdio::piped() };
+        let mut child = exe().arg(&path).args(["--ready", "json"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(errors).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        let v: Value = serde_json::from_str(line.trim_end()).unwrap_or_else(|e| panic!("{e}: {line:?}"));
+        let addr: SocketAddr = v["address"].as_str().unwrap().trim_start_matches("http://").trim_end_matches('/').parse().unwrap();
+        assert!(wait(Duration::from_secs(20), || get(addr, "/s/loop/portal/api/session").1["health"]["sorter"]["state"] == json!("failed")), "the source did not fail");
+        drop(child.stdin.take());
+        let status = child.wait().unwrap();
+        let mut rest = String::new();
+        out.read_to_string(&mut rest).unwrap();
+        assert_eq!((status.code(), rest.as_str()), (Some(0), ""), "standard error's reader gone: {errors_gone}");
+        if !errors_gone {
+            let mut err = String::new();
+            child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+            assert_eq!(err, said);
+        }
+    }
+    // Standard output's reader gone: 74, the 74 reason first, the stop's after it if it came.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = exe().arg(&path).args(["--ready", "json"]).stdin(Stdio::null()).stdout(writer).stderr(Stdio::piped()).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    let first = format!("standard output: {}: the host stops\n", broken_pipe());
+    assert_eq!(out.status.code(), Some(74), "{err}");
+    assert!(err == first || err == format!("{first}{said}"), "{err}");
+}
