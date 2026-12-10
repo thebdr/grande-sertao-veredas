@@ -11,15 +11,15 @@
     "ready"
   ],
   "exitCode": 0,
-  "outputSha": "176c225052930ac9c115760cec23d112786f88c720886a71d70f88c8aa334dd6",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 8ac4e6ce-3367-4d49-881c-09870113858e with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.007s] (1/4) veredas-supervisao::ready the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.014s] (2/4) veredas-supervisao::ready the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.217s] (3/4) veredas-supervisao::ready no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   0.851s] (4/4) veredas-supervisao::ready the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n────────────\n     Summary [   0.851s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-09T23:41:52.613Z",
-  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
+  "outputSha": "73747e786d16d3c258013c80eb5a37fdfa6fbe864eaa3b7c9cedc738c3968f00",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID 5b4b69e1-936e-423c-8aab-7af04b9f0b6c with nextest profile: default\n    Starting 6 tests across 1 binary\n        PASS [   0.006s] (1/6) veredas-supervisao::ready the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.006s] (2/6) veredas-supervisao::ready the_views_the_plan_names_are_the_page_s_routing\n        PASS [   0.011s] (3/6) veredas-supervisao::ready the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.382s] (4/6) veredas-supervisao::ready no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   0.735s] (5/6) veredas-supervisao::ready the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n        PASS [   2.124s] (6/6) veredas-supervisao::ready every_other_arrangement_of_the_arguments_is_a_usage_error\n────────────\n     Summary [   2.125s] 6 tests run: 6 passed, 0 skipped",
+  "ranAt": "2026-12-10T03:00:31.959Z",
+  "headCommit": "f9377d3a256adbcc418cfbee71a39b53b1540c50",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/ready.rs",
       "file": "crates/veredas-supervisao/tests/ready.rs",
-      "fileSha": "102a870af0d58972842c5878e699862a7528be2c4145408b17afa81fee5e7f6e"
+      "fileSha": "c3d43fa71017af0e7e12ad5b4ebc8da0b742290a66a1a4a61778c56d5a188ed8"
     }
   ]
 }
