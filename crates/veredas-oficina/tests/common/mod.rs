@@ -157,6 +157,9 @@ pub struct Shell {
     child: Child,
     port: u16,
     pub log: std::path::PathBuf,
+    /// Closed by the test as a person closes it: its drop waits for its own exit and asks nothing
+    /// of the driver, whose request arriving while the window closes is not answered.
+    closed: std::cell::Cell<bool>,
 }
 
 /// A port nobody listens on now.
@@ -212,7 +215,7 @@ impl Shell {
             cmd.env_remove(k);
         }
         let child = cmd.spawn().expect("the shell starts");
-        let shell = Shell { child, port, log };
+        let shell = Shell { child, port, log, closed: std::cell::Cell::new(false) };
         let until = Instant::now() + Duration::from_secs(30);
         loop {
             if shell.try_call("wait", &[X::Int(1)]).is_ok() {
@@ -394,6 +397,13 @@ impl Shell {
         got[prefix.len()..got.len() - 1].to_string()
     }
 
+    /// Close the window as a person does (its close guard asked first); nothing more is asked of
+    /// it after, and its drop waits for its own exit.
+    pub fn close_window(&self) {
+        self.invoke("oficina", "close", &[]);
+        self.closed.set(true);
+    }
+
     pub fn screenshot(&self, path: &str, file: &Path) {
         self.call("takeScreenshot", &[X::Str(path.into()), X::Str(file.display().to_string())]);
     }
@@ -401,8 +411,15 @@ impl Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        let _ = self.try_call("quit", &[]);
-        let until = Instant::now() + Duration::from_secs(10);
+        // A window the test closed ends by itself (a host it started given ten seconds to end);
+        // one still open is asked to quit.
+        let wait = if self.closed.get() {
+            Duration::from_secs(20)
+        } else {
+            let _ = self.try_call("quit", &[]);
+            Duration::from_secs(10)
+        };
+        let until = Instant::now() + wait;
         while Instant::now() < until {
             if let Ok(Some(_)) = self.child.try_wait() {
                 return;

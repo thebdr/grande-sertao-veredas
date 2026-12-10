@@ -86,7 +86,7 @@ fn a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped() {
     start_on(shell, "hang.toml");
     phase(shell, "serving", Duration::from_secs(10));
     let pid: u32 = shell.property(PANE, "pid").parse().expect("its process");
-    shell.invoke("oficina", "close", &[]);
+    shell.close_window();
     ended(pid);
     drop(t.bin);
     drop(t.dir);
@@ -159,7 +159,7 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     assert_eq!(shell.errors(), Vec::<String>::new());
     // The window closed while it serves: the host told to stop and its stop waited for, not cut off.
     let pid: u32 = shell.property(PANE, "pid").parse().expect("its process");
-    shell.invoke("oficina", "close", &[]);
+    shell.close_window();
     ended(pid);
     assert!(mark.exists(), "the host finished its own stop before the window was gone");
     let _ = std::fs::remove_file(&mark);
@@ -395,7 +395,7 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_loop".into())]), X::Bool(true));
     assert_eq!(shell.errors(), Vec::<String>::new());
     // The window closed: the host ends with it.
-    shell.invoke("oficina", "close", &[]);
+    shell.close_window();
     ended(host);
 }
 
@@ -438,7 +438,7 @@ fn a_host_already_serving_the_file_s_address_is_offered_and_left_alone() {
     read_until(&shell, "loop", speed, Duration::from_secs(30), |g| g.contains("1.5"));
     assert_eq!(shell.errors(), Vec::<String>::new());
     // The window closed: the host it did not start still serves.
-    shell.invoke("oficina", "close", &[]);
+    shell.close_window();
     std::thread::sleep(Duration::from_secs(1));
     assert!(runs(serving.id()), "the host serving before is left serving");
     drop(serving.stdin.take());
@@ -460,7 +460,7 @@ echo "$*" >> {log}
 case "$(basename "$1")" in
   refused.toml) echo "refused.toml: the session <b>loop</b> names no binding file" >&2; exit 2 ;;
   v2.toml) echo '{{"format":"veredas-supervisao-ready","version":2,"address":"http://127.0.0.1:1/","sessions":[]}}'; cat > /dev/null; exit 0 ;;
-  lost.toml) echo '{{"format":"veredas-supervisao-ready","version":1,"address":"http://0.0.0.0:1/","sessions":[{{"name":"a","title":"A <b>bold</b> hall","path":"/s/a/"}}]}}'; sleep 3; echo "the session a lost its store" >&2; exit 3 ;;
+  lost.toml) echo '{{"format":"veredas-supervisao-ready","version":1,"address":"http://0.0.0.0:1/","sessions":[{{"name":"a","title":"A <b>bold</b> hall","path":"/s/a/"}}]}}'; sleep 5; echo "the session a lost its store" >&2; exit 3 ;;
 esac
 "#,
         log = log.display()
@@ -515,8 +515,12 @@ esac
     assert_eq!(shell.property(&item("hostStatus"), "text"), "serving on http://0.0.0.0:1/: 1 session(s)");
     assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("a".into()), X::Str("tables".into())]), X::Str("http://127.0.0.1:1/s/a/#tables".into()));
     assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("a".into()), X::Str("nothing".into())]), X::Str(String::new()), "a view no page serves");
+    // Its page opened: closed with the host when it ends by itself.
+    shell.click(&item("session0/openPage"));
+    tab_open(&shell, "page_a");
     phase(&shell, "ended", Duration::from_secs(30));
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host ended (exit 3): the session a lost its store");
+    assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_a".into())]), X::Bool(false), "its page's tab closed with it");
     open_list(&shell);
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host ended (exit 3): the session a lost its store");
     assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
