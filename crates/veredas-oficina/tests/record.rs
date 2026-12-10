@@ -545,6 +545,29 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
             }
         }
     }
+    // A short first row (three lines) with `Steps` at the same heights: heading, head and row on
+    // one page, the row never cut away from its heading when they fit a page together.
+    for titles in 0..=2usize {
+        let (steps0, foot0) = measure(0, titles);
+        let (steps1, _) = measure(1, titles);
+        let to_foot = ((foot0 - steps0) / (steps1 - steps0)).floor() as usize;
+        for lines in to_foot.saturating_sub(5)..=to_foot {
+            steps_at(lines, 3, titles);
+            let pdf = out.path().join(format!("short-{titles}-{lines}.pdf"));
+            let n = pages(&draw_to(&shell, &pdf), &pdf);
+            holds_its_band(&pdf, n, &head, &foot);
+            let texts = page_texts(&pdf, n);
+            let with = texts.iter().find(|t| words(t).contains_key("Steps")).unwrap_or_else(|| panic!("Steps drawn: {texts:?}"));
+            let page = words(with);
+            assert!(["e001", "e002", "e003"].iter().all(|e| page.get(*e) == Some(&1)), "{titles} title lines, {lines} reason lines: the row whole beside its heading:\n{with}");
+        }
+    }
+    // A note of blank lines alone: said in words, so no heading stands over lines that show nothing.
+    edit(&report, &kept, "\nnote = \"\"\n", &format!("\nnote = {}\n", serde_json::to_string(&"\n".repeat(60)).expect("a TOML string")));
+    let pdf = out.path().join("blank-note.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &head, &foot);
+    assert!(flat(&poppler("pdftotext", &["-raw"], &pdf)).contains(&flat("The tester's note It holds blanks alone: 60 bytes.")));
     std::fs::write(&report, &kept).expect("the report as kept");
 
     // The test that ran, its lines added one by one, each ending in a line feed, so that its last

@@ -499,9 +499,11 @@ private:
 //   than moved away from them (its first lines asked of the page), and a table's head is never cut.
 // - A heading, or a table's head, stays on the page of what follows it: before one is drawn below
 //   the top of a page, its chain (it, the pieces held to it, blank lines passed through, up to the
-//   first piece that draws and keeps with nothing) is tried by the same rule, and when that piece's
-//   first line would land on a later page, the heading begins a new page. On a fresh page the chain
-//   is drawn as it comes (a chain taller than a page cannot stay together).
+//   first piece that draws and keeps with nothing) is tried by the same rule: whole (its rows not
+//   cut) on this page; else whole on a fresh page, the heading beginning it; else with its rows
+//   cut under it here, unless that piece's first line would still land on a later page, when the
+//   heading begins a new page. On a fresh page the chain is drawn as it comes (a chain taller than
+//   a page cannot stay together).
 // A page left with nothing is dropped.
 class Paginator
 {
@@ -510,7 +512,12 @@ public:
         : m_units(units)
         , m_heads(heads)
         , m_body(body)
+        , m_next(units.size() + 1, units.size())
     {
+        // Each piece's next piece that draws something, found once (a run of blank lines asks it
+        // of each of its lines).
+        for (size_t i = units.size(); i-- > 0;)
+            m_next[i] = (i + 1 < units.size() && !units[i + 1].blank) ? i + 1 : m_next[i + 1];
     }
 
     std::vector<Page> run()
@@ -523,17 +530,37 @@ public:
                 size_t end = i;
                 while (end < m_units.size() && (m_units[end].keep || m_units[end].blank))
                     ++end;
-                State t = s;
-                int from = -1, to = -1;
-                for (size_t j = i; j < m_units.size() && j <= end; ++j) {
-                    const int p = place(t, j, false);
-                    if (j == i)
-                        from = p;
-                    if (p >= 0)
-                        to = p;
+                // The pages the chain's first and last drawing pieces begin on, tried from `from`.
+                const auto tried = [&](State t) {
+                    int first = -1, last = -1;
+                    for (size_t j = i; j < m_units.size() && j <= end; ++j) {
+                        const int p = place(t, j, false);
+                        if (j == i)
+                            first = p;
+                        if (p >= 0)
+                            last = p;
+                    }
+                    return std::make_pair(first, last);
+                };
+                State whole = s;
+                whole.whole = true;
+                const auto here = tried(whole);
+                if (here.first == s.page && here.second == s.page) {
+                    s.whole = true;
+                } else {
+                    State fresh = whole;
+                    open(fresh, false);
+                    fresh.whole = true;
+                    const auto next = tried(fresh);
+                    if (next.first == fresh.page && next.second == fresh.page) {
+                        open(s, true);
+                        s.whole = true;
+                    } else {
+                        const auto cut = tried(s);
+                        if (cut.first == s.page && cut.second > cut.first)
+                            open(s, true);
+                    }
                 }
-                if (from == s.page && to > from)
-                    open(s, true);
             }
             place(s, i, true);
         }
@@ -551,6 +578,9 @@ private:
         qreal start = 0;
         // Whether the piece placed last on this page keeps with the one after it.
         bool held = false;
+        // Whether the chain being placed keeps its rows whole (a row held under its heading moved
+        // with it rather than cut), as the chain was tried.
+        bool whole = false;
     };
 
     void open(State &s, bool draw)
@@ -558,6 +588,7 @@ private:
         ++s.page;
         s.y = s.start = 0;
         s.held = false;
+        s.whole = false;
         if (draw)
             m_pages.emplace_back();
     }
@@ -586,14 +617,8 @@ private:
             if (s.y == 0)
                 return -1;
             qreal after = 0;
-            if (held) {
-                for (size_t j = i + 1; j < m_units.size(); ++j) {
-                    if (!m_units[j].blank) {
-                        after = m_units[j].above + m_units[j].first;
-                        break;
-                    }
-                }
-            }
+            if (held && m_next[i] < m_units.size())
+                after = m_units[m_next[i]].above + (s.whole ? m_units[m_next[i]].least : m_units[m_next[i]].first);
             if (s.y + u.above + u.height + after > m_body) {
                 if (!held)
                     open(s, draw);
@@ -611,11 +636,14 @@ private:
                 m_pages[s.page].push_back({Op::Line, u.layout, u.index, QPointF(0, s.y), {}});
             s.y += u.height;
             s.held = u.keep;
+            if (!u.keep)
+                s.whole = false;
             return s.page;
         }
         // A row: begun on this page when what is asked of it fits (its first lines when held under
         // its heading or head), else on a new page below its table's head.
-        const qreal want = held ? u.first : u.least;
+        const bool cut = held && !s.whole;
+        const qreal want = cut ? u.first : u.least;
         if (s.y > 0 && s.y + u.above + want > m_body)
             open(s, draw);
         if (s.y == 0) {
@@ -625,7 +653,7 @@ private:
             s.y += u.above;
         }
         const Row &r = *u.row;
-        if (!held && s.y + u.height > m_body && s.y > s.start && u.least == u.height) {
+        if (!cut && s.y + u.height > m_body && s.y > s.start && u.least == u.height) {
             open(s, draw);
             if (!u.head)
                 headOf(s, u.table, draw);
@@ -657,12 +685,16 @@ private:
                 headOf(s, u.table, draw);
         }
         s.held = u.keep;
+        if (!u.keep)
+            s.whole = false;
         return first;
     }
 
     const std::vector<Unit> &m_units;
     const std::vector<int> &m_heads;
     qreal m_body;
+    // Each piece's next piece that draws something (the pieces' count when none).
+    std::vector<size_t> m_next;
     std::vector<Page> m_pages;
 };
 

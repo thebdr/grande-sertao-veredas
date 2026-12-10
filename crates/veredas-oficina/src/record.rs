@@ -578,7 +578,14 @@ pub fn document(r: &Record) -> Value {
         add(para(&format!("Awaiting: {}.", awaiting.join(", "))));
     }
     add(heading("The tester's note"));
-    add(para(if p.note.is_empty() { "No note." } else { &p.note }));
+    if p.note.is_empty() {
+        add(para("No note."));
+    } else if p.note.trim().is_empty() {
+        // A note of no character but blanks is said, as a text of the run's folder is.
+        add(para(&format!("It holds blanks alone: {} bytes.", p.note.len())));
+    } else {
+        add(para(&p.note));
+    }
     add(heading("Steps"));
     if p.steps.is_empty() {
         add(para("No step was taken."));

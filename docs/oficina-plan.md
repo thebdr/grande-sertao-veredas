@@ -533,7 +533,8 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   page cut where each page ends), so each line is drawn once, on one page, between the head and the
   foot; a blank line never begins a page; a heading and a table's head stay on the page of what
   follows them (their chain tried by the same rule that draws it, up to the first line that draws,
-  before they are drawn: a heading begins a new page when that line would land on a later one);
+  before they are drawn: its rows whole here, else whole on a new page, else cut under the
+  heading, which begins a new page when that line would land on a later one);
   a text of blanks alone is said in words; a table's head is drawn again on each page it runs onto; an evidence wider than the
   page takes a smaller type, 5.5 points at the least, and past that goes in groups of whole columns,
   each beside its first (the time). Each table is laid out once, so the time grows with

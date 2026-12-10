@@ -718,3 +718,13 @@ scratch tree's `mut/C-056/r4/`):
   stale while it runs. The suggested hold: after the page opens and before the run,
   `plant_objects_stale(&mut page, false, Duration::from_secs(30))`: the infeed and outlets 2 and 3
   change no more while the source runs, so they are read fresh through the open's snapshot alone.
+
+## C-259, a kept run's record drawn as a document (open, rounds under way)
+- **No timing test of the paginator** (round 5): its time grows with the record's size by
+  construction (each text shaped once, each table laid out once, each blank line's next drawing
+  piece found once); a test that measures it would go in the timed group the orchestrator keeps.
+- **The race of a report changed while the record is read** (rounds 1 to 5): the drawing re-reads the
+  report's SHA-256 and refuses when it differs; no test changes the report in that window.
+- **One line of text of hundreds of kilobytes** shapes in seconds (Qt's shaping), the window held.
+- **Fonts other than this machine's and DejaVu** are not tested.
+

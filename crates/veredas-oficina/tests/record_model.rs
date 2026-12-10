@@ -306,6 +306,10 @@ fn what_a_report_lacks_or_names_otherwise_is_said_in_the_document() {
     let doc = document(&record::read(&run, "r").expect("reads"));
     assert_eq!(doc["header"][1], "passed · unsigned");
     assert_eq!(block_after(&doc, "Signatures"), json!({"kind": "para", "text": "No signature."}));
+    // A note of blanks alone: said, not drawn as lines that show nothing.
+    std::fs::write(run.join("report.toml"), text.replacen("note = \"Destination 4 held full throughout; rerouting as specified.\"", "note = \"\\n \\n\\t\"", 1)).expect("the report");
+    let doc = document(&record::read(&run, "r").expect("reads"));
+    assert_eq!(block_after(&doc, "The tester's note"), json!({"kind": "para", "text": "It holds blanks alone: 4 bytes."}));
     // A step stopped inside; a note reported.
     let stopped = text.replacen("outcome = \"pass\"\ndetail = \"3 reported\"", "detail = \"3 reported\"", 1).replacen("text = \"rerouted = 20\"\nnote = false", "text = \"rerouted = 20\"\nnote = true", 1);
     std::fs::write(run.join("report.toml"), &stopped).expect("the report");
