@@ -600,3 +600,9 @@ critic's mutants, exact edits and killing probes are in the scratch tree's `mut/
 - **The weighing's phase.** Every asserted weighing falls on a whole second; the five `feed::TICK`
   phases within `WEIGH_EVERY_MS` (0, 200, 400, 600 and 800 ms) would drive it. A weighing clock
   rounded down to the second (its M4) stays green.
+
+## C-291, Qt WebEngine's runtime (round 1 of its part, 2026-12-10)
+- Qt's position plugins (`plugins/position/`) are not staged: WebEngine's geolocation would find
+  none. No statement claims them.
+- The staged layout under the real `patchelf`, and a page drawn from it, are proven only by the first
+  ordered cut (the staging's tests and spikes run with a stand-in `patchelf`).

@@ -97,6 +97,16 @@ fn a_shipped_file_loading_a_library_by_its_path_or_the_engine_shared_is_refused(
     let e = bundle::assemble(&recipe(), &repo_root(), &"0".repeat(40), "veredas-x", &base.join("bin"), &bins, &[], "", "", work.path()).unwrap_err();
     let VmError::Failed { stderr, .. } = e else { panic!("{e}") };
     assert_eq!(stderr, format!("veredas-portal links the database engine as a shared library (`NEEDED {}`): a release links it static, as shipped", lib.display()));
+    // A program Qt starts from the staged folder (Qt WebEngine's process, `libexec/`) held as its
+    // libraries are: one loading a library by its path refused by name (C-291's WebEngine round 1).
+    let web = base.join("libweb.so");
+    cc(&["-shared", "-fPIC", "-o", &web.display().to_string(), &format!("-Wl,-soname,{}", web.display()), "e.c"]);
+    std::fs::create_dir_all(base.join("qt/libexec")).unwrap();
+    cc(&["-o", "qt/libexec/QtWebEngineProcess", "m.c", &web.display().to_string()]);
+    let work = tempfile::tempdir().unwrap();
+    let e = bundle::assemble(&recipe(), &repo_root(), &"0".repeat(40), "veredas-x", &base.join("bin"), &bins[..1], &[], "", "", work.path()).unwrap_err();
+    let VmError::Failed { stderr, .. } = e else { panic!("{e}") };
+    assert_eq!(stderr, format!("lib/qt/libexec/QtWebEngineProcess loads `{}` by its path on the machine that built it (`NEEDED`): the tester machine has no such file", web.display()));
 }
 
 #[test]
@@ -2758,20 +2768,27 @@ fn qt_of_our_own(d: &Path) -> (PathBuf, PathBuf) {
 /// The builder's staging (`builder::QT_STAGE`), run on this machine against [`qt_of_our_own`]:
 /// `stage_qt <exe> <its component's folder>` for an executable built against it, with a stand-in
 /// `patchelf` logging what it is asked. Hands back the staged folder's files, what the function
-/// printed, and what `patchelf` was asked.
-fn staged_for(d: &Path, qt: &Path, deps: &Path, exe: &str, needs: &[&str], imports: &str) -> (Vec<String>, String, String, String) {
+/// printed, and what `patchelf` was asked. `first`, when given, is a folder of libraries the
+/// executable is linked against and loads from before Qt's.
+fn staged_for(d: &Path, qt: &Path, deps: &Path, exe: &str, needs: &[&str], imports: &str, first: Option<&Path>) -> (Vec<String>, String, String, String) {
     let case = d.join(exe);
     let (out, src) = (case.join("out"), case.join("src"));
     std::fs::create_dir_all(out.join("bin")).unwrap();
     std::fs::create_dir_all(src.join("crates/window/qml")).unwrap();
     std::fs::write(src.join("crates/window/qml/Main.qml"), imports).unwrap();
     let mut cmd = Command::new("cc");
-    cmd.arg(d.join("c/main.c")).arg("-o").arg(out.join("bin").join(exe)).arg("-Wl,--no-as-needed").arg(format!("-L{}", qt.join("lib").display())).arg(format!("-L{}", deps.join("lib").display()));
+    cmd.arg(d.join("c/main.c")).arg("-o").arg(out.join("bin").join(exe)).arg("-Wl,--no-as-needed");
+    let first_dirs: Vec<String> = first.iter().map(|f| f.display().to_string()).collect();
+    for f in &first_dirs {
+        cmd.arg(format!("-L{f}"));
+    }
+    cmd.arg(format!("-L{}", qt.join("lib").display())).arg(format!("-L{}", deps.join("lib").display()));
     cmd.arg(format!("-Wl,-rpath-link,{}", qt.join("lib").display()));
     for n in needs {
         cmd.arg(format!("-l:{n}"));
     }
-    cmd.arg(format!("-Wl,-rpath,{}:{}", deps.join("lib").display(), qt.join("lib").display())).arg("-Wl,--enable-new-dtags");
+    let rpath: Vec<String> = first_dirs.iter().cloned().chain([deps.join("lib").display().to_string(), qt.join("lib").display().to_string()]).collect();
+    cmd.arg(format!("-Wl,-rpath,{}", rpath.join(":"))).arg("-Wl,--enable-new-dtags");
     let o = cmd.output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let stub = case.join("stub");
@@ -2800,9 +2817,11 @@ fn staged_for(d: &Path, qt: &Path, deps: &Path, exe: &str, needs: &[&str], impor
 /// "Qt WebEngine in the bundle"), the builder's staging run on this machine against a Qt of the
 /// test's own: a window that links WebEngine gets its process, its resources (not what a run left
 /// beside them), its locales (not Qt's own translations), the libraries the process alone loads and
-/// the QML module its folder imports (with its folder that is no module); a window that does not
-/// gets none of it, a module of its own no window imports neither; an executable loading no Qt
-/// stages nothing. Each said by its run, and the bundle's own check of the runtime holding both.
+/// the QML module its folder imports (with its folder that is no module); so does a window that
+/// links none of WebEngine and imports `QtWebEngine` in its QML alone (C-291's WebEngine round 1);
+/// a window that does not gets none of it, a module of its own no window imports neither, nor one
+/// whose WebEngine library is found outside Qt's folder; an executable loading no Qt stages nothing.
+/// Each said by its run, and the bundle's own check of the runtime holding both.
 #[test]
 fn a_window_that_loads_webengine_gets_its_runtime_whole_and_one_that_does_not_none_of_it() {
     use std::os::unix::fs::PermissionsExt;
@@ -2842,7 +2861,7 @@ fn a_window_that_loads_webengine_gets_its_runtime_whole_and_one_that_does_not_no
         v
     };
 
-    let (web, said, patched, needs) = staged_for(&base, &qt, &deps, "janela-web", &["libQt6WebEngineQuick.so.6", "libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\nimport QtWebEngine\n");
+    let (web, said, patched, needs) = staged_for(&base, &qt, &deps, "janela-web", &["libQt6WebEngineQuick.so.6", "libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\nimport QtWebEngine\n", None);
     assert_eq!(web, sorted(common.iter().chain(&web_only).copied().collect()));
     assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela-web 0"), "{said}");
     assert_eq!(patched, "--set-rpath $ORIGIN <out>/qt/lib/libkddockwidgets-qt6.so.4\n--set-rpath $ORIGIN/../lib/qt/lib <out>/bin/janela-web\n");
@@ -2850,14 +2869,34 @@ fn a_window_that_loads_webengine_gets_its_runtime_whole_and_one_that_does_not_no
     let staged_web = base.join("janela-web/out/qt");
     assert!(std::fs::metadata(staged_web.join("libexec/QtWebEngineProcess")).unwrap().permissions().mode() & 0o111 != 0, "the process stays executable");
 
-    let (plain, said, patched, needs) = staged_for(&base, &qt, &deps, "janela", &["libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\n");
+    // A window linking none of WebEngine, its QML importing `QtWebEngine`: the module's plugin loads
+    // WebEngine, so the window does, and gets the runtime whole.
+    let (qml_only, said, _, needs) = staged_for(&base, &qt, &deps, "janela-qml", &["libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\nimport QtWebEngine\n", None);
+    assert_eq!(qml_only, sorted(common.iter().chain(&web_only).copied().collect()));
+    assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela-qml 0"), "{said}");
+    assert_eq!(needs, "libc.so.6\n");
+
+    // A window whose WebEngine library lies outside Qt's folder (a system's copy): not Qt's, so none
+    // of the runtime, the library said among what it takes from the system.
+    let fora = base.join("fora");
+    std::fs::create_dir_all(&fora).unwrap();
+    let o = Command::new("cc").args(["-shared", "-fPIC", "-Wl,-soname,libQt6WebEngineCore.so.6"]).arg(base.join("c/empty.c")).arg("-o").arg(fora.join("libQt6WebEngineCore.so.6")).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let (outside, said, _, needs) = staged_for(&base, &qt, &deps, "janela-fora", &["libQt6WebEngineCore.so.6", "libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\n", Some(&fora));
+    assert_eq!(outside, sorted(common.to_vec()));
+    assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela-fora 0"), "{said}");
+    let mut said_needs: Vec<&str> = needs.lines().collect();
+    said_needs.sort();
+    assert_eq!(said_needs, ["libQt6WebEngineCore.so.6", "libc.so.6"], "sorted as the machine's locale sorts, here compared as a set");
+
+    let (plain, said, patched, needs) = staged_for(&base, &qt, &deps, "janela", &["libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\n", None);
     assert_eq!(plain, sorted(common.to_vec()));
     assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela 0"), "{said}");
     assert_eq!(patched, "--set-rpath $ORIGIN <out>/qt/lib/libkddockwidgets-qt6.so.4\n--set-rpath $ORIGIN/../lib/qt/lib <out>/bin/janela\n");
     assert_eq!(needs, "libc.so.6\n");
 
     // An executable loading no Qt: nothing staged, nothing run, nothing patched.
-    let (none, said, patched, needs) = staged_for(&base, &qt, &deps, "ferramenta", &[], "import QtQuick\n");
+    let (none, said, patched, needs) = staged_for(&base, &qt, &deps, "ferramenta", &[], "import QtQuick\n", None);
     assert_eq!((none, said, patched, needs), (Vec::new(), String::new(), String::new(), String::new()));
 
     // The bundle's own check (the cut's, after packing): each staging, laid out as the bundle holds

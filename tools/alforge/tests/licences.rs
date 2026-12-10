@@ -638,4 +638,15 @@ fn qt_webengines_documents_reach_chromiums_and_a_text_a_document_states_is_carri
         "Qt's documents name what its sources hold not: the text of ../escape, the text of LicenseRef-Chromium-zlib, which chromium.spdx.json and other.spdx.json state differently (docs/questions.md Q450)"
     );
     assert!(!d.path().join("escape.txt").exists() && !d.path().join("stated-2").exists(), "nothing written for a refusal");
+    // A stated identifier that is no file's name and that nothing names: no text taken, nothing
+    // written, no refusal (C-294's WebEngine round 1).
+    let unnamed = d.path().join("unnamed.spdx.json");
+    write(&unnamed, serde_json::json!([{"licenseId": "LicenseRef-Chromium-zlib", "extractedText": "zlib's terms, as Chromium ships them\n"}, {"licenseId": "../unused", "extractedText": "x\n"}, {"licenseId": "with spaces", "extractedText": "y\n"}]));
+    let stated_3 = d.path().join("stated-3");
+    let got: Vec<String> = alforge::licences::qt_texts(&[unnamed], &texts, &stated_3).unwrap().into_iter().map(|(rel, _)| rel).collect();
+    assert_eq!(got, ["texts/LicenseRef-Chromium-zlib.txt", "texts/MIT.txt"]);
+    let mut written: Vec<String> = std::fs::read_dir(&stated_3).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    written.sort();
+    assert_eq!(written, ["LicenseRef-Chromium-zlib.txt"]);
+    assert!(!d.path().join("unused.txt").exists());
 }

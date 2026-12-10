@@ -787,6 +787,43 @@ fn a_machine_installs_webengines_packages_exactly_when_its_bundle_carries_it() {
     }
 }
 
+/// The name of the test below, which runs its own binary again for it.
+const LISTED_UNDER_THE_SHELL: &str = "whether_a_bundle_carries_webengine_is_read_whatever_the_shells_tar_variables_say";
+
+/// The machine reads whether its bundle carries Qt WebEngine's runtime from the archive's listing,
+/// with none of the shell's variables that change what tar prints (C-292's WebEngine round 1: a
+/// `TAR_OPTIONS` of `--verbose` hid every name, and the machine went without WebEngine's packages).
+#[test]
+fn whether_a_bundle_carries_webengine_is_read_whatever_the_shells_tar_variables_say() {
+    // The child: this test run again with the shell's `TAR_OPTIONS` set; it reads the bundle it is
+    // given and writes what it read.
+    if let Some(at) = std::env::var_os("ALFORGE_LISTED_UNDER_THE_SHELL") {
+        let at = std::path::PathBuf::from(at);
+        let carries = alforge::bundle::carries_webengine_at(&at.join("web.tar.gz"), "veredas-9.9.9").unwrap();
+        std::fs::write(at.join("child"), carries.to_string()).unwrap();
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path().join("veredas-9.9.9");
+    std::fs::create_dir_all(dir.join("lib/qt/libexec")).unwrap();
+    std::fs::write(dir.join("lib/qt/libexec/QtWebEngineProcess"), "").unwrap();
+    alforge::bundle::pack(work.path(), "veredas-9.9.9", "1795300000", &work.path().join("web.tar.gz")).unwrap();
+    std::fs::remove_dir_all(dir.join("lib")).unwrap();
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(dir.join("bin/veredas-maquinar"), "").unwrap();
+    alforge::bundle::pack(work.path(), "veredas-9.9.9", "1795300000", &work.path().join("plain.tar.gz")).unwrap();
+    assert!(alforge::bundle::carries_webengine_at(&work.path().join("web.tar.gz"), "veredas-9.9.9").unwrap());
+    assert!(!alforge::bundle::carries_webengine_at(&work.path().join("plain.tar.gz"), "veredas-9.9.9").unwrap());
+    let shell = [("TAR_OPTIONS", "--verbose")];
+    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", LISTED_UNDER_THE_SHELL]).env("ALFORGE_LISTED_UNDER_THE_SHELL", work.path()).envs(shell).output().unwrap();
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(work.path().join("child")).unwrap(), "true", "the shell's variables reached the listing");
+    // Where they do reach tar, the listing names nothing the reading finds.
+    let listed = std::process::Command::new("tar").arg("-tzf").arg(work.path().join("web.tar.gz")).envs(shell).output().unwrap();
+    assert!(listed.status.success());
+    assert!(!alforge::bundle::carries_webengine(&String::from_utf8_lossy(&listed.stdout), "veredas-9.9.9"));
+}
+
 #[test]
 fn the_base_image_is_refused_unless_it_matches_its_pinned_digest() {
     let r = Recipe::load_file(&repo_root().join("tools/alforge/maquina/maquina.toml")).unwrap();

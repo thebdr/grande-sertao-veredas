@@ -167,8 +167,10 @@ pub const QT_ENV: &str = "if [ -x /opt/qt/qt/bin/qmake ]; then export QMAKE=/opt
 /// itself out (`lib/`, `plugins/`, `qml/`), so the bundle's `lib/qt/` holds it (docs/questions.md
 /// Q446): the X and offscreen platform plugins and X's OpenGL integrations; the QML modules its
 /// component's folder imports, as Qt's own `qmlimportscanner` reads them, each module's own files
-/// and its folders that are no module; Qt WebEngine's runtime when the executable loads WebEngine
-/// (its `ldd` naming `libQt6WebEngineCore`; docs/alforge-plan.md, "Qt WebEngine in the bundle"):
+/// and its folders that are no module; Qt WebEngine's runtime when what the executable loads
+/// loads WebEngine (the `ldd` of the executable, of those plugins or of those modules naming
+/// `libQt6WebEngineCore` under Qt's folder: a window importing `QtWebEngine` in its QML alone among
+/// them; docs/alforge-plan.md, "Qt WebEngine in the bundle"):
 /// the process Chromium's pages run in (`libexec/QtWebEngineProcess`), every file of `resources/`'s
 /// top and the locales (`translations/qtwebengine_locales/`), where Qt looks for them from its own
 /// library's folder, and none of it otherwise; every library of Qt and KDDockWidgets it, those
@@ -203,15 +205,15 @@ mkdir -p "$q/qml/$rel"
 find "$m" -maxdepth 1 -type f -exec cp {} "$q/qml/$rel/" \;
 for d in "$m"/*/; do if [ -d "$d" ] && [ ! -f "$d/qmldir" ]; then cp -r "$d" "$q/qml/$rel/"; fi; done
 done
+loaded=$(cd "$q" && find plugins qml -name '*.so' | sed "s#^#$qt/#")
 web=
-if ldd "$exe" | qt_under ours | grep -q '^libQt6WebEngineCore\.so'; then
+if for f in "$exe" $loaded; do ldd "$f" | qt_under ours; done | grep -q '^libQt6WebEngineCore\.so'; then
 web=$qt/libexec/QtWebEngineProcess
 mkdir -p "$q/libexec" "$q/resources" "$q/translations"
 cp "$web" "$q/libexec/"
 find "$qt/resources" -maxdepth 1 -type f -exec cp {} "$q/resources/" \;
 cp -r "$qt/translations/qtwebengine_locales" "$q/translations/"
 fi
-loaded=$(cd "$q" && find plugins qml -name '*.so' | sed "s#^#$qt/#")
 for f in "$exe" $loaded $web; do ldd "$f" | qt_under ours; done | sort -u > "$out/qt-libs"
 while read -r so path; do cp -L "$path" "$q/lib/$so"; case "$path" in "$deps"/*) patchelf --set-rpath '$ORIGIN' "$q/lib/$so";; esac; done < "$out/qt-libs"
 for f in "$exe" $loaded $web; do ldd "$f" | qt_under theirs; done | sort -u > "$out/qt-system-needs"

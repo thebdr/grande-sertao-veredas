@@ -431,9 +431,11 @@ Oficina's C-256 shows supervisão's pages as tabs: its window links Qt WebEngine
 Oficina's ruled foundation (docs/oficina-plan.md, "Foundations"), so the bundle follows it. Main
 stays cuttable at every commit: the release tool takes WebEngine in before Oficina's push, and
 exactly when a window links it, so a release from either side of that push is cut whole.
-- **How the link is read: from the built executable.** In the builder, a window whose `ldd` names
-  `libQt6WebEngineCore` under Qt's folder loads WebEngine; one whose `ldd` does not, does not.
-  What ships is what the executable loads, whatever Oficina's build script states. Everything after
+- **How the link is read: from what the built executable loads.** In the builder, a window loads
+  WebEngine when the `ldd` of it, of its platform plugins or of the QML modules its folder imports
+  names `libQt6WebEngineCore` under Qt's folder: a window importing `QtWebEngine` in its QML alone
+  loads it through that module's plugin. Otherwise it does not. What ships is what the executable
+  loads, whatever Oficina's build script states. Everything after
   the build reads that staging: the licences by the staged files' Qt documents, the tester machine
   by its bundle's `lib/qt/libexec/QtWebEngineProcess`, the cut's check by `lib/qt/lib/`.
 - **What the staging adds** (`builder::QT_STAGE`) for a window that loads WebEngine: its process,

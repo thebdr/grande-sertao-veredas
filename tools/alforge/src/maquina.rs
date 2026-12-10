@@ -318,8 +318,7 @@ pub fn build(r: &Recipe, bundle: &Path, bundle_dir: &str, release: &str, guide: 
     std::fs::copy(bundle, input.join("bundle.tar.gz"))?;
     std::fs::write(input.join("guide.md"), guide)?;
     // The packages it installs: Qt WebEngine's runtime's among them exactly when the bundle carries it.
-    let listing = vm::run("tar", &["-tzf", &bundle.display().to_string()], None)?;
-    let packages = r.machine_packages(crate::bundle::carries_webengine(&listing, bundle_dir)).map_err(|stderr| VmError::Failed { program: "the tester machine".into(), status: "refused".into(), stderr })?;
+    let packages = r.machine_packages(crate::bundle::carries_webengine_at(bundle, bundle_dir)?).map_err(|stderr| VmError::Failed { program: "the tester machine".into(), status: "refused".into(), stderr })?;
     std::fs::write(input.join("provision.sh"), provision_script(r, bundle_dir, &packages))?;
     let in_tar = work.join("maquina-in.tar");
     vm::run("tar", &["-cf", &in_tar.display().to_string(), "-C", &input.display().to_string(), "."], None)?;

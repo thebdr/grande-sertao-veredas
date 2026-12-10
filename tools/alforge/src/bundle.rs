@@ -104,6 +104,14 @@ pub fn carries_webengine(listing: &str, bundle_dir: &str) -> bool {
     listing.lines().any(|l| l == process)
 }
 
+/// Whether the bundle archive `bundle` (its folder `bundle_dir`) carries Qt WebEngine's runtime, by
+/// its listing as tar gives it with none of the shell's variables that change what tar prints
+/// (`TAR_OPTIONS`'s `--verbose` would hide every name): [`carries_webengine`].
+pub fn carries_webengine_at(bundle: &Path, bundle_dir: &str) -> Result<bool, VmError> {
+    let listing = vm::run_clean("tar", &["-tzf", &bundle.display().to_string()], None)?;
+    Ok(carries_webengine(&listing, bundle_dir))
+}
+
 /// Refusals for a bundle (the folder `dir`) holding Qt WebEngine's runtime in part: one holding
 /// WebEngine's library ([`WEBENGINE_CORE`]) without each file of [`WEBENGINE_RUNTIME`] or without
 /// its locales, each named; one without that library holding anything of the folders only its
@@ -266,13 +274,22 @@ pub fn assemble(
     }
     // What a Qt program loads at run time (crate::builder::QT_STAGE), staged beside the
     // executables (`qt/`, or `lib/qt/` of a bundle extracted again): carried in `lib/qt/`, every
-    // library of it held to the tester machine's libraries as the executables are.
+    // library of it, and every program Qt starts from it (`libexec/`: Qt WebEngine's process), held
+    // to the tester machine's libraries as the executables are.
     let staged = built_bins.parent().map(|p| [p.join("qt"), p.join("lib/qt")]).into_iter().flatten().find(|q| q.is_dir());
     if let Some(qt) = &staged {
         std::fs::create_dir_all(dir.join("lib"))?;
         vm::run("cp", &["-r", &qt.display().to_string(), &dir.join("lib/qt").display().to_string()], None)?;
         let mut libraries = Vec::new();
         collect_libraries(&dir.join("lib/qt"), &mut libraries)?;
+        if let Ok(programs) = std::fs::read_dir(dir.join("lib/qt/libexec")) {
+            for e in programs {
+                let p = e?.path();
+                if p.is_file() && !libraries.contains(&p) {
+                    libraries.push(p);
+                }
+            }
+        }
         libraries.sort();
         for l in libraries {
             let dump = vm::run("objdump", &["-p", &l.display().to_string()], None)?;
