@@ -240,12 +240,12 @@ fn the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found() 
     // Selected as a person selects: a click, then a shift-click from the row clicked, either way.
     shell.click(&item("searchRow1"));
     shell.wait_for(PANE, "firstSelected", "1");
-    shell.call("mouseClickWithButton", &[X::Str(item("searchRow2")), X::Int(1), X::Int(SHIFT)]);
+    shell.click_with(&item("searchRow2"), 1, SHIFT);
     shell.wait_for(PANE, "lastSelected", "2");
     shell.expect(PANE, "firstSelected", &"1", "");
     shell.click(&item("searchRow2"));
     shell.wait_for(PANE, "firstSelected", "2");
-    shell.call("mouseClickWithButton", &[X::Str(item("searchRow1")), X::Int(1), X::Int(SHIFT)]);
+    shell.click_with(&item("searchRow1"), 1, SHIFT);
     shell.wait_for(PANE, "firstSelected", "1");
     shell.expect(PANE, "lastSelected", &"2", "from the row clicked first");
     shell.click(&item("copyGrep"));

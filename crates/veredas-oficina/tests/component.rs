@@ -746,6 +746,47 @@ fn the_window_tests_assert_no_value_read_once() {
     assert!(found.is_empty(), "assertions on a value read once from the window (wait for it instead):\n{}", found.join("\n"));
 }
 
+/// The window tests act through the harness alone: no test of the window sends Spix's actions
+/// (a click, a key, typed text, a drag or a drop) by their names through `call` or `try_call`;
+/// they use `Shell::click`, `click_with`, `key` and `type_text`, which wait until the target is
+/// ready (shown, enabled, still, inside the window: `Shell::ready`), since an action sent once to a
+/// target not yet ready is lost and no wait after it brings it back (C-250's evidence, "Sent
+/// before ready, the other half"). A reading of the sources, comments set aside.
+#[test]
+fn the_window_tests_act_through_the_harness_alone() {
+    let actions = ["mouseClick", "mouseClickWithButton", "mouseClickWithOffset", "mouseClickWithProportion", "enterKey", "inputText", "mouseBeginDrag", "mouseEndDrag", "mouseDropUrls"];
+    let mut found = Vec::new();
+    let mut files = 0;
+    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("tests/") {
+        let path = entry.expect("an entry").path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) if path.extension().is_some_and(|x| x == "rs") => t,
+            _ => continue,
+        };
+        if !text.contains("mod common;") {
+            continue;
+        }
+        files += 1;
+        for (n, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for call in [".call(", ".try_call("] {
+                let mut rest = code;
+                while let Some(at) = rest.find(call) {
+                    let after = rest[at + call.len()..].trim_start();
+                    if let Some(name) = after.strip_prefix('"').and_then(|a| a.split('"').next())
+                        && actions.contains(&name)
+                    {
+                        found.push(format!("{}:{}: {name}", path.file_name().and_then(|f| f.to_str()).unwrap_or("?"), n + 1));
+                    }
+                    rest = &rest[at + call.len()..];
+                }
+            }
+        }
+    }
+    assert!(files >= 10, "the window tests read: {files}");
+    assert!(found.is_empty(), "actions sent around the harness (use Shell::click, click_with, key, type_text):\n{}", found.join("\n"));
+}
+
 /// `text` with its comments, its strings, raw strings and character literals blanked (each of their
 /// characters a space, line breaks kept), so that what is left is code at the same places.
 fn blanked(text: &str) -> String {

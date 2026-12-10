@@ -652,8 +652,9 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("lone.txt")).expect("read"), b"one\r\rtwo\rthree\r");
-    shell.click(&ed(0, "reopen"));
-    shell.wait_for(&ed(0, "textView"), "text", "one\n\ntwo\nthree\n");
+    // (A click on Reopen stood here: hidden once saved, it was never a click. The file is read
+    // from the disk just above.)
+    shell.expect(&ed(0, "textView"), "text", "one\n\ntwo\nthree\n", "the view as saved");
     // A line emptied between a CR and a LF: saved, and read again, it is there.
     pick(&shell, "between.txt");
     shell.wait_for(&ed(1, "textView"), "text", "a\nx\nb\n");
@@ -665,8 +666,8 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
     shell.click(&ed(1, "save"));
     shell.wait_for(&ed(1, "save"), "enabled", "false");
     assert_eq!(fs::read(dir.path().join("between.txt")).expect("read"), b"a\r\rb\n");
-    shell.click(&ed(1, "reopen"));
-    shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
+    // (A click on Reopen stood here: hidden once saved, it was never a click.)
+    shell.expect(&ed(1, "textView"), "text", "a\n\nb\n", "the view as saved");
     // Backspace joining two lines, then Ctrl+Z: as read, nothing to save, no mark.
     pick(&shell, "undo.txt");
     shell.wait_for(&ed(2, "textView"), "text", "a\nb\nc\n");

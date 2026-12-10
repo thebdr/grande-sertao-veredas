@@ -327,11 +327,78 @@ impl Shell {
         self.try_call(method, params).unwrap_or_else(|e| panic!("{method}: {e}\nthe shell's log:\n{}", self.log_text()))
     }
 
+    /// Wait until `path` is ready for a person's click: shown, enabled, still (its place on the
+    /// screen the same in two reads, one turn of the window's event loop apart) and its middle
+    /// inside the window, up to ten
+    /// seconds; fails by name with what it last read. Every click of the harness waits for it
+    /// first, and a key or typed text for [`Shell::ready_for_keys`]: an action sent once to a
+    /// target not yet ready (not shown, not yet enabled, not yet laid out where a click goes) is
+    /// lost, and no wait after it brings it back. (An action sent around the harness is refused by
+    /// the component test, C-250.)
+    pub fn ready(&self, path: &str) {
+        self.wait_ready(path, true);
+    }
+
+    /// Wait until `path` is ready for a key or typed text: shown and enabled, up to ten seconds.
+    /// Keys go to the target wherever it lies (a text taller than the window takes them).
+    pub fn ready_for_keys(&self, path: &str) {
+        self.wait_ready(path, false);
+    }
+
+    fn wait_ready(&self, path: &str, placed: bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        let window = path.split('/').next().unwrap_or(path).to_string();
+        loop {
+            // Shown first: a property read of an item that is not there is one of Spix's errors.
+            let last = if self.visible(path) {
+                let enabled = self.try_call("getStringProperty", &[X::Str(path.into()), X::Str("enabled".into())]);
+                let place = self.try_call("getBoundingBox", &[X::Str(path.into())]).ok();
+                let frame = self.try_call("getBoundingBox", &[X::Str(window.clone())]).ok();
+                let numbers = |b: &Option<X>| match b {
+                    Some(X::Array(v)) if v.len() == 4 => v.iter().map(|n| match n { X::Double(d) => Some(*d), X::Int(i) => Some(*i as f64), _ => None }).collect::<Option<Vec<f64>>>(),
+                    _ => None,
+                };
+                let inside = match (numbers(&place), numbers(&frame)) {
+                    (Some(p), Some(w)) => {
+                        let (cx, cy) = (p[0] + p[2] / 2.0, p[1] + p[3] / 2.0);
+                        cx >= w[0] && cx < w[0] + w[2] && cy >= w[1] && cy < w[1] + w[3]
+                    }
+                    _ => false,
+                };
+                let enabled_ok = matches!(&enabled, Ok(X::Str(e)) if e == "true");
+                // Still: its place read again at once, each read a turn of the window's event
+                // loop, a layout between them moving it. A target already ready costs no pause.
+                let again = if placed && enabled_ok && inside { self.try_call("getBoundingBox", &[X::Str(path.into())]).ok() } else { None };
+                let still = place.is_some() && again == place;
+                if enabled_ok && (!placed || (inside && still)) {
+                    return;
+                }
+                format!("enabled {enabled:?}, at {place:?} then {again:?}, its middle inside the window {inside}")
+            } else {
+                "not shown".to_string()
+            };
+            let rule = if placed { "shown, enabled, still, inside the window" } else { "shown, enabled" };
+            assert!(Instant::now() < until, "{path}: never ready for an action ({rule}): {last}\nthe shell's log:\n{}", self.log_text());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Click `path` as a person does, once it is ready ([`Shell::ready`]).
     pub fn click(&self, path: &str) {
+        self.ready(path);
         self.call("mouseClick", &[X::Str(path.into())]);
     }
 
+    /// Click `path` with Qt's mouse `button` (1 the left) and keyboard `modifiers` held (Spix's: 1
+    /// Shift, 2 Control), once it is ready.
+    pub fn click_with(&self, path: &str, button: i64, modifiers: i64) {
+        self.ready(path);
+        self.call("mouseClickWithButton", &[X::Str(path.into()), X::Int(button), X::Int(modifiers)]);
+    }
+
+    /// Type `text` into `path` as a person does, once it is ready for keys.
     pub fn type_text(&self, path: &str, text: &str) {
+        self.ready_for_keys(path);
         self.call("inputText", &[X::Str(path.into()), X::Str(text.into())]);
     }
 
@@ -459,7 +526,9 @@ impl Shell {
     }
 
     /// Press a key with modifiers (Spix's: 1 Shift, 2 Control, 4 Alt) at the item with focus.
+    /// Press `key` with `modifiers` on `path` as a person does, once it is ready for keys.
     pub fn key(&self, path: &str, key: i64, modifiers: i64) {
+        self.ready_for_keys(path);
         self.call("enterKey", &[X::Str(path.into()), X::Int(key), X::Int(modifiers)]);
     }
 
