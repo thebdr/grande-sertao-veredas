@@ -1,0 +1,34 @@
+{
+  "clause": "C-262",
+  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test store --test store_model",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-oficina",
+    "--features",
+    "veredas-oficina/driver",
+    "--test",
+    "store",
+    "--test",
+    "store_model"
+  ],
+  "exitCode": 0,
+  "outputSha": "28b9221e83f81aa7fadcb61e14603a12b7634cb9360b23f23e26dd1f30bef1be",
+  "outputTail": "    Blocking waiting for file lock on package cache\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s\n────────────\n Nextest run ID f7b46601-cbb3-426a-b30d-014755f9a81d with nextest profile: default\n    Starting 7 tests across 2 binaries\n        PASS [   0.016s] (1/7) veredas-oficina::store_model a_table_and_a_page_are_said_in_words\n        PASS [   0.016s] (2/7) veredas-oficina::store_model a_cell_is_what_portal_sent_drawn_as_plain_text\n        PASS [   0.017s] (3/7) veredas-oficina::store_model a_field_is_quoted_when_it_must_be\n        PASS [   0.019s] (4/7) veredas-oficina::store_model a_text_a_spreadsheet_would_read_as_a_formula_is_written_as_text\n        PASS [   1.919s] (5/7) veredas-oficina::store the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text\n        PASS [   2.027s] (6/7) veredas-oficina::store what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised\n        PASS [   2.472s] (7/7) veredas-oficina::store a_query_runs_through_the_read_only_route_and_a_statement_is_refused\n────────────\n     Summary [   2.473s] 7 tests run: 7 passed, 0 skipped",
+  "ranAt": "2026-12-10T16:14:22.090Z",
+  "headCommit": "aec9e063f252d33a3670c91728aaf2fd95625c12",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/store.rs",
+      "file": "crates/veredas-oficina/tests/store.rs",
+      "fileSha": "288a818a91d85c51bcba6034d1ca75b106cf2ed6f653efaf1da7936f2fc49a0d"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/store_model.rs",
+      "file": "crates/veredas-oficina/tests/store_model.rs",
+      "fileSha": "5114bdb14b3847c7f7a01ee8230230d9e951bb4f596b08a387d42b4707445466"
+    }
+  ]
+}
