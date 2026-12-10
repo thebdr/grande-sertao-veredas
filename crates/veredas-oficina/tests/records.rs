@@ -346,8 +346,8 @@ fn reference() -> String {
 
 /// Under the styles whose list opens over a transition (Windows 11's FluentWinUI3, Material) and
 /// one whose list opens at once (Fusion, Linux's): a quick listing that ends while the list is
-/// still opening, a record kept since moving the pick by one; the list's highlight follows the
-/// pick, and Return keeps it.
+/// still opening, a record kept since moving the pick by one; Return pressed as soon as the listing
+/// ends (the list still opening) and pressed once the list is fully open each keep the pick.
 #[test]
 fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_style() {
     for style in ["FluentWinUI3", "Material", "Fusion"] {
@@ -367,19 +367,27 @@ fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_s
         let at = first.iter().position(|r| r.0 == "runs/c/0001").expect("runs/c/0001");
         shell.invoke(PANE, "pick", &[X::Int(at as i64)]);
         shell.wait_for(PANE, "pickedFolder", "runs/c/0001");
-        // A record kept since, sorting first: the quick listing the next opening starts moves C.
-        std::fs::create_dir_all(p.join("runs/a/0001")).expect("a run's folder");
-        std::fs::write(p.join("runs/a/0001/report.toml"), &kept).expect("a report");
-        let before = shell.property(PANE, "recordsJson");
-        reveal(&shell, "recordPick");
-        shell.click(&item("recordPick"));
-        shell.wait_until(PANE, "recordsJson", Duration::from_secs(20), |j| j != before, "the quick listing's end");
-        shell.wait_for(&item("recordPick"), "currentIndex", &(at + 1).to_string());
-        shell.wait_for(&item("recordPick"), "highlighted", &(at + 1).to_string());
-        shell.wait_for(PANE, "recordsOpen", "true");
-        shell.key(&item("recordPick"), KEY_RETURN, 0);
-        shell.wait_for(PANE, "recordsOpen", "false");
-        assert_eq!(shell.property(PANE, "pickedFolder"), "runs/c/0001", "{style}");
+        // Each time a record kept since, sorting before C (`a`, then `aa`): the quick listing the
+        // next opening starts moves C by one.
+        for (k, (first_sorting, settle)) in [("runs/a/0001", false), ("runs/aa/0001", true)].into_iter().enumerate() {
+            std::fs::create_dir_all(p.join(first_sorting)).expect("a run's folder");
+            std::fs::write(p.join(first_sorting).join("report.toml"), &kept).expect("a report");
+            let before = shell.property(PANE, "recordsJson");
+            reveal(&shell, "recordPick");
+            shell.click(&item("recordPick"));
+            shell.wait_until(PANE, "recordsJson", Duration::from_secs(20), |j| j != before, "the quick listing's end");
+            let now = at + 1 + k;
+            if settle {
+                // Fully open: the highlight at the pick's new place.
+                shell.wait_for(&item("recordPick"), "highlighted", &now.to_string());
+                shell.wait_for(PANE, "recordsOpen", "true");
+            }
+            // Return as soon as the listing ends (the list may still be opening), or once settled.
+            shell.key(&item("recordPick"), KEY_RETURN, 0);
+            shell.wait_for(PANE, "recordsOpen", "false");
+            assert_eq!(shell.property(PANE, "pickedFolder"), "runs/c/0001", "{style}, {}", if settle { "settled" } else { "at once" });
+            shell.wait_for(&item("recordPick"), "currentIndex", &now.to_string());
+        }
         reveal(&shell, "openRecord");
         shell.click(&item("openRecord"));
         shell.wait_for(&item("runKept"), "text", "kept in runs/c/0001");

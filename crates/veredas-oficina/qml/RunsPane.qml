@@ -123,14 +123,11 @@ Rectangle {
         recordPick.currentIndex = at;
         // The list open as it was replaced: its highlight still at the old place, where Return
         // would pick another record. Opened again, it highlights the pick (no listing for that).
-        // A list closing (its style's closing transition still showing it) stays closed; one still
-        // opening (its style's opening transition) is opened again once fully open.
-        if (recordPick.popup.visible && !pane.listClosing) {
-            if (recordPick.popup.opened)
-                pane.reopenList();
-            else
-                pane.reopenWhenOpen = true;
-        }
+        // Opened again at once, fully open or still opening (its style's opening transition: a
+        // key pressed meanwhile would take the old highlight); a list closing (its style's closing
+        // transition still showing it) stays closed.
+        if (recordPick.popup.visible && !pane.listClosing)
+            pane.reopenList();
     }
     function reopenList() {
         pane.reopening = true;
@@ -138,7 +135,6 @@ Rectangle {
         recordPick.popup.open();
     }
     property bool reopening: false
-    property bool reopenWhenOpen: false
     property bool listClosing: false
     // A person's pick in the list, as `activated` makes it (for a test too).
     function pick(index) {
@@ -218,13 +214,6 @@ Rectangle {
                         }
                         function onAboutToHide() {
                             pane.listClosing = true;
-                            pane.reopenWhenOpen = false;
-                        }
-                        function onOpened() {
-                            if (pane.reopenWhenOpen) {
-                                pane.reopenWhenOpen = false;
-                                pane.reopenList();
-                            }
                         }
                     }
                     contentItem: Text {
