@@ -124,6 +124,14 @@ fn plant_objects_stale(page: &mut Browser, stale: bool, within: Duration) {
     }
 }
 
+/// Waits until the page's live mark says its feed open (its state token `on` and its words
+/// "● live") or lost (`off`, "○ stopped"), the token read as the class's own (`main.ts` writes
+/// `live mono on`: "mono" holds "on", so a substring of the class would read open either way).
+fn live_mark(page: &mut Browser, open: bool, within: Duration) {
+    let (token, words) = if open { ("on", "● live") } else { ("off", "○ stopped") };
+    page.wait_for(&format!("(() => {{ const m = document.querySelector('.live'); return m && m.classList.contains('{token}') && m.textContent.startsWith('{words}') ? true : null; }})()"), within);
+}
+
 /// The dashboards drawn (their panels on the page, six seconds of their refresh), then the layout
 /// again.
 fn visit_dashboards(page: &mut Browser) {
@@ -168,10 +176,12 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     ex.host = ex.host.replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{addr}\""));
     write_example(dir.path(), &ex);
     let mut page = Browser::open(&format!("http://{addr}/s/loop/#layout"));
-    page.wait_for("document.querySelector('.live')?.className.includes('on') || null", Duration::from_secs(30));
+    live_mark(&mut page, true, Duration::from_secs(30));
     page.call("Performance.enable", json!({}));
-    // Each view drawn once before the run: what a view keeps while hidden (the dashboards their last
-    // panels, so a visit draws at once) is in place before the first sample, not counted as growth.
+    // The dashboards drawn once before the run: what they keep while hidden (their last panels, so a
+    // visit draws at once) is in place before the first sample, not counted as growth. The tables,
+    // the series and the alarms keep nothing while hidden (each fetches or renders while shown) and
+    // the run does not visit them.
     visit_dashboards(&mut page);
     let sorts = dir.path().join("loop/sorts.log");
 
@@ -228,10 +238,10 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
         // lost, then open again, the plant's value drawn anew.
         if restarted && !host_restarted && start.elapsed() >= HOST_RESTART_AT {
             host.take().unwrap().stop();
-            page.wait_for("document.querySelector('.live')?.className.includes('off') || null", Duration::from_secs(30));
+            live_mark(&mut page, false, Duration::from_secs(30));
             host = Some(Host::start(config::load_file(&path).unwrap()).unwrap());
             assert_eq!(host.as_ref().unwrap().addr(), addr, "the host again on its address");
-            page.wait_for("document.querySelector('.live')?.className.includes('on') || null", Duration::from_secs(60));
+            live_mark(&mut page, true, Duration::from_secs(60));
             bench.as_ref().unwrap().server("plc").unwrap().set("speed", 6.5);
             page.wait_for("document.body.innerText.includes('6.5') || null", Duration::from_secs(30));
             plant_objects_stale(&mut page, false, Duration::from_secs(60));
