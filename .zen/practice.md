@@ -115,6 +115,20 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   comissionador's repair of a held run on an edited instance (22f98e47, 23:03) left Oficina's
   `runs` test waiting for a phase that no longer came: red in the whole suite at 55ff548b, Oficina
   meeting the new kind at 23:55 (3833df53).
+- **Cargo's reach misses who reads the suite's TOML texts.** Oficina's table of formats
+  (`crates/veredas-oficina/src/formats.rs`) is held equal to the formats of every stamped TOML
+  text the laws read (every TOML file that is not a manifest, every TOML block of a reference in
+  `docs/`) by its `document_model` test, so a push of a plan alone reaches that test. Who states
+  a new `veredas-*` format in such a text, a design's example block included, or removes the
+  last text of one, tells the orchestrator before the push; Oficina's row follows in its next
+  push, and the whole-suite run between the two is red by name. On 2026-12-10 supervisão's
+  design for Q373, ordered by the orchestrator (df081f52, 06:26), stated
+  `veredas-supervisao-host` in its plan: Oficina's test was red on `main` until its row
+  (a27941a2, 07:18), and no whole-suite run fell between the two.
+- Oficina's `record` tests (C-259, behind its `driver` feature) read the document they draw with
+  poppler's `pdfinfo`, `pdffonts` and `pdftotext` (the package `poppler-utils`, installed on the
+  development machine); without them the tests fail by the tool's name. A cut's suite run and
+  GitHub's build no `driver` feature and run none of them.
 - A test that starts portal's shared instance (comissionador's, Oficina's, supervisão's once its
   host joins) runs the `veredas-portal` that stands beside its own executable, and a gate by
   package builds that executable only when portal's package is in the selection. Before such a
