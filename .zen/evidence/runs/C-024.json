@@ -14,15 +14,15 @@
     "real_tree"
   ],
   "exitCode": 0,
-  "outputSha": "aa0f28754ade83b9b23ca4a288c0147f0a00f434aa926ba962961151f424b6ed",
-  "outputTail": "running 7 tests\ntest the_dep_info_walk_passes_over_what_is_removed_under_it_and_fails_on_any_other_error ... ok\ntest the_bench_is_one_library_and_at_most_one_executable ... ok\ntest the_check_allows_one_named_binary_and_refuses_every_other_executable ... ok\ntest the_bench_carries_no_database_no_desktop_and_no_member_but_core_and_aranha ... ok\ntest every_file_rustc_pulls_in_from_outside_the_crate_folder_is_read_too ... ok\ntest the_graph_walk_sees_every_version_every_feature_and_every_table ... ok\ntest the_bench_names_no_vendor_and_cites_no_vendor_document ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.23s\n\n   Compiling leis v0.1.0 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/maquinar-2c8247/tools/leis)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s\n     Running tests/real_tree.rs (target/debug/build/leis/a638b01a1f2e3b2f/out/real_tree-a638b01a1f2e3b2f)\n     Running tests/component.rs (target/debug/build/veredas-maquinar/f0b29e16f8e092bd/out/component-f0b29e16f8e092bd)",
-  "ranAt": "2026-12-10T12:46:03.864Z",
-  "headCommit": "6fa655ea6ae7efc509da456aaa756dc6d34d6224",
+  "outputSha": "f1e6eed9c999506939d023e47c17a586bed13b67235a7c5978c807840aae2f69",
+  "outputTail": "test the_bench_carries_no_database_no_desktop_and_no_member_but_core_and_aranha ... ok\ntest every_file_rustc_pulls_in_from_outside_the_crate_folder_is_read_too ... ok\ntest the_graph_walk_sees_every_version_every_feature_and_every_table ... ok\ntest the_bench_names_no_vendor_and_cites_no_vendor_document ... ok\n\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.93s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n   Compiling veredas-maquinar v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/maquinar-2c8247/crates/veredas-maquinar)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.90s\n     Running tests/real_tree.rs (target/debug/build/leis/a638b01a1f2e3b2f/out/real_tree-a638b01a1f2e3b2f)\n     Running tests/component.rs (target/debug/build/veredas-maquinar/f0b29e16f8e092bd/out/component-f0b29e16f8e092bd)",
+  "ranAt": "2026-12-10T13:08:28.700Z",
+  "headCommit": "60f83209cdaae233f6e75021dd7a046b47ea06d6",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/component.rs",
       "file": "crates/veredas-maquinar/tests/component.rs",
-      "fileSha": "79f5768f7fadce7fe092ca663c50ad68c56a0e54f1f606c3884f7d32bf6a2c1e"
+      "fileSha": "8ff98bb9a87674117b6c056be5426cf89bc8999d39076abc98b157319d42f53d"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
