@@ -2766,3 +2766,62 @@ mod round_8 {
         assert_eq!(got, ["emitter[0] (`e`).values[0] (`v`): the range -inf..=2 is empty or not finite", "emitter[0] (`e`).values[0] (`v`): the range NaN..=2 is empty or not finite"]);
     }
 }
+
+/// C-033's ninth refute round (2026-12-10): the code right, the stdin line limit unpinned. A line
+/// of 4097 bytes, its end counted, is read past and never a `stop` whatever its first 4096 hold; one
+/// of 4096 is kept whole and is one. (Mutants of the limit at 4095, 4097 and 100 MB, and a cut line
+/// judged by what was kept, all passed the file before.)
+mod round_9 {
+    use super::*;
+
+    const EXE: &str = env!("CARGO_BIN_EXE_veredas-maquinar");
+
+    /// A line past 4096 bytes (its end counted) is read past and never `stop`, even when the 4096
+    /// bytes kept would read `stop`; a line of 4096 bytes is kept whole and is one. Round 8's pin
+    /// (`/dev/zero` under 200 MB) passes with any limit up to some 150 MB, and with a cut line
+    /// judged by what was kept.
+    #[test]
+    fn a_line_past_4096_bytes_is_never_stop_and_one_of_4096_is() {
+        let dir = scratch("r9-long");
+        let path = dir.join("bench.toml");
+        std::fs::write(&path, format!("{}[[modbus]]\nname = \"m\"\nport = 0\n", header())).unwrap();
+        let mut child = Command::new(EXE).arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut reader = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.starts_with("modbus m: ") {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).unwrap(), 0, "the executable ended before its start's lines");
+        }
+        let mut stdin = child.stdin.take().unwrap();
+        // 4097 bytes with its end: `stop` and 4092 spaces; the 4096 kept read `stop`.
+        let past = format!("stop{}\n", " ".repeat(4092));
+        assert_eq!(past.len(), 4097);
+        let _ = stdin.write_all(past.as_bytes());
+        let _ = stdin.flush();
+        std::thread::sleep(Duration::from_millis(1500));
+        let early = child.try_wait().unwrap().map(|s| s.code());
+        // 4096 bytes with its end: `stop` and 4091 spaces, kept whole: a `stop`.
+        let within = format!("stop{}\n", " ".repeat(4091));
+        assert_eq!(within.len(), 4096);
+        let _ = stdin.write_all(within.as_bytes());
+        let _ = stdin.flush();
+        let begun = Instant::now();
+        let mut ended = None;
+        while begun.elapsed() < Duration::from_secs(5) {
+            if let Some(s) = child.try_wait().unwrap() {
+                ended = Some(s.code());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if ended.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        drop(stdin);
+        let mut rest = String::new();
+        let _ = std::io::Read::read_to_string(&mut reader, &mut rest);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((early, ended, rest.lines().last()), (None, Some(Some(0)), Some("stopped")), "a line of 4097 bytes is no `stop`, one of 4096 is");
+    }
+}
