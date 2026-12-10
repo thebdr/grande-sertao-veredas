@@ -1056,8 +1056,8 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 ## C-076: A channel's wire tap: every frame as the wire carried it, both directions, for a monitor that asks
 - **Date:** 2026-12-10
 - **Source:** user (the orchestrator's ask of 2026-12-10 for maquinar's C-120, the bench's frames offered to a program for Oficina's traffic monitor); docs/core-plan.md "The wire tap"
-- **Description:** A channel started with `ChannelConfig::with_wire_tap()` records every frame it writes and reads, its bytes exactly as they went over the wire (the stamped sequence number and the link's own keep-alives included), in the order the link completed them, for `Channel::poll_wire()`; a channel that does not ask copies nothing, and `ChannelEvent` is unchanged, so portal builds and behaves as before. It overlaps C-012, the link it observes, whose frames, stamps and counters are the same with the tap or without it. What it records and leaves out, its order and its limits are in the clause's evidence file.
-- **Verification:** automated → crates/veredas-core/tests/telegram_wire.rs
+- **Description:** A channel started with `ChannelConfig::with_wire_tap()` records every frame it writes and reads, its bytes exactly as they went over the wire (the stamped sequence number and the link's own keep-alives included), in the order the link completed them, for `Channel::poll_wire()`; a channel that does not ask copies nothing, and `ChannelEvent` is unchanged, so portal builds and behaves as before. It overlaps C-012, the link it observes, whose frames, stamps and counters are the same with the tap or without it, and is distinct from C-142, aranha's listener, which keeps every Ethernet frame heard on a raw wire verbatim (a link layer's frames, not a TCP channel's). What it records and leaves out, its order and its limits are in the clause's evidence file.
+- **Verification:** planned: crates/veredas-core/tests/telegram_wire.rs, written with the code; the link is made when it lands
 - **Evidence:** .zen/evidence/C-076.md
 - **Status:** pending
 

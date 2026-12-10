@@ -377,8 +377,9 @@ in core alone.
   own queue is; an owner that asks drains it. Not asked: nothing.
 - **The record type is `#[non_exhaustive]`**, so a later kind of record breaks no owner's match.
 - **Distinct from** C-012, the link's rules, which the tap observes and does not change (the same
-  frames, stamps and counters with the tap or without it), and from the events of `poll()`, which
-  stay as they are.
+  frames, stamps and counters with the tap or without it), from the events of `poll()`, which
+  stay as they are, and from aranha's listener (C-142), which keeps the Ethernet frames heard on a
+  raw wire, a layer below a channel's.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);
@@ -534,6 +535,11 @@ and e0d35414 went out from it while C-075 waited).
 ## Traps
 Recorded as the port meets them.
 
+- **A clause on `main` before its code names its test as planned.** The turn-end gate reads a
+  verification link only after `automated →` (or `automated ->`) on a clause's Verification line,
+  and lists one naming a file that does not exist as broken, in every member's session, until it
+  does. So a clause that lands before its code writes `planned: <path>, written with the code` there,
+  and its code's push makes it `automated → <path>` (C-076, 2026-12-10).
 - **Rustdoc keeps a crate's old search index.** `cargo doc` into a doc folder holding an earlier
   run's output merges the crate's search index (`search.index/`, rustdoc 1.100) into the folder's
   and keeps what the earlier run wrote for the same crate: the index grows by about 60 KB a run of
