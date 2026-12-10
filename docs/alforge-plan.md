@@ -424,6 +424,13 @@ that lands this, before or after Oficina's switch to `default = ["shell"]` (Q370
   priority", the architect, 2026-12-09); the proof requires all three.
 - **The real cut's suite run** builds the workspace on the development machine, where cargo's
   configuration names Qt, and Oficina's own tests built alone run with `shell` on.
+- **Its dialogs and fonts are Qt's own.** The bundle carries no platform theme plugin
+  (`lib/qt/plugins/platformthemes/`). Under the machine's XFCE, Qt asks for its `gtk3` theme, finds
+  none, and takes its GNOME theme, which offers no native dialog. So a Qt Quick dialog (Oficina's
+  save dialog, C-259) is Qt Quick's own, `QtQuick/Dialogs/quickimpl`, which the import scan stages with
+  what it imports. The theme's fonts are Qt's defaults, "Sans Serif" and "monospace", from the
+  machine's fonts (the recipe's `fonts-dejavu`). Staging Qt's `gtk3` theme would give the window
+  GTK's dialogs, palette and fonts: a change of Oficina's look, made only on Oficina's asking.
 
 ### Qt WebEngine in the bundle (decided 2026-12-10)
 Oficina's C-256 shows supervisão's pages as tabs: its window links Qt WebEngine
