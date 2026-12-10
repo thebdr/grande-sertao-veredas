@@ -253,9 +253,16 @@ impl Tree {
                     }
                 }
             }
+            // A test target the manifest names: at its `path`, else where cargo looks for one of
+            // that name, `tests/<name>.rs` or `tests/<name>/main.rs`.
             for target in manifest.get("test").and_then(toml::Value::as_array).into_iter().flatten() {
-                if let (Some(name), Some(path)) = (target.get("name").and_then(toml::Value::as_str), target.get("path").and_then(toml::Value::as_str)) {
-                    roots.push((name.to_string(), dir.join(path)));
+                let Some(name) = target.get("name").and_then(toml::Value::as_str) else { continue };
+                let root = match target.get("path").and_then(toml::Value::as_str) {
+                    Some(path) => dir.join(path),
+                    None => [dir.join(format!("tests/{name}.rs")), dir.join("tests").join(name).join("main.rs")].into_iter().find(|f| f.is_file()).unwrap_or_default(),
+                };
+                if !roots.iter().any(|(known, at)| known == name && *at == root) {
+                    roots.push((name.to_string(), root));
                 }
             }
             let mut binaries = Vec::new();
@@ -509,6 +516,20 @@ fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longe
     assert_eq!(names_missing(&root, &runner("package(veredas-tres) & test(a::beside::two)")), none);
     assert_eq!(names_missing(&root, &runner("package(veredas-tres) & binary(a)")), ["override 0 of `default`: `binary(a)` is no test binary of `veredas-tres`"]);
     assert_eq!(names_missing(&root, &runner("package(veredas-tres) & test(lost)")), ["override 0 of `default`: `test(lost)` names no test of `veredas-tres`"]);
+}
+
+#[test]
+fn a_test_target_the_manifest_names_without_a_path_is_the_file_of_its_name() {
+    // `[[test]] name = "b"` with no `path` is `tests/b.rs` to cargo, whatever `autotests` says:
+    // the file is a binary again, held and found by its binary's name.
+    let root = planted_program("named", &format!("{ONE_PROGRAM}\n[[test]]\nname = \"b\"\nrequired-features = [\"x\"]\n"));
+    assert_eq!(
+        test_files_left_out(&root, &["crates/veredas-tres/tests/given"]),
+        ["`crates/veredas-tres/tests/deep/c.rs` is in no test binary of `veredas-tres`"]
+    );
+    let runner = |filter: &str| format!("[profile.default]\n[[profile.default.overrides]]\nfilter = '{filter}'\ntest-group = 'timed'\n");
+    assert_eq!(names_missing(&root, &runner("package(veredas-tres) & binary(b) & test(lost)")), Vec::<String>::new());
+    assert_eq!(names_missing(&root, &runner("package(veredas-tres) & binary(a)")), ["override 0 of `default`: `binary(a)` is no test binary of `veredas-tres`"]);
 }
 
 #[test]
