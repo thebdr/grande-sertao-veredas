@@ -22,8 +22,10 @@
 //! - **Replies are unicast, keyed by a monotonic peer id**, never an index (a disconnect shifts
 //!   indices and a queued reply would reach the wrong link) and never a broadcast.
 //! - **Frames go to the socket as soon as it takes them**; a bounded per-peer outbox holds only
-//!   what it refuses, and every queued command is handled on each wake-up, so a reading peer
-//!   keeps up with a burst whatever other peers are connected.
+//!   what it refuses, and the queued commands are handled at once, at most 4096 a wake-up, each
+//!   taken only when it will be handled, so a reading peer keeps up with a burst whatever other
+//!   peers are connected; after a full wake-up the channel yields to its runtime, so a backlog
+//!   never holds up the tick (reads, probes, the write timeout, accepts).
 //! - **Nothing in the service tick waits**: reads are non-blocking, and the write timeout is a
 //!   clock checked each tick, so a deaf peer stalls no other peer and no shutdown.
 //! - **`set_nodelay(true)`** on every socket: Nagle plus delayed ACK can add ~200 ms to a small
@@ -668,6 +670,14 @@ async fn run(
                 }
                 if stop {
                     break;
+                }
+                // A full wake-up gives the runtime its turn: without it the commands branch is
+                // ready again at once, the runtime's driver never turns, and the tick's timer
+                // never fires while a backlog lasts (no reads, no probes, no write timeout, no
+                // accepts; a peer's frame read 1.4 s late under 200 000 sends, C-012's round of
+                // 2026-12-10).
+                if handled == COMMANDS_PER_WAKE {
+                    tokio::task::yield_now().await;
                 }
             }
             Some((socket, addr)) = accepted => {

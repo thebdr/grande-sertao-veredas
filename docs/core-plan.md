@@ -392,8 +392,11 @@ in core alone.
   frames, sequence numbers, events and counters with the tap or without it), and from aranha's
   listener (C-142), which keeps the Ethernet frames heard on a raw wire, a layer below a channel's.
 - **Found on the way** (C-012, 2026-12-10): a burst of sends past the 4096 commands a wake-up
-  handles lost every 4097th, the command taken at the end of a full wake-up and then left; the
-  tap's test of its bound met it. Fixed, and held by C-012's own test.
+  handles lost every 4097th, the command taken at the end of a full wake-up and then left (a Stop
+  so taken hung the stop); the tap's test of its bound met it. And C-012's critic found a backlog
+  held up the tick for its whole length (no reads, probes, write timeout or accepts; a frame read
+  1.4 s late under 200 000 sends): the channel now yields to its runtime after a full wake-up.
+  Both fixed and held by C-012's own test.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);

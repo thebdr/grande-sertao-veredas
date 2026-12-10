@@ -663,6 +663,176 @@ fn a_burst_past_a_wake_ups_commands_loses_no_frame() {
     assert_eq!(server.status().sent, n as u64 + 1);
 }
 
+/// `k` sends to a reading raw peer: they arrive whole and in order, and the counter agrees.
+fn burst_of(k: usize) {
+    use std::io::Read;
+    let port = free_port();
+    let server = listener(port, 600_000);
+    until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
+    let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let peer = wait_connected(&server);
+    for i in 0..k as u32 {
+        server.send(peer, payload(1, &i.to_le_bytes()));
+    }
+    let mut got = Vec::new();
+    let mut chunk = vec![0u8; 65536];
+    let mut frames: Vec<Frame> = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while frames.len() < k + 1 {
+        assert!(Instant::now() < deadline, "{} of {} frames: {:?}", frames.len(), k + 1, server.status());
+        if let Ok(n) = sock.read(&mut chunk) {
+            got.extend_from_slice(&chunk[..n]);
+        }
+        while let Ok((frame, used)) = layout().decode(&got) {
+            got.drain(..used);
+            frames.push(frame);
+        }
+    }
+    let bodies: Vec<u32> =
+        frames[1..].iter().map(|f| u32::from_le_bytes(f.segments[0].body.clone().try_into().unwrap())).collect();
+    assert_eq!(bodies, (0..k as u32).collect::<Vec<_>>(), "a burst of {k}");
+    assert_eq!(server.status().sent, k as u64 + 1, "a burst of {k}");
+}
+
+#[test]
+fn a_burst_ending_at_a_wake_ups_edge_arrives_whole() {
+    // A wake-up handles at most 4096 commands: a burst of exactly one wake-up, of one more, and of
+    // one more than two (C-012's round of 2026-12-10: a fix carrying the command taken at the
+    // bound over to the next wake-up left the 4097th unsent, and passed the burst of 12 295).
+    for k in [4096, 4097, 8193] {
+        burst_of(k);
+    }
+}
+
+#[test]
+fn a_stop_at_a_wake_ups_edge_returns_at_once() {
+    // A Stop queued as the 4097th and the 8193rd command: the stop returns, promptly (C-012's
+    // round of 2026-12-10: before the fix a Stop taken at the end of a full wake-up was dropped,
+    // and the stop never returned).
+    for k in [4096, 8192] {
+        let port = free_port();
+        let server = listener(port, 600_000);
+        until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
+        let sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let peer = wait_connected(&server);
+        for i in 0..k as u32 {
+            server.send(peer, payload(1, &i.to_le_bytes()));
+        }
+        let started = Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            server.stop();
+            let _ = tx.send(());
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok(), "the stop behind {k} sends never returned");
+        assert!(started.elapsed() < Duration::from_secs(2), "the stop behind {k} sends took {:?}", started.elapsed());
+        drop(sock);
+    }
+}
+
+#[test]
+fn sends_and_sends_to_every_peer_mixed_past_a_wake_up_reach_each_peer_whole() {
+    use std::io::Read;
+    // 12 295 commands, a third of them to every peer, the rest to one: each peer reads exactly its
+    // frames, in order, and the counter agrees.
+    let port = free_port();
+    let server = listener(port, 600_000);
+    until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
+    let a = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let pa = wait_connected(&server);
+    let b = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let _pb = wait_connected(&server);
+    let n = 3 * 4096 + 7;
+    let (mut to_a, mut to_b) = (Vec::new(), Vec::new());
+    for i in 0..n as u32 {
+        if i % 3 == 0 {
+            server.send_all(payload(2, &i.to_le_bytes()));
+            to_a.push(i);
+            to_b.push(i);
+        } else {
+            server.send(pa, payload(1, &i.to_le_bytes()));
+            to_a.push(i);
+        }
+    }
+    let read_all = move |mut sock: std::net::TcpStream, want: usize| -> Vec<u32> {
+        sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut got = Vec::new();
+        let mut chunk = vec![0u8; 65536];
+        let mut frames: Vec<Frame> = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while frames.len() < want + 1 && Instant::now() < deadline {
+            if let Ok(k) = sock.read(&mut chunk) {
+                got.extend_from_slice(&chunk[..k]);
+            }
+            while let Ok((frame, used)) = layout().decode(&got) {
+                got.drain(..used);
+                frames.push(frame);
+            }
+        }
+        frames[1..].iter().map(|f| u32::from_le_bytes(f.segments[0].body.clone().try_into().unwrap())).collect()
+    };
+    let (want_a, want_b) = (to_a.len(), to_b.len());
+    let rb = std::thread::spawn(move || read_all(b, want_b));
+    assert_eq!(read_all(a, want_a), to_a);
+    assert_eq!(rb.join().unwrap(), to_b);
+    assert_eq!(server.status().sent, (to_a.len() + to_b.len() + 2) as u64);
+}
+
+#[test]
+fn a_flood_of_sends_never_stops_the_channel_reading() {
+    use std::io::{Read, Write};
+    // 200 000 sends to a reading peer, more than the channel handles before the next ones come;
+    // another peer writes a frame after the first 20 000. The channel keeps reading meanwhile: the
+    // frame is an event within 300 ms of its writing, not once the flood has drained (C-012's
+    // round of 2026-12-10: a backlog held the tick up for its whole length, the frame read 1.2 to
+    // 1.7 s late; the channel now yields after a full wake-up).
+    let port = free_port();
+    let server = listener(port, 600_000);
+    until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
+    let reader = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let to_reader = wait_connected(&server);
+    let mut talker = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let _talker = wait_connected(&server);
+    let stop_reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = stop_reading.clone();
+    let reading = std::thread::spawn(move || {
+        let mut r = reader;
+        r.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut chunk = vec![0u8; 1 << 16];
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(0) = r.read(&mut chunk) {
+                break;
+            }
+        }
+    });
+    let ping = raw_frame(1, b"PING");
+    let mut written = None;
+    let mut seen = None;
+    for i in 0..200_000u32 {
+        server.send(to_reader, payload(1, &i.to_le_bytes()));
+        if i == 20_000 {
+            talker.write_all(&ping).unwrap();
+            written = Some(Instant::now());
+        }
+        if i % 256 == 0 && seen.is_none() && server.poll().iter().any(|e| matches!(e, ChannelEvent::Received { .. })) {
+            seen = Some(Instant::now());
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while seen.is_none() {
+        assert!(Instant::now() < deadline, "the talker's frame was never read: {:?}", server.status());
+        if server.poll().iter().any(|e| matches!(e, ChannelEvent::Received { .. })) {
+            seen = Some(Instant::now());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    stop_reading.store(true, std::sync::atomic::Ordering::Relaxed);
+    reading.join().unwrap();
+    let lag = seen.unwrap() - written.unwrap();
+    assert!(lag < Duration::from_millis(300), "the talker's frame was read {lag:?} after it was written");
+}
+
 #[test]
 fn a_burst_reaches_a_reading_peer_quickly_with_other_peers_connected() {
     let port = free_port();
