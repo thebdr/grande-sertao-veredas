@@ -337,6 +337,108 @@ page is the address followed by its `path`, and its views are its `#layout`, `#d
 C-052 the dashboards, C-053 the tables and the series. The pages refuse a frame (`frame-ancestors 'none'`), so Oficina
 opens them as top-level pages.
 
+## A host found, not started twice (design, 2026-12-10; nothing built before the architect rules Q373)
+The tester machine runs the host as a service (`veredas-supervisao.service`, `User=` the desktop's
+user) on `~/planta/supervisao.toml`, bound to `0.0.0.0:8902`. Oficina's Pages pane starts a host
+on that same file and finds the address in use: the second start exits 2, `cannot bind`. The
+lasting answer recommended to the architect is that a host is found, not started twice, as portal's
+instance is (portal's plan, "The shared instance"). This is what that would be, built on the same
+rules so the suite has one way to find a running process.
+
+**Where the rendezvous lives.** In `<home>/.local/state/veredas/supervisao/` (0700), the home being
+the process's own whatever the environment says of a runtime folder: portal's rule, for portal's
+reason (a system unit run as a user has no `$XDG_RUNTIME_DIR`, and `/run/user/<uid>` is removed at
+the last logout). The service and Oficina, both the desktop's user, meet there. A host's files are
+named by the first 32 hexadecimal digits of SHA-256 over the supervisão file's canonical path (made
+absolute, read part by part as the drive reads it, each link followed, as C-048 reads a place):
+- `<id>.lock` is the lock, std's file lock (`flock` on Linux), taken before anything is bound and
+  held for the host's whole life, never renamed;
+- `<id>.toml` is the rendezvous, 0600, written whole (to a name of its own, then renamed).
+
+**What the rendezvous holds.** Its format and version first (law L7), then what the ready line
+says and what tells this host from another:
+
+```toml
+format = "veredas-supervisao-host"
+version = 1
+pid = 52114
+address = "http://0.0.0.0:8902/"
+reach = "http://127.0.0.1:8902/"
+supervisao_file = "/home/veredas/planta/supervisao.toml"
+digest = "<SHA-256 of the supervisão file and every file its sessions read>"
+release = "2.0.0-alpha.2"
+started_ms = 1796880000000
+sessions = [ { name = "loop", title = "The loop", path = "/s/loop/" } ]
+```
+
+- `address` is the address bound, as the ready line writes it. `reach` is where a program on this
+  machine reaches it: the same address, or the loopback in its family when the bound address is
+  unspecified (`0.0.0.0`, `::`).
+- `digest` covers the supervisão file and, for each session, its project (with the files portal's
+  `Project::referenced_files` names), its binding and its layout, in the file's order. An edit to
+  any of them changes it.
+- The host answers who it is at `GET /api/host`, with the same fields but `sessions`, so a reader
+  tells a live host from a stale file, and this host from another process that took the port.
+
+**Who writes it and who removes it.** The host. It takes the lock first: held, a host runs this
+file, so it does what a second start does (below). Then it binds and starts its sessions, writes
+the rendezvous, and only then writes its ready line or the lines a person reads. At its stop the
+rendezvous is removed first, then the server and the sessions stop, and the lock is released last:
+portal's order. A host that dies leaves a stale rendezvous, which is harmless: its lock is free,
+nobody answers at its address as this host, and the next host writes over it.
+
+**What a second start on the same file does.** The lock is held, so it binds nothing and starts no
+session. It reads the rendezvous and asks `GET /api/host` at `reach`.
+- *The host answers with this file, this digest and this release.* With `--ready json`, the second
+  start writes that host's ready line with `"started": false` and exits 0 at once, without reading
+  standard input: the host is not its to stop. Without the flag (a person, or the service), it says
+  which host serves the file (address and pid) and waits for that host to end, then starts its own.
+  So the service queues behind a host Oficina started, and takes the file over when that host
+  stops: the tester machine's page comes back without a restart.
+- *The host answers with another digest* (the file or one it reads was edited since the host read
+  them): refused, exit 3, ``a host serves `<file>` as it read it before an edit (pid <n>, <address>):
+  stop it to serve the edit``. Never a default join of an old reading, as portal refuses joining an
+  edited project unless asked; a `--join-edited` choice is left for the ruling.
+- *Another release*: refused the same way, exit 3, naming both releases.
+- *Nobody answers as this host while the lock is held* (it is starting, or stopping): the second
+  start waits up to 30 s for the rendezvous to name an answering host, then says so and exits 3.
+
+**What Oficina reads.** What it reads today, the ready line, from the executable it starts with
+`--ready json`. The line gains one key, so its version becomes 2: `started`, `true` when this
+process serves and stops when its standard input closes, `false` when it found a host that is not
+its own to stop. Oficina refuses a version it does not know, so the change is announced and Oficina
+reads version 2 from the day it is built. Oficina reads no rendezvous itself: supervisão stays the
+one reader of its own file.
+
+**How the machine's service fits.** It runs `veredas-supervisao ~/planta/supervisao.toml` (no
+flag), as the desktop's user, so its rendezvous is where Oficina's start looks. Started first at
+boot, it serves and Oficina finds it. Started while a host Oficina began still serves the file, it
+waits and takes over when that host stops. Its `0.0.0.0` bind stays the file's: whoever serves
+binds what the file says, and `reach` gives Oficina the loopback.
+
+**How it meets the join.** After the join the host holds no session of its own: each session is a
+member of portal's shared instance for its project. The host's rendezvous and portal's are
+separate files in separate folders, for separate processes: one host per supervisão file, one
+instance per project. A host found means its memberships already stand, and a second start adds no
+member. Oficina's own screens join portal's instances as members of their own, beside the host. The
+digest's project part is the same reading portal's instance makes, so a project edited under a
+running host is refused by both for the same reason.
+
+**What it would change when built.** A new clause of supervisão's block for the rendezvous, the
+lock and the second start (C-058, naming C-049, C-057 and portal's C-099). C-057's line goes to
+version 2 with `started`. C-049's executable gains the second start's ways and exit 3. Its tests: two
+starts on one file, the second's line the first's with `started = false`; an edit refused with exit
+3; a stale rendezvous written over; the service's start waiting and taking over; `reach` for an
+unspecified bind.
+
+**For the ruling (Q373).** Three choices, with the recommendation first:
+1. A second start with `--ready json` finds the host and exits, and without the flag it waits (as
+   above), or both find and exit.
+2. An edited file is refused (as above), or the found host serves its old reading under a choice of
+   the starter's.
+3. The line's `started` is in a version 2 of the line (as above), or the line is left alone and
+   Oficina reads the rendezvous itself.
+
 ## A page left open (C-056)
 A tester leaves the page open through a commissioning shift. What holds over hours is measured by
 one test, `tests/long_run.rs`. It is ignored by default and run on demand: its length is set by
