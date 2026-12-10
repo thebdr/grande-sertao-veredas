@@ -17,15 +17,15 @@
     "trail_model"
   ],
   "exitCode": 0,
-  "outputSha": "4556979badd5f6e0c85d6e8407717bfebc84d4b343b4ebab21a2c00a5d693d6e",
-  "outputTail": "        PASS [   2.722s] (16/28) veredas-oficina::trail_model an_arrival_s_lines_land_where_each_would_arriving_alone\n        PASS [   6.245s] (17/28) veredas-oficina::trail of_two_project_files_the_first_by_name_is_trailed\n        PASS [  12.264s] (18/28) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n        PASS [   0.925s] (19/28) veredas-oficina::trail_model at_capacity_an_arrival_reads_no_held_line_again\n        PASS [   0.013s] (20/28) veredas-oficina::trail_model missing_numbers_are_a_gap_until_their_lines_fill_it\n        PASS [   0.014s] (21/28) veredas-oficina::trail_model the_new_lines_counted_are_those_the_filter_shows_now\n        PASS [   0.014s] (22/28) veredas-oficina::trail_model the_oldest_lines_leave_at_capacity_and_wait_while_paused\n        PASS [   0.017s] (23/28) veredas-oficina::trail_model times_are_written_in_utc_to_the_millisecond\n        PASS [   0.018s] (24/28) veredas-oficina::trail_model copy_gives_the_text_exactly_or_with_its_time_and_source\n        PASS [   0.017s] (25/28) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   0.018s] (26/28) veredas-oficina::trail_model paused_lines_are_counted_and_resume_goes_to_the_newest\n        PASS [   0.255s] (27/28) veredas-oficina::trail_model case_set_aside_folds_every_character_as_unicode_s_simple_case_folding\n        PASS [   0.696s] (28/28) veredas-oficina::trail_model case_set_aside_joins_only_what_unicode_s_simple_case_folding_joins\n────────────\n     Summary [  50.704s] 28 tests run: 28 passed, 0 skipped",
-  "ranAt": "2026-12-09T15:12:39.886Z",
-  "headCommit": "3b578935fe2da2ff891cbb37b0f90cf4089893e5",
+  "outputSha": "8b6d1d8a5fd0769d7661e2561490bc9013fd8d78dfefbc492b0376a9bbabc52c",
+  "outputTail": "        PASS [   5.811s] (16/28) veredas-oficina::trail of_two_project_files_the_first_by_name_is_trailed\n        PASS [  11.239s] (17/28) veredas-oficina::trail_model an_arrival_s_lines_land_where_each_would_arriving_alone\n        PASS [  12.489s] (18/28) veredas-oficina::trail the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied\n        PASS [   0.894s] (19/28) veredas-oficina::trail_model at_capacity_an_arrival_reads_no_held_line_again\n        PASS [   0.019s] (20/28) veredas-oficina::trail_model recorded_lines_are_held_in_arrival_order_across_sources\n        PASS [   0.019s] (21/28) veredas-oficina::trail_model the_new_lines_counted_are_those_the_filter_shows_now\n        PASS [   0.021s] (22/28) veredas-oficina::trail_model the_oldest_lines_leave_at_capacity_and_wait_while_paused\n        PASS [   0.021s] (23/28) veredas-oficina::trail_model times_are_written_in_utc_to_the_millisecond\n        PASS [   0.021s] (24/28) veredas-oficina::trail_model missing_numbers_are_a_gap_until_their_lines_fill_it\n        PASS [   0.024s] (25/28) veredas-oficina::trail_model paused_lines_are_counted_and_resume_goes_to_the_newest\n        PASS [   0.024s] (26/28) veredas-oficina::trail_model copy_gives_the_text_exactly_or_with_its_time_and_source\n        PASS [   0.524s] (27/28) veredas-oficina::trail_model case_set_aside_folds_every_character_as_unicode_s_simple_case_folding\n        PASS [   0.687s] (28/28) veredas-oficina::trail_model case_set_aside_joins_only_what_unicode_s_simple_case_folding_joins\n────────────\n     Summary [  50.651s] 28 tests run: 28 passed, 0 skipped",
+  "ranAt": "2026-12-10T15:47:21.511Z",
+  "headCommit": "1e56783ea090b29faaea05173b66c17dce60b039",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/trail.rs",
       "file": "crates/veredas-oficina/tests/trail.rs",
-      "fileSha": "b726a77ca93d03d88fda5b77ce5b95aa224bdcd6db2664a53dd45aafdb6b71ef"
+      "fileSha": "7c412aebb99b685a124e929ddfdfa39326ff6de26e63d78dfa794e1b78c4cef8"
     },
     {
       "name": "crates/veredas-oficina/tests/trail_model.rs",
