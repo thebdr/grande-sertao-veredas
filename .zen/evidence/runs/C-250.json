@@ -15,15 +15,15 @@
     "binary(component) | binary(real_tree)"
   ],
   "exitCode": 0,
-  "outputSha": "2367233982b0f8335034784d86a1c7c762d485b4c85209838e08ea9e945ff90c",
-  "outputTail": "        PASS [   0.097s] ( 4/16) veredas-oficina::component its_members_are_core_and_with_the_window_portal_s_client\n        PASS [   0.154s] ( 5/16) veredas-oficina::component oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature\n        PASS [   0.187s] ( 6/16) veredas-oficina::component a_port_the_driver_cannot_hold_ends_the_window_in_words\n        PASS [   0.501s] ( 7/16) veredas-oficina::component the_highest_port_and_a_port_with_leading_zeros_are_ports\n        PASS [   0.608s] ( 8/16) leis::real_tree the_real_tree_obeys_every_law\n        PASS [   0.614s] ( 9/16) veredas-oficina::component the_driver_listens_on_loopback_alone_at_the_port_it_says\n        PASS [   0.740s] (10/16) veredas-oficina::component the_driver_answers_with_its_sockets_past_fd_setsize\n        PASS [   0.924s] (11/16) veredas-oficina::component the_window_opens_as_oficina_with_the_project_pane_docked\n        PASS [   1.660s] (12/16) veredas-oficina::component its_own_graph_holds_no_engine_and_the_model_no_plant_stack\n        PASS [   2.336s] (13/16) veredas-oficina::component the_suite_s_default_build_carries_the_window_through_oficina_alone_and_the_model_needs_no_qt\n        PASS [   3.938s] (14/16) veredas-oficina::component the_model_and_its_tests_build_with_no_qt\n        PASS [   5.379s] (15/16) veredas-oficina::component the_window_that_ships_carries_no_test_server\n        PASS [  48.579s] (16/16) veredas-oficina::component the_driver_listens_only_on_a_port_named\n────────────\n     Summary [  48.581s] 16 tests run: 16 passed, 0 skipped",
-  "ranAt": "2026-12-10T16:15:11.753Z",
-  "headCommit": "aec9e063f252d33a3670c91728aaf2fd95625c12",
+  "outputSha": "d11d1fa4d208191ab8366eb58950d008487171e13eeb38add05f2b70454332e6",
+  "outputTail": "        PASS [   0.048s] ( 5/17) veredas-oficina::component the_window_tests_assert_no_value_read_once\n        PASS [   0.054s] ( 6/17) veredas-oficina::component oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature\n        PASS [   0.120s] ( 7/17) veredas-oficina::component a_port_the_driver_cannot_hold_ends_the_window_in_words\n        PASS [   0.325s] ( 8/17) veredas-oficina::component the_highest_port_and_a_port_with_leading_zeros_are_ports\n        PASS [   0.384s] ( 9/17) leis::real_tree the_real_tree_obeys_every_law\n        PASS [   0.495s] (10/17) veredas-oficina::component the_driver_listens_on_loopback_alone_at_the_port_it_says\n        PASS [   0.598s] (11/17) veredas-oficina::component the_driver_answers_with_its_sockets_past_fd_setsize\n        PASS [   0.746s] (12/17) veredas-oficina::component the_window_opens_as_oficina_with_the_project_pane_docked\n        PASS [   1.229s] (13/17) veredas-oficina::component its_own_graph_holds_no_engine_and_the_model_no_plant_stack\n        PASS [   1.909s] (14/17) veredas-oficina::component the_suite_s_default_build_carries_the_window_through_oficina_alone_and_the_model_needs_no_qt\n        PASS [   3.034s] (15/17) veredas-oficina::component the_model_and_its_tests_build_with_no_qt\n        PASS [  18.763s] (16/17) veredas-oficina::component the_window_that_ships_carries_no_test_server\n        PASS [  48.326s] (17/17) veredas-oficina::component the_driver_listens_only_on_a_port_named\n────────────\n     Summary [  48.327s] 17 tests run: 17 passed, 0 skipped",
+  "ranAt": "2026-12-10T16:34:21.180Z",
+  "headCommit": "69fe1970a2b142cdafaea2e38ac2de7fbabf8189",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/component.rs",
       "file": "crates/veredas-oficina/tests/component.rs",
-      "fileSha": "4cd5fc10edb00700e58fee30f6ca99811a78bf642935947b9a7a9636da06c0c4"
+      "fileSha": "1f2cd3d654fe6ec3821ebac801b9d4d8985acbc2b976c4000d5c2c3875f63d51"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
