@@ -37,10 +37,12 @@ test-group = 'timed'
 # scanner's interval, timeouts and windows, in core's own tests and against the bench in
 # `tools/mestres`. Each runs with the machine to itself: under the whole suite's processes the
 # exchange came round less often than its interval (2026-11-23), the load's doing, not the code's
-# (docs/core-plan.md, "Traps"). One test of the channel's wire tap is with them on core's word
-# (C-076, 2026-12-10): its owner writes every 60 ms against an idle window of 300 ms.
+# (docs/core-plan.md, "Traps"). Two tests of the telegram channel are with them on core's word
+# (2026-12-10): the wire tap's, whose owner writes every 60 ms against an idle window of 300 ms
+# (C-076), and the flood's, where another peer's frame must become an event within 300 ms of its
+# writing while 200 000 sends are queued (C-012).
 [[profile.default.overrides]]
-filter = '(package(veredas-core) & (binary(enip_scanner) | binary(modbus_client) | test(a_busy_link_and_a_dropped_peer_go_alike_with_the_tap_and_without))) | package(mestres)'
+filter = '(package(veredas-core) & (binary(enip_scanner) | binary(modbus_client) | test(a_busy_link_and_a_dropped_peer_go_alike_with_the_tap_and_without) | test(a_flood_of_sends_never_stops_the_channel_reading))) | package(mestres)'
 threads-required = 'num-cpus'
 test-group = 'timed'
 
