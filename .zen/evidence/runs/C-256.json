@@ -15,20 +15,20 @@
     "pages_model"
   ],
   "exitCode": 0,
-  "outputSha": "5a2ce524c279eefd1601ebdd266b35ebc620efd3fa57852583115fae4a8ccd9a",
-  "outputTail": "        PASS [   0.013s] ( 1/13) veredas-oficina::pages_model the_reference_s_line_is_read_whole\n        PASS [   0.013s] ( 2/13) veredas-oficina::pages_model a_line_out_of_the_reference_s_shape_is_refused_with_its_reason\n        PASS [   0.013s] ( 3/13) veredas-oficina::pages_model a_host_s_sessions_answer_is_read_as_its_ready_line_s_list\n        PASS [   0.014s] ( 4/13) veredas-oficina::pages_model a_host_already_serving_is_asked_for_its_sessions_and_any_other_answer_refused\n        PASS [   0.014s] ( 5/13) veredas-oficina::pages_model the_project_s_supervisao_files_are_listed_by_their_stamp\n        PASS [   0.018s] ( 6/13) veredas-oficina::pages_model a_host_bound_unspecified_is_reached_at_the_loopback\n        PASS [   0.018s] ( 7/13) veredas-oficina::pages_model a_file_s_bound_address_is_read_and_a_port_the_system_chooses_is_none\n        PASS [   0.020s] ( 8/13) veredas-oficina::pages_model a_page_s_address_is_the_host_s_the_session_s_path_and_a_view\n        PASS [   0.020s] ( 9/13) veredas-oficina::pages_model an_ipv6_address_a_title_escaped_no_session_and_keys_unnamed_are_read\n        PASS [   0.012s] (10/13) veredas-oficina::pages_model another_format_or_version_is_refused_by_name\n        PASS [   1.871s] (11/13) veredas-oficina::pages a_host_already_serving_the_file_s_address_is_offered_and_left_alone\n        PASS [   2.292s] (12/13) veredas-oficina::pages the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_with_it\n        PASS [   4.068s] (13/13) veredas-oficina::pages a_host_that_does_not_start_a_line_of_another_version_and_a_host_ending_are_said\n────────────\n     Summary [   4.069s] 13 tests run: 13 passed, 0 skipped",
-  "ranAt": "2026-12-10T01:56:43.402Z",
-  "headCommit": "599c86599ff4382eb3d86bdf2b76c78a0a9f0bd8",
+  "outputSha": "f62c0604ab9e1012cb42d3bfeb1263ffa3f3fd7a3fbc9d619fe17853703e4369",
+  "outputTail": "        PASS [   0.018s] ( 5/17) veredas-oficina::pages_model a_line_out_of_the_reference_s_shape_is_refused_with_its_reason\n        PASS [   0.024s] ( 6/17) veredas-oficina::pages_model the_project_s_supervisao_files_are_listed_by_their_stamp\n        PASS [   0.024s] ( 7/17) veredas-oficina::pages_model a_host_already_serving_is_asked_for_its_sessions_and_any_other_answer_refused\n        PASS [   0.025s] ( 8/17) veredas-oficina::pages_model a_host_bound_unspecified_is_reached_at_the_loopback\n        PASS [   0.026s] ( 9/17) veredas-oficina::pages_model no_link_is_followed_as_the_tree_follows_none\n        PASS [   0.031s] (10/17) veredas-oficina::pages_model an_ipv6_address_a_title_escaped_no_session_and_keys_unnamed_are_read\n        PASS [   0.036s] (11/17) veredas-oficina::pages_model another_format_or_version_is_refused_by_name\n        PASS [   2.025s] (12/17) veredas-oficina::pages_model a_host_answering_slowly_is_given_two_seconds_for_its_whole_answer\n        PASS [   2.157s] (13/17) veredas-oficina::pages a_host_already_serving_the_file_s_address_is_offered_and_left_alone\n        PASS [   2.501s] (14/17) veredas-oficina::pages the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_with_it\n        PASS [   4.116s] (15/17) veredas-oficina::pages a_host_that_does_not_start_a_line_of_another_version_and_a_host_ending_are_said\n        PASS [   4.132s] (16/17) veredas-oficina::pages a_found_host_s_sessions_are_left_when_another_start_begins\n        PASS [  24.109s] (17/17) veredas-oficina::pages a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped\n────────────\n     Summary [  24.110s] 17 tests run: 17 passed, 0 skipped",
+  "ranAt": "2026-12-10T02:41:00.050Z",
+  "headCommit": "77f40855acb4aa77af523a4658fc3001a9b9860a",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/pages.rs",
       "file": "crates/veredas-oficina/tests/pages.rs",
-      "fileSha": "d9cb190e413e6f95327be7937903f549e4d8d47f47065199e0c4ac72d9487fc1"
+      "fileSha": "3b7b2f90cec2d1b3288742fcb7e2639f87223cb352a808580510c7b0a5cec49a"
     },
     {
       "name": "crates/veredas-oficina/tests/pages_model.rs",
       "file": "crates/veredas-oficina/tests/pages_model.rs",
-      "fileSha": "bcbb44eb178112e0634a2f996e4dd9b70dbb7a06cc3dc04553e5eb1075ac5036"
+      "fileSha": "e1a1b58ef015cb8e4de8006f3beb627cff7dc7eb4e9b8884951b2718a92e6ea5"
     }
   ]
 }
