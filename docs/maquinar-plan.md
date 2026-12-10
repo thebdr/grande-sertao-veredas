@@ -609,13 +609,18 @@ of frames never delays or drops a status line, and a status line never waits beh
 - A dial that fails, or that no one answers within 5 s, stops the start: nothing starts, nothing
   goes to standard output, the reason goes to standard error (`frames <host:port>: <reason>`), exit
   2, as for a part that cannot start.
-- The connection lost while the bench runs (the program closed it, a write failed): the bench says
-  `frames: <reason>: no more frames` once on standard error and runs on without frames; its exit
-  status is not changed by it.
+- The connection lost while the bench runs: the bench says `frames: <reason>: no more frames`
+  once on standard error and runs on without frames; its exit status is not changed by it. The
+  bench learns of it when a write fails, so a program that closes its end while no frame comes is
+  told of by nothing, and the first write after a close may still go through: the line comes with
+  a later frame, or never.
 - At the stop, once every part has stopped, the frames still waiting are written for two seconds
   at most, then the closing line, then the bench closes its end: the program reads the end of the
-  stream. A stream that ends without its closing line was cut (the connection lost, or the two
-  seconds past).
+  stream. So it ends whatever stops the bench: stdin, `stop`, a signal, the status line's reader
+  gone (C-119's 74), and a part that cannot start after the dial (exit 2, the parts started before
+  it stopped). A stream that ends without its closing line was cut (the connection lost, or the
+  two seconds past), and its last piece may then be part of a line: a reader passes over a last
+  piece that has no line break.
 - The bench reads nothing from the connection.
 
 **The bound: frames dropped and counted, never the bench held.** Between the parts and the
@@ -688,7 +693,8 @@ A frame's line:
 function code as sent, its high bit set in an exception). Then, by function:
 - A request (`in`): `address` and `quantity` for 1 to 4 (the reads); `address` and `value`, the
   word as sent, for 5 and 6 (`65280` sets a coil, `0` clears it); `address`, `quantity` and
-  `values` for 15 (each bit, `0` or `1`, as many as `quantity`) and 16 (each word); `address`,
+  `values` for 15 (each bit, `0` or `1`, as many as `quantity`) and 16 (each word), the byte
+  count not read (a frame too short for its quantity has the four keys alone); `address`,
   `and_mask` and `or_mask` for 22; `read_address`, `read_quantity`, `write_address`,
   `write_quantity` and `values` for 23. A function the bench does not answer, or a request too
   short for its function, has the four keys alone.
@@ -891,13 +897,15 @@ Recorded as the port meets them.
   | (binary(modbus_server) & test(round_10::))
   | (binary(profinet_device) & (test(round_7::a_request_waiting_when_a_mute_is_lifted_is_answered)
     | test(round_7::the_shortest_lldp_interval_is_kept_and_factor_1_is_at_once)))
-  | test(a_line_comes_once_a_second_while_the_bench_runs)`
+  | test(a_line_comes_once_a_second_while_the_bench_runs)
+  | test(a_stuck_reader_holds_the_end_two_seconds_at_most)`
   (the Modbus server's "gone at once" bounds, the first two added late: 2026-11-23; the adapter's
   multiplier at 3 and its restart within a second, and its timeouts, keep-alives and counts of round 7; the PROFINET neighbour aged out by its TTL, and
   kept to its last frame's when heard again, a shorter one and another's included; the Modbus server's read-ahead filled during a delay
   (its cap to the byte, a request straddling a touched delay) and its refusal at the limit within
   300 ms, and its silence met in the middle of a frame (rounds 9 and 10); the
-  executable's status lines a second apart, a person's and a program's (C-119), and its stop with a stdout nobody reads (by `stop` and by SIGTERM once its writer is far behind, its start's lines past the pipe, the status lines it dropped, and the two seconds its last lines are given); the Modbus server's delays side by side and a close
+  executable's status lines a second apart, a person's and a program's (C-119), the frames' end
+  given two seconds at most behind a stuck reader (C-120), and its stop with a stdout nobody reads (by `stop` and by SIGTERM once its writer is far behind, its start's lines past the pipe, the status lines it dropped, and the two seconds its last lines are given); the Modbus server's delays side by side and a close
   behind many requests seen at once; the PROFINET device's strict mute, whose bursts meet the mute
   as the load lets them, and an Identify read before a mute not taken after it, and LLDP going on while muted, a request waiting when a mute is lifted answered, and the device's pace (LLDP at 10 ms, factor 1 at once); `fisica`'s late count against the steps' own starts, and its runner at a 10 and a 20 ms step, a 2 s stall and a hook's stall).
   Free, by that rule: the bench file, the channels, the controller's rules, the component, the

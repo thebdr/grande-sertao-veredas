@@ -156,9 +156,9 @@ pub fn modbus_fields(direction: Direction, adu: &[u8]) -> Option<ModbusFields> {
                 f.value = Some(word(d, 2)?);
             }
             (Direction::In, 15) => {
+                // The values by the quantity, the byte count not read, as for 16 and 23.
                 let (address, quantity) = (word(d, 0)?, word(d, 2)?);
-                let count = usize::from(*d.get(4)?);
-                let values = bits(d.get(5..5 + count)?, usize::from(quantity))?;
+                let values = bits(d.get(5..)?, usize::from(quantity))?;
                 (f.address, f.quantity, f.values) = (Some(address), Some(quantity), Some(values));
             }
             (Direction::In, 16) => {

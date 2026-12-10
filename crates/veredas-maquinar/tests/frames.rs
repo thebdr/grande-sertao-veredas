@@ -125,6 +125,17 @@ fn every_function_s_fields_are_read_as_stated() {
     for (direction, bytes, expected) in cases {
         assert_eq!(frames::modbus_fields(direction, &bytes), Some(expected), "{direction:?} {}", hex(&bytes));
     }
+    // The byte count is not read: 15, 16 and 23 take their values by the quantity alone (C-120's
+    // first round: 15 read through it and fell back to the four keys).
+    for (bytes, expected) in [
+        (adu(20, &[15, 0, 3, 0, 10, 1, 0b1100_1101, 0b0000_0010]), ModbusFields { address: Some(3), quantity: Some(10), values: w(&[1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), ..mf(20, 15) }),
+        (adu(21, &[15, 0, 3, 0, 10, 9, 0b1100_1101, 0b0000_0010]), ModbusFields { address: Some(3), quantity: Some(10), values: w(&[1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), ..mf(21, 15) }),
+        (adu(22, &[16, 0, 2, 0, 2, 9, 0, 1, 0, 2]), ModbusFields { address: Some(2), quantity: Some(2), values: w(&[1, 2]), ..mf(22, 16) }),
+        (adu(23, &[23, 0, 3, 0, 2, 0, 14, 0, 1, 0, 0, 0xff]), ModbusFields { read_address: Some(3), read_quantity: Some(2), write_address: Some(14), write_quantity: Some(1), values: w(&[255]), ..mf(23, 23) }),
+        (adu(24, &[15, 0, 3, 0, 10, 2, 0b1100_1101]), mf(24, 15)),
+    ] {
+        assert_eq!(frames::modbus_fields(Direction::In, &bytes), Some(expected), "{}", hex(&bytes));
+    }
     // A protocol identifier that is not 0, read as it is.
     let mut odd = adu(14, &[3, 0, 0, 0, 1]);
     odd[2..4].copy_from_slice(&7u16.to_be_bytes());
@@ -239,6 +250,7 @@ fn every_modbus_frame_goes_to_the_program_with_its_bytes_and_fields() {
     let write = adu(2, &[6, 0, 10, 0, 7]);
     let unknown = adu(3, &[0x2b, 0x0e, 1, 0]);
     let mut answers = Vec::new();
+    let before = chrono::Utc::now();
     for request in [&read, &write, &unknown] {
         client.write_all(request).unwrap();
         let mut header = [0u8; 7];
@@ -248,6 +260,7 @@ fn every_modbus_frame_goes_to_the_program_with_its_bytes_and_fields() {
         answers.push([header.to_vec(), pdu].concat());
     }
     assert_eq!(answers, [adu(1, &[3, 2, 0, 42]), adu(2, &[6, 0, 10, 0, 7]), adu(3, &[0xab, 1])]);
+    let after = chrono::Utc::now();
     let wanted = [
         expected(1, None, "in", &me, &read, serde_json::json!({"transaction": 1, "protocol": 0, "unit": 1, "function": 3, "address": 10, "quantity": 1})),
         expected(2, Some(1), "out", &me, &answers[0], serde_json::json!({"transaction": 1, "protocol": 0, "unit": 1, "function": 3, "values": [42]})),
@@ -261,6 +274,10 @@ fn every_modbus_frame_goes_to_the_program_with_its_bytes_and_fields() {
         let mut got = run.frame();
         let at = got.as_object_mut().unwrap().remove("at").unwrap().as_str().unwrap().to_string();
         assert!(chrono::DateTime::parse_from_rfc3339(&at).is_ok() && at.ends_with('Z') && at.len() == "2026-12-10T14:42:01.123456Z".len(), "{at}");
+        // The bench's clock, read between the first request's write and the last answer's read
+        // (C-120's first round: an hour off passed).
+        let stamp = chrono::DateTime::parse_from_rfc3339(&at).unwrap().with_timezone(&chrono::Utc);
+        assert!(stamp >= before - chrono::Duration::milliseconds(1) && stamp <= after + chrono::Duration::milliseconds(1), "{at} not between {before} and {after}");
         assert!(at >= last_at, "{at} before {last_at}");
         last_at = at;
         assert_eq!(got, want);
@@ -287,6 +304,12 @@ fn every_modbus_frame_goes_to_the_program_with_its_bytes_and_fields() {
     assert_eq!(tail, format!("{}\n", frames::closing(8, 0)), "the closing line after the last frame, nothing after it");
     let status = run.child.wait().unwrap();
     assert_eq!(status.code(), Some(0));
+    // The token on the opening line alone: neither standard output nor standard error says it.
+    let mut out = String::new();
+    run.status.read_to_string(&mut out).unwrap();
+    let mut err = String::new();
+    run.child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert!(!out.contains("e1d4c0a7") && !err.contains("e1d4c0a7") && err.is_empty(), "stdout: {out:?}, stderr: {err:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -431,6 +454,9 @@ fn the_flag_s_other_arrangements_are_usage_errors() {
         (vec!["bench.toml", "--check", "--frames", "127.0.0.1:1"], "`--check` and `--frames` together"),
         (vec!["--frames", "127.0.0.1:1", "--check", "bench.toml"], "`--check` and `--frames` together"),
         (vec!["bench.toml", "--frames=127.0.0.1:1"], "unknown option `--frames=127.0.0.1:1`"),
+        // An option is no address (C-120's first round: `--frames --check` dialled "--check").
+        (vec!["bench.toml", "--frames", "--check"], "`--frames` takes an address, `<host:port>`"),
+        (vec!["bench.toml", "--frames", "--ready", "json"], "`--frames` takes an address, `<host:port>`"),
     ] {
         let out = Command::new(EXE).args(&args).current_dir(&dir).stdin(Stdio::null()).output().unwrap();
         assert_eq!(
@@ -441,3 +467,352 @@ fn the_flag_s_other_arrangements_are_usage_errors() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_status_reader_gone_still_closes_the_frames_stream() {
+    // C-119's 74 with the frames' connection whole: its stream ends as at any stop (C-120's first
+    // round: the closing line was skipped).
+    let dir = scratch("gone74");
+    bench(&dir);
+    let program = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = program.local_addr().unwrap().to_string();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = Command::new(EXE).args(["bench.toml", "--ready", "json", "--frames", &at]).env_remove(TOKEN).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::from(writer)).stderr(Stdio::piped()).spawn().unwrap();
+    let (stream, _) = accept_within(&program, Duration::from_secs(20));
+    let mut text = String::new();
+    BufReader::new(stream).read_to_string(&mut text).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!((lines.len(), lines.last().copied()), (2, Some(frames::closing(0, 0).as_str())), "{text}");
+    assert!(text.ends_with('\n'));
+    assert_eq!(child.wait().unwrap().code(), Some(74));
+    drop(child.stdin.take());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_part_that_cannot_start_after_the_dial_closes_the_stream() {
+    let dir = scratch("nostart");
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    std::fs::write(dir.join("bench.toml"), format!("format = \"veredas-bench\"\nversion = 1\n\n[[modbus]]\nname = \"drive\"\nport = {}\n", taken.local_addr().unwrap().port())).unwrap();
+    let program = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = program.local_addr().unwrap().to_string();
+    let child = Command::new(EXE).args(["bench.toml", "--frames", &at]).env_remove(TOKEN).current_dir(&dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let (stream, _) = accept_within(&program, Duration::from_secs(20));
+    let mut text = String::new();
+    BufReader::new(stream).read_to_string(&mut text).unwrap();
+    assert_eq!(text, format!("{}\n{}\n", frames::opening(None), frames::closing(0, 0)));
+    let out = child.wait_with_output().unwrap();
+    assert_eq!((out.status.code(), out.stdout.is_empty()), (Some(2), true));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("drive"), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_frames_go_without_the_status_lines_too() {
+    // C-120's first round: no test ran `--frames` beside a person's lines.
+    let dir = scratch("person");
+    bench(&dir);
+    let program = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = program.local_addr().unwrap().to_string();
+    let mut child = Command::new(EXE).args(["bench.toml", "--frames", &at]).env_remove(TOKEN).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let (stream, _) = accept_within(&program, Duration::from_secs(20));
+    let mut frames_in = BufReader::new(stream);
+    // The person's line for the server names its address.
+    let mut person = BufReader::new(child.stdout.take().unwrap());
+    let modbus_at: SocketAddr = loop {
+        let mut line = String::new();
+        assert!(person.read_line(&mut line).unwrap() > 0, "the person's lines ended");
+        if let Some(rest) = line.strip_prefix("modbus drive: ") {
+            break rest.split_whitespace().next().unwrap().parse().unwrap();
+        }
+    };
+    let mut client = TcpStream::connect(modbus_at).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    client.write_all(&adu(1, &[3, 0, 10, 0, 1])).unwrap();
+    let mut answer = [0u8; 11];
+    client.read_exact(&mut answer).unwrap();
+    let mut line = String::new();
+    for want in [frames::opening(None).as_str(), "in", "out"] {
+        line.clear();
+        frames_in.read_line(&mut line).unwrap();
+        if want.starts_with('{') {
+            assert_eq!(line.trim_end(), want);
+        } else {
+            let v: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!((v["direction"].as_str(), v["kind"].as_str()), (Some(want), Some("modbus")), "{line}");
+        }
+    }
+    drop(child.stdin.take());
+    let mut tail = String::new();
+    frames_in.read_to_string(&mut tail).unwrap();
+    assert_eq!(tail, format!("{}\n", frames::closing(2, 0)));
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// Linux drops a connection a full queue cannot take, so the dial waits; Windows refuses it at once.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dial_no_one_answers_fails_after_5_s_and_nothing_starts_meanwhile() {
+    // A listener whose queue is full answers no new connection: the dial waits its 5 s and fails.
+    // While it waits, the bench's server has not bound its port (C-120's first round: "nothing
+    // starts" and the 5 s were held by nothing).
+    let full = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    full.bind(&SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+    full.listen(0).unwrap();
+    let full_at = full.local_addr().unwrap().as_socket().unwrap();
+    let mut queued = Vec::new();
+    // Connections the listener never takes, till one more would wait.
+    loop {
+        match TcpStream::connect_timeout(&full_at, Duration::from_millis(300)) {
+            Ok(s) => queued.push(s),
+            Err(_) => break,
+        }
+        assert!(queued.len() < 64, "the listener's queue never filled");
+    }
+    let timed_out = TcpStream::connect_timeout(&full_at, Duration::from_millis(100)).unwrap_err().to_string();
+    let dir = scratch("unanswered");
+    let port = {
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        free.local_addr().unwrap().port()
+    };
+    std::fs::write(dir.join("bench.toml"), format!("format = \"veredas-bench\"\nversion = 1\n\n[[modbus]]\nname = \"drive\"\nport = {port}\n")).unwrap();
+    let started = Instant::now();
+    let mut child = Command::new(EXE).args(["bench.toml", "--frames", &full_at.to_string()]).current_dir(&dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(child.try_wait().unwrap().is_none(), "the dial still waits");
+    assert!(TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_err(), "nothing started while the dial waits");
+    let out = loop {
+        if child.try_wait().unwrap().is_some() {
+            break child.wait_with_output().unwrap();
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "the dial never gave up");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(started.elapsed() >= Duration::from_millis(4900), "{:?}", started.elapsed());
+    assert_eq!(
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned()),
+        (Some(2), String::new(), format!("frames {full_at}: {timed_out}\n"))
+    );
+    drop(queued);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_token_that_is_no_utf_8_is_written_with_its_bytes_replaced() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = scratch("bytetoken");
+    bench(&dir);
+    let program = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = program.local_addr().unwrap().to_string();
+    let child = Command::new(EXE)
+        .args(["bench.toml", "--frames", &at])
+        .env(TOKEN, std::ffi::OsStr::from_bytes(b"ab\xffcd"))
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (stream, _) = accept_within(&program, Duration::from_secs(20));
+    let mut opening = String::new();
+    BufReader::new(stream).read_line(&mut opening).unwrap();
+    assert_eq!(opening.trim_end(), frames::opening(Some("ab\u{fffd}cd")));
+    let _ = child.wait_with_output();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_stuck_reader_holds_the_end_two_seconds_at_most() {
+    // Timed: in the runner's `timed` group. A program that reads nothing while frames pile up,
+    // then the stop: the frames still queued get two seconds, then the bench exits (C-120's first
+    // round: waiting forever passed).
+    let dir = scratch("stuck");
+    bench(&dir);
+    let program = TcpListener::bind("127.0.0.1:0").unwrap();
+    socket2::SockRef::from(&program).set_recv_buffer_size(4096).unwrap();
+    let (mut run, _program, _) = Run::start_with(&dir, None, program);
+    let at = run.modbus_at();
+    let mut client = TcpStream::connect(at).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let mut writer = client.try_clone().unwrap();
+    let sending = std::thread::spawn(move || {
+        for t in 0..30000u16 {
+            writer.write_all(&adu(t, &[3, 0, 10, 0, 1])).unwrap();
+        }
+    });
+    let mut answer = [0u8; 11];
+    for _ in 0..30000 {
+        client.read_exact(&mut answer).unwrap();
+    }
+    sending.join().unwrap();
+    let stopped = Instant::now();
+    drop(run.child.stdin.take());
+    let code = loop {
+        if let Some(status) = run.child.try_wait().unwrap() {
+            break status.code();
+        }
+        assert!(stopped.elapsed() < Duration::from_secs(20), "the bench waited past its two seconds");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let took = stopped.elapsed();
+    assert_eq!(code, Some(0));
+    assert!(took >= Duration::from_millis(1900) && took < Duration::from_millis(4000), "the end took {took:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// C-120's first refute round: the critic's probes, kept as pins: the frames of answers a delay, a
+/// silence or a drop touches, through the library, and two parts' frames in one stream.
+mod round_1 {
+    use super::adu;
+    use serde_json::Value;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+    use veredas_maquinar::frames;
+    use veredas_maquinar::modbus::{self, ModbusConfig};
+
+    /// The lines a program reads, `run` having offered through the sink.
+    fn lines_after(run: impl FnOnce(&frames::Sink)) -> Vec<Value> {
+        let program = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = program.local_addr().unwrap().to_string();
+        let (sink, writer) = frames::dial(&at, None, |s| panic!("{s}")).unwrap();
+        let (conn, _) = program.accept().unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        run(&sink);
+        drop(sink);
+        writer.finish(Duration::from_secs(2));
+        let mut text = String::new();
+        BufReader::new(conn).read_to_string(&mut text).unwrap();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn server(sink: &frames::Sink, name: &str) -> modbus::ModbusHandle {
+        let cfg: ModbusConfig = toml::from_str("port = 0\npoints = [ { name = \"speed\", table = \"holding-register\", address = 10, value = \"42\" } ]").unwrap();
+        modbus::start_with(&cfg, Some(sink.part(name, "modbus"))).unwrap()
+    }
+
+    #[test]
+    fn an_answer_silence_withholds_during_its_delay_is_offered_by_no_line() {
+        let lines = lines_after(|sink| {
+            let h = server(sink, "drive");
+            h.set_delay(Duration::from_millis(400));
+            let mut c = TcpStream::connect(h.addr).unwrap();
+            c.write_all(&adu(1, &[3, 0, 10, 0, 1])).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            h.set_silent(true);
+            c.set_read_timeout(Some(Duration::from_millis(800))).unwrap();
+            let mut b = [0u8; 11];
+            assert!(c.read_exact(&mut b).is_err(), "silence withheld the answer");
+            h.stop();
+        });
+        let directions: Vec<&str> = lines.iter().filter_map(|v| v["direction"].as_str()).collect();
+        assert_eq!(directions, ["in"], "{lines:?}");
+    }
+
+    #[test]
+    fn a_delayed_answer_s_at_is_when_it_was_written() {
+        // A lower bound alone: a delay can only grow under load.
+        let lines = lines_after(|sink| {
+            let h = server(sink, "drive");
+            h.set_delay(Duration::from_millis(300));
+            let mut c = TcpStream::connect(h.addr).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            c.write_all(&adu(1, &[3, 0, 10, 0, 1])).unwrap();
+            let mut b = [0u8; 11];
+            c.read_exact(&mut b).unwrap();
+            h.stop();
+        });
+        let at = |v: &Value| chrono::DateTime::parse_from_rfc3339(v["at"].as_str().unwrap()).unwrap();
+        let (request, answer) = (&lines[1], &lines[2]);
+        assert_eq!((request["direction"].as_str(), answer["direction"].as_str(), answer["answers"].as_u64()), (Some("in"), Some("out"), request["seq"].as_u64()));
+        assert!((at(answer) - at(request)).num_milliseconds() >= 300, "{} then {}", request["at"], answer["at"]);
+    }
+
+    #[test]
+    fn a_drop_during_the_delay_leaves_the_request_unanswered() {
+        let lines = lines_after(|sink| {
+            let h = server(sink, "drive");
+            h.set_delay(Duration::from_millis(500));
+            let mut c = TcpStream::connect(h.addr).unwrap();
+            c.write_all(&adu(1, &[3, 0, 10, 0, 1])).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            h.drop_connections();
+            h.stop();
+        });
+        let directions: Vec<&str> = lines.iter().filter_map(|v| v["direction"].as_str()).collect();
+        assert_eq!(directions, ["in"], "{lines:?}");
+    }
+
+    #[test]
+    fn two_parts_frames_go_in_seq_order_and_every_drop_is_counted() {
+        // Two parts, two clients on each flooding them, the program reading nothing till the end.
+        let program = TcpListener::bind("127.0.0.1:0").unwrap();
+        socket2::SockRef::from(&program).set_recv_buffer_size(4096).unwrap();
+        let at = program.local_addr().unwrap().to_string();
+        let (sink, writer) = frames::dial(&at, None, |s| panic!("{s}")).unwrap();
+        let (conn, _) = program.accept().unwrap();
+        let (a, b) = (server(&sink, "a"), server(&sink, "b"));
+        let mut threads = Vec::new();
+        for addr in [a.addr, b.addr, a.addr, b.addr] {
+            threads.push(std::thread::spawn(move || {
+                let mut c = TcpStream::connect(addr).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                let mut w = c.try_clone().unwrap();
+                let s = std::thread::spawn(move || {
+                    for t in 0..20000u16 {
+                        w.write_all(&adu(t, &[3, 0, 10, 0, 1])).unwrap();
+                    }
+                });
+                let mut buf = [0u8; 11];
+                for _ in 0..20000 {
+                    c.read_exact(&mut buf).unwrap();
+                }
+                s.join().unwrap();
+            }));
+        }
+        for t in threads {
+            t.join().unwrap();
+        }
+        a.stop();
+        b.stop();
+        drop(sink);
+        let reader = std::thread::spawn(move || {
+            let mut r = BufReader::new(conn);
+            let mut out = Vec::new();
+            let mut line = String::new();
+            while r.read_line(&mut line).unwrap() > 0 {
+                out.push(line.clone());
+                line.clear();
+            }
+            out
+        });
+        writer.finish(Duration::from_secs(20));
+        let lines = reader.join().unwrap();
+        let (mut last, mut dropped, mut written, mut parts) = (0u64, 0u64, 0u64, std::collections::BTreeSet::new());
+        let mut closing = None;
+        for l in &lines[1..] {
+            let v: Value = serde_json::from_str(l).unwrap();
+            if v["format"] == frames::STREAM {
+                closing = Some(v);
+                break;
+            }
+            let seq = v["seq"].as_u64().unwrap();
+            assert!(seq > last, "seq {seq} after {last}");
+            assert_eq!(seq - last - 1, v["dropped"].as_u64().unwrap(), "the drops before {seq}");
+            dropped += v["dropped"].as_u64().unwrap();
+            written += 1;
+            parts.insert(v["part"].as_str().unwrap().to_string());
+            last = seq;
+        }
+        let closing = closing.expect("the closing line");
+        let total = 4 * 20000 * 2;
+        assert_eq!((closing["offered"].as_u64(), closing["dropped"].as_u64()), (Some(total), Some(total - last)));
+        assert_eq!(written + dropped + (total - last), total);
+        assert!(dropped + (total - last) > 0, "a reader that read nothing saw some dropped");
+        assert_eq!(parts.into_iter().collect::<Vec<_>>(), ["a", "b"], "both parts' frames in the one stream");
+    }
+}
+

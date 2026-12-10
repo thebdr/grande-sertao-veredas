@@ -440,6 +440,18 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
 
+## C-120, the bench's frames for a program: refute rounds from 2026-12-10
+
+Left so far (round 1, at 7504462c; the account is in `.zen/evidence/C-120.md`, the critic's probes
+and mutants in `~/.cache/veredas/maquinar/critic-c120-work/`):
+
+- **The queue's 4096 is held as a constant alone**: a queue of 16 passes, the loopback sockets'
+  buffers holding some 8800 lines before the first drop, so no bound read from outside pins it.
+- **The dial's 5 s is each address's**: a host naming several addresses waits 5 s for each, where
+  the section says the dial; not driven (localhost names one here).
+- **A flood never delays a status line**: true by construction (the frames' writer and the status
+  lines' are threads of their own, sharing no lock), untested.
+
 ## C-119, the bench's status for a program: refute rounds from 2026-12-10
 
 Left so far (round 1, at 1becfb23; the account is in `.zen/evidence/C-119.md`, the critic's probes

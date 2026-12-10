@@ -182,6 +182,8 @@ fn main() {
             }
         } else if a == "--frames" {
             match rest.next() {
+                // An option is no address: `--frames --check` is the flag without its word.
+                Some(at) if at.as_encoded_bytes().first() == Some(&b'-') => usage_error("`--frames` takes an address, `<host:port>`"),
                 Some(_) if frames_to.is_some() => usage_error("`--frames` given twice"),
                 Some(at) => frames_to = Some(at.to_string_lossy().into_owned()),
                 None => usage_error("`--frames` takes an address, `<host:port>`"),
@@ -241,6 +243,8 @@ fn main() {
     let bench = match Bench::start_with(spec, frames.as_ref().map(|(sink, _)| sink)) {
         Ok(b) => b,
         Err(e) => {
+            // The parts that started are stopped: the frames' stream closed as at a stop.
+            finish_frames(frames);
             complain(&format!("{}: {e}", file.display()));
             std::process::exit(2);
         }
@@ -328,15 +332,15 @@ fn main() {
     let last: Vec<Part> = if program { bench.status_parts().into_iter().map(Part::stopped).collect() } else { Vec::new() };
     bench.stop();
     if let End::Output(e) = end {
+        // The frames' connection is another reader's: its stream ends as at any stop.
+        finish_frames(frames);
         stopped_by_output(e);
     }
     out.send(if program { status::line(State::Stopped, &last) } else { "stopped".into() });
-    // Every part stopped: the frames still queued written for two seconds at most, then the end of
-    // the connection (the last status line goes out meanwhile, on its own thread).
-    if let Some((sink, writer)) = frames {
-        drop(sink);
-        writer.finish(Duration::from_secs(2));
-    }
+    // Every part stopped: the frames still queued written for two seconds at most, then the closing
+    // line and the end of the connection (the last status line goes out meanwhile, on its own
+    // thread).
+    finish_frames(frames);
     out.finish();
     // The last line could not be written either: the program's reader is gone.
     if let Some(e) = rx.try_iter().find_map(|end| match end {
@@ -344,6 +348,15 @@ fn main() {
         End::Asked => None,
     }) {
         stopped_by_output(e);
+    }
+}
+
+/// The frames' stream ended, every part stopped: what is queued written for two seconds at most,
+/// then the closing line and the end of the connection.
+fn finish_frames(frames: Option<(veredas_maquinar::frames::Sink, veredas_maquinar::frames::Writer)>) {
+    if let Some((sink, writer)) = frames {
+        drop(sink);
+        writer.finish(Duration::from_secs(2));
     }
 }
 
