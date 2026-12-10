@@ -15,20 +15,20 @@
     "record_model"
   ],
   "exitCode": 0,
-  "outputSha": "38d6b205da9333380cd74c614d3ed1e0a4a4e2cb5db4f66ef97b20cea605a556",
-  "outputTail": "        PASS [   0.014s] ( 2/14) veredas-oficina::record_model a_document_s_name_is_the_test_s_id_and_the_run_s_number\n        PASS [   0.020s] ( 3/14) veredas-oficina::record_model the_reference_s_report_is_read_whole\n        PASS [   0.022s] ( 4/14) veredas-oficina::record_model a_record_is_read_whole_and_its_document_says_it_block_by_block\n        PASS [   0.024s] ( 5/14) veredas-oficina::record_model a_page_s_head_names_an_id_whole_to_64_characters_and_cut_past_them\n        PASS [   0.025s] ( 6/14) veredas-oficina::record_model what_a_report_lacks_or_names_otherwise_is_said_in_the_document\n        PASS [   0.025s] ( 7/14) veredas-oficina::record_model an_evidence_file_is_named_by_its_table_when_plain_else_by_its_place\n        PASS [   0.027s] ( 8/14) veredas-oficina::record_model a_pipe_in_a_record_s_place_is_refused_without_waiting_for_a_writer\n        PASS [   0.035s] ( 9/14) veredas-oficina::record_model a_record_not_whole_is_refused_with_what_is_missing_or_differs\n        PASS [   0.037s] (10/14) veredas-oficina::record_model long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size\n        PASS [   0.054s] (11/14) veredas-oficina::record_model what_the_reference_says_the_engine_refuses_is_refused\n        PASS [   0.344s] (12/14) veredas-oficina::record the_record_s_reader_refuses_what_comissionador_s_own_refuses_in_its_words\n        PASS [   4.190s] (13/14) veredas-oficina::record a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says\n        PASS [  32.183s] (14/14) veredas-oficina::record a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole\n────────────\n     Summary [  32.183s] 14 tests run: 14 passed, 0 skipped",
-  "ranAt": "2026-12-10T08:38:04.346Z",
-  "headCommit": "bd2cd6ee980f0117d7d95fa3cbcc6445f49181d5",
+  "outputSha": "3e760cd4b1f3ba266ded28ffee6297458c2a18194e38a730b4f9b8e4fc3ad0c0",
+  "outputTail": "        PASS [   0.014s] ( 2/14) veredas-oficina::record_model an_evidence_file_is_named_by_its_table_when_plain_else_by_its_place\n        PASS [   0.016s] ( 3/14) veredas-oficina::record_model the_reference_s_report_is_read_whole\n        PASS [   0.017s] ( 4/14) veredas-oficina::record_model a_record_is_read_whole_and_its_document_says_it_block_by_block\n        PASS [   0.020s] ( 5/14) veredas-oficina::record_model a_document_s_name_is_the_test_s_id_and_the_run_s_number\n        PASS [   0.022s] ( 6/14) veredas-oficina::record_model a_page_s_head_names_an_id_whole_to_64_characters_and_cut_past_them\n        PASS [   0.029s] ( 7/14) veredas-oficina::record_model what_a_report_lacks_or_names_otherwise_is_said_in_the_document\n        PASS [   0.033s] ( 8/14) veredas-oficina::record_model a_pipe_in_a_record_s_place_is_refused_without_waiting_for_a_writer\n        PASS [   0.035s] ( 9/14) veredas-oficina::record_model what_the_reference_says_the_engine_refuses_is_refused\n        PASS [   0.037s] (10/14) veredas-oficina::record_model long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size\n        PASS [   0.047s] (11/14) veredas-oficina::record_model a_record_not_whole_is_refused_with_what_is_missing_or_differs\n        PASS [   0.371s] (12/14) veredas-oficina::record the_record_s_reader_refuses_what_comissionador_s_own_refuses_in_its_words\n        PASS [   4.214s] (13/14) veredas-oficina::record a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says\n        PASS [  79.265s] (14/14) veredas-oficina::record a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole\n────────────\n     Summary [  79.266s] 14 tests run: 14 passed, 0 skipped",
+  "ranAt": "2026-12-10T09:12:03.023Z",
+  "headCommit": "569dc4ffd1d04489c622b7d06361e99b2656f821",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/record.rs",
       "file": "crates/veredas-oficina/tests/record.rs",
-      "fileSha": "8e87e2834bcc9aba9c77bffa0a1f3f80703da4076a8f3fda7b469a66cc44ba05"
+      "fileSha": "eff94c0211b7eb81917e35727831a93c596434dd56415d8d0d5d9fcbfde176e7"
     },
     {
       "name": "crates/veredas-oficina/tests/record_model.rs",
       "file": "crates/veredas-oficina/tests/record_model.rs",
-      "fileSha": "adfce7babf0b2786299fdd17612d6111e3996319d4b5ae15742e07bf27942714"
+      "fileSha": "dfb4fb09ebf801892d474a95b1cf2a790dc3046b130a91d5c2838fbed1b60f60"
     }
   ]
 }
