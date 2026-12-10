@@ -1,13 +1,15 @@
 {
   "clause": "C-252",
   "verdict": "holds",
-  "ranAt": "2026-12-09T01:04:43.714Z",
-  "headCommit": "45d01e8231dacf630c4b8e4a13d9479742dbcac3",
+  "ranAt": "2026-12-10T04:34:43.288Z",
+  "headCommit": "120a08c90aec551411cf842a07caefd16349b169",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/platform.rs",
       "file": "crates/veredas-oficina/tests/platform.rs",
-      "symbolSha": "017a7bc6c2b195258d551eb0485b115e0bfb41379e3de9632d5dd81383883f72"
+      "symbolSha": "22b1a33e601460308978a3ff0c515901ca36be30a4e9193602cda562a63c1f34"
     }
-  ]
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "C-256's critic judged C-252's one amendment (the guard's exemption of the line setting QTWEBENGINE_CHROMIUM_FLAGS, 599c8659) in C-256's round 1: its two mutants (a second variable set outside the Linux block; a platform set on the exempt line) caught; rounds 2 to 5 found the guard unchanged and passing (.zen/evidence/C-252.md, \"Amended with C-256\"; .zen/evidence/C-256.md, the refute rounds)"
 }
