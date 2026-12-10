@@ -179,6 +179,14 @@ pub fn said_port(text: &str) -> Option<u16> {
     rest[..rest.find('\n')?].trim_end_matches('\r').parse().ok()
 }
 
+/// Whether `names` (a chain of items' names from the outermost, joined by `/`, as the server says
+/// where a click or a key goes) holds the target `path` names last: the item itself or one inside
+/// it. A name, not the item: two items of one name, one where the other was, are not told apart.
+pub fn holds_name(names: &str, path: &str) -> bool {
+    let target = path.rsplit('/').next().unwrap_or(path);
+    names.split('/').any(|n| n == target)
+}
+
 /// A log's name of its own for each window a test process starts.
 fn log_path() -> std::path::PathBuf {
     static STARTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -333,25 +341,33 @@ impl Shell {
 
     /// Wait until `path` is ready for a person's click: shown, enabled, still (its place on the
     /// screen the same in two reads, one turn of the window's event loop apart), its middle inside
-    /// the window, and the click there landing on it (the deepest item the window finds at that
-    /// point the target or inside it: a field a clipping list hides, or a box another item covers,
-    /// is not ready), up to [`WAIT`]; fails by name with what it last read. Every click of the
-    /// harness waits for it first, and a key or typed text for [`Shell::ready_for_keys`]: an
-    /// action sent once to a target not yet ready is lost, and no wait after it brings it back.
-    /// (An action sent around the harness is refused by the component test, C-250.)
+    /// the window, and the click there predicted to land on it (the server's `hitAt`: the item Qt's
+    /// delivery would pick at that point, by the same rule, the target or inside it; a field a
+    /// clipping list hides, or a box another item covers, is not ready), up to [`WAIT`]; fails by
+    /// name with what it last read. Every click of the harness waits for it first, and a key or
+    /// typed text for [`Shell::ready_for_keys`]: an action sent once to a target not yet ready is
+    /// lost, and no wait after it brings it back. (An action sent around the harness is refused by
+    /// the component test, C-250.)
     pub fn ready(&self, path: &str) {
-        self.wait_ready(path, true);
+        self.check_ready(path, true, WAIT).unwrap_or_else(|e| self.fail(&e));
     }
 
     /// Wait until `path` is ready for a key or typed text: shown, enabled and holding the keyboard's
     /// focus (`activeFocus`), up to [`WAIT`]. The window hands keys to the item that has the
     /// focus, whatever path an action names: a key sent while another item holds it goes there.
     pub fn ready_for_keys(&self, path: &str) {
-        self.wait_ready(path, false);
+        self.check_ready(path, false, WAIT).unwrap_or_else(|e| self.fail(&e));
     }
 
-    fn wait_ready(&self, path: &str, placed: bool) {
-        let until = Instant::now() + WAIT;
+    fn fail(&self, why: &str) -> ! {
+        panic!("{why}\nthe shell's log:\n{}", self.log_text())
+    }
+
+    /// Whether `path` becomes ready for a click (`placed`, as [`Shell::ready`] says) or for keys
+    /// (as [`Shell::ready_for_keys`] says) within `within`, read at least once; the error names it
+    /// and says what was last read.
+    pub fn check_ready(&self, path: &str, placed: bool, within: Duration) -> Result<(), String> {
+        let until = Instant::now() + within;
         let window = path.split('/').next().unwrap_or(path).to_string();
         loop {
             // Shown first: a property read of an item that is not there is one of Spix's errors.
@@ -375,8 +391,8 @@ impl Shell {
                 // loop, a layout between them moving it. A target already ready costs no pause.
                 let again = if placed && enabled_ok && inside { self.try_call("getBoundingBox", &[X::Str(path.into())]).ok() } else { None };
                 let still = place.is_some() && again == place;
-                // Landing: the named items the window finds under the target's middle hold the
-                // target's own name.
+                // Landing: the named items the window would find under the target's middle hold
+                // the target's own name.
                 let hit = match (numbers(&place), numbers(&frame)) {
                     (Some(p), Some(w)) if placed && enabled_ok && inside && still => {
                         let (x, y) = (p[0] + p[2] / 2.0 - w[0], p[1] + p[3] / 2.0 - w[1]);
@@ -387,11 +403,10 @@ impl Shell {
                     }
                     _ => String::new(),
                 };
-                let name = path.rsplit('/').next().unwrap_or(path);
-                let lands = hit.split('/').any(|n| n == name);
+                let lands = holds_name(&hit, path);
                 let focused = !placed && enabled_ok && matches!(self.try_call("getStringProperty", &[X::Str(path.into()), X::Str("activeFocus".into())]), Ok(X::Str(f)) if f == "true");
                 if enabled_ok && if placed { inside && still && lands } else { focused } {
-                    return;
+                    return Ok(());
                 }
                 if placed {
                     format!("enabled {enabled:?}, at {place:?} then {again:?}, its middle inside the window {inside}, under it {hit:?}")
@@ -401,29 +416,96 @@ impl Shell {
             } else {
                 "not shown".to_string()
             };
-            let rule = if placed { "shown, enabled, still, inside the window, the click landing on it" } else { "shown, enabled, holding the focus" };
-            assert!(Instant::now() < until, "{path}: never ready for an action ({rule}): {last}\nthe shell's log:\n{}", self.log_text());
+            if Instant::now() >= until {
+                let rule = if placed { "shown, enabled, still, inside the window, the click landing on it" } else { "shown, enabled, holding the focus" };
+                return Err(format!("{path}: never ready for an action ({rule}): {last}"));
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
 
-    /// Click `path` as a person does, once it is ready ([`Shell::ready`]).
+    /// Click `path` as a person does, once it is ready ([`Shell::ready`]), and check that the press
+    /// went to it: the item that held the press when the release reached the window (the server's
+    /// `pressesSeen`), it or one of its ancestors named as the target. Fails by name otherwise.
     pub fn click(&self, path: &str) {
-        self.ready(path);
-        self.call("mouseClick", &[X::Str(path.into())]);
+        self.try_click(path, WAIT).unwrap_or_else(|e| self.fail(&e));
+    }
+
+    /// [`Shell::click`], `path` given `within` to become ready; what went wrong as the error.
+    pub fn try_click(&self, path: &str, within: Duration) -> Result<(), String> {
+        self.check_ready(path, true, within)?;
+        self.delivered(path, "pressesSeen", "the press", || self.try_call("mouseClick", &[X::Str(path.into())]))
     }
 
     /// Click `path` with Qt's mouse `button` (1 the left) and keyboard `modifiers` held (Spix's: 1
-    /// Shift, 2 Control), once it is ready.
+    /// Shift, 2 Control), as [`Shell::click`] does.
     pub fn click_with(&self, path: &str, button: i64, modifiers: i64) {
-        self.ready(path);
-        self.call("mouseClickWithButton", &[X::Str(path.into()), X::Int(button), X::Int(modifiers)]);
+        self.check_ready(path, true, WAIT)
+            .and_then(|()| self.delivered(path, "pressesSeen", "the press", || self.try_call("mouseClickWithButton", &[X::Str(path.into()), X::Int(button), X::Int(modifiers)])))
+            .unwrap_or_else(|e| self.fail(&e));
     }
 
-    /// Type `text` into `path` as a person does, once it is ready for keys.
+    /// Type `text` into `path` as a person does, once it is ready for keys, and check that the text
+    /// went to it: the item holding the keyboard's focus when it reached the window (the server's
+    /// `keysSeen`), it or one of its ancestors named as the target. Fails by name otherwise.
     pub fn type_text(&self, path: &str, text: &str) {
-        self.ready_for_keys(path);
-        self.call("inputText", &[X::Str(path.into()), X::Str(text.into())]);
+        self.try_type(path, text, WAIT).unwrap_or_else(|e| self.fail(&e));
+    }
+
+    /// [`Shell::type_text`], `path` given `within` to become ready; what went wrong as the error.
+    pub fn try_type(&self, path: &str, text: &str, within: Duration) -> Result<(), String> {
+        self.check_ready(path, false, within)?;
+        self.delivered(path, "keysSeen", "the text", || self.try_call("inputText", &[X::Str(path.into()), X::Str(text.into())]))
+    }
+
+    /// For the test of the delivery check alone (C-250): a click sent to `path` with no wait for its
+    /// readiness, its delivery checked as [`Shell::click`] checks it. The component test refuses it
+    /// anywhere else.
+    pub fn click_unready(&self, path: &str) -> Result<(), String> {
+        self.delivered(path, "pressesSeen", "the press", || self.try_call("mouseClick", &[X::Str(path.into())]))
+    }
+
+    /// For the test of the delivery check alone (C-250): `text` typed into `path` with no wait for
+    /// the keyboard's focus, its delivery checked as [`Shell::type_text`] checks it. The component
+    /// test refuses it anywhere else.
+    pub fn type_unready(&self, path: &str, text: &str) -> Result<(), String> {
+        self.delivered(path, "keysSeen", "the text", || self.try_call("inputText", &[X::Str(path.into()), X::Str(text.into())]))
+    }
+
+    /// How many presses (`pressesSeen`) or keys (`keysSeen`) have reached a window, and the names
+    /// of the item that held the last.
+    fn seen(&self, which: &str) -> Result<(i64, String), String> {
+        match self.try_call(which, &[])? {
+            X::Array(v) => match v.as_slice() {
+                [X::Int(n), X::Str(names)] => Ok((*n, names.clone())),
+                other => Err(format!("{which}: {other:?}")),
+            },
+            other => Err(format!("{which}: {other:?}")),
+        }
+    }
+
+    /// Send an action with `send`, wait (up to [`WAIT`]) until it has reached the window, and check
+    /// that the item it went to (`which` says) is `path` or inside it; `what` names it in the error.
+    fn delivered(&self, path: &str, which: &str, what: &str, send: impl FnOnce() -> Result<X, String>) -> Result<(), String> {
+        let before = self.seen(which)?.0;
+        send()?;
+        let until = Instant::now() + WAIT;
+        loop {
+            let (count, names) = self.seen(which)?;
+            if count > before {
+                return if holds_name(&names, path) {
+                    Ok(())
+                } else if names.is_empty() {
+                    Err(format!("{path}: {what} went to no named item"))
+                } else {
+                    Err(format!("{path}: {what} went to {names}"))
+                };
+            }
+            if Instant::now() >= until {
+                return Err(format!("{path}: {what} never reached the window; Spix's errors: {:?}", self.try_call("getErrors", &[])));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     pub fn property(&self, path: &str, name: &str) -> String {
@@ -485,7 +567,7 @@ impl Shell {
 
     /// Assert that `holds` comes true (a condition on what a test's helpers read), asking again up to
     /// [`WAIT`].
-    pub fn eventually(&self, holds: impl Fn() -> bool, what: &str) {
+    pub fn eventually(&self, mut holds: impl FnMut() -> bool, what: &str) {
         let until = Instant::now() + WAIT;
         while !holds() {
             assert!(Instant::now() < until, "waited for {what}");
@@ -585,11 +667,16 @@ impl Shell {
         }
     }
 
-    /// Press a key with modifiers (Spix's: 1 Shift, 2 Control, 4 Alt) at the item with focus.
-    /// Press `key` with `modifiers` on `path` as a person does, once it is ready for keys.
+    /// Press `key` with `modifiers` (Spix's: 1 Shift, 2 Control, 4 Alt) on `path` as a person does,
+    /// once it is ready for keys, checked as [`Shell::type_text`] checks its text.
     pub fn key(&self, path: &str, key: i64, modifiers: i64) {
-        self.ready_for_keys(path);
-        self.call("enterKey", &[X::Str(path.into()), X::Int(key), X::Int(modifiers)]);
+        self.try_key(path, key, modifiers, WAIT).unwrap_or_else(|e| self.fail(&e));
+    }
+
+    /// [`Shell::key`], `path` given `within` to become ready; what went wrong as the error.
+    pub fn try_key(&self, path: &str, key: i64, modifiers: i64, within: Duration) -> Result<(), String> {
+        self.check_ready(path, false, within)?;
+        self.delivered(path, "keysSeen", "the key", || self.try_call("enterKey", &[X::Str(path.into()), X::Int(key), X::Int(modifiers)]))
     }
 
     /// Replace a text field's whole text as a person does: click it, select all, type, Return.

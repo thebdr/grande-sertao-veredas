@@ -370,9 +370,9 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     shell.wait_until("oficina/page_loop/web", "url", Duration::from_secs(20), |u| u == format!("{page}#tables"), "the tables view");
     read_until(&shell, "loop", "location.hash", Duration::from_secs(10), |h| h == "\"#tables\"");
     // The page, in its own world, finds no bridge object; the hook's world is not the page's.
-    assert_eq!(shell.eval_with("oficina/page_loop", "evaluateInPage", "typeof qt"), "\"undefined\"", "the served page finds no bridge");
+    shell.expect_value(|| shell.eval_with("oficina/page_loop", "evaluateInPage", "typeof qt"), "\"undefined\"", "the served page finds no bridge");
     shell.eval("oficina/page_loop", "(window.oficinaHook = 1)");
-    assert_eq!(shell.eval_with("oficina/page_loop", "evaluateInPage", "typeof window.oficinaHook"), "\"undefined\"", "the hook's world is not the page's");
+    shell.expect_value(|| shell.eval_with("oficina/page_loop", "evaluateInPage", "typeof window.oficinaHook"), "\"undefined\"", "the hook's world is not the page's");
     // Stopped: its standard input closed, the host ends, its page's tab closes.
     shell.click(&item("stopHost"));
     phase(&shell, "stopped", Duration::from_secs(30));

@@ -410,15 +410,47 @@ struct Params {
     }
 };
 
+// The names of `item` and of its ancestors, from the outermost, joined by `/`; empty for none.
+QString namesOf(QQuickItem *item)
+{
+    QStringList names;
+    for (QQuickItem *it = item; it; it = it->parentItem()) {
+        if (!it->objectName().isEmpty())
+            names.prepend(it->objectName());
+    }
+    return names.join(QLatin1Char('/'));
+}
+
+// Whether nothing under `item` can take a press outside its bounds, as Qt's delivery decides it when
+// it reckons it afresh (`effectivelyClipsEventHandlingChildren`): the item clips, or each child that
+// could take one (it accepts a button or has children) lies within its parent's bounds and holds the
+// same of its own. Qt keeps its answer: an item moved out of its parent after Qt reckoned it is not
+// reached by Qt's press, though reckoned here it is (the case box moved out of the trail's pane,
+// C-250's `a_box_moved_out_of_its_pane_fails_by_name`), and the delivery check says where it went.
+bool holdsItsChildren(QQuickItem *item)
+{
+    if (item->clip())
+        return true;
+    const QRectF bounds = item->boundingRect();
+    for (QQuickItem *child : item->childItems()) {
+        if (child->childItems().isEmpty() && child->acceptedMouseButtons() == Qt::NoButton)
+            continue;
+        if (!bounds.contains(child->mapRectToItem(item, child->boundingRect())) || !holdsItsChildren(child))
+            return false;
+    }
+    return true;
+}
+
 // The item a left click at `scene` reaches under `item`, as Qt picks it: the topmost visible,
 // enabled item accepting the left button whose bounds hold the point (children before their
 // parent, the higher `z` and the later child first; a child may lie outside its parent's bounds,
-// but nothing an item clips is reached outside it). An item that lets clicks through (a layer drawn
-// over others) is passed over.
+// but outside an item that holds its children, nothing under it is reached). An item that lets
+// clicks through (a layer drawn over others) is passed over. A prediction: the press itself is
+// checked against the item that took it (`DeliveryWatch`).
 QQuickItem *reached(QQuickItem *item, QPointF scene)
 {
     const bool inside = item->contains(item->mapFromScene(scene));
-    if (item->clip() && !inside)
+    if (!inside && holdsItsChildren(item))
         return nullptr;
     QList<QQuickItem *> kids = item->childItems();
     std::stable_sort(kids.begin(), kids.end(), [](QQuickItem *a, QQuickItem *b) { return a->z() < b->z(); });
@@ -439,14 +471,45 @@ QString reachedNames(const QString &window, QPointF scene)
         auto *quick = qobject_cast<QQuickWindow *>(w);
         if (!quick || quick->objectName() != window)
             continue;
-        QStringList names;
-        for (QQuickItem *it = reached(quick->contentItem(), scene); it; it = it->parentItem()) {
-            if (!it->objectName().isEmpty())
-                names.prepend(it->objectName());
-        }
-        return names.join(QLatin1Char('/'));
+        return namesOf(reached(quick->contentItem(), scene));
     }
     return {};
+}
+
+// Which item took each press and each key, read on the window's thread as the event reaches a
+// window: for a release, the item the window's mouse grab is on (the one that accepted the press);
+// for a key or typed text, the item holding the keyboard's focus. An action the harness sends is
+// checked against it, so one that went elsewhere is said by name, not lost.
+class DeliveryWatch final : public QObject
+{
+public:
+    struct Seen {
+        long long count = 0;
+        QString names;
+    };
+    Seen presses;
+    Seen keys;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        auto *window = qobject_cast<QQuickWindow *>(watched);
+        if (window && event->type() == QEvent::MouseButtonRelease)
+            presses = {presses.count + 1, namesOf(window->mouseGrabberItem())};
+        else if (window && event->type() == QEvent::KeyPress)
+            keys = {keys.count + 1, namesOf(window->activeFocusItem())};
+        return false;
+    }
+};
+
+DeliveryWatch *deliveryWatch()
+{
+    static DeliveryWatch *watch = [] {
+        auto *w = new DeliveryWatch;
+        QCoreApplication::instance()->installEventFilter(w);
+        return w;
+    }();
+    return watch;
 }
 
 class Server final : public spix::TestServer
@@ -652,6 +715,15 @@ private:
             QString names;
             QMetaObject::invokeMethod(qApp, [&] { names = reachedNames(window, at); }, Qt::BlockingQueuedConnection);
             return Variant(names.toStdString());
+        } else if (m == "pressesSeen" || m == "keysSeen") {
+            // Not Spix's: how many releases (or keys) have reached a window, and which item held
+            // the last press (or the keyboard's focus at the last key): [count, names], read on the
+            // window's thread.
+            p.count(0, 0);
+            DeliveryWatch::Seen seen;
+            const bool presses = m == "pressesSeen";
+            QMetaObject::invokeMethod(qApp, [&] { seen = presses ? deliveryWatch()->presses : deliveryWatch()->keys; }, Qt::BlockingQueuedConnection);
+            return Variant(Variant::ListType {Variant(seen.count), Variant(seen.names.toStdString())});
         } else if (m == "quit") {
             p.count(0, 0);
             quit();
@@ -717,6 +789,8 @@ std::unique_ptr<spix::TestServer> serveTests(spix::QtQmlBot &bot, std::uint16_t 
         return nullptr;
     }
     bound = ntohs(at.sin_port);
+    // The delivery watch made on the window's thread, before any action.
+    deliveryWatch();
     auto server = std::make_unique<Server>(s);
     bot.runTestServer(*server);
     return server;

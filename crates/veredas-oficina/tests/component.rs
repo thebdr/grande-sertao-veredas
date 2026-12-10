@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use common::Shell;
+use common::{CONTROL, KEY_A, Shell, WAIT, X};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -573,7 +573,7 @@ fn the_driver_listens_only_on_a_port_named() {
 #[test]
 fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
     let shell = Shell::start(&[], &[]);
-    assert_eq!(common::said_port(&shell.log_text()), Some(shell.port()), "the port said is the one spoken to");
+    shell.expect_value(|| common::said_port(&shell.log_text()), &Some(shell.port()), "the port said is the one spoken to");
     shell.expect("oficina", "title", &"Oficina", "");
     #[cfg(target_os = "linux")]
     {
@@ -692,34 +692,196 @@ fn the_driver_answers_with_its_sockets_past_fd_setsize() {
     assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
 }
 
+/// The trail's case box and its filter, shown in every window.
+const CASE: &str = "oficina/caseBox";
+const FILTER: &str = "oficina/filterText";
+/// The first editor and its form.
+const EDITOR: &str = "oficina/editor0";
+const FORM: &str = "oficina/editor0/form";
+
+/// A project folder holding `big.toml`, a form of sixty-two keys: more rows than its list shows.
+fn sixty_keys() -> tempfile::TempDir {
+    let base = std::env::var_os("OFICINA_SCRATCH").map(PathBuf::from).unwrap_or_else(|| env!("CARGO_TARGET_TMPDIR").into());
+    let dir = tempfile::tempdir_in(base).expect("a scratch folder");
+    let mut text = String::from("format = \"veredas-example\"\nversion = 1\n");
+    for i in 0..60 {
+        text.push_str(&format!("k{i:02} = {i}\n"));
+    }
+    std::fs::write(dir.path().join("big.toml"), text).expect("a file");
+    dir
+}
+
+/// Where `path` is drawn in the window's scene: x, y, width and height.
+fn place(shell: &Shell, path: &str) -> Option<[f64; 4]> {
+    match shell.try_call("getBoundingBox", &[X::Str(path.into())]).ok()? {
+        X::Array(v) => v.iter().map(|n| match n { X::Double(d) => Some(*d), X::Int(i) => Some(*i as f64), _ => None }).collect::<Option<Vec<f64>>>()?.try_into().ok(),
+        _ => None,
+    }
+}
+
+/// `big.toml` opened from the tree, and the first of its form's fields drawn below the list's edge
+/// and inside the window, a field the list clips: its row and its path. Its form's rows waited for.
+fn a_clipped_field(shell: &Shell) -> (i64, String) {
+    shell.click(&shell.row_of("big.toml"));
+    shell.wait_until(FORM, "count", WAIT, |c| c.parse::<i64>().is_ok_and(|n| n >= 62), "the form's rows");
+    let mut found = None;
+    shell.eventually(
+        || {
+            let (Some(window), Some(form)) = (place(shell, "oficina"), place(shell, FORM)) else { return false };
+            found = (0..62).map(|i| (i, format!("{EDITOR}/fieldRow{i}/field{i}"))).find(|(_, f)| {
+                shell.visible(f) && place(shell, f).is_some_and(|b| {
+                    let middle = b[1] + b[3] / 2.0;
+                    middle > form[1] + form[3] + 4.0 && middle < window[1] + window[3] - 4.0
+                })
+            });
+            found.is_some()
+        },
+        "a field drawn below the form's edge, inside the window",
+    );
+    found.expect("a clipped field")
+}
+
+/// C-250's readiness rule for a click, driven: a field its list clips is never ready, and the click
+/// fails by name, saying what lies under the field's middle (an item other than the field); once the
+/// list has scrolled it in, the same click lands and the field takes the focus.
+#[test]
+fn a_click_waits_until_its_target_is_in_view_and_fails_by_name_when_it_never_is() {
+    let dir = sixty_keys();
+    let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[]);
+    let (row, field) = a_clipped_field(&shell);
+    let refused = shell.try_click(&field, Duration::from_secs(1)).expect_err("a field its list clips is not ready for a click");
+    let under = refused.rsplit_once(", under it ").map(|(_, u)| u.to_string()).unwrap_or_default();
+    assert!(refused.starts_with(&format!("{field}: never ready for an action (shown, enabled, still, inside the window, the click landing on it)")), "{refused}");
+    assert!(under.len() > 2 && !under.contains(&format!("field{row}")), "what lies under the clipped field's middle is named, and is not the field: {refused}");
+    shell.invoke(EDITOR, "showField", &[X::Int(row)]);
+    shell.click(&field);
+    shell.expect(&field, "activeFocus", "true", "the field scrolled in takes the click");
+    assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
+}
+
+/// C-250's readiness rule for keys, driven: while the case box holds the keyboard's focus, typed text
+/// and a key for the filter are never sent and fail by name, the filter's text untouched; once the
+/// filter is clicked, the text lands in it.
+#[test]
+fn keys_wait_until_their_target_holds_the_focus_and_fail_by_name_when_it_never_does() {
+    let shell = Shell::start(&[], &[]);
+    shell.click(CASE);
+    shell.expect(CASE, "activeFocus", "true", "the box clicked holds the focus");
+    let rule = format!("{FILTER}: never ready for an action (shown, enabled, holding the focus): ");
+    let refused = shell.try_type(FILTER, "abc", Duration::from_millis(500)).expect_err("text for a field without the focus is not sent");
+    assert!(refused.starts_with(&rule) && refused.ends_with("the keyboard's focus false"), "{refused}");
+    let refused = shell.try_key(FILTER, KEY_A, CONTROL, Duration::from_millis(500)).expect_err("a key for a field without the focus is not sent");
+    assert!(refused.starts_with(&rule), "{refused}");
+    shell.expect(CASE, "activeFocus", "true", "the box still holds the focus");
+    shell.expect(FILTER, "text", "", "nothing typed into the filter");
+    shell.click(FILTER);
+    shell.type_text(FILTER, "abc");
+    shell.expect(FILTER, "text", "abc", "the text typed once the filter holds the focus");
+    assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
+}
+
+/// C-250's delivery check, driven: an action sent with no wait for its readiness (the harness's
+/// `click_unready` and `type_unready`, for this test alone) is checked against the item that took
+/// it, read by the server as it reaches the window. A click at a field its list clips is said to
+/// have gone to what lies under it, the field without the focus; text typed for the filter while
+/// the case box holds the focus is said to have gone to the box, the filter's text untouched. A
+/// click that lands passes: the box is checked.
+#[test]
+fn an_action_that_reaches_another_item_fails_by_name() {
+    let dir = sixty_keys();
+    let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[]);
+    let (row, field) = a_clipped_field(&shell);
+    let lost = shell.click_unready(&field).expect_err("a click at a clipped field reaches another item");
+    let went = lost.strip_prefix(&format!("{field}: the press went to ")).unwrap_or_default().to_string();
+    assert!(!went.is_empty() && !went.split('/').any(|n| n == format!("field{row}")), "the item that took the press is named, and is not the field: {lost}");
+    shell.expect(&field, "activeFocus", "false", "the field took no click");
+    shell.expect(CASE, "checked", "false", "");
+    shell.click_unready(CASE).unwrap_or_else(|e| panic!("a click that lands passes: {e}"));
+    shell.expect(CASE, "checked", "true", "the box clicked");
+    shell.expect(CASE, "activeFocus", "true", "the box clicked holds the focus");
+    let lost = shell.type_unready(FILTER, "abc").expect_err("text for the filter reaches the box");
+    let went = lost.strip_prefix(&format!("{FILTER}: the text went to ")).unwrap_or_default().to_string();
+    assert!(went.ends_with("/caseBox"), "the item that held the focus is named: {lost}");
+    shell.expect(FILTER, "text", "", "nothing typed into the filter");
+    assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
+}
+
+/// C-250's rules, driven where Qt's delivery goes by more than the items' places: the trail's case
+/// box moved up out of its pane (its middle just above the pane's top, and far above it, over the
+/// editors' area), where Qt does not deliver a press to it, fails by name, never ready or its press
+/// said to have gone elsewhere, and the box stays unchecked.
+#[test]
+fn a_box_moved_out_of_its_pane_fails_by_name() {
+    let shell = Shell::start(&[], &[]);
+    shell.expect_shown(CASE, true, "");
+    let mut settled = None;
+    shell.eventually(
+        || {
+            let (Some(a), Some(pane)) = (place(&shell, CASE), place(&shell, "oficina/trailPane")) else { return false };
+            std::thread::sleep(Duration::from_millis(100));
+            let ok = place(&shell, CASE) == Some(a) && a[1] >= pane[1];
+            settled = ok.then_some((a, pane));
+            ok
+        },
+        "the box settled inside its pane",
+    );
+    let (box_at, pane) = settled.expect("the box's place");
+    let y: f64 = shell.property(CASE, "y").parse().expect("a number");
+    // Its middle half a pixel above the pane's top, then 300 pixels further up.
+    let just_out = y - (box_at[1] + box_at[3] / 2.0 - pane[1]) - 0.5;
+    for moved in [just_out, just_out - 300.0] {
+        shell.set_property(CASE, "y", &moved.to_string());
+        shell.expect(CASE, "y", &moved.to_string(), "the box moved");
+        let refused = shell.try_click(CASE, Duration::from_secs(1)).expect_err("a box outside its pane takes no click");
+        let elsewhere = refused.strip_prefix(&format!("{CASE}: the press went to ")).is_some_and(|w| !w.ends_with("/caseBox"));
+        let never = refused.starts_with(&format!("{CASE}: never ready for an action"));
+        assert!(elsewhere || never, "{refused}");
+        shell.expect(CASE, "checked", "false", "the box took no click");
+    }
+    assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
+}
+
+/// The harness's methods that read the window, its log or a page once. `errors` is not among them:
+/// Spix keeps an error as it carries an action out, and every action of the harness waits until it
+/// has reached the window, so a read after the last holds them all.
+const READING: [&str; 9] = ["property", "visible", "rows", "invoke", "call", "try_call", "eval", "eval_with", "log_text"];
+
 /// The window tests assert no value read once: an assertion macro (`assert!`, `assert_eq!`,
 /// `assert_ne!`, `debug_assert…` among them) in a test of the window judges nothing read of the
-/// window (in its condition, or the values it compares; its message may read for diagnosis): no
-/// `.property(`, `.visible(`, `.rows(`, `.invoke(` (a query is asserted through `expect_answer`; a
-/// function that acts through `act`), `.call(`, `.try_call(`, `Shell::…(`, and no call to a function
-/// or closure of the same file whose body reads the window, itself or through another. The driver
-/// answers an action before its effect has landed, so a single read straight after can see the
-/// value before it (C-250's evidence, "Read once, the class swept"); the tests wait instead
-/// (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`, `expect_value`,
-/// `eventually`, `wait_until`). A reading of the sources, comments, strings and character literals
-/// blanked; a generic's commas held inside its brackets. What it cannot see: a read kept in a
-/// variable and asserted after, a macro of the tests' own, `if … { panic!(…) }`.
+/// window (in its condition, or the values it compares; its message may read for diagnosis).
+/// Refused there: a reading method of the harness (`READING`; a query is asserted through
+/// `expect_answer`, a function that acts through `act`) named as a method or by a path
+/// (`shell.property(…)`, `Shell::property(…)`, `<Shell>::…`, an alias's `S::…`, a turbofish's
+/// `::<…>`) or taken as a value by a path (`.map(Shell::visible)`), blanks allowed around the `.` or
+/// `::` and before the bracket; and any mention of a function or a closure of the same file (a free
+/// function, a method, an associated function, a closure bound with or without a type or a `mut`)
+/// whose body reads, itself or through another, whether called, named as a method or by a path, or
+/// passed as a value. The driver answers an action before its effect has landed, so a single read
+/// straight after can see the value before it (C-250's evidence, "Read once, the class swept"); the
+/// tests wait instead (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`,
+/// `expect_value`, `eventually`, `wait_until`). A reading of the sources, comments, strings and
+/// character literals blanked; a generic's commas held inside its brackets; a local value named as
+/// a reading function is taken for it (a refusal to rename, never a read let through). What it
+/// cannot see: a read kept in a variable and asserted after; a reading function of another file; a
+/// macro of the tests' own; `if … { panic!(…) }`; a value read once and captured by a closure that a
+/// wait asks again (`expect_value`, `eventually`); a reading method a trait of another file gives.
 #[test]
 fn the_window_tests_assert_no_value_read_once() {
-    const READS: [&str; 7] = [".property(", ".visible(", ".rows(", ".invoke(", ".call(", ".try_call(", "Shell::"];
+    let reads = |text: &str| READING.iter().any(|m| !named_at(text, m).is_empty());
     let mut found = Vec::new();
     let mut files = 0;
     for (path, text) in window_tests() {
         files += 1;
         let code = blanked(&text, true);
-        // The file's helpers that read the window: functions and closures, to a fixed point.
+        // The file's helpers that read the window: functions, methods and closures, to a fixed point.
         let helpers = helpers_of(&code);
-        let mut reading: BTreeSet<String> = BTreeSet::new();
+        let bound = bound_names(&code, &helpers);
+        let mut reading: Vec<&Helper> = Vec::new();
         loop {
             let before = reading.len();
-            for (name, body) in &helpers {
-                if READS.iter().any(|r| body.contains(r)) || reading.iter().any(|h| calls(body, h)) {
-                    reading.insert(name.clone());
+            for h in &helpers {
+                if !reading.iter().any(|r| std::ptr::eq(*r, h)) && (reads(&h.body) || reading.iter().any(|r| names_helper(&h.body, r, &bound))) {
+                    reading.push(h);
                 }
             }
             if reading.len() == before {
@@ -730,10 +892,10 @@ fn the_window_tests_assert_no_value_read_once() {
         while let Some((rel, len, judged)) = ["assert!(", "assert_eq!(", "assert_ne!("].iter().filter_map(|m| code[at..].find(m).map(|i| (i, m.len(), if *m == "assert!(" { 1 } else { 2 }))).min() {
             let open = at + rel + len - 1;
             let args = judged_args(&code, open, judged);
-            let named = reading.iter().find(|h| calls(&args, h));
-            if READS.iter().any(|r| args.contains(r)) || named.is_some() {
+            let named = reading.iter().find(|h| names_helper(&args, h, &bound));
+            if reads(&args) || named.is_some() {
                 let line = code[..open].matches('\n').count() + 1;
-                let through = named.map(|h| format!(" (through {h})")).unwrap_or_default();
+                let through = named.map(|h| format!(" (through {})", h.name)).unwrap_or_default();
                 found.push(format!("{}:{line}{through}: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("?"), args.split_whitespace().collect::<Vec<_>>().join(" ")));
             }
             at = open + 1;
@@ -744,14 +906,21 @@ fn the_window_tests_assert_no_value_read_once() {
 }
 
 /// The window tests act through the harness alone: no test of the window sends one of Spix's actions
-/// (a click, a key, typed text, a drag or a drop) through `call`, `try_call` or `Shell::…` itself,
-/// nor names a method of Spix's there by anything but a plain string (a constant, a variable or a
-/// computed name refused, since what it names cannot be read); they use `Shell::click`,
-/// `click_with`, `key` and `type_text`, which wait until the target is ready (`Shell::ready`): an
+/// (a click, a key, typed text, a drag or a drop) through the driver's `call` or `try_call` itself,
+/// named as a method or by a path (`shell.call(…)`, `Shell::call(&shell, …)`, `<Shell>::…`, an
+/// alias's `S::…`, a turbofish's `::<…>`), blanks allowed around the `.` or `::` and before the
+/// bracket; nor names a method of Spix's there by anything but a plain string (a constant, a variable
+/// or a computed name refused, since what it names cannot be read); nor takes `call` or `try_call`
+/// as a value by a path (`let send = Shell::call;`, refused: what it sends cannot be read); and the
+/// harness's `click_unready` and `type_unready`, which send with no wait, are named by the test of
+/// the delivery check alone. The tests use `Shell::click`, `click_with`, `key` and `type_text`,
+/// which wait until the target is ready (`Shell::ready`) and check that the action reached it: an
 /// action sent once to a target not yet ready is lost and no wait after it brings it back (C-250's
 /// evidence, "Sent before ready, the other half"). A reading of the sources, comments blanked, a
 /// call read across its lines. What it cannot see: a pane's own QML function called through
-/// `invoke` or `act`, which acts on the model and not through the pointer.
+/// `invoke` or `act`, which acts on the model and not through the pointer; a property set through
+/// `set_property`, which moves or changes an item and sends no event a person makes; the driver
+/// reached through a function of another file.
 #[test]
 fn the_window_tests_act_through_the_harness_alone() {
     let actions = ["mouseClick", "mouseClickWithButton", "mouseClickWithOffset", "mouseClickWithProportion", "enterKey", "inputText", "mouseBeginDrag", "mouseEndDrag", "mouseDropUrls"];
@@ -764,21 +933,31 @@ fn the_window_tests_act_through_the_harness_alone() {
         let code = blanked(&text, true);
         let named = blanked(&text, false);
         let file = path.file_name().and_then(|f| f.to_str()).unwrap_or("?").to_string();
-        for call in [".call(", ".try_call(", "Shell::call(", "Shell::try_call("] {
-            let mut at = 0;
-            while let Some(rel) = code[at..].find(call) {
-                let open = at + rel + call.len();
-                let line = code[..open].matches('\n').count() + 1;
+        let line = |at: usize| code[..at].matches('\n').count() + 1;
+        for method in ["call", "try_call"] {
+            for (at, called, by_path) in named_at(&code, method) {
+                if !called {
+                    found.push(format!("{file}:{}: the driver's {method} taken as a value", line(at)));
+                    continue;
+                }
+                let open = at + code[at..].find('(').expect("its bracket") + 1;
                 let rest = named[open..].trim_start();
-                // `Shell::call(&shell, "…")`: the name is the second argument.
-                let rest = if call.starts_with("Shell::") { rest.split_once(',').map_or("", |(_, r)| r.trim_start()) } else { rest };
+                // By a path, `Shell::call(&shell, "…")`: the name is the second argument.
+                let rest = if by_path { rest.split_once(',').map_or("", |(_, r)| r.trim_start()) } else { rest };
                 let raw = rest.strip_prefix('r').map(|r| r.trim_start_matches('#'));
                 match rest.strip_prefix('"').or(raw.and_then(|r| r.strip_prefix('"'))).and_then(|r| r.split('"').next()) {
-                    Some(name) if actions.contains(&name) => found.push(format!("{file}:{line}: {name}")),
+                    Some(name) if actions.contains(&name) => found.push(format!("{file}:{}: {name}", line(at))),
                     Some(_) => {}
-                    None => found.push(format!("{file}:{line}: a method named by no plain string")),
+                    None => found.push(format!("{file}:{}: a method named by no plain string", line(at))),
                 }
-                at = open;
+            }
+        }
+        let delivery = if file == "component.rs" { fn_span(&code, "an_action_that_reaches_another_item_fails_by_name") } else { None };
+        for unready in ["click_unready", "type_unready"] {
+            for (at, _, _) in named_at(&code, unready) {
+                if !delivery.as_ref().is_some_and(|span| span.contains(&at)) {
+                    found.push(format!("{file}:{}: {unready} outside the test of the delivery check", line(at)));
+                }
             }
         }
     }
@@ -801,36 +980,244 @@ fn window_tests() -> Vec<(PathBuf, String)> {
     out
 }
 
-/// Whether `code` calls `name` (a function or a closure of that name, not a method of another).
-fn calls(code: &str, name: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    code.match_indices(&format!("{name}(")).any(|(i, _)| !code[..i].chars().next_back().is_some_and(|c| word(c) || c == '.' || c == ':'))
+fn word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
 }
 
-/// The functions (`fn name(…) { … }`) and the closures (`let name = |…| …;`) of `code`, each with
-/// its body.
-fn helpers_of(code: &str) -> Vec<(String, String)> {
+/// Where `code` names `name` as a method (`.name`) or by a path (`::name`), blanks allowed around
+/// the `.` or `::` and before a bracket, a turbofish (`::<…>`) passed over: each place, whether it
+/// is called (its bracket follows) and whether it is named by a path. A method named with no bracket
+/// after (a field) is not among them; a path with none is (a value).
+fn named_at(code: &str, name: &str) -> Vec<(usize, bool, bool)> {
     let mut out = Vec::new();
-    let ident = |s: &str| s.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect::<String>();
-    for (i, _) in code.match_indices("fn ") {
-        if code[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+    for (i, _) in code.match_indices(name) {
+        let after = &code[i + name.len()..];
+        if code[..i].chars().next_back().is_some_and(word) || after.chars().next().is_some_and(word) {
             continue;
         }
-        let name = ident(&code[i + 3..]);
-        if let Some(open) = code[i..].find('{').map(|o| i + o) {
-            out.push((name, balanced(code, open)));
+        let lead = code[..i].trim_end();
+        let by_path = lead.ends_with("::");
+        if !by_path && (!lead.ends_with('.') || lead.ends_with("..")) {
+            continue;
         }
-    }
-    for (i, _) in code.match_indices("let ") {
-        let name = ident(&code[i + 4..]);
-        let rest = code[i + 4 + name.len()..].trim_start();
-        if let Some(after) = rest.strip_prefix('=').map(str::trim_start).filter(|r| r.starts_with('|') || r.starts_with("move |")) {
-            let start = code.len() - after.len();
-            let end = statement_end(code, start);
-            out.push((name, code[start..end].to_string()));
+        let mut next = after.trim_start();
+        if let Some(generics) = next.strip_prefix("::").map(str::trim_start).filter(|g| g.starts_with('<')) {
+            let mut depth = 0usize;
+            let close = generics.char_indices().find(|&(_, c)| {
+                match c {
+                    '<' => depth += 1,
+                    '>' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            });
+            next = close.map_or("", |(k, _)| generics[k + 1..].trim_start());
+        }
+        let called = next.starts_with('(');
+        if called || by_path {
+            out.push((i, called, by_path));
         }
     }
     out
+}
+
+/// A function, a method or a closure of a test file: its name, its body, and the type an `impl`
+/// block gives it to (a method or an associated function), if any.
+struct Helper {
+    name: String,
+    body: String,
+    owner: Option<String>,
+    /// Where it is defined: its `fn`, or the `let` that binds it.
+    at: usize,
+}
+
+/// Whether `code` names the helper `h`, other than where it defines or binds it: a free function or
+/// a closure called (`h(…)`), taken as a value where the file binds no variable of its name
+/// (`bound`), or by a path from `crate`, `self` or `super`; a method or an associated function
+/// named as a method (`.h`) or by its own type's path (`Type::h`, `Self::h`).
+fn names_helper(code: &str, h: &Helper, bound: &BTreeSet<String>) -> bool {
+    code.match_indices(h.name.as_str()).any(|(i, _)| {
+        let after = &code[i + h.name.len()..];
+        if code[..i].chars().next_back().is_some_and(word) || after.chars().next().is_some_and(word) {
+            return false;
+        }
+        let before = code[..i].trim_end();
+        let keyword = |k: &str| before.strip_suffix(k).is_some_and(|b| !b.chars().next_back().is_some_and(word));
+        if keyword("fn") || keyword("let") || keyword("mut") {
+            return false;
+        }
+        if let Some(path) = before.strip_suffix("::") {
+            let segment = last_segment(path);
+            match &h.owner {
+                Some(owner) => segment == *owner || segment == "Self",
+                None => matches!(segment.as_str(), "crate" | "self" | "super"),
+            }
+        } else if before.ends_with('.') && !before.ends_with("..") {
+            h.owner.is_some()
+        } else {
+            h.owner.is_none() && (after.trim_start().starts_with('(') || !bound.contains(&h.name))
+        }
+    })
+}
+
+/// The last name of a path (`a::B`, `Vec::<T>`, `<Shell>`), its generics passed over.
+fn last_segment(path: &str) -> String {
+    let mut p = path.trim_end();
+    if p.ends_with('>') {
+        let mut depth = 0i32;
+        let mut cut = 0;
+        for (k, c) in p.char_indices().rev() {
+            match c {
+                '>' => depth += 1,
+                '<' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                cut = k;
+                break;
+            }
+        }
+        let inner = &p[cut + 1..p.len() - 1];
+        p = p[..cut].trim_end();
+        // `<Shell>::…`: the type inside the brackets.
+        if p.is_empty() || p.ends_with(|c: char| !word(c) && c != ':') {
+            return inner.trim().rsplit("::").next().unwrap_or("").chars().take_while(|c| word(*c)).collect();
+        }
+        p = p.strip_suffix("::").unwrap_or(p);
+    }
+    let start = p.rfind(|c: char| !word(c)).map_or(0, |k| k + 1);
+    p[start..].to_string()
+}
+
+/// The names `code` binds as variables: by a `let` that binds no closure helper, a parameter
+/// (`name:` after a bracket, a comma or a bar), a closure's parameter (`|name|`, `|name,`) or a
+/// `for`.
+fn bound_names(code: &str, helpers: &[Helper]) -> BTreeSet<String> {
+    let closures: BTreeSet<usize> = helpers.iter().filter(|h| h.body.starts_with('|')).map(|h| h.at).collect();
+    let ident = |s: &str| s.chars().take_while(|c| word(*c)).collect::<String>();
+    let mut out = BTreeSet::new();
+    for (i, _) in code.match_indices("let ") {
+        if code[..i].chars().next_back().is_some_and(word) || closures.contains(&i) {
+            continue;
+        }
+        let after = code[i + 4..].trim_start();
+        let name = ident(after.strip_prefix("mut ").map_or(after, str::trim_start));
+        if !name.is_empty() {
+            out.insert(name);
+        }
+    }
+    for (i, c) in code.char_indices() {
+        if !word(c) || code[..i].chars().next_back().is_some_and(word) {
+            continue;
+        }
+        let name = ident(&code[i..]);
+        let before = code[..i].trim_end();
+        let after = code[i + name.len()..].trim_start();
+        let param = (before.ends_with(['(', ',', '|']) && after.starts_with(':') && !after.starts_with("::")) || (before.ends_with('|') && after.starts_with(['|', ',']));
+        if param || before.ends_with("for") && after.starts_with("in ") {
+            out.insert(name);
+        }
+    }
+    out
+}
+
+/// The functions (`fn name(…) { … }`, a method or an associated function with the type its `impl`
+/// gives it to) and the closures (`let name = |…| …;`, with a `mut`, a type or a `&` before the bar,
+/// or a `move`) of `code`, each with its body.
+fn helpers_of(code: &str) -> Vec<Helper> {
+    let mut out = Vec::new();
+    let ident = |s: &str| s.chars().take_while(|c| word(*c)).collect::<String>();
+    // The `impl` blocks, each its span and its type: one begins a line.
+    let mut impls = Vec::new();
+    for (i, _) in code.match_indices("impl") {
+        let line_start = code[..i].rfind('\n').map_or(0, |n| n + 1);
+        if !code[line_start..i].trim().is_empty() || code[i + 4..].chars().next().is_some_and(word) {
+            continue;
+        }
+        let Some(open) = code[i..].find('{').map(|o| i + o) else { continue };
+        let header = &code[i + 4..open];
+        let ty = match header.rsplit_once(" for ") {
+            Some((_, ty)) => ty.trim(),
+            None => {
+                let h = header.trim_start();
+                if h.starts_with('<') {
+                    let mut depth = 0i32;
+                    let end = h.char_indices().find(|&(_, c)| {
+                        match c {
+                            '<' => depth += 1,
+                            '>' => depth -= 1,
+                            _ => {}
+                        }
+                        depth == 0
+                    });
+                    end.map_or("", |(k, _)| h[k + 1..].trim_start())
+                } else {
+                    h
+                }
+            }
+        };
+        impls.push((open..open + balanced(code, open).len(), ident(ty.trim_start_matches('&'))));
+    }
+    for (i, _) in code.match_indices("fn ") {
+        if code[..i].chars().next_back().is_some_and(word) {
+            continue;
+        }
+        let name = ident(&code[i + 3..]);
+        let owner = impls.iter().filter(|(span, _)| span.contains(&i)).max_by_key(|(span, _)| span.start).map(|(_, ty)| ty.clone());
+        if let Some(open) = code[i..].find('{').map(|o| i + o) {
+            out.push(Helper { name, body: balanced(code, open), owner, at: i });
+        }
+    }
+    for (i, _) in code.match_indices("let ") {
+        if code[..i].chars().next_back().is_some_and(word) {
+            continue;
+        }
+        let after = code[i + 4..].trim_start();
+        let after = after.strip_prefix("mut ").map_or(after, str::trim_start);
+        let name = ident(after);
+        if name.is_empty() {
+            continue;
+        }
+        let mut rest = after[name.len()..].trim_start();
+        // A type, `: &dyn Fn() -> String`, passed over to its `=`.
+        if let Some(typed) = rest.strip_prefix(':') {
+            let mut depth = 0i32;
+            let b = typed.as_bytes();
+            let mut k = 0;
+            let mut eq = None;
+            while k < b.len() {
+                match b[k] {
+                    b'-' if b.get(k + 1) == Some(&b'>') => k += 1,
+                    b'<' | b'(' | b'[' => depth += 1,
+                    b'>' | b')' | b']' => depth -= 1,
+                    b'=' if depth == 0 && !matches!(b.get(k + 1), Some(b'=' | b'>')) => {
+                        eq = Some(k);
+                        break;
+                    }
+                    b';' | b'{' => break,
+                    _ => {}
+                }
+                k += 1;
+            }
+            rest = eq.map_or("", |e| &typed[e..]);
+        }
+        let Some(value) = rest.strip_prefix('=').map(str::trim_start) else { continue };
+        let value = value.strip_prefix('&').map_or(value, str::trim_start);
+        let value = value.strip_prefix("move").filter(|v| v.starts_with(|c: char| c.is_whitespace() || c == '|')).map_or(value, str::trim_start);
+        if value.starts_with('|') {
+            let start = code.len() - value.len();
+            let end = statement_end(code, start);
+            out.push(Helper { name, body: code[start..end].to_string(), owner: None, at: i });
+        }
+    }
+    out
+}
+
+/// Where the function `name` of `code` lies, from `fn` to its closing brace.
+fn fn_span(code: &str, name: &str) -> Option<std::ops::Range<usize>> {
+    let start = code.find(&format!("fn {name}("))?;
+    let open = start + code[start..].find('{')?;
+    Some(start..open + balanced(code, open).len())
 }
 
 /// The text from the bracket at `open` to its match, both included.
