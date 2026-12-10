@@ -534,12 +534,18 @@ accounts are the last sections of `.zen/evidence/C-255.md`; the critics' mutants
 
 ## C-253, form and text: verified 2026-12-09 after fourteen rounds
 
-- **On Windows' own desktop platform** (the `win11` guest, 2026-12-10): run in parallel, its typing
-  tests lose keys to windows opened beside theirs (focus taken), so the run script runs them one at
-  a time there; one at a time, `a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it`
-  waited for its Overwrite button once in a run of 131 and passed five times in five alone. Not
-  investigated further: a wait that a slow guest's file watcher may outlast (`.zen/evidence/C-256.md`,
-  "The Windows record").
+- **On Windows' own desktop platform** (the `win11` guest, 2026-12-10; `.zen/evidence/C-256.md`,
+  "The Windows record"), two things:
+  - *The desktop's doing, settled:* run in parallel, three typing tests
+    (`edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save`,
+    `line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line`,
+    `a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_keeps_its_line_s_end`)
+    lose keys to windows opened beside theirs on the one desktop (the keyboard's focus taken). They
+    pass one at a time, and the run script now runs that platform's step one at a time.
+  - *Still open:* run one at a time, `a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it`
+    waited for its Overwrite button once in a run of 131, and passed five times in five alone. If it
+    shows again, the next step is to find what the button waits for there (the file watcher's notice
+    of the change on disk, as the guest reports it).
 
 Round 13 found a gap in the tests only, the code right (answered by tests, bf193416), and round 14
 held, finding nothing (its account is the last section of `.zen/evidence/C-253.md`). Nothing is
