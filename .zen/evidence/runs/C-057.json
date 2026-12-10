@@ -11,15 +11,15 @@
     "ready"
   ],
   "exitCode": 0,
-  "outputSha": "73747e786d16d3c258013c80eb5a37fdfa6fbe864eaa3b7c9cedc738c3968f00",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID 5b4b69e1-936e-423c-8aab-7af04b9f0b6c with nextest profile: default\n    Starting 6 tests across 1 binary\n        PASS [   0.006s] (1/6) veredas-supervisao::ready the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.006s] (2/6) veredas-supervisao::ready the_views_the_plan_names_are_the_page_s_routing\n        PASS [   0.011s] (3/6) veredas-supervisao::ready the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.382s] (4/6) veredas-supervisao::ready no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   0.735s] (5/6) veredas-supervisao::ready the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n        PASS [   2.124s] (6/6) veredas-supervisao::ready every_other_arrangement_of_the_arguments_is_a_usage_error\n────────────\n     Summary [   2.125s] 6 tests run: 6 passed, 0 skipped",
-  "ranAt": "2026-12-10T03:00:31.959Z",
-  "headCommit": "f9377d3a256adbcc418cfbee71a39b53b1540c50",
+  "outputSha": "396765cedc4b7f58c1adb25d187f42056bb5ab3418687cffd9a0a79390e546bf",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID a9c7337b-bc13-420f-ba83-52ddbcb37ad5 with nextest profile: default\n    Starting 7 tests across 1 binary\n        PASS [   0.005s] (1/7) veredas-supervisao::ready the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.005s] (2/7) veredas-supervisao::ready the_views_the_plan_names_are_the_page_s_routing\n        PASS [   0.014s] (3/7) veredas-supervisao::ready the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.180s] (4/7) veredas-supervisao::ready every_character_of_a_title_is_written_as_it_is_or_escaped\n        PASS [   0.395s] (5/7) veredas-supervisao::ready no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   1.963s] (6/7) veredas-supervisao::ready the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n        PASS [   4.352s] (7/7) veredas-supervisao::ready every_other_arrangement_of_the_arguments_is_a_usage_error\n────────────\n     Summary [   4.353s] 7 tests run: 7 passed, 0 skipped",
+  "ranAt": "2026-12-10T03:17:20.031Z",
+  "headCommit": "91d95a1e00289eb306700f1321bed9fe9b25a2ac",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/ready.rs",
       "file": "crates/veredas-supervisao/tests/ready.rs",
-      "fileSha": "c3d43fa71017af0e7e12ad5b4ebc8da0b742290a66a1a4a61778c56d5a188ed8"
+      "fileSha": "218fe1c30b93be2290ae0e01ee3c4d6eeec10cfa1ea28e63defa7e8fd1ec046c"
     }
   ]
 }
