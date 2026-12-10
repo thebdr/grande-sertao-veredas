@@ -10,15 +10,15 @@
     "layout"
   ],
   "exitCode": 0,
-  "outputSha": "5544391b7df44554ad93307d6e46529587bad30019c2e2a798e689b72d27228e",
-  "outputTail": "running 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan has been running for over 60 seconds\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 102.10s\n\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/c29da6fbe3e74723/out/layout-c29da6fbe3e74723)",
-  "ranAt": "2026-12-09T17:28:38.357Z",
-  "headCommit": "0f4dacbbaf63daf3c96ffad4fc7a0768cde0331e",
+  "outputSha": "19bbddb8c729744966c38c91a24c15ab865dedf3f4e194adc4927f33ea8799ba",
+  "outputTail": "\nrunning 5 tests\ntest the_page_draws_a_drawing_saved_as_inkscape_saves_it ... ok\ntest a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_the_page_adds ... ok\ntest a_shape_drawn_with_no_fill_shows_its_state_on_its_line ... ok\ntest the_page_draws_the_layout_from_the_feed ... ok\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan has been running for over 60 seconds\ntest the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 101.45s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s\n     Running tests/layout.rs (target/debug/build/veredas-supervisao/c29da6fbe3e74723/out/layout-c29da6fbe3e74723)",
+  "ranAt": "2026-12-10T00:22:33.255Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/layout.rs",
       "file": "crates/veredas-supervisao/tests/layout.rs",
-      "fileSha": "f4d56de9ee7feb1eac387f428431387d0bef6e3ddd6495d87a053f65204a8ef7"
+      "fileSha": "b322da426d72f77c822297297849a8dc166a2da22af0d51d4524bd75992e71e5"
     }
   ]
 }

@@ -10,15 +10,15 @@
     "dashboards"
   ],
   "exitCode": 0,
-  "outputSha": "2c3e0ef91d774de8ef3297487fad326e07fefbde2e7b5fd27f2209972ab4ca58",
-  "outputTail": "\nrunning 6 tests\ntest medians_sigmas_and_distributions_are_exact ... ok\ntest buckets_align_on_the_clock_and_mark_the_running_one ... ok\ntest a_table_sorts_numbers_as_numbers_with_nulls_last ... ok\ntest every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says ... ok\ntest the_cells_read_each_row_once_while_rows_arrive ... ok\ntest every_panel_kind_is_computed_exactly_from_the_store has been running for over 60 seconds\ntest every_panel_kind_is_computed_exactly_from_the_store ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.88s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s\n     Running tests/dashboards.rs (target/debug/build/veredas-supervisao/6f1354e593b18a4b/out/dashboards-6f1354e593b18a4b)",
-  "ranAt": "2026-11-27T05:59:46.746Z",
-  "headCommit": "a208d289e417e2e2eca8de1e04bf6e4b15732938",
+  "outputSha": "df561b8e7f6ddd92cce2fae8202d578a95b184d21a65e7350df613403c50e9d2",
+  "outputTail": "\nrunning 6 tests\ntest a_table_sorts_numbers_as_numbers_with_nulls_last ... ok\ntest medians_sigmas_and_distributions_are_exact ... ok\ntest buckets_align_on_the_clock_and_mark_the_running_one ... ok\ntest every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says ... ok\ntest the_cells_read_each_row_once_while_rows_arrive ... ok\ntest every_panel_kind_is_computed_exactly_from_the_store ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 52.08s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s\n     Running tests/dashboards.rs (target/debug/build/veredas-supervisao/9628008d0820d461/out/dashboards-9628008d0820d461)",
+  "ranAt": "2026-12-10T00:24:45.446Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/dashboards.rs",
       "file": "crates/veredas-supervisao/tests/dashboards.rs",
-      "fileSha": "39997fb204fbadff812a0394ca91c9fe09d9c8455471cc22654c5b4a304464f9"
+      "fileSha": "03d676db44d2f7eb44253d69e407c8de29ab7f2e45ea51390df8ef9547b5b4cb"
     }
   ]
 }

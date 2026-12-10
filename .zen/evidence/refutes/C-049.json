@@ -1,15 +1,15 @@
 {
   "clause": "C-049",
   "verdict": "holds",
-  "ranAt": "2026-12-09T05:56:56.808Z",
-  "headCommit": "70274367031036bf8d3097bf252ec0d9335a2af7",
+  "ranAt": "2026-12-10T00:46:52.471Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/host.rs",
       "file": "crates/veredas-supervisao/tests/host.rs",
-      "symbolSha": "53037d5191fecf1576aed3fcb7050617b7768605b8bd5f22daea2d7ad8c7d285"
+      "symbolSha": "09f90fefeccf6bc47400758cd50f83793a464f34404aa32c56ac387272db11d0"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 22 and 23 (confirmation rounds after portal's instance) found gaps in the tests only, the code right; round 22's was answered by a test (ad549ee5), round 23's is left in .zen/residuals.md"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 22 and 23 (confirmation rounds after portal's instance) found gaps in the tests only, the code right; round 22's was answered by a test (ad549ee5), round 23's is left in .zen/residuals.md; recorded again after the linter's remaining warnings were cleared (6d72c790): types named, the linter's own rewrites, no assertion changed"
 }

@@ -1,13 +1,13 @@
 {
   "clause": "C-054",
   "verdict": "holds",
-  "ranAt": "2026-12-09T23:54:54.936Z",
-  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
+  "ranAt": "2026-12-10T00:46:52.762Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/writes.rs",
       "file": "crates/veredas-supervisao/tests/writes.rs",
-      "symbolSha": "48817900387133bfc3f40ecce5f4b2b689576def66633fbc44c91e28fe8ea58d"
+      "symbolSha": "b0eeb939b7884fc46e14e0186a9689cb7c252b19e0fe8da8d95fbb093b50b152"
     },
     {
       "name": "crates/veredas-supervisao/tests/component.rs",
@@ -16,5 +16,5 @@
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right, both answered by tests (255bf55e, 86c40450) before the rule, nothing left in .zen/residuals.md; recorded again after the shared component test changed in C-047's parts alone (supervis\u00e3o's version pin, aaf60ac6; the reviewed list held both ways and a cargo configuration's reading, c119f699); recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: schemars reviewed among the crate roots and core's describe allowed among the paths, and the component test's pinned lists; recorded again after the component test's three linter warnings were cleared (c007e105), C-047's parts alone: its sharp s case made to write a sharp s, a compiled build's tuple given a type; recorded again after C-056 (a page left open, 25875ff4) added `long_run` to the component test's list of test files, C-056's part alone; recorded again after C-057 (the ready line, 3d34e9e4) added `address` and `mode` (supervis\u00e3o's own names, portal's data fields by the same names) to the reviewed portal names and `ready` to the component test's list, C-057's parts alone"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right, both answered by tests (255bf55e, 86c40450) before the rule, nothing left in .zen/residuals.md; recorded again after the shared component test changed in C-047's parts alone (supervis\u00e3o's version pin, aaf60ac6; the reviewed list held both ways and a cargo configuration's reading, c119f699); recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: schemars reviewed among the crate roots and core's describe allowed among the paths, and the component test's pinned lists; recorded again after the component test's three linter warnings were cleared (c007e105), C-047's parts alone: its sharp s case made to write a sharp s, a compiled build's tuple given a type; recorded again after C-056 (a page left open, 25875ff4) added `long_run` to the component test's list of test files, C-056's part alone; recorded again after C-057 (the ready line, 3d34e9e4) added `address` and `mode` (supervis\u00e3o's own names, portal's data fields by the same names) to the reviewed portal names and `ready` to the component test's list, C-057's parts alone; recorded again after the linter's remaining warnings were cleared (6d72c790): types named, the linter's own rewrites, no assertion changed"
 }

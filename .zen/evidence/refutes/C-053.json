@@ -1,15 +1,15 @@
 {
   "clause": "C-053",
   "verdict": "holds",
-  "ranAt": "2026-12-09T08:45:49.715Z",
-  "headCommit": "41d0c91e02da22037ac3f29e11b7ce66a72d3bca",
+  "ranAt": "2026-12-10T00:46:52.684Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/tables.rs",
       "file": "crates/veredas-supervisao/tests/tables.rs",
-      "symbolSha": "0bb95292fbe91079d63b7130430735185f4e8d02d8ba6636e8bec2705675f14d"
+      "symbolSha": "ab020460277efabbd3fd1ffa2ae5315deed32fcf3918d03851a579c8deb8c425"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right; round 25's were answered by tests (50eb9cdd), round 26's are left in .zen/residuals.md"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right; round 25's were answered by tests (50eb9cdd), round 26's are left in .zen/residuals.md; recorded again after the linter's remaining warnings were cleared (6d72c790): types named, the linter's own rewrites, no assertion changed"
 }

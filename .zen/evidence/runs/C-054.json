@@ -12,15 +12,15 @@
     "component"
   ],
   "exitCode": 0,
-  "outputSha": "e148be218a25b285c0387a6311a82bcbe30a91e07af9658e2cdd37e90836450c",
-  "outputTail": "\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.34s\n\n\nrunning 4 tests\ntest before_any_status_every_action_is_off_and_posts_nothing ... ok\ntest every_answer_portal_gives_a_write_is_said_as_it_means ... ok\ntest a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are ... ok\ntest a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_armed ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 55.39s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)\n     Running tests/writes.rs (target/debug/build/veredas-supervisao/220826bc16c6fbc2/out/writes-220826bc16c6fbc2)",
-  "ranAt": "2026-12-09T23:54:54.722Z",
-  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
+  "outputSha": "5fbc52b2a9b467bd03b83caa5c4e21a3a6e576d458765bb7b19f21a7bd40ad2a",
+  "outputTail": "\ntest result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.66s\n\n\nrunning 4 tests\ntest before_any_status_every_action_is_off_and_posts_nothing ... ok\ntest every_answer_portal_gives_a_write_is_said_as_it_means ... ok\ntest a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are ... ok\ntest a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_armed ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 55.54s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s\n     Running tests/component.rs (target/debug/build/veredas-supervisao/34a075a447d69237/out/component-34a075a447d69237)\n     Running tests/writes.rs (target/debug/build/veredas-supervisao/220826bc16c6fbc2/out/writes-220826bc16c6fbc2)",
+  "ranAt": "2026-12-10T00:46:52.352Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/writes.rs",
       "file": "crates/veredas-supervisao/tests/writes.rs",
-      "fileSha": "48817900387133bfc3f40ecce5f4b2b689576def66633fbc44c91e28fe8ea58d"
+      "fileSha": "b0eeb939b7884fc46e14e0186a9689cb7c252b19e0fe8da8d95fbb093b50b152"
     },
     {
       "name": "crates/veredas-supervisao/tests/component.rs",

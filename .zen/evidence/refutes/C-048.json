@@ -1,15 +1,15 @@
 {
   "clause": "C-048",
   "verdict": "holds",
-  "ranAt": "2026-12-09T23:54:54.857Z",
-  "headCommit": "ee402e044e06dd2b74c3ff80053b123aa339352a",
+  "ranAt": "2026-12-10T00:46:52.416Z",
+  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/files.rs",
       "file": "crates/veredas-supervisao/tests/files.rs",
-      "symbolSha": "eb538df01d270925aa200725f12a846a4a1f70285be90d5fd7ce57e5d475fd97"
+      "symbolSha": "157cc5fa25ad1bfb1a6f78de5c513aed1c7a260bfeb89847f13655cff84d1ef5"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 29 and 30 found gaps in the tests only, the code right; round 29's answered by tests (d92b1c1b), round 30's left in .zen/residuals.md; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: a supervis\u00e3o file with no `session` refused as the missing key, `session = []` by the reader's words, and the reference's copy saying range is two numbers, an empty key refused, a column's rule naming no other series; recorded again after C-057 (the ready line, 3d34e9e4) changed the usage line its test holds to name `--ready json`, C-057's part alone"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 29 and 30 found gaps in the tests only, the code right; round 29's answered by tests (d92b1c1b), round 30's left in .zen/residuals.md; recorded again after C-055 (the two files' descriptions, 528c3ea7) changed its test in C-055's parts alone: a supervis\u00e3o file with no `session` refused as the missing key, `session = []` by the reader's words, and the reference's copy saying range is two numbers, an empty key refused, a column's rule naming no other series; recorded again after C-057 (the ready line, 3d34e9e4) changed the usage line its test holds to name `--ready json`, C-057's part alone; recorded again after the linter's remaining warnings were cleared (6d72c790): types named, the linter's own rewrites, no assertion changed"
 }
