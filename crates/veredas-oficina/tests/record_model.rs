@@ -218,7 +218,7 @@ fn a_record_is_read_whole_and_its_document_says_it_block_by_block() {
                 ["Session", "the press hall"],
                 ["Window", "2026-11-22 14:02:11.120 to 2026-11-22 14:02:18.311, on the plant's clock"],
                 ["Record", "runs/chk-012/0001/report.toml"],
-                ["Its SHA-256", sha],
+                ["Its SHA-256", sha, "mono"],
             ]},
             {"kind": "heading", "text": "Signatures"},
             {"kind": "table", "head": ["Role", "Name", "At"], "rows": [["tester", "A. Tester", "2026-11-22 14:10:42.000"]], "widths": [16, 50, 34], "small": false},

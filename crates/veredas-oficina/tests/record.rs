@@ -177,6 +177,7 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
         assert!(all.contains(&flat(s)), "{s:?} not in:\n{text}");
     }
     assert!(!text.contains('\u{fb01}'), "no ligature: a word comes back as written");
+    assert_eq!(words(&text).get(&sha), Some(&1), "the SHA-256 whole on one line, in the fixed-width type");
 
     // The test naming its signers, run with no confirmation; signed as the tester by a name
     // holding markup, drawn as its characters; drawn where the person names another file.
@@ -345,10 +346,9 @@ fn holds_its_band(pdf: &Path, pages: u32, head: &[String], foot: &str) {
         let after_head = head.iter().fold(all.clone(), |t, h| t.replacen(&flat(h), "", 1));
         let body = after_head.split(&flat("Drawn from")).next().unwrap_or_default().to_string();
         assert!(!body.is_empty(), "page {} holds no text of the record:\n{text}", i + 1);
-        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-        let foot_at = lines.iter().position(|l| l.starts_with("Drawn from")).unwrap_or_else(|| panic!("page {}: no foot:\n{text}", i + 1));
-        let last = flat(lines[..foot_at].last().copied().unwrap_or_default());
-        assert!(!ends.iter().any(|e| flat(e) == last), "page {} ends on {last:?}:\n{text}", i + 1);
+        // The body's end, its blanks set aside (a table's head may wrap over lines): no heading and
+        // no table's head there.
+        assert!(!ends.iter().any(|e| body.ends_with(&flat(e))), "page {} ends on a heading or a table's head:\n{text}", i + 1);
     }
     // Every word inside the band its page gives the record's text: below the head's last word
     // and above the foot's first, so none is drawn where the head or the foot hides it.
@@ -432,6 +432,11 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     let status = draw_to(&shell, &pdf);
     let n = pages(&status, &pdf);
     holds_its_band(&pdf, n, &[format!("{id} · run 1"), "passed · unsigned".to_string()], &format!("Drawn from {folder}/report.toml by Oficina {version}"));
+    // The report's SHA-256 whole on one line (the fixed-width type: its width never depends on the
+    // hash, so the page's layout does not either).
+    let bytes = std::fs::read(t.dir.path().join(&folder).join("report.toml")).expect("the report");
+    let sha = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    assert_eq!(words(&poppler("pdftotext", &["-raw"], &pdf)).get(&sha), Some(&1), "{sha}");
     // DejaVu's families alone, each embedded (a subset's name is `ABCDEF+<font>`).
     let families: std::collections::BTreeSet<String> = poppler("pdffonts", &[], &pdf).lines().skip(2).filter_map(|l| l.split_whitespace().next()).map(|n| n.split('+').next_back().unwrap_or(n).to_string()).collect();
     assert!(families.contains("DejaVuSans") && families.iter().all(|f| f.starts_with("DejaVuSans")), "{families:?}");
@@ -492,6 +497,56 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     }
     std::fs::write(&report, &kept).expect("the report as kept");
 
+    // The same band with `Steps` near page 1's foot at every height (in DejaVu its table's head is
+    // two lines: `Outcome` wraps). A line of the reason moves `Steps` by one line of the body's
+    // type, a line of the title by one of the subtitle's, larger: the two together move it by a
+    // third of a line or so. Where it lands is read from drawings; then, for 0 to 2 title lines,
+    // the reason puts it at each of the last lines in turn, the first step's detail at each height
+    // from 54 to 68 lines, the band where heading, head and row fit on no page together.
+    let title_line = "\ntitle = \"W\"\n";
+    assert!(kept.contains(title_line), "{kept}");
+    let steps_at = |lines: usize, detail: usize, titles: usize| {
+        let reason: String = (1..=lines).map(|l| format!("q{l:03}\n")).collect::<String>() + "the run passed its last step";
+        let title: String = std::iter::once("W".to_string()).chain((1..=titles).map(|t| format!("x{t:02}"))).collect::<Vec<_>>().join("\n");
+        let detail: Vec<String> = (1..=detail).map(|l| format!("e{l:03}")).collect();
+        let text = kept
+            .replacen(reason_line, &format!("\nreason = {}\n", serde_json::to_string(&reason).expect("a TOML string")), 1)
+            .replacen(title_line, &format!("\ntitle = {}\n", serde_json::to_string(&title).expect("a TOML string")), 1)
+            .replacen("detail = \"plc_main.run := 1: Good\"", &format!("detail = {}", serde_json::to_string(&detail.join("\n")).expect("a TOML string")), 1);
+        std::fs::write(&report, text).expect("the report");
+    };
+    let measure = |lines: usize, titles: usize| {
+        steps_at(lines, 1, titles);
+        let pdf = out.path().join(format!("measure-{lines}-{titles}.pdf"));
+        pages(&draw_to(&shell, &pdf), &pdf);
+        let first = boxes(&pdf).into_iter().next().expect("a page");
+        let steps = first.iter().find(|w| w.0 == "Steps").map(|w| w.2).expect("Steps on page 1");
+        let foot = first.iter().filter(|w| w.0 == "Drawn").map(|w| w.1).fold(f64::MAX, f64::min);
+        (steps, foot)
+    };
+    for titles in 0..=2usize {
+        let (steps0, foot0) = measure(0, titles);
+        let (steps1, _) = measure(1, titles);
+        let line = steps1 - steps0;
+        assert!(line > 5.0, "a reason's line moves Steps down: {line}");
+        let to_foot = ((foot0 - steps0) / line).floor() as usize;
+        for lines in to_foot.saturating_sub(5)..=to_foot {
+            for detail in 54..=68usize {
+                steps_at(lines, detail, titles);
+                let pdf = out.path().join(format!("band-{titles}-{lines}-{detail}.pdf"));
+                let n = pages(&draw_to(&shell, &pdf), &pdf);
+                holds_its_band(&pdf, n, &head, &foot);
+                let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+                let at = format!("{titles} title lines, {lines} reason lines, {detail} detail lines");
+                assert_eq!(all.get("Steps"), Some(&1), "{at}");
+                for l in 1..=detail {
+                    assert_eq!(all.get(&format!("e{l:03}")), Some(&1), "{at}: e{l:03}");
+                }
+            }
+        }
+    }
+    std::fs::write(&report, &kept).expect("the report as kept");
+
     // The test that ran, its lines added one by one, each ending in a line feed, so that its last
     // line falls at every height of a page in turn: no page left with no text of the record.
     for added in 0..=70usize {
@@ -512,7 +567,17 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     holds_its_band(&pdf, n, &head, &foot);
     let all = words(&poppler("pdftotext", &["-raw"], &pdf));
     assert_eq!((all.get("zbefore"), all.get("zafter")), (Some(&1), Some(&1)));
+    // The test that ran beginning with more blank lines than a page holds, and the note with 100:
+    // each heading on the page of the first line that draws after it.
+    std::fs::write(&test_file, format!("{}{test_text}", "\n".repeat(150))).expect("the test");
+    edit(&report, &kept, "\nnote = \"\"\n", &format!("\nnote = {}\n", serde_json::to_string(&format!("{}zaftern", "\n".repeat(100))).expect("a TOML string")));
+    let pdf = out.path().join("blank-first.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &head, &foot);
+    let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+    assert_eq!((all.get("zaftern"), all.get("Steps")), (Some(&1), Some(&1)));
     std::fs::write(&test_file, &test_text).expect("the test as kept");
+    std::fs::write(&report, &kept).expect("the report as kept");
 
     // A first row taller than a page, under its heading: a step's detail of 1,500 words, then a
     // criterion measuring 150 values. The heading, the table's head and the row's first lines on

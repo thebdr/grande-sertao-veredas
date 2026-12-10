@@ -538,7 +538,9 @@ fn yes(b: bool) -> &'static str {
 /// What the document of a record says, block by block, for the window to draw (C-259): a JSON
 /// object with its `title` and `creator` (the PDF's own), each page's `header` (left and right) and
 /// `footer`, and its `blocks`, each one of `title`, `subtitle`, `heading`, `subheading`, `para`,
-/// `code` (a `text`), `fields` (`rows` of a name and its value) and `table` (its `head`, its `rows`,
+/// `code` (a `text`), `fields` (`rows` of a name and its value, and `mono` after them for a value set
+/// in the fixed-width type: the report's SHA-256, whose 64 characters then fit one line whatever
+/// they are) and `table` (its `head`, its `rows`,
 /// the share of the width each column takes in `widths`, none for an evidence's columns, and
 /// `small`). Every text is the record's own, drawn as its characters.
 pub fn document(r: &Record) -> Value {
@@ -563,7 +565,7 @@ pub fn document(r: &Record) -> Value {
         ["Session", p.run.session],
         ["Window", format!("{} to {}, on the plant's clock", p.run.from, p.run.to)],
         ["Record", format!("{}/{REPORT_FILE}", r.folder)],
-        ["Its SHA-256", r.sha256],
+        ["Its SHA-256", r.sha256, "mono"],
     ]}));
     add(heading("Signatures"));
     if p.signatures.is_empty() {

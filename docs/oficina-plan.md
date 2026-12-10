@@ -532,9 +532,9 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   Pages are cut between two lines or two rows of a table, never through a line (a row taller than a
   page cut where each page ends), so each line is drawn once, on one page, between the head and the
   foot; a blank line never begins a page; a heading and a table's head stay on the page of what
-  follows them (blank lines passed through to the first line that draws; a first row with them
-  whole, or its first lines when they fit on no page together); a text of blanks alone is said in
-  words; a table's head is drawn again on each page it runs onto; an evidence wider than the
+  follows them (their chain tried by the same rule that draws it, up to the first line that draws,
+  before they are drawn: a heading begins a new page when that line would land on a later one);
+  a text of blanks alone is said in words; a table's head is drawn again on each page it runs onto; an evidence wider than the
   page takes a smaller type, 5.5 points at the least, and past that goes in groups of whole columns,
   each beside its first (the time). Each table is laid out once, so the time grows with
   the record alone (Qt's paginating text document, tried first, drew a line at a page's edge on
