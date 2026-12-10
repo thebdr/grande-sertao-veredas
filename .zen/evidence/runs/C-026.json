@@ -11,15 +11,15 @@
     "opc_server"
   ],
   "exitCode": 0,
-  "outputSha": "110704c9d49a8840504c9c5db871674e10859c8556f60a2c43c2dd112676e947",
-  "outputTail": "        PASS [   1.028s] (12/24) veredas-maquinar::opc_server a_write_of_the_wrong_wire_type_is_refused_and_counted\n        PASS [   4.343s] (13/24) veredas-maquinar::opc_server draws_come_at_their_interval\n        PASS [   2.207s] (14/24) veredas-maquinar::opc_server int_draws_take_only_the_whole_numbers_inside_the_range\n        PASS [   4.330s] (15/24) veredas-maquinar::opc_server ramps_come_at_their_interval_counted_apart_from_draws\n        PASS [   0.011s] (16/24) veredas-maquinar::opc_server values_parse_per_type_and_nonsense_is_refused\n        PASS [   0.019s] (17/24) veredas-maquinar::opc_server the_configuration_reads_from_toml_with_its_defaults_and_refuses_a_misspelled_key\n        PASS [   0.352s] (18/24) veredas-maquinar::opc_server writes_land_in_the_address_space_and_the_access_is_honoured\n        PASS [   0.481s] (19/24) veredas-maquinar::opc_server stopping_frees_the_port_for_the_next_start\n        PASS [   0.964s] (20/24) veredas-maquinar::opc_server the_consumer_s_poll_worker_polls_and_writes_through_the_bench\n        PASS [   1.173s] (21/24) veredas-maquinar::opc_server steps_due_in_one_tick_land_in_the_order_of_their_delays\n        PASS [   1.210s] (22/24) veredas-maquinar::opc_server the_read_cap_and_the_session_cap_are_the_bench_s_knobs\n        PASS [   1.559s] (23/24) veredas-maquinar::opc_server the_relay_makes_the_link_go_silent_and_delivers_what_it_held_when_thawed\n        PASS [   1.598s] (24/24) veredas-maquinar::opc_server randomized_tags_move_and_stay_inside_their_range\n────────────\n     Summary [  21.442s] 24 tests run: 24 passed, 0 skipped",
-  "ranAt": "2026-11-22T15:42:02.630Z",
-  "headCommit": "974fe62f321b0ad7bbebef1ac965bedb5193f6a9",
+  "outputSha": "fd5ddce4f6cfe61039890784c65fe49eb904c2db703c5e37e7dea1c904353681",
+  "outputTail": "        PASS [   0.876s] (13/25) veredas-maquinar::opc_server the_consumer_s_poll_worker_polls_and_writes_through_the_bench\n        PASS [   0.897s] (14/25) veredas-maquinar::opc_server a_write_of_the_wrong_wire_type_is_refused_and_counted\n        PASS [   1.084s] (15/25) veredas-maquinar::opc_server the_read_cap_and_the_session_cap_are_the_bench_s_knobs\n        PASS [   1.142s] (16/25) veredas-maquinar::opc_server steps_due_in_one_tick_land_in_the_order_of_their_delays\n        PASS [   1.190s] (17/25) veredas-maquinar::opc_server the_relay_makes_the_link_go_silent_and_delivers_what_it_held_when_thawed\n        PASS [   1.438s] (18/25) veredas-maquinar::opc_server randomized_tags_move_and_stay_inside_their_range\n        PASS [   1.877s] (19/25) veredas-maquinar::opc_server a_stall_skips_the_draws_and_steps_it_missed\n        PASS [   2.065s] (20/25) veredas-maquinar::opc_server int_draws_take_only_the_whole_numbers_inside_the_range\n        PASS [   2.130s] (21/25) veredas-maquinar::opc_server ramps_come_at_their_interval_counted_apart_from_draws\n        PASS [   2.174s] (22/25) veredas-maquinar::opc_server draws_come_at_their_interval\n        PASS [   1.082s] (23/25) veredas-maquinar::opc_server the_tick_is_20_ms_on_a_quiet_host\n        PASS [   0.006s] (24/25) veredas-maquinar::opc_server values_parse_per_type_and_nonsense_is_refused\n        PASS [   0.203s] (25/25) veredas-maquinar::opc_server writes_land_in_the_address_space_and_the_access_is_honoured\n────────────\n     Summary [  10.428s] 25 tests run: 25 passed, 0 skipped",
+  "ranAt": "2026-12-10T18:12:46.801Z",
+  "headCommit": "92e1b5ee7fc6432ab02f7594197bad777a519542",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/opc_server.rs",
       "file": "crates/veredas-maquinar/tests/opc_server.rs",
-      "fileSha": "748b64134291a112d90183be5316325eb981b70db42f6f3075eb0d59ab6c2b8a"
+      "fileSha": "f58c9dbb4b863964df7dc803b425c438fd997c6c7f676f59c8c977bea648eaae"
     }
   ]
 }
