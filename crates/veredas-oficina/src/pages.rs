@@ -53,9 +53,11 @@ pub fn read_ready(line: &str) -> Result<Ready, String> {
         _ => return Err(format!("the ready line states no `format` and `version` (this Oficina reads `{READY}` version {READY_VERSION})")),
     }
     let address = text(&v, "address", "the ready line")?;
-    let rest = address.strip_prefix("http://").ok_or_else(|| format!("the address {address} is not `http://<address>:<port>/`"))?;
-    if !rest.ends_with('/') || rest.len() < 2 || rest[..rest.len() - 1].contains('/') {
-        return Err(format!("the address {address} is not `http://<address>:<port>/`"));
+    let shape = || format!("the address {address} is not `http://<address>:<port>/`");
+    let host = address.strip_prefix("http://").and_then(|r| r.strip_suffix('/')).ok_or_else(shape)?;
+    let (name, port) = host.rsplit_once(':').ok_or_else(shape)?;
+    if name.is_empty() || name.contains('/') || port.parse::<u16>().is_err() {
+        return Err(shape());
     }
     let list = v.get("sessions").and_then(Value::as_array).ok_or("no list `sessions` in the ready line")?;
     Ok(Ready { address, sessions: sessions_of(list, "the ready line")? })
@@ -98,7 +100,7 @@ pub fn read_sessions(body: &str) -> Result<Vec<Session>, String> {
 }
 
 /// Ask the host at `address` (reached as [`reachable`] says) for its sessions: one HTTP request,
-/// `GET /api/sessions`, within two seconds to connect and two to answer. Why not, when nothing
+/// `GET /api/sessions`, within two seconds to connect and two more for its whole answer. Why not, when nothing
 /// answers there, it answers another status, or its answer is out of shape.
 pub fn fetch_sessions(address: &str) -> Result<Vec<Session>, String> {
     use std::io::{Read, Write};
@@ -108,11 +110,26 @@ pub fn fetch_sessions(address: &str) -> Result<Vec<Session>, String> {
     let addr = host.to_socket_addrs().map_err(|e| format!("{host}: {e}"))?.next().ok_or_else(|| format!("{host}: no address"))?;
     let limit = std::time::Duration::from_secs(2);
     let mut stream = std::net::TcpStream::connect_timeout(&addr, limit).map_err(|e| format!("nothing answers at {at}: {e}"))?;
-    stream.set_read_timeout(Some(limit)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(limit)).map_err(|e| e.to_string())?;
     stream.write_all(format!("GET /api/sessions HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes()).map_err(|e| format!("{at}: {e}"))?;
+    // One deadline for the whole answer, each read given what is left of it; a megabyte at most.
+    let until = std::time::Instant::now() + limit;
     let mut answer = Vec::new();
-    stream.take(1 << 20).read_to_end(&mut answer).map_err(|e| format!("{at}: {e}"))?;
+    let mut chunk = [0u8; 8192];
+    loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(format!("{at} did not answer within two seconds"));
+        }
+        stream.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) if answer.len() + n <= 1 << 20 => answer.extend_from_slice(&chunk[..n]),
+            Ok(_) => return Err(format!("{at} answered more than a megabyte")),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err(format!("{at} did not answer within two seconds")),
+            Err(e) => return Err(format!("{at}: {e}")),
+        }
+    }
     let answer = String::from_utf8_lossy(&answer);
     let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(|| format!("{at} answered no HTTP"))?;
     let status = head.lines().next().unwrap_or("");
@@ -146,15 +163,20 @@ pub fn page(address: &str, path: &str, view: Option<&str>) -> String {
 
 /// The supervisão files under `folder` (TOML files stamped `veredas-supervisao`, read whole by core's
 /// one header reader as the tree reads them, C-045), by their paths from it, in name order; a run's
-/// folder (`runs/`) and hidden folders are not read. A file that does not parse names no stamp: the
-/// tree says why.
+/// folder (`runs/`) and hidden folders are not read, and no link is followed (a folder's or a
+/// file's), as the tree follows none. A file that does not parse names no stamp: the tree says why.
 pub fn supervisao_files(folder: &Path) -> Vec<String> {
     fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.filter_map(Result::ok) {
             let path = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
-            if path.is_dir() {
+            // The entry's own kind, a link not followed.
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
                 if !name.starts_with('.') && name != "runs" {
                     walk(&path, base, out);
                 }

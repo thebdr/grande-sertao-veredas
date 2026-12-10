@@ -18,6 +18,10 @@ ApplicationWindow {
     // The platform Qt runs the window on (C-252), for a test to read.
     readonly property string platform: Qt.platform.pluginName
 
+    // What draws the window, as its start found it (C-256), for a test to read: `software: <why>`
+    // (the web view then started without the GPU) or `GPU: <the adapter>`.
+    property string drawing: ""
+
     // What the window has to say that belongs to no pane: why it did not close.
     property string message: ""
 

@@ -197,6 +197,11 @@ impl qobject::SupervisaoPages {
         }
         let path = folder.join(file.to_string());
         let mine = self.hosts.fetch_add(1, SeqCst) + 1;
+        // What an earlier host offered (one found serving, say) is not this start's.
+        self.as_mut().set_address(QString::default());
+        self.as_mut().set_sessions_json(qs("[]"));
+        self.as_mut().set_found(QString::default());
+        self.as_mut().rust_mut().ready = None;
         self.as_mut().set_file(file.clone());
         self.as_mut().set_phase(qs("starting"));
         self.as_mut().set_status(qs(&format!("starting supervisão's host on {file}")));
@@ -215,51 +220,64 @@ impl qobject::SupervisaoPages {
         }
         let stdin = Arc::clone(&self.stdin);
         let thread = self.qt_thread();
-        // What it writes on standard error, kept for the pane's line when it ends.
+        // What it writes on standard error, kept line by line for the pane's line when it ends
+        // (kept as it arrives: a process it started may hold the pipe past its end).
         let err = Arc::new(Mutex::new(String::new()));
-        if let Some(mut e) = child.stderr.take() {
+        if let Some(e) = child.stderr.take() {
             let err = Arc::clone(&err);
             std::thread::spawn(move || {
-                let mut text = String::new();
-                let _ = e.read_to_string(&mut text);
-                if let Ok(mut held) = err.lock() {
-                    *held = text;
+                for line in BufReader::new(e).lines().map_while(Result::ok) {
+                    if let Ok(mut held) = err.lock() {
+                        held.push_str(&line);
+                        held.push('\n');
+                    }
                 }
             });
         }
-        let Some(out) = child.stdout.take() else { return };
-        std::thread::spawn(move || {
-            let mut out = BufReader::new(out);
-            let mut line = String::new();
-            let read = out.read_line(&mut line);
-            let mut refused = None;
-            let mut served = false;
-            match read {
-                Ok(n) if n > 0 => match read_ready(&line) {
+        // Its first line, read on a thread of its own (so its end is waited for, and a host still
+        // running ten seconds after being told to stop is killed, whatever its output does): the
+        // ready line read, or why not; nothing when it ends with no line. The rest is drained.
+        let line: Arc<Mutex<Option<Result<(), String>>>> = Arc::default();
+        if let Some(out) = child.stdout.take() {
+            let (line, stdin, thread) = (Arc::clone(&line), Arc::clone(&stdin), self.qt_thread());
+            std::thread::spawn(move || {
+                let mut out = BufReader::new(out);
+                let mut bytes = Vec::new();
+                if !matches!(out.by_ref().take(1 << 16).read_until(b'\n', &mut bytes), Ok(n) if n > 0) {
+                    return;
+                }
+                let read = String::from_utf8(bytes).map_err(|_| "the ready line is no UTF-8 text".to_string()).and_then(|l| read_ready(&l));
+                match read {
                     Ok(ready) => {
-                        served = true;
+                        if let Ok(mut held) = line.lock() {
+                            *held = Some(Ok(()));
+                        }
+                        // Shown only while the pane still starts it: a line arriving after Stop
+                        // is not a host serving.
                         let _ = thread.queue(move |s| {
-                            if s.hosts.load(SeqCst) == mine {
+                            if s.hosts.load(SeqCst) == mine && s.phase.to_string() == "starting" {
                                 s.serving(ready);
                             }
                         });
-                        // What it writes afterwards is read and dropped, so a full pipe never
-                        // holds it.
                         let _ = std::io::copy(&mut out, &mut std::io::sink());
                     }
                     // A line out of the reference: the host is stopped, the reason said.
                     Err(why) => {
-                        refused = Some(why);
+                        if let Ok(mut held) = line.lock() {
+                            *held = Some(Err(why));
+                        }
                         if let Ok(mut s) = stdin.lock() {
                             s.take();
                         }
                     }
-                },
-                _ => {}
-            }
+                }
+            });
+        }
+        std::thread::spawn(move || {
             // Its end: waited for, killed when it does not end within ten seconds of being told
             // (its standard input closed).
             let mut told: Option<Instant> = None;
+            let mut killed = false;
             let code = loop {
                 match child.try_wait() {
                     Ok(Some(status)) => break status.code().unwrap_or(-1),
@@ -267,25 +285,32 @@ impl qobject::SupervisaoPages {
                         if told.is_none() && stdin.lock().map(|s| s.is_none()).unwrap_or(true) {
                             told = Some(Instant::now());
                         }
-                        if told.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
-                            let _ = child.kill();
+                        if !killed && told.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
+                            killed = child.kill().is_ok();
                         }
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     Err(_) => break -1,
                 }
             };
-            // Standard error's reader ends with the process.
+            // What its output and its standard error said, read to their end.
             std::thread::sleep(Duration::from_millis(100));
             let err = err.lock().map(|e| e.clone()).unwrap_or_default();
+            let said_line = line.lock().map(|l| l.clone()).unwrap_or_default();
+            let (served, refused) = match said_line {
+                Some(Ok(())) => (true, None),
+                Some(Err(why)) => (false, Some(why)),
+                None => (false, None),
+            };
             // Started and gone without a line: a supervisão host already serving the file's
             // address (its sessions' list answering there) is offered, Q373 as the orchestrator
             // took it on 2026-12-10.
-            let found = if served || refused.is_some() {
+            let found = if served || refused.is_some() || killed {
                 None
             } else {
                 std::fs::read_to_string(&path).ok().and_then(|t| bound(&t)).and_then(|a| fetch_sessions(&a).ok().map(|ss| (a, ss)))
             };
+            let ending = if killed { "the host did not end within ten seconds of its standard input closing: killed".to_string() } else { format!("the host stopped (exit {code})") };
             let _ = thread.queue(move |mut s| {
                 if s.hosts.load(SeqCst) != mine {
                     return;
@@ -294,8 +319,8 @@ impl qobject::SupervisaoPages {
                     held.take();
                 }
                 let (phase, status) = match (refused, s.phase.to_string().as_str()) {
-                    (Some(why), _) => ("failed", format!("the host's ready line is not read: {why}; the host stopped (exit {code})")),
-                    (None, "stopping") => ("stopped", format!("the host stopped (exit {code})")),
+                    (Some(why), _) => ("failed", format!("the host's ready line is not read: {why}; {ending}")),
+                    (None, "stopping") => ("stopped", ending),
                     (None, "starting") => ("failed", format!("the host did not start (exit {code}): {}", said(&err))),
                     (None, _) => ("ended", format!("the host ended (exit {code}): {}", said(&err))),
                 };

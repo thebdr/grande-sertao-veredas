@@ -26,6 +26,98 @@ fn beside(name: &str) -> PathBuf {
     exe
 }
 
+#[test]
+fn a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped() {
+    let line = r#"{"format":"veredas-supervisao-ready","version":1,"address":"http://127.0.0.1:1/","sessions":[{"name":"a","title":"A","path":"/s/a/"}]}"#;
+    let cases = format!(
+        "  slow.toml) sleep 2; echo '{line}'; cat > /dev/null; exit 0 ;;\n  hang.toml) echo '{line}'; exec sleep 40 ;;\n  mute.toml) exec sleep 40 ;;\n  bytes.toml) printf '\\377\\376\\n'; cat > /dev/null; exit 0 ;;\n  many.toml) printf 'one\\ntwo\\n\\nthree\\nfour\\n\\n' >&2; exit 2 ;;\n  quiet.toml) exit 2 ;;"
+    );
+    let files: Vec<(&str, &str)> = ["slow.toml", "hang.toml", "mute.toml", "bytes.toml", "many.toml", "quiet.toml"].iter().map(|f| (*f, "127.0.0.1:0")).collect();
+    let t = StandIns::new(&cases, &files);
+    let shell = &t.shell;
+    // Stopped while it starts: its line, arriving after, is no host serving; it stopped.
+    start_on(shell, "slow.toml");
+    phase(shell, "starting", Duration::from_secs(10));
+    shell.click(&item("stopHost"));
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host stopped") || s.starts_with("the host ended"), "its end");
+    assert_eq!((shell.property(PANE, "phase"), shell.property(&item("hostStatus"), "text")), ("stopped".to_string(), "the host stopped (exit 0)".to_string()));
+    assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
+    // Serving and hung, its output held open: killed ten seconds after its standard input closed.
+    for (file, first) in [("hang.toml", "serving"), ("mute.toml", "starting")] {
+        start_on(shell, file);
+        phase(shell, first, Duration::from_secs(10));
+        let pid: u32 = shell.property(PANE, "pid").parse().expect("its process");
+        shell.click(&item("stopHost"));
+        let asked = Instant::now();
+        shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.contains("killed") || s.starts_with("the host stopped") || s.starts_with("the host ended"), "its end");
+        assert_eq!(
+            (shell.property(PANE, "phase"), shell.property(&item("hostStatus"), "text")),
+            ("stopped".to_string(), "the host did not end within ten seconds of its standard input closing: killed".to_string()),
+            "{file}"
+        );
+        assert!(asked.elapsed() >= Duration::from_secs(10), "{file}: not before its ten seconds, {:?}", asked.elapsed());
+        ended(pid);
+    }
+    // A first line that is no UTF-8 text: refused, the host stopped.
+    start_on(shell, "bytes.toml");
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host's ready line"), "its line refused");
+    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host's ready line is not read: the ready line is no UTF-8 text; the host stopped (exit 0)");
+    // Its standard error quoted: its last three lines that hold text, or that it said nothing.
+    start_on(shell, "many.toml");
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start"), "its refusal");
+    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): two / three / four");
+    start_on(shell, "quiet.toml");
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("nothing"), "its silence");
+    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): it said nothing on standard error");
+    assert_eq!(shell.errors(), Vec::<String>::new());
+    drop(t.bin);
+    drop(t.dir);
+}
+
+#[test]
+fn a_found_host_s_sessions_are_left_when_another_start_begins() {
+    use std::io::{Read, Write};
+    // A host already serving the file's bound port, as the test answers its sessions there.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    std::thread::spawn(move || {
+        for c in listener.incoming() {
+            let Ok(mut c) = c else { continue };
+            let mut buf = [0u8; 2048];
+            let n = c.read(&mut buf).unwrap_or(0);
+            let asked = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let body = r#"{"sessions":[{"name":"x","title":"X","path":"/s/x/"}]}"#;
+            let answer = if asked.starts_with("GET /api/sessions ") { format!("HTTP/1.0 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len()) } else { "HTTP/1.0 404 Not Found\r\ncontent-length: 0\r\n\r\n".to_string() };
+            let _ = c.write_all(answer.as_bytes());
+        }
+    });
+    let next = r#"{"format":"veredas-supervisao-ready","version":1,"address":"http://127.0.0.1:1/","sessions":[{"name":"a","title":"A","path":"/s/a/"}]}"#;
+    let cases = format!("  found.toml) echo 'address in use' >&2; exit 2 ;;\n  next.toml) sleep 3; echo '{next}'; cat > /dev/null; exit 0 ;;");
+    let bind = format!("127.0.0.1:{port}");
+    let t = StandIns::new(&cases, &[("found.toml", &bind), ("next.toml", "127.0.0.1:0")]);
+    let shell = &t.shell;
+    // An editor open first: a page opens as a tab beside it.
+    shell.invoke("oficina/area", "openEditor", &[X::Str(t.dir.path().join("next.toml").display().to_string())]);
+    tab_open(shell, "editor0");
+    start_on(shell, "found.toml");
+    phase(shell, "found", Duration::from_secs(30));
+    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "X (x)");
+    shell.click(&item("session0/openPage"));
+    tab_open(shell, "page_x");
+    let rect = |name: &str| shell.invoke("oficina/area", "paneRect", &[X::Str(name.into())]);
+    assert_eq!(rect("page_x"), rect("editor0"), "the page tabbed with the editor");
+    // Another start: the found host's sessions and pages left at once, its tab closed.
+    start_on(shell, "next.toml");
+    phase(shell, "starting", Duration::from_secs(10));
+    assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
+    assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("x".into()), X::Str(String::new())]), X::Str(String::new()));
+    assert!(!shell.visible(&item("session0")) && !shell.visible(&item("foundHost")));
+    assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_x".into())]), X::Bool(false));
+    phase(shell, "serving", Duration::from_secs(20));
+    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "A (a)");
+    assert_eq!(shell.errors(), Vec::<String>::new());
+}
+
 /// The TOML blocks and the SVG block of a reference in `docs/`, in order.
 fn blocks(name: &str, lang: &str) -> Vec<String> {
     let doc = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(name)).expect("the reference");
@@ -111,6 +203,47 @@ fn ended(pid: u32) {
     }
 }
 
+/// Pick the supervisão file `name` in the pane's list and start the host on it.
+fn start_on(shell: &Shell, name: &str) {
+    let files: Vec<String> = serde_json::from_str(&shell.property(PANE, "filesJson")).expect("the files");
+    let i = files.iter().position(|f| f == name).unwrap_or_else(|| panic!("{name} not in {files:?}"));
+    shell.set_property(&item("filePick"), "currentIndex", &i.to_string());
+    shell.wait_for(&item("filePick"), "currentText", name);
+    shell.click(&item("startHost"));
+}
+
+/// Stand-ins for supervisão's host beside a copy of the window, by the name of the file each is
+/// started on (the `case` arms of `cases`), every call's arguments logged; the files themselves,
+/// stamped, in a project folder.
+struct StandIns {
+    bin: tempfile::TempDir,
+    dir: tempfile::TempDir,
+    _home: tempfile::TempDir,
+    shell: Shell,
+}
+
+impl StandIns {
+    fn new(cases: &str, files: &[(&str, &str)]) -> StandIns {
+        let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder of executables");
+        let window = bin.path().join("veredas-oficina");
+        std::fs::copy(env!("CARGO_BIN_EXE_veredas-oficina"), &window).expect("the window copied");
+        let stand_in = format!("#!/bin/sh\necho \"$*\" >> {}\ncase \"$(basename \"$1\")\" in\n{cases}\nesac\n", bin.path().join("calls.log").display());
+        let exe = bin.path().join("veredas-supervisao");
+        std::fs::write(&exe, stand_in).expect("the stand-in");
+        std::process::Command::new("chmod").arg("755").arg(&exe).status().expect("made executable");
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
+        for (f, bind) in files {
+            std::fs::write(dir.path().join(f), format!("format = \"veredas-supervisao\"\nversion = 1\nbind = \"{bind}\"\n")).expect("a host's file");
+        }
+        let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
+        let home_s = home.path().display().to_string();
+        let shell = Shell::start_exe(&window, &[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)], NO_DISPLAY);
+        shell.invoke("oficina/area", "showPages", &[]);
+        shell.wait_for(&item("hostStatus"), "text", &format!("{} supervisão file(s)", files.len()));
+        StandIns { bin, dir, _home: home, shell }
+    }
+}
+
 /// Wait for the dock `name` to be open (its pane made, then shown).
 fn tab_open(shell: &Shell, name: &str) {
     let until = Instant::now() + Duration::from_secs(20);
@@ -170,6 +303,15 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     shell.wait_until("oficina/page_loop/web", "url", Duration::from_secs(20), |u| u == page, "the session's page");
     shell.wait_for("oficina/page_loop/web", "loading", "false");
     assert_eq!(shell.invoke("oficina/area", "dockTitle", &[X::Str("page_loop".into())]), X::Str("loop".into()), "the tab named by the session's name");
+    // Where the editors open: to the right of the project, none being open.
+    let rect = |name: &str| -> Vec<f64> {
+        let X::Str(r) = shell.invoke("oficina/area", "paneRect", &[X::Str(name.into())]) else { panic!("a rectangle") };
+        serde_json::from_str(&r).expect("four numbers")
+    };
+    let (project, page_rect) = (rect("project"), rect("page_loop"));
+    assert!(page_rect[0] >= project[0] + project[2] && page_rect[1] < project[1] + project[3], "the page {page_rect:?} beside the project {project:?}");
+    // Drawn in software on `offscreen`, the web view without the GPU.
+    assert_eq!(shell.property("oficina", "drawing"), "software: the offscreen platform has no screen");
     // The headline's speed, read through Oficina's hook: what the bench holds.
     let speed = "(function () { const f = document.querySelector('.headline [data-object=\"speed\"]'); return f ? f.textContent : null; })()";
     read_until(&shell, "loop", speed, Duration::from_secs(30), |g| g.contains("1.5"));

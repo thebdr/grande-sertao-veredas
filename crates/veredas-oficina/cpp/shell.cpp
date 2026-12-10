@@ -150,56 +150,69 @@ bool namedSoftware(const QString &adapter)
     return software;
 }
 
-bool openGLInSoftware()
+// What draws the window, and the window's word on it for a test to read: `software: <why>` or
+// `GPU: <the adapter>`.
+struct Drawing {
+    bool software;
+    QString said;
+};
+
+Drawing byAdapter(const QString &adapter, bool flagged)
+{
+    const bool software = flagged || namedSoftware(adapter);
+    return {software, (software ? QStringLiteral("software: ") : QStringLiteral("GPU: ")) + adapter};
+}
+
+Drawing openGLDrawing()
 {
     QOpenGLContext context;
     QOffscreenSurface surface;
     if (!context.create())
-        return true;
+        return {true, QStringLiteral("software: no OpenGL context")};
     surface.setFormat(context.format());
     surface.create();
     if (!context.makeCurrent(&surface))
-        return true;
+        return {true, QStringLiteral("software: no OpenGL context")};
     const auto *renderer = reinterpret_cast<const char *>(context.functions()->glGetString(GL_RENDERER));
     const QString adapter = QString::fromLatin1(renderer ? renderer : "");
     context.doneCurrent();
-    return namedSoftware(adapter);
+    return byAdapter(adapter, false);
 }
 
 #ifdef Q_OS_WIN
 // WARP, Windows' rasteriser, is a software adapter by its flag, and by its ids (Microsoft's vendor
 // 0x1414, device 0x8C: the Microsoft Basic Render Driver) where a flag is not set.
-bool direct3DInSoftware()
+Drawing direct3DDrawing()
 {
     Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
-        return true;
+        return {true, QStringLiteral("software: no DXGI factory")};
     const UINT wanted = qEnvironmentVariableIsSet("QT_D3D_ADAPTER_INDEX") ? UINT(qEnvironmentVariableIntValue("QT_D3D_ADAPTER_INDEX")) : 0;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
     if (FAILED(factory->EnumAdapters1(wanted, &adapter)))
-        return true;
+        return {true, QStringLiteral("software: no Direct3D adapter")};
     DXGI_ADAPTER_DESC1 desc = {};
     if (FAILED(adapter->GetDesc1(&desc)))
-        return true;
+        return {true, QStringLiteral("software: an adapter with no description")};
     const QString name = QString::fromWCharArray(desc.Description);
     const bool warp = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8C);
-    return warp || namedSoftware(name);
+    return byAdapter(name, warp);
 }
 #endif
 
-bool drawingInSoftware()
+Drawing drawing()
 {
     // A platform with no screen (`offscreen`, `minimal`) gives Qt Quick no GPU: its own renderer
     // draws. No context is made to ask, since one would reach for a display the platform does not
     // use (the one `DISPLAY` names, say).
     const QString platform = QGuiApplication::platformName();
     if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal"))
-        return true;
+        return {true, QStringLiteral("software: the ") + platform + QStringLiteral(" platform has no screen")};
 #ifdef Q_OS_WIN
     if (qEnvironmentVariable("QSG_RHI_BACKEND").compare(QLatin1String("opengl"), Qt::CaseInsensitive) != 0)
-        return direct3DInSoftware();
+        return direct3DDrawing();
 #endif
-    return openGLInSoftware();
+    return openGLDrawing();
 }
 
 } // namespace
@@ -406,7 +419,8 @@ bool oficina_forget_steps(QObject *edit)
 
     // Drawing in software: Chromium told to leave the GPU alone, before WebEngine's first page reads
     // its flags (C-256). The one process variable set outside the Linux block below (C-252).
-    if (drawingInSoftware()) {
+    const Drawing drawn = drawing();
+    if (drawn.software) {
         QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
         flags.append(" --disable-gpu");
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
@@ -437,5 +451,7 @@ bool oficina_forget_steps(QObject *edit)
         return 1;
     QObject *window = engine.rootObjects().constFirst();
     window->installEventFilter(new CloseGuard(window));
+    // What draws it, for a test to read (C-256).
+    window->setProperty("drawing", drawn.said);
     return app.exec();
 }

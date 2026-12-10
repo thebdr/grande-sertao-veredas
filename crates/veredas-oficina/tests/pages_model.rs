@@ -51,6 +51,10 @@ fn a_line_out_of_the_reference_s_shape_is_refused_with_its_reason() {
     assert_eq!(read_ready(&format!(r#"{head}"address":"https://127.0.0.1:1/","sessions":[]}}"#)), Err("the address https://127.0.0.1:1/ is not `http://<address>:<port>/`".into()));
     assert_eq!(read_ready(&format!(r#"{head}"address":"http://127.0.0.1:1","sessions":[]}}"#)), Err("the address http://127.0.0.1:1 is not `http://<address>:<port>/`".into()));
     assert_eq!(read_ready(&format!(r#"{head}"address":"http://127.0.0.1:1/s/","sessions":[]}}"#)), Err("the address http://127.0.0.1:1/s/ is not `http://<address>:<port>/`".into()));
+    // An address needs its port, a number a port takes, after a name.
+    for address in ["http://localhost/", "http://127.0.0.1:99999/", "http://127.0.0.1:x/", "http://:80/", "http://[::1]/"] {
+        assert_eq!(read_ready(&format!(r#"{head}"address":"{address}","sessions":[]}}"#)), Err(format!("the address {address} is not `http://<address>:<port>/`")), "{address}");
+    }
     assert_eq!(read_ready(&format!(r#"{head}"address":"http://127.0.0.1:1/"}}"#)), Err("no list `sessions` in the ready line".into()));
     assert_eq!(
         read_ready(&format!(r#"{head}"address":"http://127.0.0.1:1/","sessions":[{{"name":"a","title":"A","path":"/s/a/"}},{{"name":"b","path":"/s/b/"}}]}}"#)),
@@ -164,4 +168,42 @@ fn a_host_already_serving_is_asked_for_its_sessions_and_any_other_answer_refused
     let unspecified = address.replace("127.0.0.1", "0.0.0.0");
     assert_eq!(fetch_sessions(&unspecified), Ok(vec![]));
     assert!(asked.join().expect("the server").contains("Host: 127.0.0.1:"));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_link_is_followed_as_the_tree_follows_none() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder");
+    let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder outside");
+    let d = dir.path();
+    let stamp = "format = \"veredas-supervisao\"\nversion = 1\nbind = \"127.0.0.1:0\"\n";
+    std::fs::write(d.join("supervisao.toml"), stamp).expect("written");
+    std::fs::write(outside.path().join("elsewhere.toml"), stamp).expect("written");
+    // A link back to the folder itself, one to a folder outside it, one to a file in it.
+    std::os::unix::fs::symlink(".", d.join("loop")).expect("a loop");
+    std::os::unix::fs::symlink(outside.path(), d.join("out")).expect("a link out");
+    std::os::unix::fs::symlink("supervisao.toml", d.join("again.toml")).expect("a link to a file");
+    assert_eq!(supervisao_files(d), ["supervisao.toml"]);
+}
+
+#[test]
+fn a_host_answering_slowly_is_given_two_seconds_for_its_whole_answer() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}/", listener.local_addr().expect("its address"));
+    // A whole answer, a byte every 300 ms: within any one read's two seconds, never within two in all.
+    std::thread::spawn(move || {
+        let (mut c, _) = listener.accept().expect("a request");
+        let mut buf = [0u8; 1024];
+        let _ = c.read(&mut buf);
+        for b in "HTTP/1.0 200 OK\r\n\r\n{\"sessions\":[]}".bytes() {
+            if c.write_all(&[b]).is_err() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    });
+    let asked = std::time::Instant::now();
+    assert_eq!(fetch_sessions(&address), Err(format!("{address} did not answer within two seconds")));
+    assert!(asked.elapsed() < std::time::Duration::from_millis(2600), "{:?}", asked.elapsed());
 }
