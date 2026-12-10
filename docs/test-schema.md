@@ -102,7 +102,7 @@ Read, the test has eight steps, one branch, one function and three gated writes,
 destination 4 is `FULL`, so `delivered` is 0, `rerouted` 20 and `ratio` 1, and the run passes at
 `summary`; its window replayed, the two sends it meets are noted not sent, the function meets the same 20
 outcomes in the store, and the replay passes with the same values. The engine's grammar test,
-`crates/veredas-comissionador/tests/suite/grammar.rs`, loads these two blocks and holds each statement
+`crates/veredas-comissionador/tests/grammar.rs`, loads these two blocks and holds each statement
 of this file about reading and checking against the reader; it keeps a copy of this text, so an
 edit here is an edit there.
 

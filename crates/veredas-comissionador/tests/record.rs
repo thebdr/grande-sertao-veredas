@@ -484,7 +484,7 @@ The report the engine keeps for the worked example of `docs/test-schema.md`, run
 bench's machine through a portal session named `the press hall`: seven steps, one criterion, three
 values reported, two sends, the rows of the two tables the test reads, a tester's note and one
 signature. The times are the plant's clock on the store's axis, to the millisecond.
-`crates/veredas-comissionador/tests/suite/record.rs` loads this block, reads it as a report, holds every
+`crates/veredas-comissionador/tests/record.rs` loads this block, reads it as a report, holds every
 statement below against what the engine writes for a real run of the same test, and keeps a copy
 of this text, so an edit here is an edit there.
 

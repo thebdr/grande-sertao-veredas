@@ -10,7 +10,7 @@ person's (the executable's header, `crates/veredas-comissionador/src/main.rs`): 
 standard error and nothing on standard output, exit 2, `--json` or not: it is the program's own
 mistake.
 
-`crates/veredas-comissionador/tests/suite/writes.rs` reads this page's JSON blocks and holds the
+`crates/veredas-comissionador/tests/writes.rs` reads this page's JSON blocks and holds the
 executable's output to them: the same keys, each of the same kind of value (a text, a number, a
 truth, a list, an object, or `null` where the block shows `null` or says a key may be), and the
 same `format`, `version` and `kind`; an example made of the test's own inputs is held whole.
@@ -162,7 +162,7 @@ A test file with problems prints them instead of running, exit 1:
 ```
 
 A run ended by the tester or by a signal prints what it made so far; a program reads the exit code.
-`crates/veredas-comissionador/tests/suite/events.rs` holds this section: each event the executable prints
+`crates/veredas-comissionador/tests/events.rs` holds this section: each event the executable prints
 against its block here, by its keys and the kinds of their values.
 
 ## A record noted or signed: `veredas-record-change` version 1
@@ -205,4 +205,4 @@ in it; a program that meets it reads the report again:
 | `record` | the folder holds no report that can be read, cannot be opened, or holds a lock that is no file of its own |
 
 For a person, `noted: <folder>` or `signed: <folder>` and the standing on the next line, a refusal
-on standard error. `crates/veredas-comissionador/tests/suite/record_commands.rs` holds this section.
+on standard error. `crates/veredas-comissionador/tests/record_commands.rs` holds this section.

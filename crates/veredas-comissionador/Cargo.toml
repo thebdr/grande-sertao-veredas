@@ -8,6 +8,9 @@ publish = false
 # and carries the two texts beside its manifest, the copyright holder thebdr.
 license = "MIT OR Apache-2.0"
 description = "The testing platform of Veredas 2 (Comissionador): a plant's acceptance tests, one plain-text file each, run through portal live or replayed, every run ending in its report"
+# Its tests are one program, `suite` below, each file under tests/ a module of it where it always
+# was (.zen/practice.md, "Builds", "A crate's tests are one program, its test files left in place").
+autotests = false
 
 # A library first, one executable on top (docs/comissionador-plan.md, "Rules"; tests/component.rs
 # asks cargo what it would build). Depends on core and portal alone (law L5, the map); its tests
@@ -40,3 +43,10 @@ veredas-maquinar = { path = "../veredas-maquinar" }
 tempfile = { workspace = true }
 # The Rust lexer: the component test reads the crate's sources as the compiler's tokens.
 proc-macro2 = { workspace = true }
+
+# The one test program: tests/suite.rs declares every test file of tests/ as a module, the helpers
+# once; a clause's run is `--test suite -E 'test(/^<module>::/)'` (docs/comissionador-plan.md,
+# "Rules").
+[[test]]
+name = "suite"
+path = "tests/suite.rs"

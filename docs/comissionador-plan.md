@@ -109,10 +109,15 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
   `veredas-comissionador → [veredas-portal]`).
 - **One test file per capability**, so a clause links one file and a change to one capability
   re-stales only its own recorded run (the recorder hashes the file a clause links, not a program).
-- **The tests are one program** (2026-12-10, the suite's pilot): each file under `tests/suite/` is
-  a module of `tests/suite/main.rs`, named as its program was (`instance::a_run_…`), the helpers
-  once in `tests/suite/common/`. Every heavy program linked portal, the bench and their
-  dependencies again; one program links them once. Measured in a copy of main at b58ec358, its
+- **The tests are one program, each file where it always was** (2026-12-10, the suite's pilot;
+  `.zen/practice.md`, "Builds", "A crate's tests are one program, its test files left in place").
+  The manifest turns `autotests` off and names one test, `suite`, at `tests/suite.rs`, which
+  declares each file of `tests/` as a module by `#[path]`, named as its program was
+  (`instance::a_run_…`), and the helpers of `tests/common/` once; each file uses them as
+  `crate::common`. A new test file is a new line there, or the law C-300 names it. The pilot moved
+  the files to `tests/suite/` first (18646a84); they came back, since a path is named from outside
+  the crate too. Every heavy program linked portal, the bench and their dependencies again; one
+  program links them once. Measured in a copy of main at b58ec358, its
   build folder warm: the test programs 1102 MB to 161 MB; a line in the library 1187 MB written to
   246 MB; a line in core 1373 MB to 432 MB; the same 176 tests in the same time; a line in one
   test file 121 MB to 146 MB and one to two and a half seconds more, since it compiles every
@@ -124,9 +129,10 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
     --test suite --no-run`, then the clause's run with each module of the clause in the filter
     (`-E 'test(/^a::/) | test(/^b::/)'`). The build is the whole program whatever the clause; the
     filter keeps the run to its tests.
-  - A critic's probe is a program of its own beside it, built only in the critic's copy:
-    `tests/probe.rs` declares `#[path = "suite/common/mod.rs"] mod common;` and includes a file
-    it needs as `#[path = "suite/<x>.rs"] mod <x>;`.
+  - A critic's probe is a program of its own beside it, built only in the critic's copy: with
+    `autotests` off, the copy's manifest names it (`[[test]]`, `name = "probe"`, `path =
+    "tests/probe.rs"`), and `tests/probe.rs` declares `#[path = "common/mod.rs"] mod common;`
+    and includes a file it needs as `#[path = "<x>.rs"] mod <x>;`.
 
 ## What it absorbs from Veredas 1
 Nothing of code: Veredas 1 has no comissionador crate. Its seed plan (2026-10-24) asked five
@@ -472,7 +478,7 @@ Recorded as the build meets them.
   name that needs its `driver` feature, so `cargo test --workspace --test component` refused to
   build. Since the tests are one program, comissionador has no `component` program: the guard runs
   as `--test suite -E 'test(/^component::/)'`, and a critic's copy runs it inside its probe binary
-  (`#[path = "suite/component.rs"] mod guard;` in `tests/probe.rs`).
+  (`#[path = "component.rs"] mod guard;` in `tests/probe.rs`).
 - **A session's store is fresh** (C-205). Portal refuses a database already at the store's path,
   so a session started for a replay holds only what its start reads, and the project's start in
   the past is the stamped logs' alone: a file is read from its first line, a family backfills from
