@@ -383,6 +383,9 @@ pub fn run_on_own_runtime<F: std::future::Future>(task: F) -> std::io::Result<F:
     Ok(output)
 }
 
+// DECISION PENDING (Q52): SecurityPolicy None alone, no certificate of the client's own, any
+// server certificate accepted: the first release's limit until the architect rules on a secured
+// link (`docs/core-plan.md`, "Scope", the OPC UA client layer's limit).
 /// Build the client. No keypair: the layer speaks SecurityPolicy None, and a sample keypair
 /// would write a PKI directory beside the executable for nothing.
 fn client_for() -> Result<Client, OpcError> {

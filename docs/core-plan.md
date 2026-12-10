@@ -34,6 +34,24 @@ configuration and names no device (`docs/questions.md` Q8).
 - **Seeded randomness:** the deterministic PCG32 (`rng`), for weighted draws and fixtures.
 - **The OPC UA client layer:** the compiled source shape (`PollSpec`), value conversion, the
   mapping of a poll to rows, the address-space browser, the poll worker with its gated writes.
+  **Its limit in the first release** (Q52, taken as (a) until the architect rules; nothing of a
+  secured link is built before): it speaks SecurityPolicy None alone (`MessageSecurityMode::None`),
+  holds no certificate of its own and accepts any certificate a server shows
+  (`opc::worker::client_for`, marked DECISION PENDING). A server that refuses None is not read; one
+  that accepts it is read in clear, by a client that cannot tell it from another machine answering
+  at its address. No clause claims a policy: C-022's worker and C-023's sessions are stated and
+  tested over None, so the limit stands here and in Q52. What (b) would cost in core: no new crate
+  and no new feature, async-opcua-client 0.19 already bringing async-opcua-crypto (pure Rust: rsa,
+  aes, cbc, sha1 and sha2, hmac, x509-cert) into `net`'s graph, with the Sign and SignAndEncrypt
+  modes over Basic256Sha256, Aes128Sha256RsaOaep and Aes256Sha256RsaPss (Basic128Rsa15 and
+  Basic256 deprecated), a client certificate generated self-signed or read from a path, and a PKI
+  folder whose `trusted/` and `rejected/` hold servers' certificates (`ClientBuilder::pki_dir`,
+  `trust_server_certs(false)`, `verify_server_certs`); core's OPC UA server (`opc-server`) serves
+  the same policies (`ServerBuilder::add_endpoint`, `pki_dir`), so its test needs no other
+  member's fixture, and the slim form carries none of it. Core's part: a policy and mode in
+  `PollSpec`, the PKI folder in `client_for`, the trust folder's listing and its trust and reject
+  moves for portal and Oficina, and one clause tested against core's own server; portal's and
+  Oficina's besides.
 - **The controller's state:** the structured state of a controller (a PLC) and its one line
   of text, with one writer, one reader and the table of reason numbers and words
   (`docs/state-text.md`; `docs/controlador-plan.md`, "The state").
