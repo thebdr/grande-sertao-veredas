@@ -451,6 +451,98 @@ writes the file again; a change to the types and the file go in one commit.
   takes an integer; a rule across fields, a unique name and a reference are the reader's alone.
   `veredas-cena` and the controller's file are not described here.
 
+## The bench's status for a program (C-119)
+Oficina starts the bench beside a session and shows its parts (the orchestrator's order of
+2026-12-10, 13:52). It needs to know when the bench is up, where each part serves, and how each
+part stands, in a form a program reads rather than the lines a person reads. It links nothing of
+the bench's (L5): it reads what the executable prints.
+
+With `--ready json` (before or after the bench file), standard output holds status lines and
+nothing else. Each line is one JSON object, its keys in this order, ending at one line break:
+- The **first** line comes once every part has started, so each address it names already answers:
+  every server bound, every listening channel listening, every scene running.
+- Then **one line a second** while the bench runs.
+- The **last** line comes once every part has stopped, its `state` `"stopped"`.
+
+For the worked example of `docs/bench-schema.md`, with the OPC UA server given port 49152 and the
+unit connected to the machine, a line while it runs is:
+
+```json
+{"format":"veredas-bench-status","version":1,"state":"running","parts":[{"kind":"emitter","name":"scanner","state":"running","file":"logs/20261210_scanner1.log","error":null},{"kind":"opc","name":"plc","state":"running","endpoint":"opc.tcp://127.0.0.1:49152/"},{"kind":"channel","name":"machine","state":"connected","role":"listen","address":"127.0.0.1:5020","peers":1,"error":null},{"kind":"channel","name":"unit","state":"connected","role":"connect","address":"127.0.0.1:5020","peers":1,"error":null}]}
+```
+
+- `format` is always `"veredas-bench-status"` and `version` is `1`. A reader refuses a format or a
+  version it does not know, and any later change to the line changes `version`.
+- `state` is `"running"` on every line but the last, which says `"stopped"`.
+- `parts` lists every part, in the order the person's lines give them: the emitters, the OPC UA
+  servers, the Modbus servers, the EtherNet/IP adapters, the PROFINET devices, the EtherCAT
+  segments, the scenes (`fisica`), the model sets (`reflexo`), then the channels. Within a kind
+  the parts are in the file's order. Each part has its `kind` (one of those nine words, as the
+  file names its table), its `name`, its `state`, and the keys of its kind:
+  - `emitter`: `file`, the path of the file it writes now (the emitters' folder as the bench
+    resolved it, joined with the file's name), `null` before its first. `error`, its last error,
+    or `null`.
+  - `opc`: `endpoint`, the endpoint URL with the port it bound.
+  - `modbus`: `address`, the address and port it bound.
+  - `ethernetip`: `address`, the address and encapsulation port it bound (TCP and UDP), and
+    `io_address`, its Class 1 address and port (UDP).
+  - `profinet`: `interface`, `station` (its name of station now, `""` while it has none) and
+    `mac`, its MAC address as `aa:bb:cc:dd:ee:ff`.
+  - `ethercat`: `interface`.
+  - `fisica` and `reflexo`: no address. `reflexo` has `error`, its last error, or `null`.
+  - `channel`: `role`, `"listen"` or `"connect"`; `address`, the address and port it listens on
+    (the port the system chose when the file says `0`) or the host and port it dials; `peers`,
+    how many are connected; `error`, its last error, or `null`.
+- A part's `state` is `"running"` while the bench runs and `"stopped"` on the last line, but for
+  a channel, whose `state` is its link's: `"listening"` (listening, no peer), `"connecting"`
+  (dialling, no peer yet), `"connected"` (a peer or more), `"retrying"` (a dial failed, another
+  comes), `"failed"` (it cannot listen) or `"stopped"`.
+- An address is written as Rust writes a socket address: an IPv6 address in brackets.
+- A name, a path or an error that holds a quote, a backslash, a control character (DEL and the
+  C1 controls among them) or Unicode's line or paragraph separator is escaped, so the line stays
+  one however a reader splits it; other letters are written as they are.
+- A program reads up to the line break: a long line may arrive in more than one read.
+
+How it ends:
+- The bench stops as without the flag (C-033): its standard input closes or says `stop`, or a
+  SIGTERM or SIGINT comes (Unix). The last line is written, then the process exits 0. A program
+  that started the bench and goes away closes its end of the bench's standard input, and the
+  bench stops.
+- A reader gone (its end of standard output closed) makes the next line's write fail: the bench
+  stops every part, says `standard output: <reason>: the bench stops` on standard error, and exits
+  74 (sysexits' I/O error). When the program goes away, its ends of both pipes close, so the
+  bench ends by whichever it meets first, with 0 or 74.
+- A reader that stays but does not read holds nothing: a line a second that finds the writer 1024
+  lines behind is dropped (C-033's rule for the person's lines); the first and the last are
+  queued whatever the lag, and the end waits for them two seconds at most.
+- A bench that does not start writes nothing on standard output: its reason goes to standard
+  error, exit 2, as without the flag.
+
+The arguments: `veredas-maquinar <bench.toml> [--check | --ready json] | --version`. `--ready`
+takes the word `json` and nothing else. Without its word, with another word, twice, or beside
+`--check`, it is a usage error: exit 1, the reason and the usage line on standard error, nothing on
+standard output. `--ready=json` is an unknown option, as any argument that starts with a dash but
+`-` alone. Without the flag, the lines a person reads are unchanged (C-033).
+
+What it takes from supervisão's ready line (C-057, `docs/supervisao-plan.md`, "The ready line for
+a program"): the format and version in the object, a reader refusing what it does not know, keys
+in a fixed order, the escapes that keep a line one, the line written whole with its one line
+break, a reader gone answered by 74, every reason written to standard error through a write whose
+own failure is dropped, so each exit status holds with standard error's reader gone too. What
+differs, and why:
+- Many lines, not one: a channel connects and loses its peer, an emitter meets an error, so the
+  status goes on changing after the start. The first line plays the ready line's part.
+- A usage error exits 1, the bench's code since C-033, not 64; and any argument that starts with
+  a dash is an option (C-033), where supervisão takes two.
+- Without the flag, a reader gone is ignored, as C-033 states for the person's lines; the 74 is
+  the program's mode alone.
+- The status a second is dropped when the reader falls behind: the bench runs a plant, and a
+  reader never holds it.
+
+Built in the bench: `bench::status_line(state, parts)`, the line from the parts' status (pure,
+so the example above is the line it writes for the example's values), `Bench::status` with each
+listening channel's bound address taken at its start, and `main.rs`'s mode.
+
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch the bench
 (`docs/controlador-plan.md`, `docs/oficina-plan.md`); status P-020.
