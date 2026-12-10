@@ -68,8 +68,8 @@ pub const FORMATS: &[(&str, Component)] = &[
 /// states is harmless until then.
 pub const AWAITED: &[&str] = &[
     // Stated by Ábaco's reader and its reference's parts' table, and by no stamped TOML text of the
-    // suite until the reference gives the part an example block (asked through the orchestrator,
-    // 2026-12-10); a file of that part is shown with its component meanwhile.
+    // suite until the reference gives the part an example block (asked of Ábaco with its next
+    // brief, 2026-12-10); a file of that part is shown with its component meanwhile.
     "veredas-abaco-workbook",
 ];
 
@@ -78,7 +78,7 @@ pub const AWAITED: &[&str] = &[
 /// while the format is marked awaited; a mark names a row. `stated` are the formats the texts
 /// state, `table` the formats with a row, `awaited` the marks. Empty when the table is as it owes;
 /// else by kind (a text with no row, a row with no text and no mark, a mark with no row), each
-/// kind in name order, each format once.
+/// kind in name order (byte order: every format's name is lowercase ASCII), each failure once.
 pub fn unmatched(stated: &[&str], table: &[&str], awaited: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     let sorted = |list: &[&str]| -> Vec<String> {

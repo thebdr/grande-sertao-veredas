@@ -749,6 +749,10 @@ scratch tree's `mut/C-056/r4/`):
   the three-push order at 710170fb); were the owner to drop the format meanwhile, the marked row would
   stand with no test failing. Today's mark: `veredas-abaco-workbook`, awaiting Ábaco's example block.
 - **A row's component** is not checked against its reader's crate (not claimed).
+- **The check reads each stamp through the editor's document** (`Document::stamp`), the tree through
+  core's reader on the raw text (round 5): they agree on every text today (C-253's byte-for-byte
+  test holds the document to each text); a text with a byte-order mark would rest on the parser
+  passing over it, and the corpus holds none.
 
 ## C-260, an earlier run's record opened (rounds under way)
 - **The refusals while a test's writes are read or a run waits to start** are driven by no test (a
