@@ -15,20 +15,20 @@
     "search_model"
   ],
   "exitCode": 0,
-  "outputSha": "0bc0e715e2533790eaaad3f2ca897cdcd6796e6301165dc7f6662a262e50759f",
-  "outputTail": "    Starting 12 tests across 2 binaries\n        PASS [   0.013s] ( 1/12) veredas-oficina::search_model a_line_s_rich_text_escapes_every_character_and_marks_its_matches\n        PASS [   0.013s] ( 2/12) veredas-oficina::search_model a_copy_is_the_lines_exactly_or_as_grep_prints_them\n        PASS [   0.013s] ( 3/12) veredas-oficina::search_model rows_come_as_found_a_file_s_head_before_its_first_line_and_its_count_once_done\n        PASS [   0.018s] ( 4/12) veredas-oficina::search_model the_totals_and_the_end_are_said_in_words\n        PASS [   0.019s] ( 5/12) veredas-oficina::search_model a_line_is_drawn_in_pieces_its_matches_marked_its_escapes_as_pictures\n        PASS [   0.019s] ( 6/12) veredas-oficina::search_model a_file_is_shown_from_the_project_s_folder_when_inside_it\n        PASS [   0.025s] ( 7/12) veredas-oficina::search_model a_long_line_is_drawn_to_its_first_characters_and_the_rest_counted\n        PASS [   0.808s] ( 8/12) veredas-oficina::search the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found\n        PASS [   0.864s] ( 9/12) veredas-oficina::search a_search_is_stopped_by_the_person\n        PASS [   1.037s] (10/12) veredas-oficina::search refusals_and_what_cannot_be_read_are_said\n        PASS [   1.897s] (11/12) veredas-oficina::search the_query_is_shaped_by_the_form\n        PASS [  11.602s] (12/12) veredas-oficina::search a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters\n────────────\n     Summary [  11.602s] 12 tests run: 12 passed, 0 skipped",
-  "ranAt": "2026-12-10T13:45:21.404Z",
-  "headCommit": "316a6b6fe36ec3152bebdee5e2e3629e9a7b9c18",
+  "outputSha": "09798773e7016ce7a52a4b70f0d468391fa9c7434b145700b808a91f51998e31",
+  "outputTail": "        PASS [   0.014s] ( 3/15) veredas-oficina::search_model a_copy_is_the_lines_exactly_or_as_grep_prints_them\n        PASS [   0.018s] ( 4/15) veredas-oficina::search_model rows_come_as_found_a_file_s_head_before_its_first_line_and_its_count_once_done\n        PASS [   0.022s] ( 5/15) veredas-oficina::search_model a_file_that_comes_again_after_it_was_done_is_headed_again_and_each_head_says_its_own_count\n        PASS [   0.013s] ( 6/15) veredas-oficina::search_model a_long_line_is_drawn_to_its_first_characters_and_the_rest_counted\n        PASS [   0.025s] ( 7/15) veredas-oficina::search_model the_totals_and_the_end_are_said_in_words\n        PASS [   0.028s] ( 8/15) veredas-oficina::search_model a_line_s_rich_text_escapes_every_character_and_marks_its_matches\n        PASS [   0.809s] ( 9/15) veredas-oficina::search the_project_is_read_again_at_each_search_and_each_file_searched_once\n        PASS [   1.186s] (10/15) veredas-oficina::search refusals_and_what_cannot_be_read_are_said\n        PASS [   1.223s] (11/15) veredas-oficina::search the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found\n        PASS [   1.917s] (12/15) veredas-oficina::search the_query_is_shaped_by_the_form\n        PASS [   2.011s] (13/15) veredas-oficina::search a_new_search_stops_the_one_running_and_none_of_its_rows_land_after\n        PASS [   2.038s] (14/15) veredas-oficina::search a_search_is_stopped_by_the_person\n        PASS [  12.234s] (15/15) veredas-oficina::search a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters\n────────────\n     Summary [  12.235s] 15 tests run: 15 passed, 0 skipped",
+  "ranAt": "2026-12-10T14:14:58.746Z",
+  "headCommit": "fb00b0181970ce261265a131a063e6ad2be6d46c",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/search.rs",
       "file": "crates/veredas-oficina/tests/search.rs",
-      "fileSha": "8b7dc9f582c61d6cf980fbf9819c32958d96c6464e2025bcaf7e91877bbd31ef"
+      "fileSha": "53fa22c7a4d2221b8bb505d5a188ee8dea64b83a4ee82d942d48a5a4bbd914b6"
     },
     {
       "name": "crates/veredas-oficina/tests/search_model.rs",
       "file": "crates/veredas-oficina/tests/search_model.rs",
-      "fileSha": "eb9291c0f3429d0270c9e1c38ef2ffd1bd801adf1714e70478daa8eec7b8698c"
+      "fileSha": "045dac0d67ac5d393f5e826859f9baf016ec99964e765ada5475f62b3c6c3e0b"
     }
   ]
 }
