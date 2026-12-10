@@ -35,15 +35,15 @@
     "package(veredas-core) & binary(telegram_channel)"
   ],
   "exitCode": 0,
-  "outputSha": "3e2710d2da9c1149f1330d63e8d38aaded876945b2ffd5170eafd5ff04f46db7",
-  "outputTail": "        PASS [   3.136s] (15/27) veredas-core::telegram_channel the_progressive_number_wraps_from_255_to_1\n        PASS [   3.556s] (16/27) veredas-core::telegram_channel an_idle_link_is_probed_once_per_window_and_never_while_the_peer_talks\n        PASS [   3.631s] (17/27) veredas-core::telegram_channel a_burst_past_a_wake_ups_commands_loses_no_frame\n        PASS [   4.061s] (18/27) veredas-core::telegram_channel two_channels_exchange_telegrams_in_both_directions\n        PASS [   5.050s] (19/27) veredas-core::telegram_channel a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading\n        PASS [   5.060s] (20/27) veredas-core::telegram_channel a_reading_peer_takes_a_burst_past_the_outbox_limit\n        PASS [   5.128s] (21/27) veredas-core::telegram_channel a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped\n        PASS [   5.514s] (22/27) veredas-core::telegram_channel a_dialer_retries_until_the_listener_appears\n        PASS [   6.035s] (23/27) veredas-core::telegram_channel a_slow_but_reading_peer_is_never_judged_deaf\n        PASS [   6.177s] (24/27) veredas-core::telegram_channel uncounted_probes_never_bring_a_data_frame_back_round_to_the_last\n        PASS [   8.674s] (25/27) veredas-core::telegram_channel a_peer_that_stops_reading_is_dropped_without_wedging_the_channel\n        PASS [  21.897s] (26/27) veredas-core::telegram_channel a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out\n        PASS [  43.093s] (27/27) veredas-core::telegram_channel a_deaf_peer_is_dropped_by_the_write_timeout\n────────────\n     Summary [  43.094s] 27 tests run: 27 passed, 0 skipped",
-  "ranAt": "2026-12-10T15:40:29.163Z",
-  "headCommit": "c399732569868929b1174eb311074785c80cbfc1",
+  "outputSha": "ad6a3140479d959e652e02e7107085fb801f409d571ef67963173dc25b73a24e",
+  "outputTail": "        PASS [   3.091s] (19/31) veredas-core::telegram_channel the_progressive_number_wraps_from_255_to_1\n        PASS [   3.547s] (20/31) veredas-core::telegram_channel an_idle_link_is_probed_once_per_window_and_never_while_the_peer_talks\n        PASS [   4.059s] (21/31) veredas-core::telegram_channel a_burst_ending_at_a_wake_ups_edge_arrives_whole\n        PASS [   4.056s] (22/31) veredas-core::telegram_channel two_channels_exchange_telegrams_in_both_directions\n        PASS [   5.061s] (23/31) veredas-core::telegram_channel a_reading_peer_takes_a_burst_past_the_outbox_limit\n        PASS [   5.062s] (24/31) veredas-core::telegram_channel a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading\n        PASS [   5.161s] (25/31) veredas-core::telegram_channel a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped\n        PASS [   5.511s] (26/31) veredas-core::telegram_channel a_dialer_retries_until_the_listener_appears\n        PASS [   6.034s] (27/31) veredas-core::telegram_channel a_slow_but_reading_peer_is_never_judged_deaf\n        PASS [   6.174s] (28/31) veredas-core::telegram_channel uncounted_probes_never_bring_a_data_frame_back_round_to_the_last\n        PASS [   8.670s] (29/31) veredas-core::telegram_channel a_peer_that_stops_reading_is_dropped_without_wedging_the_channel\n        PASS [  21.887s] (30/31) veredas-core::telegram_channel a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out\n        PASS [  42.809s] (31/31) veredas-core::telegram_channel a_deaf_peer_is_dropped_by_the_write_timeout\n────────────\n     Summary [  42.810s] 31 tests run: 31 passed, 0 skipped",
+  "ranAt": "2026-12-10T18:25:55.657Z",
+  "headCommit": "c0cd369c9d2b46d66b2becb327f67ad8a15f996e",
   "tests": [
     {
       "name": "crates/veredas-core/tests/telegram_channel.rs",
       "file": "crates/veredas-core/tests/telegram_channel.rs",
-      "fileSha": "f485294839120dd5e809fa50cf8383bb3989843c84162c8e110b42f45df31d95"
+      "fileSha": "b4e1a014c0d6a9094d66eb83188b18837ce7c186ae241da8b1e43d253cd34777"
     }
   ]
 }
