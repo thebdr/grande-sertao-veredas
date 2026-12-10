@@ -719,7 +719,7 @@ scratch tree's `mut/C-056/r4/`):
   `plant_objects_stale(&mut page, false, Duration::from_secs(30))`: the infeed and outlets 2 and 3
   change no more while the source runs, so they are read fresh through the open's snapshot alone.
 
-## C-259, a kept run's record drawn as a document (open, rounds under way)
+## C-259, a kept run's record drawn as a document: verified 2026-12-10 after six rounds
 - **No timing test of the paginator** (round 5): its time grows with the record's size by
   construction (each text shaped once, each table laid out once, each blank line's next drawing
   piece found once); a test that measures it would go in the timed group the orchestrator keeps.
@@ -727,4 +727,10 @@ scratch tree's `mut/C-056/r4/`):
   report's SHA-256 and refuses when it differs; no test changes the report in that window.
 - **One line of text of hundreds of kilobytes** shapes in seconds (Qt's shaping), the window held.
 - **Fonts other than this machine's and DejaVu** are not tested.
+- **The trial and the drawing placing a chain alike** (round 6): one function places both, and the
+  page-end, band and once-only checks hold the outcome; no test compares a trial with its drawing.
+- **Which order a row takes** (round 6): whole here, whole on a fresh page (the heading moving, part
+  of the page left empty), or cut under the heading; the tests hold the outcome (no heading alone, a
+  three-line row whole beside it), not the choice for each height between three lines and the band.
+- **Windows** is not run yet for C-259 (the guest, announced to the orchestrator before it starts).
 
