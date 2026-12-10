@@ -232,7 +232,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     assert_eq!(t.instance_pid(), None);
     let status = trail(&shell);
     assert!(status.ends_with(&format!("of {} (started here)", t.dir.path().join("project.toml").display())), "{status}");
-    assert_eq!(shell.property("oficina/trailLogs", "enabled"), "false", "trailed once");
+    shell.expect("oficina/trailLogs", "enabled", &"false", "trailed once");
     let pid = t.instance_pid().expect("the instance's rendezvous");
     assert!(running(pid), "the instance runs");
     assert_eq!(std::fs::read_link(format!("/proc/{pid}/exe")).expect("its executable"), portal.canonicalize().expect("portal's path"), "portal's executable beside Oficina's own");
@@ -268,7 +268,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     }
     // The window joined as `oficina`, the instance's one member, and holds 50 000 lines at most.
     assert_eq!(t.members(), ["oficina"]);
-    assert_eq!(shell.property("oficina/trailPane", "capacity"), "50000");
+    shell.expect("oficina/trailPane", "capacity", &"50000", "");
 
     // Filtered by text, its case aside and with it; by log; by matched or one rule.
     shell.click("oficina/filterText");
@@ -326,7 +326,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
             ["line", "plant", "2026-12-09 10:00:02 temp=22.0 item=B ALARM M2", "readings, alarms"],
         ],
     );
-    assert_eq!(shell.property("oficina/matchedBox", "count"), "5");
+    shell.expect("oficina/matchedBox", "count", &"5", "");
     pick(&shell, "matchedBox", 3);
     shell.wait_for("oficina/matchedBox", "currentText", "alarms");
     wait_rows(&shell, &[["line", "plant", "ALARM M1", "alarms"], ["line", "plant", "2026-12-09 10:00:02 temp=22.0 item=B ALARM M2", "readings, alarms"]]);
@@ -390,7 +390,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/trailPane", "anchorRow", "2");
     shell.set_property("oficina/filterText", "text", "conveyor");
     shell.wait_for("oficina/trailPane", "anchorRow", "-1");
-    assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
+    shell.expect("oficina/copyButton", "enabled", &"false", "");
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     // Three lines selected, the middle one hidden: the selection goes, and is no range of rows
@@ -402,10 +402,10 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/filterText", "text", "b");
     shell.wait_for("oficina/counts", "text", "9 lines, 6 hidden");
     shell.wait_for("oficina/trailPane", "anchorRow", "-1");
-    assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
+    shell.expect("oficina/copyButton", "enabled", &"false", "");
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
-    assert_eq!(shell.property("oficina/trailPane", "anchorRow"), "-1", "gone for good");
+    shell.expect("oficina/trailPane", "anchorRow", &"-1", "gone for good");
     // Two lines selected under a filter, the filter lifted: lines come to show between them, and
     // the selection goes rather than take them in.
     shell.set_property("oficina/filterText", "text", "temp");
@@ -417,7 +417,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     shell.wait_for("oficina/trailPane", "anchorRow", "-1");
-    assert_eq!(shell.property("oficina/copyButton", "enabled"), "false");
+    shell.expect("oficina/copyButton", "enabled", &"false", "");
 
     // Following, the newest line stays in view as more arrive than the pane shows; a line
     // selected meanwhile stays selected, on its line, and copies as itself.
@@ -427,7 +427,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     append(&plant, &fill.iter().map(String::as_str).collect::<Vec<_>>());
     shell.wait_for("oficina/counts", "text", "49 lines, 0 hidden");
     shell.wait_for("oficina/trailList", "atYEnd", "true");
-    assert_eq!((shell.property("oficina/trailPane", "anchorRow"), shell.property("oficina/trailPane", "currentRow")), ("1".to_string(), "1".to_string()));
+    shell.expect_together(&[("oficina/trailPane", "anchorRow", "1"), ("oficina/trailPane", "currentRow", "1")], "");
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "2026-12-09 10:00:01 conveyor started\n");
     // Following, lines of both logs arriving together, in either order (one log's line may be
@@ -455,7 +455,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
         shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
         shell.wait_for("oficina/unseen", "text", &format!("{} new", 2 * (i + 1)));
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(shell.property("oficina/trailList", "contentY"), "200", "the view where the person left it, pair {i}");
+        shell.expect("oficina/trailList", "contentY", &"200", &format!("the view where the person left it, pair {i}"));
     }
     // Every pair's lines in the trail's order: each log's in the order it wrote them, the arrivals
     // never going back.
@@ -485,7 +485,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/trailList", "moving", "false");
     std::thread::sleep(Duration::from_millis(300));
     shell.wait_for("oficina/trailList", "moving", "false");
-    assert_eq!(shell.property("oficina/followButton", "text"), "Pause", "still following");
+    shell.expect("oficina/followButton", "text", &"Pause", "still following");
     // Scrolling away from the newest pauses.
     // A flick toward the oldest lines (a positive velocity; a negative one pushes past the end).
     shell.invoke("oficina/trailList", "flick", &[X::Double(0.0), X::Double(4000.0)]);
@@ -580,7 +580,7 @@ fn a_folder_with_no_project_file_says_so_and_trails_nothing() {
     shell.wait_for("oficina/trailLogs", "enabled", "true");
     shell.click("oficina/trailLogs");
     shell.wait_for("oficina/trailStatus", "text", &format!("no project file (a TOML file stamped veredas-project) in {}", dir.path().display()));
-    assert_eq!(shell.property("oficina/trailLogs", "enabled"), "true", "nothing trailed");
+    shell.expect("oficina/trailLogs", "enabled", &"true", "nothing trailed");
     assert!(!home.path().join(".local/state/veredas/portal").exists(), "no instance started");
 }
 
@@ -600,7 +600,7 @@ fn an_instance_stalled_and_joined_again_holds_no_line_twice() {
     shell.wait_for("oficina/trailList", "moving", "false");
     std::thread::sleep(Duration::from_millis(300));
     shell.wait_for("oficina/trailList", "moving", "false");
-    assert_eq!(shell.property("oficina/followButton", "text"), "Pause", "still following");
+    shell.expect("oficina/followButton", "text", &"Pause", "still following");
     // Each log read from its stream's start.
     let until = Instant::now() + Duration::from_secs(20);
     while streams(&shell) != opened(&[("line", "-", "0"), ("plant", "-", "0")]) {
@@ -725,12 +725,10 @@ fn a_long_line_is_drawn_whole_and_a_log_s_id_may_hold_a_comma() {
     // needs.
     for (row, text) in [("oficina/trailRow0", &long), ("oficina/trailRow1", &word)] {
         shell.wait_for(row, "drawnText", text);
-        assert_eq!(shell.property(row, "truncated"), "false", "{row}");
-        assert_eq!(shell.property(row, "fits"), "true", "{row}: every line within the row");
-        let lines: i64 = shell.property(row, "drawnLines").parse().expect("a count");
-        assert!(lines > 1, "{row}: {lines} lines");
-        let height: f64 = shell.property(row, "height").parse().expect("a height");
-        assert!(height > 20.0 * (lines - 1) as f64, "{row}: {height} for {lines} lines");
+        shell.expect(row, "truncated", &"false", &format!("{row}"));
+        shell.expect(row, "fits", &"true", &format!("{row}: every line within the row"));
+        let lines: i64 = shell.wait_until(row, "drawnLines", Duration::from_secs(10), |n| n.parse::<i64>().is_ok_and(|n| n > 1), &format!("{row}: more than one line")).parse().expect("a count");
+        shell.wait_until(row, "height", Duration::from_secs(10), |h| h.parse::<f64>().is_ok_and(|h| h > 20.0 * (lines - 1) as f64), &format!("{row}: as tall as its {lines} lines"));
     }
     pick(&shell, "sourceBox", 0);
     shell.wait_for("oficina/counts", "text", "3 lines, 0 hidden");
@@ -764,7 +762,7 @@ fn at_capacity_the_newest_line_still_shows_as_it_arrives() {
     // box as in what shows.
     append_all(&plant, &(0..50_000).map(|i| format!("fill {i}\n")).collect::<String>());
     shell.wait_until("oficina/counts", "text", Duration::from_secs(120), |c| c == "50000 lines, 50000 hidden, 1 older let go", "the trail full");
-    assert_eq!((shell.property("oficina/matchedBox", "currentText"), shell.property("oficina/matchedBox", "currentIndex")), ("readings".to_string(), "3".to_string()));
+    shell.expect_together(&[("oficina/matchedBox", "currentText", "readings"), ("oficina/matchedBox", "currentIndex", "3")], "");
     // Every line shown, by a filter with case set aside.
     pick(&shell, "matchedBox", 0);
     shell.wait_for("oficina/counts", "text", "50000 lines, 0 hidden, 1 older let go");
@@ -840,8 +838,8 @@ fn a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room(
     // it needs, the line given at least two fifths of the row.
     for (row, text) in [("oficina/trailRow0", "E42 short line"), ("oficina/trailRow1", long.as_str())] {
         shell.wait_for(row, "drawnText", text);
-        assert_eq!(shell.property(row, "drawnRules"), rules, "{row}");
-        assert_eq!(shell.property(row, "fits"), "true", "{row}: every text within its width and the row's");
+        shell.expect(row, "drawnRules", &rules, &format!("{row}"));
+        shell.expect(row, "fits", &"true", &format!("{row}: every text within its width and the row's"));
         let share: f64 = shell.property(row, "textShare").parse().expect("a share");
         assert!(share >= 0.4, "{row}: the line has {share} of the row");
         let rules_lines: i64 = shell.property(row, "rulesLines").parse().expect("a count");
@@ -854,11 +852,11 @@ fn a_long_log_id_and_wide_rules_wrap_within_the_row_and_leave_the_line_its_room(
     for row in ["oficina/trailRow0", "oficina/trailRow1", "oficina/trailRow2"] {
         let log_lines: i64 = shell.property(row, "logLines").parse().expect("a count");
         assert!(log_lines > 1, "{row}: the log's id over {log_lines} lines");
-        assert_eq!(shell.property(row, "logTruncated"), "false", "{row}");
+        shell.expect(row, "logTruncated", &"false", &format!("{row}"));
     }
     shell.wait_for("oficina/trailRow2", "drawnText", "a line no rule reads");
-    assert_eq!(shell.property("oficina/trailRow2", "drawnRules"), "");
-    assert_eq!(shell.property("oficina/trailRow2", "fits"), "true", "the row no rule reads as tall as its log's lines");
+    shell.expect("oficina/trailRow2", "drawnRules", &"", "");
+    shell.expect("oficina/trailRow2", "fits", &"true", "the row no rule reads as tall as its log's lines");
     drop(shell);
     wait_gone(pid, Duration::from_secs(40));
 }

@@ -565,7 +565,7 @@ fn the_driver_listens_only_on_a_port_named() {
 fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
     let shell = Shell::start(&[], &[]);
     assert_eq!(common::said_port(&shell.log_text()), Some(shell.port()), "the port said is the one spoken to");
-    assert_eq!(shell.property("oficina", "title"), "Oficina");
+    shell.expect("oficina", "title", &"Oficina", "");
     #[cfg(target_os = "linux")]
     {
         let local: Vec<String> = listening(shell.pid()).iter().filter_map(|row| row.split_whitespace().nth(1).map(str::to_string)).collect();
@@ -588,7 +588,7 @@ fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
         };
         assert!(closed_on_exec(shell.pid(), accepted), "an accepted connection is closed on exec");
         drop(client);
-        assert_eq!(shell.property("oficina", "title"), "Oficina", "the window answers after a client gone mid-request");
+        shell.expect("oficina", "title", &"Oficina", "the window answers after a client gone mid-request");
     }
 }
 
@@ -675,12 +675,113 @@ fn the_driver_answers_with_its_sockets_past_fd_setsize() {
     ]);
     let shell = Shell::start_command(command, &[], &[], &[]);
     for _ in 0..20 {
-        assert_eq!(shell.property("oficina", "title"), "Oficina");
+        shell.expect("oficina", "title", &"Oficina", "");
     }
     let held: Vec<u32> = listening_held(shell.pid()).into_iter().map(|(fd, _)| fd).collect();
     assert_eq!(held.len(), 1, "one listening socket: {held:?}");
     assert!(held[0] > 1024, "the listening socket is held past FD_SETSIZE: descriptor {}", held[0]);
     assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
+}
+
+/// The window tests assert no value read once: an assertion macro (`assert!`, `assert_eq!`,
+/// `assert_ne!`) in a test of the window reads nothing of the window itself (`.property(`,
+/// `.visible(`), since the driver answers an action before its effect has landed and a single read
+/// straight after can see the value before it (C-250's evidence, "Read once, the class swept").
+/// They wait instead (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`,
+/// `wait_until`). A reading of the sources, comments set aside, strings and raw strings skipped.
+#[test]
+fn the_window_tests_assert_no_value_read_once() {
+    let mut found = Vec::new();
+    let mut files = 0;
+    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("tests/") {
+        let path = entry.expect("an entry").path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) if path.extension().is_some_and(|x| x == "rs") => t,
+            _ => continue,
+        };
+        if !text.contains("mod common;") {
+            continue;
+        }
+        files += 1;
+        let code = blanked(&text);
+        let mut at = 0;
+        while let Some((rel, len)) = ["assert!(", "assert_eq!(", "assert_ne!("].iter().filter_map(|m| code[at..].find(m).map(|i| (i, m.len()))).min() {
+            let open = at + rel + len - 1;
+            let mut depth = 0usize;
+            let mut close = open;
+            for (i, c) in code[open..].char_indices() {
+                match c {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = open + i;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let args = &code[open..=close];
+            if args.contains(".property(") || args.contains(".visible(") {
+                let line = code[..open].matches('\n').count() + 1;
+                found.push(format!("{}:{line}: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("?"), args.lines().next().unwrap_or("").trim()));
+            }
+            at = open + 1;
+        }
+    }
+    assert!(files >= 10, "the window tests read: {files}");
+    assert!(found.is_empty(), "assertions on a value read once from the window (wait for it instead):\n{}", found.join("\n"));
+}
+
+/// `text` with its comments, its strings, raw strings and character literals blanked (each of their
+/// characters a space, line breaks kept), so that what is left is code at the same places.
+fn blanked(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let blank = |out: &mut String, ch: char| out.push(if ch == '\n' { '\n' } else { ' ' });
+    let mut i = 0;
+    while i < c.len() {
+        let rest = |k: usize| c.get(i + k).copied();
+        if c[i] == '/' && rest(1) == Some('/') {
+            while i < c.len() && c[i] != '\n' {
+                blank(&mut out, c[i]);
+                i += 1;
+            }
+        } else if c[i] == '"' || (c[i] == 'r' && matches!(rest(1), Some('"' | '#')) && (i == 0 || !(c[i - 1].is_alphanumeric() || c[i - 1] == '_'))) {
+            let raw = c[i] == 'r';
+            let hashes = if raw { c[i + 1..].iter().take_while(|h| **h == '#').count() } else { 0 };
+            let mut j = i + if raw { 1 + hashes + 1 } else { 1 };
+            loop {
+                if j >= c.len() {
+                    break;
+                }
+                if !raw && c[j] == '\\' {
+                    j += 2;
+                    continue;
+                }
+                if c[j] == '"' && c[j + 1..].iter().take(hashes).filter(|h| **h == '#').count() == hashes {
+                    j += 1 + hashes;
+                    break;
+                }
+                j += 1;
+            }
+            for ch in &c[i..j.min(c.len())] {
+                blank(&mut out, *ch);
+            }
+            i = j;
+        } else if c[i] == '\'' && (rest(2) == Some('\'') || (rest(1) == Some('\\') && rest(3) == Some('\''))) {
+            let j = i + if rest(1) == Some('\\') { 4 } else { 3 };
+            for ch in &c[i..j] {
+                blank(&mut out, *ch);
+            }
+            i = j;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// The whole window as it draws now: Spix's screenshot, written by Qt as a binary PPM (its pixels
@@ -743,12 +844,12 @@ fn ppm(bytes: &[u8]) -> Option<Vec<u8>> {
 #[test]
 fn the_window_opens_as_oficina_with_the_project_pane_docked() {
     let shell = Shell::start(&[], &[]);
-    assert_eq!(shell.property("oficina", "title"), "Oficina");
-    assert_eq!(shell.property("oficina", "visible"), "true");
-    assert!(shell.visible("oficina/projectPane"), "the project pane is drawn");
+    shell.expect("oficina", "title", &"Oficina", "");
+    shell.expect("oficina", "visible", &"true", "");
+    shell.expect_shown("oficina/projectPane", true, "the project pane is drawn");
     // Docked: its dock open and not floating, the pane inside the docking area (its parents reach
     // it) and drawn in the main window.
-    assert_eq!(shell.property("oficina/area", "uniqueName"), "workbench");
+    shell.expect("oficina/area", "uniqueName", &"workbench", "");
     shell.invoke("oficina/area", "describeDocks", &[]);
     shell.wait_for("oficina/area", "docks", r#"[["project",true,false,true,true]]"#);
     // In its dock: closed, the dock takes the pane with it; opened again, the pane is back.
@@ -780,7 +881,7 @@ fn the_window_opens_as_oficina_with_the_project_pane_docked() {
     shell.invoke("oficina/area", "describeDocks", &[]);
     shell.wait_for("oficina/area", "docks", r#"[["project",true,false,true,true]]"#);
     // No folder named: the tree is empty and says nothing went wrong.
-    assert_eq!(shell.property("oficina/projectError", "text"), "");
+    shell.expect("oficina/projectError", "text", &"", "");
     assert_eq!(shell.rows(), Vec::<String>::new());
     assert_eq!(shell.errors(), Vec::<String>::new());
 }

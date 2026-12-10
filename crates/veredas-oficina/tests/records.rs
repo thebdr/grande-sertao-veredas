@@ -124,15 +124,15 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     shell.click(&item("checkRun"));
     phase(&shell, "ready", Duration::from_secs(30));
     open(&shell, 1, "runs/n/0001");
-    assert_eq!(shell.property(PANE, "phase"), "opened");
-    assert!(!shell.visible(&item("startRun")), "the check's offer gone");
-    assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting witness");
+    shell.expect(PANE, "phase", &"opened", "");
+    shell.expect_shown(&item("startRun"), false, "the check's offer gone");
+    shell.expect(&item("recordStanding"), "text", &"awaiting witness", "");
     let signatures = shell.property(&item("recordSignatures"), "text");
     assert!(signatures.starts_with("tester: Ana Lima, "), "{signatures}");
-    assert_eq!(shell.property(&item("runVerdict"), "text"), "", "the run shown before cleared");
+    shell.expect(&item("runVerdict"), "text", &"", "the run shown before cleared");
     shell.invoke(PANE, "describe", &[]);
-    assert_eq!(shell.property(PANE, "rowsJson"), "[]", "its rows cleared");
-    assert_eq!(shell.property(&item("runStatus"), "text"), "opened the record kept in runs/n/0001");
+    shell.expect(PANE, "rowsJson", &"[]", "its rows cleared");
+    shell.expect(&item("runStatus"), "text", &"opened the record kept in runs/n/0001", "");
     // Signed by the witness, noted refused (signed), drawn as a record kept.
     signed_as(&shell, 1, "Rui Costa");
     shell.wait_for(&item("recordStanding"), "text", "signed");
@@ -155,15 +155,15 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     assert_eq!(now[1].1, "N run 1: passed, signed");
     // The record that cannot be read, opened: why, no standing, nothing said of the drawing before.
     open(&shell, 2, "runs/x/0001");
-    assert_eq!(shell.property(&item("drawStatus"), "text"), "");
+    shell.expect(&item("drawStatus"), "text", &"", "");
     shell.wait_for(&item("recordError"), "text", "report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
-    assert_eq!(shell.property(&item("recordStanding"), "text"), "");
+    shell.expect(&item("recordStanding"), "text", &"", "");
     // A folder the list does not name a run's: refused, the record shown kept.
     // Folders the list does not name: refused by their words, the record shown kept.
     for folder in ["runs/n", "runs/q/runs/z/0001", "runs/n/0003"] {
         shell.invoke(PANE, "openRecordAt", &[X::Str(folder.into())]);
         shell.wait_for(&item("recordError"), "text", &format!("{folder} is no record the list names"));
-        assert_eq!(shell.property(&item("runKept"), "text"), "kept in runs/x/0001");
+        shell.expect(&item("runKept"), "text", &"kept in runs/x/0001", "");
     }
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
     shell.close_window();
@@ -199,7 +199,7 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     shell.click(&item("startRun"));
     phase(&shell, "running", Duration::from_secs(30));
     // Neither the list nor Open answers a person meanwhile, and the pane refuses all the same.
-    assert_eq!((shell.property(&item("recordPick"), "enabled"), shell.property(&item("openRecord"), "enabled")), ("false".to_string(), "false".to_string()));
+    shell.expect_together(&[(&item("recordPick"), "enabled", "false"), (&item("openRecord"), "enabled", "false")], "");
     shell.invoke(PANE, "openRecordAt", &[X::Str("runs/n/0001".into())]);
     shell.wait_for(&item("recordError"), "text", "a run is under way: a record opens once it ends");
     shell.click(&item("stopRun"));
@@ -233,7 +233,7 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     shell.click(&item("recordPick"));
     shell.wait_for(PANE, "recordsOpen", "true");
     shell.invoke(PANE, "pick", &[X::Int(1)]);
-    assert_eq!(shell.property(PANE, "recordsJson"), before, "picked while the old list showed");
+    shell.expect(PANE, "recordsJson", &before, "picked while the old list showed");
     shell.key(&item("recordPick"), KEY_ESCAPE, 0);
     shell.wait_until(PANE, "recordsJson", Duration::from_secs(60), |j| j != before, "the listing's end");
     // The pick is the record picked, at its new place.
@@ -260,10 +260,10 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
         std::thread::sleep(Duration::from_millis(200));
     }
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(shell.property(&item("runKept"), "text"), "kept in runs/n/0002");
-    assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting tester, witness");
-    assert_eq!(shell.property(&item("recordSignatures"), "text"), "");
-    assert_eq!(shell.property(&item("recordError"), "text"), "");
+    shell.expect(&item("runKept"), "text", &"kept in runs/n/0002", "");
+    shell.expect(&item("recordStanding"), "text", &"awaiting tester, witness", "");
+    shell.expect(&item("recordSignatures"), "text", &"", "");
+    shell.expect(&item("recordError"), "text", &"", "");
     let second = veredas_oficina::record::parse(&std::fs::read_to_string(t.dir.path().join("runs/n/0002/report.toml")).expect("the report")).expect("reads");
     assert!(second.signatures.is_empty());
 
@@ -280,7 +280,7 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
         std::thread::sleep(Duration::from_millis(200));
     }
     shell.wait_for(&item("recordStanding"), "text", "signed");
-    assert!(shell.property(&item("recordSignatures"), "text").contains("witness: Rui Costa, "));
+    shell.wait_until(&item("recordSignatures"), "text", Duration::from_secs(10), |t| t.contains("witness: Rui Costa, "), &format!("{}({})", "contains", "witness: Rui Costa, "));
 
     // A record reached since through a link (its test's folder moved, a link in its place):
     // refused; then put back.
@@ -301,7 +301,7 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     let gone = listed(&shell, &shell.property(PANE, "recordsJson"));
     assert!(!gone.iter().any(|r| r.0 == "runs/a/0001"));
     shell.wait_for(PANE, "pickedFolder", "");
-    assert_eq!(shell.property(&item("openRecord"), "enabled"), "false");
+    shell.expect(&item("openRecord"), "enabled", &"false", "");
 
     // The list open while a listing replaces it and moves the pick: its highlight follows the pick,
     // and Return keeps it.
@@ -320,7 +320,7 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     shell.wait_for(PANE, "recordsOpen", "true");
     shell.key(&item("recordPick"), KEY_RETURN, 0);
     shell.wait_for(PANE, "recordsOpen", "false");
-    assert_eq!(shell.property(PANE, "pickedFolder"), "runs/n/0002");
+    shell.expect(PANE, "pickedFolder", &"runs/n/0002", "");
     // The person's next opening reads the list again (the opening that followed the pick was the
     // window's own, which reads nothing): a record kept since is in it.
     std::fs::create_dir_all(t.dir.path().join("runs/c/0001")).expect("a run's folder");
@@ -397,7 +397,7 @@ fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_s
             // Return as soon as the listing ends (the list may still be opening), or once settled.
             shell.key(&item("recordPick"), KEY_RETURN, 0);
             shell.wait_for(PANE, "recordsOpen", "false");
-            assert_eq!(shell.property(PANE, "pickedFolder"), "runs/c/0001", "{style}, {}", if settle { "settled" } else { "at once" });
+            shell.expect(PANE, "pickedFolder", &"runs/c/0001", &format!("{style}, {}", if settle { "settled" } else { "at once" }));
             shell.wait_for(&item("recordPick"), "currentIndex", &now.to_string());
         }
         reveal(&shell, "openRecord");

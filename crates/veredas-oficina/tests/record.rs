@@ -85,8 +85,8 @@ fn run(shell: &Shell, name: &str, confirm: bool) -> String {
     reveal(shell, button);
     shell.click(&item(button));
     phase(shell, "ended", Duration::from_secs(90));
-    let kept = shell.property(&item("runKept"), "text");
-    kept.strip_prefix("kept in ").unwrap_or_else(|| panic!("{kept}")).to_string()
+    let kept = shell.wait_until(&item("runKept"), "text", Duration::from_secs(10), |t| t.starts_with("kept in "), "the record's folder");
+    kept.strip_prefix("kept in ").expect("its words").to_string()
 }
 
 #[test]
@@ -103,14 +103,14 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     let folder = run(&shell, "slow.test", true);
     assert_eq!(folder, "runs/w/0001");
     shell.wait_for(&item("recordStanding"), "text", "unsigned");
-    assert!(!shell.visible(&item("drawStatus")), "nothing drawn yet");
+    shell.expect_shown(&item("drawStatus"), false, "nothing drawn yet");
     // Drawn where the dialog offers: the documents' folder (none in this home: the home itself)
     // and the test's id with the run's number.
     reveal(&shell, "drawRecord");
     shell.click(&item("drawRecord"));
     shell.wait_for(PANE, "drawAsking", "true");
     let offered = t.home.path().join("W-0001.pdf");
-    assert_eq!(shell.property(PANE, "drawOffered"), format!("file://{}", offered.display()));
+    shell.expect(PANE, "drawOffered", &format!("file://{}", offered.display()), "");
     shell.invoke(PANE, "acceptDrawing", &[]);
     let status = shell.wait_until(&item("drawStatus"), "text", Duration::from_secs(60), |s| s.starts_with("drawn in ") || s.starts_with("not drawn: "), "drawn");
     let n = pages(&status, &offered);
@@ -183,7 +183,7 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     // holding markup, drawn as its characters; drawn where the person names another file.
     let folder = run(&shell, "none.test", false);
     assert_eq!(folder, "runs/n/0001");
-    assert!(!shell.visible(&item("drawStatus")), "what was drawn of the record before is no longer said");
+    shell.expect_shown(&item("drawStatus"), false, "what was drawn of the record before is no longer said");
     shell.wait_for(&item("recordStanding"), "text", "awaiting tester, witness");
     reveal(&shell, "record");
     shell.set_property(&item("signName"), "text", "Zé <b>Ninguém</b> & Co");
@@ -211,7 +211,7 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     let pdf = t.home.path().join("the record of N.pdf");
     let status = shell.wait_until(&item("drawStatus"), "text", Duration::from_secs(60), |s| s.starts_with(&format!("drawn in {}: ", pdf.display())) || s.starts_with("not drawn: "), "drawn where the field says");
     let n = pages(&status, &pdf);
-    assert_eq!(shell.property(PANE, "drawAsking"), "false", "the dialog closed");
+    shell.expect(PANE, "drawAsking", &"false", "the dialog closed");
     let mut there: Vec<String> = std::fs::read_dir(t.home.path()).expect("the home").map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".pdf")).collect();
     there.sort();
     assert_eq!(there, ["W-0001.pdf", "the record of N.pdf"], "the two documents, no file left beside them");

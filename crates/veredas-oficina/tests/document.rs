@@ -160,13 +160,13 @@ fn an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_t
     wait_fields(&shell, 0, &VALUES);
     let keys: Vec<String> = (0..KEYS.len()).map(|i| shell.property(&ed(0, &format!("fieldRow{i}/key")), "text")).collect();
     assert_eq!(keys, KEYS, "every scalar a field, by its key path, in the order of the text");
-    assert_eq!(shell.property(&ed(0, "fieldRow2/comment"), "text"), "dials the device");
-    assert_eq!(shell.property(&ed(0, "field0"), "readOnly"), "true", "the stamp is not the form's");
-    assert_eq!(shell.property(&ed(0, "field1"), "readOnly"), "true");
-    assert_eq!(shell.property(&ed(0, "field4"), "readOnly"), "false");
-    assert_eq!(shell.property(&ed(0, "form"), "visible"), "true");
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false", "nothing to save yet");
-    assert_eq!(shell.property(&ed(0, "fileName"), "text"), dir.path().join("channel.toml").display().to_string());
+    shell.expect(&ed(0, "fieldRow2/comment"), "text", &"dials the device", "");
+    shell.expect(&ed(0, "field0"), "readOnly", &"true", "the stamp is not the form's");
+    shell.expect(&ed(0, "field1"), "readOnly", &"true", "");
+    shell.expect(&ed(0, "field4"), "readOnly", &"false", "");
+    shell.expect(&ed(0, "form"), "visible", &"true", "");
+    shell.expect(&ed(0, "save"), "enabled", &"false", "nothing to save yet");
+    shell.expect(&ed(0, "fileName"), "text", &dir.path().join("channel.toml").display().to_string(), "");
     assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml".into()));
 
     // The form: the port typed in decimal comes back in the text in the old value's radix, its
@@ -177,7 +177,7 @@ fn an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_t
     let mut values = VALUES;
     values[4] = "5029";
     wait_fields(&shell, 0, &values);
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "true", "the file changed");
+    shell.expect(&ed(0, "save"), "enabled", &"true", "the file changed");
     assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml •".into()), "the dock marks it unsaved");
 
     // The text: a typed change shows in its field.
@@ -187,7 +187,7 @@ fn an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_t
     wait_fields(&shell, 0, &values);
     let after_text = after_form.replacen("timeout_ms = 2000", "timeout_ms = 3000", 1);
     shell.wait_for(&ed(0, "textView"), "text", &after_text);
-    assert_eq!(shell.property(&ed(0, "editorError"), "text"), "");
+    shell.expect(&ed(0, "editorError"), "text", &"", "");
     // A value of the wrong type typed into the form is refused by name, the text untouched.
     retype(&shell, &ed(0, "field6"), "yes");
     shell.wait_for(&ed(0, "editorError"), "text", "`link.keepalive`: `yes` is neither `true` nor `false`");
@@ -210,16 +210,16 @@ fn a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_st
     shell.type_text(&ed(0, "textView"), "= =");
     shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 9, column 14: "), "line 9, column 14");
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
-    assert_eq!(shell.property(&ed(0, "errorMarker"), "line"), "9");
-    assert_eq!(shell.property(&ed(0, "errorMarker"), "column"), "14");
-    assert_eq!(shell.property(&ed(0, "form"), "enabled"), "false");
+    shell.expect(&ed(0, "errorMarker"), "line", &"9", "");
+    shell.expect(&ed(0, "errorMarker"), "column", &"14", "");
+    shell.expect(&ed(0, "form"), "enabled", &"false", "");
     assert_eq!(fields(&shell, 0), VALUES, "the form shows the last text that parsed");
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false", "a text that does not parse is not saved");
+    shell.expect(&ed(0, "save"), "enabled", &"false", "a text that does not parse is not saved");
     // Yet it is the person's typing, held as typed: its editor counts as unsaved, so neither its
     // dock nor the window closes over it.
-    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(false));
+    shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(false), "");
     assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml •".into()));
-    assert!(shell.property(&ed(0, "reopen"), "visible") == "true");
+    shell.expect(&ed(0, "reopen"), "visible", &"true", "");
     shell.invoke("oficina", "close", &[]);
     let file = dir.path().join("channel.toml");
     shell.wait_for("oficina/status", "text", &format!("Not closed: {} unsaved. Save each, or reopen it from the disk.", file.display()));
@@ -228,8 +228,8 @@ fn a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_st
     shell.wait_for(&ed(0, "textView"), "text", SAMPLE);
     shell.wait_for(&ed(0, "editorError"), "text", "");
     shell.wait_for(&ed(0, "form"), "enabled", "true");
-    assert_eq!(shell.property(&ed(0, "errorMarker"), "visible"), "false");
-    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(true));
+    shell.expect(&ed(0, "errorMarker"), "visible", &"false", "");
+    shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(true), "");
     // Broken again, then mended: the text is taken again and the form follows.
     select_in_text(&shell, 0, SAMPLE, "2000");
     shell.type_text(&ed(0, "textView"), "= =");
@@ -273,7 +273,7 @@ fn a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it() {
     open_sample(&shell);
     retype(&shell, &ed(0, "field4"), "5029");
     shell.wait_for(&ed(0, "save"), "enabled", "true");
-    assert_eq!(shell.property(&ed(0, "overwrite"), "visible"), "false");
+    shell.expect(&ed(0, "overwrite"), "visible", &"false", "");
     // Another program writes the file meanwhile.
     let theirs = SAMPLE.replacen("ratio = 1.5", "ratio = 2.5", 1);
     fs::write(&file, &theirs).expect("theirs");
@@ -287,12 +287,12 @@ fn a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it() {
     );
     shell.wait_for(&ed(0, "overwrite"), "visible", "true");
     assert_eq!(fs::read_to_string(&file).expect("read"), theirs, "theirs left alone");
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "true", "still unsaved");
+    shell.expect(&ed(0, "save"), "enabled", &"true", "still unsaved");
     shell.click(&ed(0, "overwrite"));
     shell.wait_for(&ed(0, "overwrite"), "visible", "false");
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     assert_eq!(fs::read_to_string(&file).expect("read"), SAMPLE.replacen("0x13A4", "0x13A5", 1));
-    assert_eq!(shell.property(&ed(0, "editorError"), "text"), "");
+    shell.expect(&ed(0, "editorError"), "text", &"", "");
     // Changed again by the other program: reopened from the disk, the editor shows theirs.
     fs::write(&file, &theirs).expect("theirs");
     retype(&shell, &ed(0, "field5"), "2001");
@@ -302,7 +302,7 @@ fn a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it() {
     shell.click(&ed(0, "reopen"));
     shell.wait_for(&ed(0, "textView"), "text", &theirs);
     shell.wait_for(&ed(0, "overwrite"), "visible", "false");
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false");
+    shell.expect(&ed(0, "save"), "enabled", &"false", "");
 }
 
 #[test]
@@ -314,13 +314,13 @@ fn a_file_that_is_not_toml_opens_as_text_alone_and_one_that_is_not_text_says_why
     pick(&shell, "sorter.test");
     let shown = "format = \"veredas-test\"\nversion = 1\n\ntest \"sorter starts\"\n  wait 2 s\n";
     shell.wait_for(&ed(0, "textView"), "text", shown);
-    assert_eq!(shell.property(&ed(0, "form"), "visible"), "false", "no form for a file that is not TOML");
-    assert_eq!(shell.property(&ed(0, "stamp"), "text"), "");
+    shell.expect(&ed(0, "form"), "visible", &"false", "no form for a file that is not TOML");
+    shell.expect(&ed(0, "stamp"), "text", &"", "");
     // Any text is taken, TOML or not, and saved with its endings and its mark.
     select_in_text(&shell, 0, shown, "2 s");
     shell.type_text(&ed(0, "textView"), "= =");
     shell.wait_for(&ed(0, "save"), "enabled", "true");
-    assert_eq!(shell.property(&ed(0, "editorError"), "text"), "");
+    shell.expect(&ed(0, "editorError"), "text", &"", "");
     // Pressed once its edit has enabled it, as a person presses it (a press before is none).
     shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
@@ -329,8 +329,8 @@ fn a_file_that_is_not_toml_opens_as_text_alone_and_one_that_is_not_text_says_why
     // Bytes that are not UTF-8: the editor says where, and holds nothing to save.
     pick(&shell, "blob.toml");
     shell.wait_for(&ed(1, "editorError"), "text", "not text in UTF-8: the byte at offset 5 begins no character");
-    assert_eq!(shell.property(&ed(1, "textView"), "text"), "");
-    assert_eq!(shell.property(&ed(1, "save"), "enabled"), "false");
+    shell.expect(&ed(1, "textView"), "text", &"", "");
+    shell.expect(&ed(1, "save"), "enabled", &"false", "");
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_wind
     // Picked again, a file's editor is brought forward, not made again.
     pick(&shell, "channel.toml");
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(shell.property("oficina/area", "opened"), "2");
+    shell.expect("oficina/area", "opened", &"2", "");
     assert_eq!(
         docks(&shell),
         r#"[["project",true,false,true,true],["editor0",true,false,true,true],["editor1",true,false,true,true]]"#
@@ -361,7 +361,7 @@ fn a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_wind
     shell.invoke("oficina", "close", &[]);
     let file = dir.path().join("channel.toml");
     shell.wait_for("oficina/status", "text", &format!("Not closed: {} unsaved. Save each, or reopen it from the disk.", file.display()));
-    assert!(shell.visible("oficina/area"), "the window stays");
+    shell.expect_shown("oficina/area", true, "the window stays");
     assert_eq!(
         docks(&shell),
         r#"[["project",true,false,true,true],["editor0",true,false,true,true],["editor1",true,false,true,true]]"#,
@@ -386,7 +386,7 @@ fn a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_wind
     pick(&shell, "channel.toml");
     shell.wait_for(&ed(0, "textView"), "text", &theirs);
     assert!(docks(&shell).contains(r#"["editor0",true,"#), "{}", docks(&shell));
-    assert_eq!(shell.property("oficina/area", "opened"), "2");
+    shell.expect("oficina/area", "opened", &"2", "");
 }
 
 /// Wait until the editor's text view shows `text`, a no-break space drawn as a space.
@@ -425,8 +425,8 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     let comments: Vec<String> = [4, 6, 7].iter().map(|i| shell.property(&ed(0, &format!("fieldRow{i}/comment")), "text")).collect();
     assert_eq!(comments, ["seven", "one", "two"], "an array's elements show their own comments");
     // Opened, nothing is unsaved: its lines ended both ways are kept as they are.
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false");
-    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(true));
+    shell.expect(&ed(0, "save"), "enabled", &"false", "");
+    shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(true), "");
     assert_eq!(dock_title(&shell, "editor0"), X::Str("kept.toml".into()));
 
     // The form: each value written in its own place, in its own quoting, nothing else moved.
@@ -468,11 +468,11 @@ fn a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails() {
     shell.wait_for(&ed(0, "textView"), "text", text);
     shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 3, column 8: "), "line 3, column 8");
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
-    assert_eq!(shell.property(&ed(0, "form"), "enabled"), "false");
-    assert_eq!(shell.property(&ed(0, "form"), "count"), "0", "no text has parsed yet");
+    shell.expect(&ed(0, "form"), "enabled", &"false", "");
+    shell.expect(&ed(0, "form"), "count", &"0", "no text has parsed yet");
     // Nothing is unsaved: the editor holds what the disk does.
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false");
-    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(true));
+    shell.expect(&ed(0, "save"), "enabled", &"false", "");
+    shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(true), "");
     assert_eq!(dock_title(&shell, "editor0"), X::Str("broken.toml".into()));
     // Mended in the text, its form appears, and it is saved.
     select_in_text(&shell, 0, text, "= = 7");
@@ -537,7 +537,7 @@ fn a_typed_edit_is_written_where_it_was_made() {
     // the next line keeps both.
     pick(&shell, "twice.txt");
     shell.wait_for(&ed(1, "textView"), "text", "one\n\ntwo\n");
-    assert_eq!(shell.property(&ed(1, "save"), "enabled"), "false", "opened unmodified");
+    shell.expect(&ed(1, "save"), "enabled", &"false", "opened unmodified");
     select_in_text(&shell, 1, "one\n\ntwo\n", "two");
     shell.type_text(&ed(1, "textView"), "TWO");
     shell.wait_for(&ed(1, "textView"), "text", "one\n\nTWO\n");
@@ -583,10 +583,11 @@ fn a_click_into_the_text_changes_nothing() {
         // nothing changed.
         shell.click(&ed(n, "textScroll"));
         shell.wait_until(&ed(n, "textView"), "activeFocus", Duration::from_secs(30), |f| f == "true", "the focus");
-        let at: i64 = shell.property(&ed(n, "textView"), "cursorPosition").parse().expect("a place");
-        assert!(at > 0 && (at as usize) < shown.encode_utf16().count() - 4, "{name}: the click on a line of the text, at {at}");
+        // The caret moves after the focus arrives: waited for where the click puts it.
+        let units = shown.encode_utf16().count();
+        shell.wait_until(&ed(n, "textView"), "cursorPosition", Duration::from_secs(10), |p| p.parse::<usize>().is_ok_and(|at| at > 0 && at < units - 4), &format!("{name}: the click on a line of the text"));
         assert_eq!(shell.invoke(&format!("oficina/editor{n}"), "compose", &[X::Str("é".into())]), X::Bool(true), "{name}: a composition");
-        assert_eq!(shell.property(&ed(n, "save"), "enabled"), "false", "{name}: nothing to save");
+        shell.expect(&ed(n, "save"), "enabled", &"false", &format!("{name}: nothing to save"));
         assert_eq!(dock_title(&shell, &format!("editor{n}")), X::Str(name.into()), "{name}: no mark");
         // Typed at its end and saved: every other character as the file has it.
         let end = shown.rfind("end").expect("the last line");
@@ -617,10 +618,10 @@ fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
     let marker = format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
     assert_eq!(marker, rect_at(&shell, 0, 26), "the marker where the line ends");
-    assert_eq!(shell.property(&ed(0, "form"), "enabled"), "false");
-    assert_eq!(shell.property(&ed(0, "form"), "count"), "0");
-    assert_eq!(shell.property(&ed(0, "save"), "enabled"), "false");
-    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())]), X::Bool(true));
+    shell.expect(&ed(0, "form"), "enabled", &"false", "");
+    shell.expect(&ed(0, "form"), "count", &"0", "");
+    shell.expect(&ed(0, "save"), "enabled", &"false", "");
+    shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(true), "");
     // Mended: Return typed over the CR's line break.
     select_in_text(&shell, 0, shown, "version");
     shell.invoke(&ed(0, "textView"), "select", &[X::Int(26), X::Int(27)]);
@@ -818,7 +819,7 @@ fn select_range(shell: &Shell, n: usize, from: i64, to: i64) {
 
 /// Close an editor's dock by its title bar's button, and wait until it is closed.
 fn close_editor(shell: &Shell, name: &str) {
-    assert_eq!(shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str(name.into())]), X::Bool(true), "{name}: closable");
+    shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str(name.into())], X::Bool(true), &format!("{name}: closable"));
     shell.invoke("oficina/area", "pressClose", &[X::Str(name.into())]);
     let until = Instant::now() + Duration::from_secs(20);
     while !docks(shell).contains(&format!("[\"{name}\",false,")) {

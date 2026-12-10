@@ -67,12 +67,12 @@ fn the_platform_is_named_for_linux_alone() {
 #[test]
 fn on_windows_the_window_takes_qt_s_own_platform() {
     let shell = Shell::start_with(&[], &[], &["QT_QPA_PLATFORM"]);
-    assert_eq!(shell.property("oficina", "title"), "Oficina");
-    assert_eq!(shell.property("oficina", "platform"), "windows");
+    shell.expect("oficina", "title", &"Oficina", "");
+    shell.expect("oficina", "platform", &"windows", "");
     drop(shell);
     let shell = Shell::start_with(&["-platform", "offscreen"], &[], &["QT_QPA_PLATFORM"]);
-    assert_eq!(shell.property("oficina", "title"), "Oficina");
-    assert_eq!(shell.property("oficina", "platform"), "offscreen");
+    shell.expect("oficina", "title", &"Oficina", "");
+    shell.expect("oficina", "platform", &"offscreen", "");
 }
 
 #[cfg(target_os = "linux")]
@@ -464,8 +464,8 @@ mod linux {
             let mut reached = Vec::new();
             displays.take(&mut reached);
             assert!(reached.is_empty(), "args {args:?}: no display reached, reached {reached:?}");
-            assert_eq!(shell.property("oficina", "title"), "Oficina");
-            assert_eq!(shell.property("oficina", "platform"), "offscreen");
+            shell.expect("oficina", "title", &"Oficina", "");
+            shell.expect("oficina", "platform", &"offscreen", "");
         }
     }
 }

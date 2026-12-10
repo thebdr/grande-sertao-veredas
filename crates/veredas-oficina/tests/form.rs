@@ -244,7 +244,7 @@ fn a_value_of_another_kind_keeps_its_field_and_a_tagged_table_is_the_one_its_tag
         std::thread::sleep(Duration::from_millis(50));
     };
     let kind = keys.iter().position(|k| k.trim_end_matches(" *") == "dashboard[0].panel[0].kind").unwrap_or_else(|| panic!("{keys:?}"));
-    assert_eq!(shell.property(&ed1(&format!("fieldRow{kind}/marks")), "visible"), "false", "{keys:?}");
+    shell.expect(&ed1(&format!("fieldRow{kind}/marks")), "visible", &"false", &format!("{keys:?}"));
     assert!(keys.iter().any(|k| k == "dashboard[0].panel[0].limit"), "{keys:?}");
     assert!(!keys.iter().any(|k| k.starts_with("dashboard[0].panel[0].spread")), "{keys:?}");
 }

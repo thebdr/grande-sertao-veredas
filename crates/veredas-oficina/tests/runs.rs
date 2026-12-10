@@ -62,22 +62,24 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     let shell = t.start();
     // The project's tests, by path, in name order.
     shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
-    assert_eq!(shell.property(PANE, "testsJson"), r#"["bad.test","gone.test","long.test","none.test","sub/deep.test","w.test"]"#);
+    shell.expect(PANE, "testsJson", &r#"["bad.test","gone.test","long.test","none.test","sub/deep.test","w.test"]"#, "");
     // The writing test, picked in the list and checked as a person does: its gated write listed,
     // its fingerprint, the limit the confirmation states.
     shell.set_property(&item("testPick"), "currentIndex", "5");
     shell.wait_for(&item("testPick"), "currentText", "w.test");
     shell.click(&item("checkRun"));
     phase(&shell, "confirm", Duration::from_secs(30));
-    assert_eq!(shell.property(&item("write0"), "text"), "write plc_main.run := 1");
-    assert!(!shell.visible(&item("reply0")), "no reply in this project");
-    let fp = shell.property(&item("confirmFingerprint"), "text");
-    let fp = fp.strip_prefix("confirmed as ").unwrap_or_else(|| panic!("{fp}")).to_string();
-    assert!(fp.len() == 32 && fp.bytes().all(|b| b.is_ascii_hexdigit()), "{fp}");
-    let limit = shell.property(&item("confirmLimit"), "text");
-    assert!(limit.starts_with("While the run holds the instance's write switch, its other members' writes reach the plant too; this list does not name them."), "{limit}");
-    assert!(limit.ends_with("no instance of the project runs now: the run starts one"), "{limit}");
-    assert!(!shell.visible(&item("startRun")), "a confirmation, not a plain run");
+    shell.expect(&item("write0"), "text", &"write plc_main.run := 1", "");
+    shell.expect_shown(&item("reply0"), false, "no reply in this project");
+    shell.wait_until(&item("confirmFingerprint"), "text", Duration::from_secs(10), |t| t.strip_prefix("confirmed as ").is_some_and(|f| f.len() == 32 && f.bytes().all(|b| b.is_ascii_hexdigit())), "a fingerprint of 32 hexadecimal digits");
+    shell.wait_until(
+        &item("confirmLimit"),
+        "text",
+        Duration::from_secs(10),
+        |t| t.starts_with("While the run holds the instance's write switch, its other members' writes reach the plant too; this list does not name them.") && t.ends_with("no instance of the project runs now: the run starts one"),
+        "the limit of the confirmation",
+    );
+    shell.expect_shown(&item("startRun"), false, "a confirmation, not a plain run");
     // Confirmed: the run followed step by step, its verdict and its record.
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
@@ -92,13 +94,13 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     assert_eq!((r[1][3].as_str(), r[1][5].as_str()), ("plc_main.run := 1", "Good"));
     assert_eq!(r[5][3], "plc_main.level = 0.9");
     assert!(r[0][6].contains(" – "), "a step's two moments: {:?}", r[0]);
-    assert_eq!(shell.property(&item("runVerdict"), "text"), "passed, decided at r: the run passed its last step");
+    shell.expect(&item("runVerdict"), "text", &"passed, decided at r: the run passed its last step", "");
     let instance = shell.property(&item("runInstance"), "text");
     let pid = instance.strip_prefix("instance process ").and_then(|r| r.strip_suffix(", started by the run")).unwrap_or_else(|| panic!("{instance}"));
     assert!(pid.parse::<u32>().is_ok(), "{instance}");
-    assert_eq!(shell.property(PANE, "phase"), "ended");
-    let kept = shell.property(&item("runKept"), "text");
-    let folder = kept.strip_prefix("kept in ").unwrap_or_else(|| panic!("{kept}")).to_string();
+    shell.expect(PANE, "phase", &"ended", "");
+    let kept = shell.wait_until(&item("runKept"), "text", Duration::from_secs(10), |t| t.starts_with("kept in "), "the record's folder");
+    let folder = kept.strip_prefix("kept in ").expect("its words").to_string();
     assert!(t.dir.path().join(&folder).join("report.toml").is_file() || t.dir.path().join(&folder).is_dir(), "{folder}");
     shell.wait_for(&item("recordStanding"), "text", "unsigned");
     // Noted, then signed by a typed name: the standing and the signature as the report has them.
@@ -109,8 +111,8 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     shell.set_property(&item("signName"), "text", "Ana Lima");
     shell.click(&item("signRecord"));
     shell.wait_for(&item("recordStanding"), "text", "signed");
-    let signatures = shell.property(&item("recordSignatures"), "text");
-    let moment = signatures.strip_prefix("tester: Ana Lima, ").unwrap_or_else(|| panic!("{signatures}"));
+    let signatures = shell.wait_until(&item("recordSignatures"), "text", Duration::from_secs(10), |t| t.starts_with("tester: Ana Lima, "), "the tester's signature");
+    let moment = signatures.strip_prefix("tester: Ana Lima, ").expect("its words");
     let b = moment.as_bytes();
     assert!(moment.len() == 23 && b[4] == b'-' && b[10] == b' ' && b[13] == b':' && b[19] == b'.' && moment.bytes().filter(u8::is_ascii_digit).count() == 17, "a moment on the plant's clock: {moment}");
     // Signed again in the same role: the report's refusal, with its kind.
@@ -126,23 +128,22 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     // A test with a problem: told at its place.
     check(&shell, "bad.test");
     phase(&shell, "problems", Duration::from_secs(30));
-    assert!(shell.property(&item("runProblems"), "text").starts_with("bad.test:"), "{}", shell.property(&item("runProblems"), "text"));
+    shell.wait_until(&item("runProblems"), "text", Duration::from_secs(10), |t| t.starts_with("bad.test:"), &format!("{}({})", "starts_with", "bad.test:"));
     // Its writes listed while another member holds the project's instance: the limit names it.
     let other = t.other("supervisao");
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
-    let limit = shell.property(&item("confirmLimit"), "text");
-    assert!(limit.ends_with("the project's instance runs now; its members: supervisao"), "{limit}");
+    shell.wait_until(&item("confirmLimit"), "text", Duration::from_secs(10), |t| t.ends_with("the project's instance runs now; its members: supervisao"), "the limit naming the instance's members");
     // Then the test edited: the run refuses the confirmation and lists them again.
     let before = shell.property(&item("confirmFingerprint"), "text");
     std::fs::write(t.dir.path().join("w.test"), test_of("W", &format!("{WRITES}  step again write plc_main.run := 1\n"))).expect("edited");
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(60), |s| s == "the run asks to confirm its writes again", "confirmed again");
-    assert_eq!(shell.property(PANE, "phase"), "confirm");
-    assert!(shell.property(&item("runRefusals"), "text").starts_with("confirmation: "));
-    assert_eq!(shell.property(&item("write1"), "text"), "write plc_main.run := 1", "the edited test's second write");
-    assert_ne!(shell.property(&item("confirmFingerprint"), "text"), before);
+    shell.expect(PANE, "phase", &"confirm", "");
+    shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("confirmation: "), &format!("{}({})", "starts_with", "confirmation: "));
+    shell.expect(&item("write1"), "text", &"write plc_main.run := 1", "the edited test's second write");
+    shell.wait_until(&item("confirmFingerprint"), "text", Duration::from_secs(10), |t| t != before, "another fingerprint");
     // Its project not loading as the run reads it: refused `project`, the same run offered again;
     // the project mended, run again as it was confirmed, its writes done.
     let saved = std::fs::read_to_string(t.dir.path().join("project.toml")).expect("the project");
@@ -150,15 +151,16 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "again", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the run was refused for its project (exit 4): run it again");
-    let refusals = shell.property(&item("runRefusals"), "text");
-    assert!(refusals.starts_with("project: ") && refusals.contains("version 9"), "{refusals}");
-    assert!(!shell.visible(&item("confirmRun")) && !shell.visible(&item("restartAndRun")) && !shell.visible(&item("runAsItRuns")));
+    shell.expect(&item("runStatus"), "text", &"the run was refused for its project (exit 4): run it again", "");
+    shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("project: ") && t.contains("version 9"), "refused `project`, version 9");
+    shell.expect_shown(&item("confirmRun"), false, "");
+    shell.expect_shown(&item("restartAndRun"), false, "");
+    shell.expect_shown(&item("runAsItRuns"), false, "");
     std::fs::write(t.dir.path().join("project.toml"), &saved).expect("the project mended");
     reveal(&shell, "runAgain");
     shell.click(&item("runAgain"));
     phase(&shell, "ended", Duration::from_secs(90));
-    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
+    shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
     assert_eq!(rows(&shell).iter().filter(|r| r[0] == "write" && r[4] == "done").count(), 2, "{:?}", rows(&shell));
     // A test written for another session and for replay alone: refused with each reason, by kind.
     std::fs::write(t.dir.path().join("elsewhere.test"), test_of("E", "  portal \"another hall\"\n  modes replay\n  step r report plc_main.level\n")).expect("a test of another session");
@@ -167,44 +169,42 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "refused", Duration::from_secs(60));
-    let kinds: Vec<String> = shell.property(&item("runRefusals"), "text").lines().map(|l| l.split(": ").next().unwrap_or("").to_string()).collect();
-    assert_eq!(kinds, ["session_name", "mode"], "each reason on its line");
+    shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.lines().map(|l| l.split(": ").next().unwrap_or("")).eq(["session_name", "mode"]), "each reason on its line");
     // A tag the session lacks: refused with its kind, nothing kept.
     check(&shell, "gone.test");
     phase(&shell, "confirm", Duration::from_secs(30));
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "refused", Duration::from_secs(60));
-    let refusals = shell.property(&item("runRefusals"), "text");
-    assert!(refusals.starts_with("binding: "), "{refusals}");
-    assert!(!shell.visible(&item("record")), "nothing kept");
+    shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("binding: "), "refused `binding`");
+    shell.expect_shown(&item("record"), false, "nothing kept");
     // A test writing nothing, run beside the other member holding the switch armed: no
     // confirmation, a plain run, the instance joined and its holder named; its record awaits the
     // signers the test names.
     other.arm();
     check(&shell, "none.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    assert!(!shell.visible(&item("confirmRun")) && !shell.visible(&item("confirmLimit")));
+    shell.expect_shown(&item("confirmRun"), false, "");
+    shell.expect_shown(&item("confirmLimit"), false, "");
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(90));
-    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"));
-    assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {}, joined, its switch held by supervisao", other.pid()));
+    shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
+    shell.expect(&item("runInstance"), "text", &format!("instance process {}, joined, its switch held by supervisao", other.pid()), "");
     shell.wait_for(&item("recordStanding"), "text", "awaiting tester, witness");
     // Noted: the standing as comissionador's own command then prints it, the same.
     reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "Beside another member.");
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "Beside another member.");
-    assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting tester, witness");
+    shell.expect(&item("recordStanding"), "text", &"awaiting tester, witness", "");
     // Signed as witness, the role picked: the tester still awaited.
     shell.set_property(&item("signRole"), "currentIndex", "1");
     shell.wait_for(&item("signRole"), "currentText", "witness");
     shell.set_property(&item("signName"), "text", "Rui Costa");
     shell.click(&item("signRecord"));
     shell.wait_for(&item("recordStanding"), "text", "awaiting tester");
-    let signatures = shell.property(&item("recordSignatures"), "text");
-    assert!(signatures.starts_with("witness: Rui Costa, ") && signatures.len() == "witness: Rui Costa, ".len() + 23, "{signatures}");
+    shell.wait_until(&item("recordSignatures"), "text", Duration::from_secs(10), |t| t.starts_with("witness: Rui Costa, ") && t.len() == "witness: Rui Costa, ".len() + 23, "the witness's signature and its moment");
     // A wait stopped: the step under way while it waits, then stopped, what the run made kept.
     check(&shell, "long.test");
     phase(&shell, "ready", Duration::from_secs(30));
@@ -224,8 +224,7 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "ended", Duration::from_secs(60));
     let r = rows(&shell);
     assert_eq!((r[0][1].as_str(), r[0][4].as_str()), ("hold", "stopped"), "{r:?}");
-    let status = shell.property(&item("runStatus"), "text");
-    assert!(status.starts_with("the run stopped before its end (exit "), "{status}");
+    shell.wait_until(&item("runStatus"), "text", Duration::from_secs(10), |t| t.starts_with("the run stopped before its end (exit "), "the run stopped");
     // The project edited while its instance runs. A test holding no switch: refused `edited`, then
     // run on the instance as it runs, by the person's choice.
     let mut f = std::fs::OpenOptions::new().append(true).open(t.dir.path().join("project.toml")).expect("the project");
@@ -235,17 +234,15 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "edited", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends");
-    assert!(shell.property(&item("runRefusals"), "text").starts_with("edited: "));
-    assert!(!shell.visible(&item("restartAndRun")) && shell.visible(&item("runAgain")));
+    shell.expect(&item("runStatus"), "text", &"the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends", "");
+    shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("edited: "), &format!("{}({})", "starts_with", "edited: "));
+    shell.expect_shown(&item("restartAndRun"), false, "");
+    shell.expect_shown(&item("runAgain"), true, "");
     reveal(&shell, "runAsItRuns");
     shell.click(&item("runAsItRuns"));
     phase(&shell, "ended", Duration::from_secs(90));
-    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
-    assert_eq!(
-        shell.property(&item("runInstance"), "text"),
-        format!("instance process {}, joined, running other files of the project than the run read, its switch held by supervisao", other.pid())
-    );
+    shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
+    shell.expect(&item("runInstance"), "text", &format!("instance process {}, joined, running other files of the project than the run read, its switch held by supervisao", other.pid()), "");
     // A writing test confirmed: refused `edited_hold` (the switch it would hold lets that version's
     // replies through), no run on it offered but the restart on the saved files; pressed, the pane
     // waits for the instance's other member to leave. The person moving on (another test checked)
@@ -255,24 +252,24 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the run would hold the switch over an instance running other files than it read: restart it on the saved files and run");
-    let refusals = shell.property(&item("runRefusals"), "text");
-    assert!(refusals.starts_with("edited_hold: "), "{refusals}");
-    assert!(!shell.visible(&item("runAsItRuns")) && !shell.visible(&item("runAgain")), "no run on it offered");
+    shell.expect(&item("runStatus"), "text", &"the run would hold the switch over an instance running other files than it read: restart it on the saved files and run", "");
+    shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("edited_hold: "), "refused `edited_hold`");
+    shell.expect_shown(&item("runAsItRuns"), false, "no run on it offered");
+    shell.expect_shown(&item("runAgain"), false, "no run on it offered");
     let old = other.pid();
     reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
     phase(&shell, "waiting", Duration::from_secs(10));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(shell.property(PANE, "phase"), "waiting", "nothing run while the old instance runs");
+    shell.expect(PANE, "phase", &"waiting", "nothing run while the old instance runs");
     check(&shell, "none.test");
     phase(&shell, "ready", Duration::from_secs(30));
     drop(other);
     gone(old);
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(shell.property(PANE, "phase"), "ready", "no run once the wait was left");
-    assert_eq!(shell.property(&item("runStatus"), "text"), "no write to confirm: ready to run");
+    shell.expect(PANE, "phase", &"ready", "no run once the wait was left");
+    shell.expect(&item("runStatus"), "text", &"no write to confirm: ready to run", "");
     // Again over another instance running the project as it was: "Stop waiting" ends the wait, and
     // nothing runs once that instance is gone either.
     let other = t.other("supervisao");
@@ -290,15 +287,15 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.click(&item("stopWaiting"));
     phase(&shell, "held", Duration::from_secs(10));
     let stopped = "stopped waiting: the run would hold the switch over an instance running other files than it read";
-    assert_eq!(shell.property(&item("runStatus"), "text"), stopped);
+    shell.expect(&item("runStatus"), "text", &stopped, "");
     // Past the wait's next look (one a second), the instance still running: the line stays.
     std::thread::sleep(Duration::from_millis(2500));
-    assert_eq!((shell.property(PANE, "phase"), shell.property(&item("runStatus"), "text")), ("held".to_string(), stopped.to_string()), "the wait ended");
+    shell.expect_together(&[(PANE, "phase", "held"), (&item("runStatus"), "text", &stopped)], "the wait ended");
     let old = other.pid();
     drop(other);
     gone(old);
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(shell.property(PANE, "phase"), "held", "no run once the wait was stopped");
+    shell.expect(PANE, "phase", &"held", "no run once the wait was stopped");
     // A third time, the restart left alone: it waits while the instance runs the earlier files,
     // and once that instance has ended runs the test, as confirmed, on a fresh one.
     let other = t.other("supervisao");
@@ -315,9 +312,8 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     let old = other.pid();
     drop(other);
     phase(&shell, "ended", Duration::from_secs(90));
-    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
-    let instance = shell.property(&item("runInstance"), "text");
-    assert!(instance.ends_with(", started by the run") && !instance.contains(&old.to_string()), "a fresh instance on the saved files: {instance}");
+    shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
+    shell.wait_until(&item("runInstance"), "text", Duration::from_secs(10), |t| t.ends_with(", started by the run") && !t.contains(&old.to_string()), "a fresh instance on the saved files");
     assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
 }
 
@@ -355,15 +351,16 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "edited", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends");
-    assert!(shell.visible(&item("runAgain")) && shell.visible(&item("runAsItRuns")));
+    shell.expect(&item("runStatus"), "text", &"the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends", "");
+    shell.expect_shown(&item("runAgain"), true, "");
+    shell.expect_shown(&item("runAsItRuns"), true, "");
     let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
     let pid: u32 = calls.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{calls}"));
     reveal(&shell, "runAgain");
     shell.click(&item("runAgain"));
     phase(&shell, "ended", Duration::from_secs(90));
-    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
-    assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {pid}, joined"));
+    shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
+    shell.expect(&item("runInstance"), "text", &format!("instance process {pid}, joined"), "");
     // That instance ended (its last member gone, its grace over), a writing test confirmed: refused
     // `edited_hold`; the restart pressed finds the instance on the saved files and runs at once.
     gone(pid);
@@ -372,14 +369,14 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the run would hold the switch over an instance running other files than it read: restart it on the saved files and run");
+    shell.expect(&item("runStatus"), "text", &"the run would hold the switch over an instance running other files than it read: restart it on the saved files and run", "");
     let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
     let second: u32 = calls.lines().nth(1).and_then(|l| l.split_whitespace().next()).and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{calls}"));
     reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
     phase(&shell, "ended", Duration::from_secs(90));
-    assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
-    assert_eq!(shell.property(&item("runInstance"), "text"), format!("instance process {second}, joined"), "the instance on the saved files, not restarted");
+    shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
+    shell.expect(&item("runInstance"), "text", &format!("instance process {second}, joined"), "the instance on the saved files, not restarted");
     assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
 }
 
@@ -408,11 +405,13 @@ fn the_session_s_replies_are_listed_and_a_project_arming_its_switch_runs_with_no
     shell.wait_for(&item("runStatus"), "text", "1 test file(s)");
     check(&shell, "w.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the project arms its switch itself: ready to run, no confirmation asked");
-    assert_eq!(shell.property(&item("confirmHeading"), "text"), "Its gated writes and the session's replies: the project arms its switch itself, so none is confirmed.");
-    assert_eq!(shell.property(&item("write0"), "text"), "write plc_main.run := 1");
-    assert_eq!(shell.property(&item("reply0"), "text"), "sorter: on announce reply answer(item: from item, dest: \"4\", flag: \"1\")");
-    assert!(shell.visible(&item("startRun")) && !shell.visible(&item("confirmRun")) && !shell.visible(&item("confirmLimit")));
+    shell.expect(&item("runStatus"), "text", &"the project arms its switch itself: ready to run, no confirmation asked", "");
+    shell.expect(&item("confirmHeading"), "text", &"Its gated writes and the session's replies: the project arms its switch itself, so none is confirmed.", "");
+    shell.expect(&item("write0"), "text", &"write plc_main.run := 1", "");
+    shell.expect(&item("reply0"), "text", &"sorter: on announce reply answer(item: from item, dest: \"4\", flag: \"1\")", "");
+    shell.expect_shown(&item("startRun"), true, "");
+    shell.expect_shown(&item("confirmRun"), false, "");
+    shell.expect_shown(&item("confirmLimit"), false, "");
 }
 
 #[test]
@@ -467,10 +466,7 @@ esac
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "unread", Duration::from_secs(30));
-    assert_eq!(
-        shell.property(&item("runStatus"), "text"),
-        "the run's output is not read past: `veredas-run-events` version 2 is not `veredas-run-events` version 1: this Oficina reads that one alone (exit 0)"
-    );
+    shell.expect(&item("runStatus"), "text", &"the run's output is not read past: `veredas-run-events` version 2 is not `veredas-run-events` version 1: this Oficina reads that one alone (exit 0)", "");
     // A line out of the reference's shape partway: the reading stops there, said after the end,
     // the folder after it never taken.
     check(&shell, "mid.test");
@@ -478,9 +474,8 @@ esac
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "unread", Duration::from_secs(30));
-    let status = shell.property(&item("runStatus"), "text");
-    assert!(status.starts_with("the run's output is not read past: no text `to` in ") && status.ends_with(" (exit 0)"), "{status}");
-    assert!(!shell.visible(&item("record")), "the folder after it not taken");
+    shell.wait_until(&item("runStatus"), "text", Duration::from_secs(10), |t| t.starts_with("the run's output is not read past: no text `to` in ") && t.ends_with(" (exit 0)"), "the output not read past");
+    shell.expect_shown(&item("record"), false, "the folder after it not taken");
     // A kept report the pane cannot read: why, no standing and no signature shown; a note made
     // all the same, the engine's answer shown.
     check(&shell, "kept.test");
@@ -489,22 +484,22 @@ esac
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(30));
     shell.wait_for(&item("recordError"), "text", "report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
-    assert_eq!(shell.property(&item("recordStanding"), "text"), "");
-    assert!(!shell.visible(&item("recordSignatures")));
+    shell.expect(&item("recordStanding"), "text", &"", "");
+    shell.expect_shown(&item("recordSignatures"), false, "");
     reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "n");
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "set by the stand-in");
-    assert_eq!(shell.property(&item("recordStanding"), "text"), "unsigned");
-    assert_eq!(shell.property(&item("recordError"), "text"), "");
+    shell.expect(&item("recordStanding"), "text", &"unsigned", "");
+    shell.expect(&item("recordError"), "text", &"", "");
     // A record not kept: why, beside the verdict.
     check(&shell, "lost.test");
     phase(&shell, "ready", Duration::from_secs(30));
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(30));
-    assert_eq!(shell.property(&item("runVerdict"), "text"), "passed: nothing to do");
-    assert_eq!(shell.property(&item("runNotKept"), "text"), "not kept: runs/T/0001: Permission denied (os error 13)");
-    assert!(!shell.visible(&item("record")), "no record to note or sign");
-    assert_eq!(shell.property(&item("runStatus"), "text"), "the run ended passed (exit 5)");
+    shell.expect(&item("runVerdict"), "text", &"passed: nothing to do", "");
+    shell.expect(&item("runNotKept"), "text", &"not kept: runs/T/0001: Permission denied (os error 13)", "");
+    shell.expect_shown(&item("record"), false, "no record to note or sign");
+    shell.expect(&item("runStatus"), "text", &"the run ended passed (exit 5)", "");
 }

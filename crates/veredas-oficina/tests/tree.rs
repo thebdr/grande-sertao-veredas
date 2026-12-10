@@ -110,7 +110,7 @@ fn the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by
     let dir = project();
     let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[]);
     wait_rows(&shell, &root_rows());
-    assert_eq!(shell.property("oficina/projectError", "text"), "");
+    shell.expect("oficina/projectError", "text", &"", "");
     assert_eq!(reads(&shell), 1, "the root read, and nothing else");
 }
 
@@ -136,7 +136,7 @@ fn names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read(
         .map(|s| s.to_string())
         .collect();
     wait_rows(&shell, &expected);
-    assert_eq!(shell.property("oficina/projectError", "text"), "");
+    shell.expect("oficina/projectError", "text", &"", "");
 }
 
 #[test]
@@ -155,8 +155,8 @@ fn a_folder_is_read_when_it_opens_and_again_only_when_refreshed() {
     assert_eq!(reads(&shell), 2, "alpha read when it opened, once");
     // A name that is markup is drawn as its characters.
     let markup = row_named(&shell, MARKUP);
-    assert_eq!(shell.property(&format!("{markup}/name"), "text"), MARKUP);
-    assert_eq!(shell.property(&format!("{markup}/name"), "textFormat"), "PlainText");
+    shell.expect(&format!("{markup}/name"), "text", &MARKUP, "");
+    shell.expect(&format!("{markup}/name"), "textFormat", &"PlainText", "");
     // Written after alpha was read: not drawn, and nothing read, until Refresh, the project pane's
     // dock closed and opened again meanwhile.
     write(r, "alpha/zz.toml", &stamped("veredas-catalog", 1));

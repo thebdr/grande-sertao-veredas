@@ -423,15 +423,15 @@ fn a_session_is_started_watched_and_left_and_the_logs_pane_reads_through_the_sam
     let shown = t.project().display().to_string();
     // The logs in front as the window opens, their pane keeping the room it had alone.
     shell.wait_for("oficina/trailLogs", "enabled", "true");
-    assert!(shell.visible("oficina/trailPane"), "the logs in front");
-    assert!(!shell.visible("oficina/sessionPane"), "the session behind");
+    shell.expect_shown("oficina/trailPane", true, "the logs in front");
+    shell.expect_shown("oficina/sessionPane", false, "the session behind");
     let rect: Vec<f64> = serde_json::from_str(shell.invoke("oficina/area", "paneRect", &[common::X::Str("logs".into())]).str()).expect("the logs pane's place");
     assert!(rect[3] >= 208.0, "the logs pane's height: {rect:?}");
     shell.invoke("oficina/area", "showSession", &[]);
     // No instance runs: the pane says so and offers to start one.
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
-    assert_eq!(shell.property("oficina/sessionJoin", "text"), "Start");
-    assert!(!shell.visible("oficina/sessionLeave"), "nothing to leave");
+    shell.expect("oficina/sessionJoin", "text", &"Start", "");
+    shell.expect_shown("oficina/sessionLeave", false, "nothing to leave");
     let clicked = moment(now_ms());
     shell.click("oficina/sessionJoin");
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
@@ -508,7 +508,7 @@ fn an_instance_already_running_is_shown_and_joined_beside_its_other_member() {
     let shell = t.start();
     let shown = t.project().display().to_string();
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
-    assert_eq!(shell.property("oficina/sessionJoin", "text"), "Join");
+    shell.expect("oficina/sessionJoin", "text", &"Join", "");
     // Not joined, the instance as it answers: the switch armed by its member's hold.
     let started: i64 = t.rendezvous("started_ms").expect("its start").parse().expect("a time");
     let line = format!("process {pid}, portal {}, since {}, writes armed", shared::PORTAL_VERSION, moment(started));
@@ -521,7 +521,8 @@ fn an_instance_already_running_is_shown_and_joined_beside_its_other_member() {
     let p = wait_page(&shell, Duration::from_secs(10), "both members", |p| p.member_names() == ["supervisao", "oficina"]);
     assert_eq!((p.members[0].2, p.members[1].2), (true, false), "{p:?}");
     shell.wait_for("oficina/sessionInstance", "text", &line);
-    assert!(!shell.visible("oficina/restart") && !shell.visible("oficina/earlierNotice"), "it runs the files as they are");
+    shell.expect_shown("oficina/restart", false, "it runs the files as they are");
+    shell.expect_shown("oficina/earlierNotice", false, "it runs the files as they are");
     // The logs pane reads through the membership: a line held.
     shell.invoke("oficina/area", "showLogs", &[]);
     shell.click("oficina/trailLogs");
@@ -533,7 +534,7 @@ fn an_instance_already_running_is_shown_and_joined_beside_its_other_member() {
     shell.invoke("oficina/area", "showSession", &[]);
     edit(&t);
     notice(&shell, NOTICE_WITH_OTHERS);
-    assert!(!shell.visible("oficina/restart"));
+    shell.expect_shown("oficina/restart", false, "");
     // Left: the logs' reading ends; the instance runs on for its other member, the files on disk
     // now another version than it runs.
     shell.click("oficina/sessionLeave");
@@ -551,7 +552,7 @@ fn an_instance_already_running_is_shown_and_joined_beside_its_other_member() {
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(shell.property("oficina/counts", "text"), "1 lines, 0 hidden", "no reading after leaving");
+    shell.expect("oficina/counts", "text", &"1 lines, 0 hidden", "no reading after leaving");
     // Its last member gone, it stops; the pane says none runs.
     other.leave();
     wait_gone(pid, Duration::from_secs(40));
@@ -574,15 +575,16 @@ fn an_instance_of_an_earlier_version_is_joined_by_choice_and_restarted_from_the_
     let shell = t.start();
     let shown = t.project().display().to_string();
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs an earlier version of its files"));
-    assert!(!shell.visible("oficina/sessionJoin"), "no plain join: a choice");
-    assert!(shell.visible("oficina/joinAsItRuns") && shell.visible("oficina/waitUntilItEnds"));
+    shell.expect_shown("oficina/sessionJoin", false, "no plain join: a choice");
+    shell.expect_shown("oficina/joinAsItRuns", true, "");
+    shell.expect_shown("oficina/waitUntilItEnds", true, "");
     wait_page(&shell, Duration::from_secs(10), "its member", |p| p.member_names() == ["comissionador"]);
     shell.click("oficina/joinAsItRuns");
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (joined)"));
     // Joined to it: the pane says it runs an earlier version, and no restart while another member
     // uses it.
     notice(&shell, NOTICE_WITH_OTHERS);
-    assert!(!shell.visible("oficina/restart"));
+    shell.expect_shown("oficina/restart", false, "");
     // The other member leaves: the window alone, a restart offered.
     other.leave();
     notice(&shell, NOTICE);
@@ -595,7 +597,7 @@ fn an_instance_of_an_earlier_version_is_joined_by_choice_and_restarted_from_the_
     shell.wait_for("oficina/sessionNote", "text", "");
     let fresh = t.instance_pid().expect("a fresh instance");
     assert_ne!(fresh, pid);
-    assert!(!shell.visible("oficina/earlierNotice"), "it runs the saved files");
+    shell.expect_shown("oficina/earlierNotice", false, "it runs the saved files");
     assert_eq!(t.members(), ["oficina"]);
     drop(shell);
     wait_gone(fresh, Duration::from_secs(40));
@@ -611,14 +613,14 @@ fn a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_s
     shell.click("oficina/sessionJoin");
     status(&shell, Duration::from_secs(40), &format!("joined the portal instance of {shown} (started here)"));
     let pid = t.instance_pid().expect("the instance's rendezvous");
-    assert!(!shell.visible("oficina/earlierNotice"));
+    shell.expect_shown("oficina/earlierNotice", false, "");
     // Saved mid-edit while joined: the note says the files do not load, and goes when they do.
     let whole = std::fs::read_to_string(t.project()).expect("the project");
     std::fs::write(t.project(), whole.replace("name = \"the session\"", "name = ")).expect("saved mid-edit");
     shell.wait_until("oficina/sessionNote", "text", Duration::from_secs(20), |s| s.starts_with("the project's files do not load: ") && s.len() > 40, "the files' refusal noted");
     std::fs::write(t.project(), &whole).expect("saved whole");
     shell.wait_for("oficina/sessionNote", "text", "");
-    assert!(!shell.visible("oficina/earlierNotice"), "the same files again");
+    shell.expect_shown("oficina/earlierNotice", false, "the same files again");
     // Saved while joined: the running instance is now an earlier version, the window alone.
     edit(&t);
     notice(&shell, NOTICE);
@@ -651,7 +653,7 @@ fn a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_s
     shell.wait_for("oficina/sessionNote", "text", "");
     let fresh = t.instance_pid().expect("a fresh instance");
     assert_ne!(fresh, pid);
-    assert!(!shell.visible("oficina/earlierNotice"), "it runs the saved files");
+    shell.expect_shown("oficina/earlierNotice", false, "it runs the saved files");
     drop(shell);
     wait_gone(fresh, Duration::from_secs(40));
 }
@@ -669,7 +671,7 @@ fn an_instance_of_an_earlier_version_is_waited_out_and_one_started_from_the_file
     // Waiting, then not: stopping the wait leaves the choice as it was.
     shell.click("oficina/waitUntilItEnds");
     status(&shell, Duration::from_secs(10), &format!("waiting for the portal instance of {shown} to end"));
-    assert_eq!(shell.property("oficina/sessionLeave", "text"), "Stop waiting");
+    shell.expect("oficina/sessionLeave", "text", &"Stop waiting", "");
     shell.click("oficina/sessionLeave");
     shell.wait_for("oficina/sessionNote", "text", "stopped waiting");
     status(&shell, Duration::from_secs(10), &format!("a portal instance of {shown} runs an earlier version of its files"));
@@ -684,7 +686,7 @@ fn an_instance_of_an_earlier_version_is_waited_out_and_one_started_from_the_file
     status(&shell, Duration::from_secs(60), &format!("joined the portal instance of {shown} (started here)"));
     let fresh = t.instance_pid().expect("a fresh instance");
     assert_ne!(fresh, pid);
-    assert!(!shell.visible("oficina/earlierNotice"));
+    shell.expect_shown("oficina/earlierNotice", false, "");
     drop(shell);
     wait_gone(fresh, Duration::from_secs(40));
 }
@@ -712,7 +714,7 @@ fn a_wait_stopped_while_its_join_is_under_way_joins_nothing() {
     shell.wait_for("oficina/sessionNote", "text", "stopped waiting");
     // Never joined: the note stays, the pane never says joined, and no instance lists the window.
     for _ in 0..40 {
-        assert_eq!(shell.property("oficina/sessionNote", "text"), "stopped waiting");
+        shell.expect("oficina/sessionNote", "text", &"stopped waiting", "");
         let s = shell.property("oficina/sessionStatus", "text");
         assert!(!s.starts_with("joined"), "{s}");
         if let Some(members) = t.try_members() {
@@ -739,8 +741,9 @@ fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
     std::fs::write(t.project(), &broken).expect("saved mid-edit");
     let prefix = format!("a portal instance of {shown} runs, and the project's files do not load: ");
     shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's refusal beside the instance");
-    assert!(!shell.visible("oficina/sessionJoin") && !shell.visible("oficina/joinAsItRuns"), "nothing to join with");
-    assert!(shell.property("oficina/sessionInstance", "text").starts_with(&format!("process {pid}, ")));
+    shell.expect_shown("oficina/sessionJoin", false, "nothing to join with");
+    shell.expect_shown("oficina/joinAsItRuns", false, "nothing to join with");
+    shell.wait_until("oficina/sessionInstance", "text", Duration::from_secs(10), |t| t.starts_with(&format!("process {pid}, ")), &format!("{}({})", "starts_with", &format!("process {pid}, ")));
     assert_eq!(page(&shell).member_names(), ["supervisao"]);
     // Saved whole again: the files the instance runs.
     std::fs::write(t.project(), &whole).expect("saved whole");
@@ -749,7 +752,7 @@ fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
     let away = t.dir.path().join("renamed.txt");
     std::fs::rename(t.project(), &away).expect("renamed away");
     shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's absence beside the instance");
-    assert!(shell.property("oficina/sessionInstance", "text").starts_with(&format!("process {pid}, ")));
+    shell.wait_until("oficina/sessionInstance", "text", Duration::from_secs(10), |t| t.starts_with(&format!("process {pid}, ")), &format!("{}({})", "starts_with", &format!("process {pid}, ")));
     assert_eq!(page(&shell).member_names(), ["supervisao"]);
     std::fs::rename(&away, t.project()).expect("renamed back");
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
@@ -760,7 +763,7 @@ fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
     std::fs::write(t.project(), &broken).expect("saved mid-edit");
     let prefix = format!("no portal instance of {shown} runs, and the project's files do not load: ");
     shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's refusal");
-    assert!(!shell.visible("oficina/sessionJoin"), "nothing to start");
+    shell.expect_shown("oficina/sessionJoin", false, "nothing to start");
 }
 
 #[test]
@@ -826,7 +829,7 @@ fn a_folder_with_no_project_file_says_so_and_offers_nothing_to_start() {
     let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)]);
     shell.invoke("oficina/area", "showSession", &[]);
     status(&shell, Duration::from_secs(20), &format!("no project file (a TOML file stamped veredas-project) in {}", dir.path().display()));
-    assert_eq!(shell.property("oficina/sessionJoin", "enabled"), "false");
+    shell.expect("oficina/sessionJoin", "enabled", &"false", "");
     assert!(!home.path().join(".local/state/veredas/portal").exists(), "no instance started");
 }
 
@@ -892,7 +895,8 @@ fn an_instance_of_another_release_is_said_so_and_offers_no_join() {
     let shell = t.start();
     let shown = t.project().display().to_string();
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs, of portal 1.9.9: this Oficina joins portal {}'s alone", shared::PORTAL_VERSION));
-    assert!(!shell.visible("oficina/sessionJoin") && !shell.visible("oficina/joinAsItRuns"), "nothing to join");
+    shell.expect_shown("oficina/sessionJoin", false, "nothing to join");
+    shell.expect_shown("oficina/joinAsItRuns", false, "nothing to join");
     assert_eq!(page(&shell).member_names(), ["supervisao"]);
 }
 

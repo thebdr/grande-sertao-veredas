@@ -43,8 +43,8 @@ fn a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped() {
     phase(shell, "starting", Duration::from_secs(10));
     shell.click(&item("stopHost"));
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host stopped") || s.starts_with("the host ended"), "its end");
-    assert_eq!((shell.property(PANE, "phase"), shell.property(&item("hostStatus"), "text")), ("stopped".to_string(), "the host stopped (exit 0)".to_string()));
-    assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
+    shell.expect_together(&[(PANE, "phase", "stopped"), (&item("hostStatus"), "text", "the host stopped (exit 0)")], "");
+    shell.expect(PANE, "sessionsJson", &"[]", "");
     // Serving and hung, its output held open: killed ten seconds after its standard input closed.
     for (file, first) in [("hang.toml", "serving"), ("mute.toml", "starting")] {
         start_on(shell, file);
@@ -53,30 +53,26 @@ fn a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped() {
         shell.click(&item("stopHost"));
         let asked = Instant::now();
         shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.contains("killed") || s.starts_with("the host stopped") || s.starts_with("the host ended"), "its end");
-        assert_eq!(
-            (shell.property(PANE, "phase"), shell.property(&item("hostStatus"), "text")),
-            ("stopped".to_string(), "the host did not end within ten seconds of its standard input closing: killed".to_string()),
-            "{file}"
-        );
+        shell.expect_together(&[(PANE, "phase", "stopped"), (&item("hostStatus"), "text", "the host did not end within ten seconds of its standard input closing: killed")], file);
         assert!(asked.elapsed() >= Duration::from_secs(10), "{file}: not before its ten seconds, {:?}", asked.elapsed());
         ended(pid);
     }
     // A first line that is no UTF-8 text: refused, the host stopped.
     start_on(shell, "bytes.toml");
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host's ready line"), "its line refused");
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host's ready line is not read: the ready line is no UTF-8 text; the host stopped (exit 0)");
+    shell.expect(&item("hostStatus"), "text", &"the host's ready line is not read: the ready line is no UTF-8 text; the host stopped (exit 0)", "");
     // Its standard error quoted: its last three lines that hold text, or that it said nothing.
     start_on(shell, "many.toml");
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("four"), "its refusal");
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): two / three / four");
+    shell.expect(&item("hostStatus"), "text", &"the host did not start (exit 2): two / three / four", "");
     start_on(shell, "quiet.toml");
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("nothing"), "its silence");
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): it said nothing on standard error");
+    shell.expect(&item("hostStatus"), "text", &"the host did not start (exit 2): it said nothing on standard error", "");
     // A line of standard error that is no UTF-8 text: shown with its bytes replaced, and what
     // follows still read, the host never cut off as it writes.
     start_on(shell, "mixed.toml");
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("first"), "its refusal");
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): first / \u{fffd} / the real reason");
+    shell.expect(&item("hostStatus"), "text", &"the host did not start (exit 2): first / \u{fffd} / the real reason", "");
     start_on(shell, "flood.toml");
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.ends_with("why"), "its refusal");
     let status = shell.property(&item("hostStatus"), "text");
@@ -124,18 +120,18 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     // A file written after the project opened: listed once the list is opened again, the file
     // picked kept.
     std::fs::write(t.dir.path().join("later.toml"), "format = \"veredas-supervisao\"\nversion = 1\nbind = \"127.0.0.1:0\"\n").expect("a later file");
-    assert_eq!(shell.property(PANE, "filesJson"), r#"["found.toml","next.toml"]"#);
+    shell.expect(PANE, "filesJson", &r#"["found.toml","next.toml"]"#, "");
     open_list(shell);
-    assert_eq!(shell.property(PANE, "filesJson"), r#"["found.toml","later.toml","next.toml"]"#);
+    shell.expect(PANE, "filesJson", &r#"["found.toml","later.toml","next.toml"]"#, "");
     shell.wait_for(&item("filePick"), "currentText", "found.toml");
     start_on(shell, "found.toml");
     phase(shell, "found", Duration::from_secs(30));
-    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "X (x)");
+    shell.expect(&item("session0/sessionTitle"), "text", &"X (x)", "");
     // The list opened again: the failure's line kept, the found line too.
-    let line = shell.property(&item("hostStatus"), "text");
-    assert_eq!(line, "the host did not start (exit 2): address in use");
+    let line = "the host did not start (exit 2): address in use".to_string();
+    shell.expect(&item("hostStatus"), "text", &line, "");
     open_list(shell);
-    assert_eq!((shell.property(&item("hostStatus"), "text"), shell.visible(&item("foundHost"))), (line, true));
+    shell.expect_together(&[(&item("hostStatus"), "text", &line), (&item("foundHost"), "visible", "true")], "");
     shell.click(&item("session0/openPage"));
     tab_open(shell, "page_x");
     let rect = |name: &str| shell.invoke("oficina/area", "paneRect", &[X::Str(name.into())]);
@@ -143,12 +139,13 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     // Another start: the found host's sessions and pages left at once, its tab closed.
     start_on(shell, "next.toml");
     phase(shell, "starting", Duration::from_secs(10));
-    assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
-    assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("x".into()), X::Str(String::new())]), X::Str(String::new()));
-    assert!(!shell.visible(&item("session0")) && !shell.visible(&item("foundHost")));
-    assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_x".into())]), X::Bool(false));
+    shell.expect(PANE, "sessionsJson", &"[]", "");
+    shell.expect_answer(PANE, "pageAddress", &[X::Str("x".into()), X::Str(String::new())], X::Str(String::new()), "");
+    shell.expect_shown(&item("session0"), false, "");
+    shell.expect_shown(&item("foundHost"), false, "");
+    shell.expect_answer("oficina/area", "describeOpen", &[X::Str("page_x".into())], X::Bool(false), "");
     phase(shell, "serving", Duration::from_secs(20));
-    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "A (a)");
+    shell.expect(&item("session0/sessionTitle"), "text", &"A (a)", "");
     // Two sessions' pages, no editor open: the second opens beside the first.
     assert!(shell.invoke("oficina/area", "closeDock", &[X::Str("editor0".into())]) != X::Bool(false));
     shell.click(&item("session0/openPage"));
@@ -334,21 +331,19 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     shell.invoke("oficina/area", "showPages", &[]);
     // The project's supervisão files, by path: the host's file alone.
     shell.wait_for(&item("hostStatus"), "text", "1 supervisão file(s)");
-    assert_eq!(shell.property(PANE, "filesJson"), r#"["supervisao.toml"]"#);
-    assert!(!shell.visible(&item("stopHost")) && !shell.visible(&item("secondSession")));
+    shell.expect(PANE, "filesJson", &r#"["supervisao.toml"]"#, "");
+    shell.expect_shown(&item("stopHost"), false, "");
+    shell.expect_shown(&item("secondSession"), false, "");
     // Started: where it serves, its session by title and name, the second session said.
     shell.click(&item("startHost"));
     phase(&shell, "serving", Duration::from_secs(60));
-    let status = shell.property(&item("hostStatus"), "text");
+    let status = shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(10), |t| t.starts_with("serving on ") && t.ends_with(": 1 session(s)"), "where it serves");
     let address = status.strip_prefix("serving on ").and_then(|s| s.strip_suffix(": 1 session(s)")).unwrap_or_else(|| panic!("{status}")).to_string();
     let port: u16 = address.strip_prefix("http://127.0.0.1:").and_then(|p| p.strip_suffix('/')).and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{address}"));
     assert!(port > 0 && port != 8902, "the port the system chose: {address}");
-    assert_eq!(shell.property(PANE, "address"), address);
-    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "The loop (loop)");
-    assert_eq!(
-        shell.property(&item("secondSession"), "text"),
-        "Its sessions are a second session on the same plant, with a write switch of its own, unseen by the users of the project's portal instance the Session pane shows, until the host joins that instance."
-    );
+    shell.expect(PANE, "address", &address, "");
+    shell.expect(&item("session0/sessionTitle"), "text", &"The loop (loop)", "");
+    shell.expect(&item("secondSession"), "text", &"Its sessions are a second session on the same plant, with a write switch of its own, unseen by the users of the project's portal instance the Session pane shows, until the host joins that instance.", "");
     let host: u32 = shell.property(PANE, "pid").parse().expect("its process");
     assert!(runs(host));
     // Its page opened as a tab: the session's path on the host's address, a top-level page.
@@ -357,7 +352,7 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     let page = format!("{address}s/loop/");
     shell.wait_until("oficina/page_loop/web", "url", Duration::from_secs(20), |u| u == page, "the session's page");
     shell.wait_for("oficina/page_loop/web", "loading", "false");
-    assert_eq!(shell.invoke("oficina/area", "dockTitle", &[X::Str("page_loop".into())]), X::Str("loop".into()), "the tab named by the session's name");
+    shell.expect_answer("oficina/area", "dockTitle", &[X::Str("page_loop".into())], X::Str("loop".into()), "the tab named by the session's name");
     // Where the editors open: to the right of the project, none being open.
     let rect = |name: &str| -> Vec<f64> {
         let X::Str(r) = shell.invoke("oficina/area", "paneRect", &[X::Str(name.into())]) else { panic!("a rectangle") };
@@ -366,7 +361,7 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     let (project, page_rect) = (rect("project"), rect("page_loop"));
     assert!(page_rect[0] >= project[0] + project[2] && page_rect[1] < project[1] + project[3], "the page {page_rect:?} beside the project {project:?}");
     // Drawn in software on `offscreen`, the web view without the GPU.
-    assert_eq!(shell.property("oficina", "drawing"), "software: the offscreen platform has no screen");
+    shell.expect("oficina", "drawing", &"software: the offscreen platform has no screen", "");
     // The headline's speed, read through Oficina's hook: what the bench holds.
     let speed = "(function () { const f = document.querySelector('.headline [data-object=\"speed\"]'); return f ? f.textContent : null; })()";
     read_until(&shell, "loop", speed, Duration::from_secs(30), |g| g.contains("1.5"));
@@ -381,9 +376,9 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     // Stopped: its standard input closed, the host ends, its page's tab closes.
     shell.click(&item("stopHost"));
     phase(&shell, "stopped", Duration::from_secs(30));
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host stopped (exit 0)");
+    shell.expect(&item("hostStatus"), "text", &"the host stopped (exit 0)", "");
     ended(host);
-    assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_loop".into())]), X::Bool(false));
+    shell.expect_answer("oficina/area", "describeOpen", &[X::Str("page_loop".into())], X::Bool(false), "");
     // Started again and its page opened again: the same tab, at the new address.
     shell.click(&item("startHost"));
     phase(&shell, "serving", Duration::from_secs(60));
@@ -392,7 +387,7 @@ fn the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_w
     shell.click(&item("session0/openPage"));
     tab_open(&shell, "page_loop");
     shell.wait_until("oficina/page_loop/web", "url", Duration::from_secs(20), |u| u == format!("{again}s/loop/"), "the page again");
-    assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_loop".into())]), X::Bool(true));
+    shell.expect_answer("oficina/area", "describeOpen", &[X::Str("page_loop".into())], X::Bool(true), "");
     assert_eq!(shell.errors(), Vec::<String>::new());
     // The window closed: the host ends with it.
     shell.close_window();
@@ -422,14 +417,13 @@ fn a_host_already_serving_the_file_s_address_is_offered_and_left_alone() {
     // Started: the address in use, the host already serving it offered, nothing stopped.
     shell.click(&item("startHost"));
     phase(&shell, "found", Duration::from_secs(60));
-    assert!(shell.property(&item("hostStatus"), "text").starts_with("the host did not start (exit "), "{}", shell.property(&item("hostStatus"), "text"));
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(10), |t| t.starts_with("the host did not start (exit "), &format!("{}({})", "starts_with", "the host did not start (exit "));
     let address = format!("http://127.0.0.1:{port}/");
-    assert_eq!(
-        shell.property(&item("foundHost"), "text"),
-        format!("A supervisão host already serves {address}, started outside this window: its 1 session(s) open here; it is not stopped from here, and which version of supervisao.toml it runs is not known here.")
-    );
-    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "The loop (loop)");
-    assert!(shell.visible(&item("secondSession")) && !shell.visible(&item("stopHost")) && shell.visible(&item("startHost")));
+    shell.expect(&item("foundHost"), "text", &format!("A supervisão host already serves {address}, started outside this window: its 1 session(s) open here; it is not stopped from here, and which version of supervisao.toml it runs is not known here."), "");
+    shell.expect(&item("session0/sessionTitle"), "text", &"The loop (loop)", "");
+    shell.expect_shown(&item("secondSession"), true, "");
+    shell.expect_shown(&item("stopHost"), false, "");
+    shell.expect_shown(&item("startHost"), true, "");
     // Its page opened, read as the host serves it.
     shell.click(&item("session0/openPage"));
     tab_open(&shell, "page_loop");
@@ -477,32 +471,29 @@ esac
     let shell = Shell::start_exe(&window, &[dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home_s)], NO_DISPLAY);
     shell.invoke("oficina/area", "showPages", &[]);
     shell.wait_for(&item("hostStatus"), "text", "4 supervisão file(s)");
-    assert_eq!(shell.property(PANE, "filesJson"), r#"["<b>hall.toml","lost.toml","refused.toml","v2.toml"]"#);
+    shell.expect(PANE, "filesJson", &r#"["<b>hall.toml","lost.toml","refused.toml","v2.toml"]"#, "");
     // A file's name that is markup, drawn as its characters (entry 34).
     shell.wait_for(&item("filePick"), "currentText", "<b>hall.toml");
-    assert_eq!((shell.property(&item("filePick/filePickText"), "text"), shell.property(&item("filePick/filePickText"), "textFormat")), ("<b>hall.toml".to_string(), "PlainText".to_string()));
+    shell.expect_together(&[(&item("filePick/filePickText"), "text", "<b>hall.toml"), (&item("filePick/filePickText"), "textFormat", "PlainText")], "");
     // A host that does not start: its reason, its exit status.
     shell.set_property(&item("filePick"), "currentIndex", "2");
     shell.wait_for(&item("filePick"), "currentText", "refused.toml");
     shell.click(&item("startHost"));
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(30), |t| t.starts_with("the host did not start"), "its refusal");
-    assert_eq!(shell.property(PANE, "phase"), "failed");
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): refused.toml: the session <b>loop</b> names no binding file");
+    shell.expect(PANE, "phase", &"failed", "");
+    shell.expect(&item("hostStatus"), "text", &"the host did not start (exit 2): refused.toml: the session <b>loop</b> names no binding file", "");
     // The list opened again to pick another file: the reason stays said.
     open_list(&shell);
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): refused.toml: the session <b>loop</b> names no binding file");
-    assert_eq!(shell.property(&item("hostStatus"), "textFormat"), "PlainText", "its words drawn as their characters");
+    shell.expect(&item("hostStatus"), "text", &"the host did not start (exit 2): refused.toml: the session <b>loop</b> names no binding file", "");
+    shell.expect(&item("hostStatus"), "textFormat", &"PlainText", "its words drawn as their characters");
     // A ready line of another version: refused, the host stopped.
     shell.set_property(&item("filePick"), "currentIndex", "3");
     shell.wait_for(&item("filePick"), "currentText", "v2.toml");
     shell.click(&item("startHost"));
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(30), |t| t.starts_with("the host's ready line"), "its line refused");
-    assert_eq!(shell.property(PANE, "phase"), "failed");
-    assert_eq!(
-        shell.property(&item("hostStatus"), "text"),
-        "the host's ready line is not read: `veredas-supervisao-ready` version 2 is not `veredas-supervisao-ready` version 1: this Oficina reads that one alone; the host stopped (exit 0)"
-    );
-    assert!(!shell.visible(&item("session0")), "no session shown");
+    shell.expect(PANE, "phase", &"failed", "");
+    shell.expect(&item("hostStatus"), "text", &"the host's ready line is not read: `veredas-supervisao-ready` version 2 is not `veredas-supervisao-ready` version 1: this Oficina reads that one alone; the host stopped (exit 0)", "");
+    shell.expect_shown(&item("session0"), false, "no session shown");
     // A host that serves, then ends by itself: its reason, its exit status, its sessions gone.
     shell.set_property(&item("filePick"), "currentIndex", "1");
     shell.wait_for(&item("filePick"), "currentText", "lost.toml");
@@ -510,20 +501,20 @@ esac
     phase(&shell, "serving", Duration::from_secs(30));
     // Its title, markup, drawn as its characters; its address, bound unspecified, reached at the
     // loopback.
-    assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "A <b>bold</b> hall (a)");
-    assert_eq!(shell.property(&item("session0/sessionTitle"), "textFormat"), "PlainText");
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "serving on http://0.0.0.0:1/: 1 session(s)");
-    assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("a".into()), X::Str("tables".into())]), X::Str("http://127.0.0.1:1/s/a/#tables".into()));
-    assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("a".into()), X::Str("nothing".into())]), X::Str(String::new()), "a view no page serves");
+    shell.expect(&item("session0/sessionTitle"), "text", &"A <b>bold</b> hall (a)", "");
+    shell.expect(&item("session0/sessionTitle"), "textFormat", &"PlainText", "");
+    shell.expect(&item("hostStatus"), "text", &"serving on http://0.0.0.0:1/: 1 session(s)", "");
+    shell.expect_answer(PANE, "pageAddress", &[X::Str("a".into()), X::Str("tables".into())], X::Str("http://127.0.0.1:1/s/a/#tables".into()), "");
+    shell.expect_answer(PANE, "pageAddress", &[X::Str("a".into()), X::Str("nothing".into())], X::Str(String::new()), "a view no page serves");
     // Its page opened: closed with the host when it ends by itself.
     shell.click(&item("session0/openPage"));
     tab_open(&shell, "page_a");
     phase(&shell, "ended", Duration::from_secs(30));
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host ended (exit 3): the session a lost its store");
-    assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_a".into())]), X::Bool(false), "its page's tab closed with it");
+    shell.expect(&item("hostStatus"), "text", &"the host ended (exit 3): the session a lost its store", "");
+    shell.expect_answer("oficina/area", "describeOpen", &[X::Str("page_a".into())], X::Bool(false), "its page's tab closed with it");
     open_list(&shell);
-    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host ended (exit 3): the session a lost its store");
-    assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
+    shell.expect(&item("hostStatus"), "text", &"the host ended (exit 3): the session a lost its store", "");
+    shell.expect(PANE, "sessionsJson", &"[]", "");
     // Each started on the file's path with the flag.
     let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
     let want: Vec<String> = ["refused.toml", "v2.toml", "lost.toml"].iter().map(|f| format!("{} --ready json", dir.path().join(f).display())).collect();

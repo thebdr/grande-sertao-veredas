@@ -356,6 +356,53 @@ impl Shell {
         self.wait_until(path, name, Duration::from_secs(10), |v| v == expected, expected);
     }
 
+    /// Assert that `path`'s property `name` reads `expected`, waiting up to ten seconds for it: the
+    /// way a window test asserts a property's value. The driver answers an action (a click, a key,
+    /// a pick, an invocation) before its effect has landed, so a single read straight after can see
+    /// the value before it; a value already there passes at once. (A read asserted once is refused
+    /// by the component test, C-250.)
+    pub fn expect(&self, path: &str, name: &str, expected: &str, what: &str) {
+        let want = if what.is_empty() { format!("{expected:?}") } else { format!("{expected:?}: {what}") };
+        self.wait_until(path, name, Duration::from_secs(10), |v| v == expected, &want);
+    }
+
+    /// Assert that each `(path, name, value)` reads its value, all of them read in one pass, waiting
+    /// up to ten seconds for a pass where all hold together.
+    pub fn expect_together(&self, expected: &[(&str, &str, &str)], what: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let read: Vec<Result<X, String>> = expected.iter().map(|(p, n, _)| self.try_call("getStringProperty", &[X::Str((*p).into()), X::Str((*n).into())])).collect();
+            if read.iter().zip(expected).all(|(r, (_, _, v))| matches!(r, Ok(X::Str(s)) if s == v)) {
+                return;
+            }
+            assert!(Instant::now() < until, "waited for {expected:?} together{}{what}, last read {read:?}", if what.is_empty() { "" } else { ": " });
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Assert that `path`'s QML function `method`, a query that changes nothing, answers `expected`
+    /// for `args`, asking again up to ten seconds until it does.
+    pub fn expect_answer(&self, path: &str, method: &str, args: &[X], expected: X, what: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let got = self.invoke(path, method, args);
+            if got == expected {
+                return;
+            }
+            assert!(Instant::now() < until, "{path}.{method}({args:?}): waited for {expected:?}{}{what}, last answered {got:?}", if what.is_empty() { "" } else { ": " });
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Assert that `path` is shown (it exists and is visible) or is not, waiting up to ten seconds.
+    pub fn expect_shown(&self, path: &str, shown: bool, what: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.visible(path) != shown {
+            assert!(Instant::now() < until, "{path}: waited to be {}{}{what}", if shown { "shown" } else { "not shown" }, if what.is_empty() { "" } else { ": " });
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     pub fn wait_until(&self, path: &str, name: &str, within: Duration, ok: impl Fn(&str) -> bool, what: &str) -> String {
         let until = Instant::now() + within;
         loop {

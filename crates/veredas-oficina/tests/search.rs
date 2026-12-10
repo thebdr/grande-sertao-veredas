@@ -174,10 +174,10 @@ fn the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found() 
     );
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
     let shell = start(dir.path(), home.path());
-    assert_eq!(shell.property(&item("log0"), "text"), "plant: plant.log");
-    assert_eq!(shell.property(&item("log1"), "text"), format!("the scanner: scan / scanner(?P<idx>\\d+)\\.log"));
-    assert_eq!(shell.property(&item("log0"), "checked"), "true", "every log searched at first");
-    assert_eq!(shell.property(&item("log1"), "checked"), "true");
+    shell.expect(&item("log0"), "text", &"plant: plant.log", "");
+    shell.expect(&item("log1"), "text", &format!("the scanner: scan / scanner(?P<idx>\\d+)\\.log"), "");
+    shell.expect(&item("log0"), "checked", &"true", "every log searched at first");
+    shell.expect(&item("log1"), "checked", &"true", "");
     let order = members(dir.path(), "scan", "scanner(?P<idx>\\d+)\\.log");
     assert_eq!(order.len(), 2);
 
@@ -196,7 +196,7 @@ fn the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found() 
         expected.push(line(f, n, true, &[("ERROR", true), (&text[5..], false)]));
     }
     assert_eq!(rows(&shell), expected, "the files in the logs' order, a family's in portal's rotation order, its folder's other files not searched");
-    assert_eq!(shell.property(PANE, "searching"), "false");
+    shell.expect(PANE, "searching", &"false", "");
 
     // Drawn: a head with its count, a line's number and its text as rich text, its match marked.
     shell.invoke(PANE, "describe", &[]);
@@ -242,12 +242,12 @@ fn the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found() 
     shell.wait_for(PANE, "firstSelected", "1");
     shell.call("mouseClickWithButton", &[X::Str(item("searchRow2")), X::Int(1), X::Int(SHIFT)]);
     shell.wait_for(PANE, "lastSelected", "2");
-    assert_eq!(shell.property(PANE, "firstSelected"), "1");
+    shell.expect(PANE, "firstSelected", &"1", "");
     shell.click(&item("searchRow2"));
     shell.wait_for(PANE, "firstSelected", "2");
     shell.call("mouseClickWithButton", &[X::Str(item("searchRow1")), X::Int(1), X::Int(SHIFT)]);
     shell.wait_for(PANE, "firstSelected", "1");
-    assert_eq!(shell.property(PANE, "lastSelected"), "2", "from the row clicked first");
+    shell.expect(PANE, "lastSelected", &"2", "from the row clicked first");
     shell.click(&item("copyGrep"));
     shell.wait_for(PANE, "lastCopied", "plant.log-1-2026-12-10 10:00:00 start\nplant.log:2:2026-12-10 10:00:01 ERROR pump 3 tripped\n");
     // On the system's clipboard: one row copied and pasted back into a field.
@@ -316,7 +316,7 @@ fn the_project_is_read_again_at_each_search_and_each_file_searched_once() {
     shell.invoke("oficina/area", "showSearch", &[]);
     let refusal = item("searchRefusal");
     shell.wait_for(&refusal, "text", "project.toml: log `both`: a log is a `file` or a family (`dir` and `pattern`), not both");
-    assert_eq!(shell.property(&item("searchButton"), "enabled"), "true", "a click reads the project again");
+    shell.expect(&item("searchButton"), "enabled", &"true", "a click reads the project again");
     let app = ["id = \"app\"\nfile = \"logs/app.log\"", "id = \"apps\"\ndir = \"logs\"\npattern = \"app(?:_(?P<idx>\\\\d+))?\\\\.log\""];
     write_project(dir.path(), &app);
     pattern(&shell, 0, "ERROR");
@@ -326,15 +326,15 @@ fn the_project_is_read_again_at_each_search_and_each_file_searched_once() {
     let app_1 = Path::new("logs").join("app_1.log").display().to_string();
     let app_log = Path::new("logs").join("app.log").display().to_string();
     assert_eq!(heads(&shell), [(app_log.clone(), 1), (app_1.clone(), 1)], "app.log once, where the first log names it");
-    assert_eq!(shell.property(&refusal, "visible"), "false");
-    assert_eq!(shell.property(&item("log1"), "text"), "apps: logs / app(?:_(?P<idx>\\d+))?\\.log");
+    shell.expect(&refusal, "visible", &"false", "");
+    shell.expect(&item("log1"), "text", &"apps: logs / app(?:_(?P<idx>\\d+))?\\.log", "");
     // A log added since the list was read: searched, its box ticked.
     write_project(dir.path(), &[app[0], app[1], "id = \"extra\"\nfile = \"extra.log\""]);
     let status = search(&shell);
     assert!(status.starts_with("3 matching lines in 3 of 3 files searched: done in "), "{status}");
     assert_eq!(matched(&rows(&shell), "extra.log"), [1]);
-    assert_eq!(shell.property(&item("log2"), "text"), "extra: extra.log");
-    assert_eq!(shell.property(&item("log2"), "checked"), "true");
+    shell.expect(&item("log2"), "text", &"extra: extra.log", "");
+    shell.expect(&item("log2"), "checked", &"true", "");
     // A family read in its subfolders, and one whose active file has a fixed name.
     let deep = r"(?:\w+/)?part(?P<idx>\d+)\.log";
     let fixed = r"current\.log|old(?P<idx>\d+)\.log";
@@ -360,8 +360,8 @@ fn the_project_is_read_again_at_each_search_and_each_file_searched_once() {
     // Logs whose ids are names a script's objects inherit: ticked and searched, unticked and not.
     write_project(dir.path(), &["id = \"constructor\"\nfile = \"ctor.log\"", "id = \"__proto__\"\nfile = \"proto.log\""]);
     search(&shell);
-    assert_eq!(shell.property(&item("log0"), "checked"), "true");
-    assert_eq!(shell.property(&item("log1"), "checked"), "true");
+    shell.expect(&item("log0"), "checked", &"true", "");
+    shell.expect(&item("log1"), "checked", &"true", "");
     assert_eq!(matched(&rows(&shell), "ctor.log"), [1]);
     assert_eq!(matched(&rows(&shell), "proto.log"), [1]);
     shell.click(&item("log0"));
@@ -382,7 +382,7 @@ fn the_project_is_read_again_at_each_search_and_each_file_searched_once() {
     .expect("a project without logs");
     shell.click(&item("searchButton"));
     shell.wait_for(&refusal, "text", "the project names no log");
-    assert!(!shell.visible(&item("log0")), "no log listed");
+    shell.expect_shown(&item("log0"), false, "no log listed");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 
@@ -476,14 +476,14 @@ fn refusals_and_what_cannot_be_read_are_said() {
     // Refused before anything is read, in a line of its own, the rows and the status kept: a
     // pattern that does not compile, none, no log.
     let refusal = item("searchRefusal");
-    assert_eq!(shell.property(&refusal, "visible"), "false", "no refusal");
+    shell.expect(&refusal, "visible", &"false", "no refusal");
     pattern(&shell, 0, "(");
     shell.click(&item("searchButton"));
     let said = shell.wait_until(&refusal, "text", Duration::from_secs(10), |s| s.starts_with("pattern: "), "the pattern refused");
     assert!(said.len() > "pattern: ".len(), "{said}");
-    assert_eq!(shell.property(&refusal, "visible"), "true");
+    shell.expect(&refusal, "visible", &"true", "");
     assert_eq!(rows(&shell).len(), held, "the rows kept");
-    assert_eq!(shell.property(&item("searchStatus"), "text"), status, "the status kept");
+    shell.expect(&item("searchStatus"), "text", &status, "the status kept");
     pattern(&shell, 0, "");
     shell.click(&item("searchButton"));
     shell.wait_for(&refusal, "text", "no pattern to search for");
@@ -501,8 +501,8 @@ fn refusals_and_what_cannot_be_read_are_said() {
     std::fs::write(dir.path().join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"the search\"\n\n[[log]]\nid = \"plant\"\nfile = \"plant.log\"\n").expect("two logs taken away");
     let status = search(&shell);
     assert!(status.starts_with("2 matching lines in 1 of 1 file searched: done in "), "{status}");
-    assert!(!shell.visible(&item("log1")), "the list read again");
-    assert_eq!(shell.property(&refusal, "visible"), "false", "the refusal gone");
+    shell.expect_shown(&item("log1"), false, "the list read again");
+    shell.expect(&refusal, "visible", &"false", "the refusal gone");
     let held = rows(&shell).len();
     assert_eq!(held, 3, "the plant's head and its two lines");
     // A project file portal refuses: refused in portal's words, the file named.
@@ -552,7 +552,7 @@ fn a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters()
     only(&shell, 0);
     let status = search(&shell);
     assert!(status.starts_with("10000 matching lines in 1 of 1 file searched: stopped at 10000 matching lines, after "), "{status}");
-    assert_eq!(shell.property(PANE, "searching"), "false");
+    shell.expect(PANE, "searching", &"false", "");
     let got = rows(&shell);
     assert_eq!(got.len(), 10_001, "a head and the 10 000 lines");
     assert_eq!(got[10_000].number, "10000");
@@ -654,7 +654,7 @@ fn a_search_is_stopped_by_the_person() {
         assert!(std::time::Instant::now() < until, "no row while the search runs");
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(shell.property(PANE, "searching"), "true");
+    shell.expect(PANE, "searching", &"true", "");
     // A Search refused meanwhile: said in its own line, which the running search does not write
     // over; the search goes on.
     pattern(&shell, 0, "(");
@@ -663,9 +663,9 @@ fn a_search_is_stopped_by_the_person() {
     let said = shell.wait_until(&refusal, "text", Duration::from_secs(10), |s| s.starts_with("pattern: "), "the pattern refused");
     let status = shell.property(&item("searchStatus"), "text");
     std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(shell.property(&refusal, "text"), said, "still said");
-    assert_eq!(shell.property(PANE, "searching"), "true", "the search goes on");
-    assert_ne!(shell.property(&item("searchStatus"), "text"), status, "its totals still moving");
+    shell.expect(&refusal, "text", &said, "still said");
+    shell.expect(PANE, "searching", &"true", "the search goes on");
+    shell.wait_until(&item("searchStatus"), "text", Duration::from_secs(10), |t| t != status, "its totals still moving");
     shell.click(&item("stopButton"));
     shell.wait_until(PANE, "searchesEnded", Duration::from_secs(20), |n| n.parse::<i64>().is_ok_and(|n| n > before), "the search's end");
     done.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -691,7 +691,7 @@ fn a_new_search_stops_the_one_running_and_none_of_its_rows_land_after() {
     pattern(&shell, 0, "hit");
     shell.click(&item("searchButton"));
     shell.wait_until(&item("searchStatus"), "text", Duration::from_secs(20), |s| counted(s) > 2, "lines of the pipe found");
-    assert_eq!(shell.property(PANE, "searching"), "true");
+    shell.expect(PANE, "searching", &"true", "");
     shell.click(&item("log1"));
     pattern(&shell, 0, "two");
     let status = search(&shell);
@@ -700,7 +700,7 @@ fn a_new_search_stops_the_one_running_and_none_of_its_rows_land_after() {
     assert_eq!(rows(&shell), expected);
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(rows(&shell), expected, "nothing of the first search landed after");
-    assert_eq!(shell.property(&item("searchStatus"), "text"), status);
+    shell.expect(&item("searchStatus"), "text", &status, "");
     // The first search stopped: its reader of the pipe closed, the writer's next line refused.
     let until = std::time::Instant::now() + Duration::from_secs(20);
     while !writer.is_finished() {
