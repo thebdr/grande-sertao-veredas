@@ -15,10 +15,10 @@
     "records_model"
   ],
   "exitCode": 0,
-  "outputSha": "fee26f9a16b26648f9a489800a2625520e4f98cbab20e6dba29a32fbc773eef5",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s\n────────────\n Nextest run ID 9a7f6d69-64e0-4375-acb3-c9cf340bd566 with nextest profile: default\n    Starting 4 tests across 2 binaries\n        PASS [   0.031s] (1/4) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   6.249s] (2/4) veredas-oficina::records a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_style\n        PASS [   8.145s] (3/4) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  29.914s] (4/4) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  29.915s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-10T17:34:21.482Z",
-  "headCommit": "ee6635b60971cb55c3675ab30e76085a7177b1b3",
+  "outputSha": "fac5574eaeb8b845f7c02abd2f17fceede6d783e0e095849f12e474152721ec1",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s\n────────────\n Nextest run ID a5297b78-ecb4-4538-a150-273400a5a866 with nextest profile: default\n    Starting 4 tests across 2 binaries\n        PASS [   0.048s] (1/4) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   5.212s] (2/4) veredas-oficina::records a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_style\n        PASS [   7.601s] (3/4) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  23.718s] (4/4) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  23.718s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-10T18:22:29.059Z",
+  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/records.rs",
