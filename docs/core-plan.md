@@ -346,40 +346,54 @@ types" is put to the architect (the orchestrator, 2026-12-08), and both readings
   description names.
 
 ## The wire tap: what a channel wrote and read, for a monitor (C-076)
-Asked by maquinar through the orchestrator (2026-12-10) for the bench's frames offered to a
-program (maquinar's C-120, Oficina's traffic monitor): every frame a channel exchanges, with its
+Asked by maquinar through the orchestrator (2026-12-10, 15:47) for the bench's frames offered to
+a program (maquinar's C-120, Oficina's traffic monitor): every frame a channel exchanges, with its
 bytes exactly as they went over the wire, in both directions. A frame the channel sends is encoded
-inside the link, which stamps its sequence number per peer at send time, so those bytes are known
+inside the link, which puts its sequence number in per peer at send time, so those bytes are known
 in core alone.
-- **Not an event.** `ChannelEvent` is matched exhaustively by portal
-  (`crates/veredas-portal/src/channel.rs`, `WireEvent`) and by the bench: a new variant, a new
-  field on `Received` or `#[non_exhaustive]` would break portal's build, which nobody edits while
-  its session waits. The tap stands beside the events: `ChannelConfig::with_wire_tap()` asks for it
-  before the start, `Channel::poll_wire()` drains it, and a channel that did not ask copies nothing
-  and holds no queue for it.
-- **What it records**, each with its peer, its bytes and when it happened (unix ms):
-  - `Sent { by_link }`: a frame whose last byte the socket took, exactly the bytes written, the
-    stamped sequence number included; `by_link` for a keep-alive the link sent by itself (the
-    connect keep-alive, an idle probe), not for one its owner sent. A `SendAll` is one record per
-    peer, each with that peer's stamp.
+- **Beside the events, for good.** The tap is the lasting design, not a stand-in for a variant of
+  `ChannelEvent`: it copies nothing unless asked, it gives both directions in one ordered stream,
+  which the events cannot (a sent frame is no event), and its record type is `#[non_exhaustive]`,
+  so a later kind of record breaks no owner. `ChannelEvent` stays as portal's channel (C-039,
+  `WireEvent`) and the bench's (C-029) match it exhaustively. `ChannelConfig::with_wire_tap()` asks
+  for the tap before the start, `Channel::poll_wire()` drains it, `Channel::finish()` stops the
+  channel and hands back what it still holds (`Channel::stop()` drops it).
+- **What it records**, each with its peer by id and by the address its `Connected` event gives
+  (`addr`: a reader names a record's peer from the record alone, the tap promising no order
+  against the events; a dialler's is the `host:port` it was given, a name perhaps), its bytes, and
+  the wall clock when the link completed the write or the read (`at_us`, microseconds since the
+  Unix epoch, the clock of C-008's `now_unix_ms` at a finer grain, a clock before 1970 negative;
+  maquinar's ask of 15:53: a frame's moment at the bench's resolution, never the time of the
+  drain):
+  - `Sent { by_link }`: a frame whose last byte the socket took, exactly the bytes written, its
+    sequence number included; `by_link` for a keep-alive the link sent by itself (the connect
+    keep-alive, an idle probe), not for one its owner sent. A `SendAll` is one record per peer,
+    each with that peer's sequence number.
   - `Received`: every frame the link read and decoded, exactly as it arrived, a keep-alive and a
-    frame skipped as a duplicate included (neither is a `Received` event).
-  - `Unsent { written }`: a frame queued for a peer that was dropped (a write timeout, an outbox
-    past its bound, a socket that failed) before the socket took all of it; the first `written`
-    bytes went over the wire.
+    frame skipped as a duplicate included (neither is a `Received` event; for a data frame read,
+    the record repeats the `raw` of its `ChannelEvent::Received`).
+  - `Unsent { written }`: a frame queued for a peer the link let go before the socket took all of
+    it, by a drop (a write timeout, an outbox past its bound, a socket that failed) or by the stop;
+    the first `written` bytes went over the wire.
   - Not recorded: a send to a peer already gone and a frame the encoder refuses (no bytes exist),
-    bytes discarded to regain framing (no frame), and what is queued when the channel stops.
+    and bytes discarded to regain framing (no frame): on a channel whose layout is wrong the tap
+    shows nothing and only `resyncs` moves, a limit for a frame designer reading real traffic
+    (Oficina's plan); a later kind of record could carry them.
 - **Order.** The records are in the order the link completed them on its one thread: a frame is
   `Sent` when the socket has taken its last byte, before the link reads anything after that write,
-  so a `Received` that answers a `Sent` comes after it in the tap. Between the tap and `poll()` no
-  order is promised: a monitor reads the tap alone, both directions.
-- **Its cost.** Asked for: one copy of each frame's bytes into an unbounded queue, as the events'
-  own queue is; an owner that asks drains it. Not asked: nothing.
-- **The record type is `#[non_exhaustive]`**, so a later kind of record breaks no owner's match.
+  so a `Received` that answers a `Sent` comes after it in the tap; for one peer, the owner's frames
+  are `Sent` in the order it sent them. Between the tap and `poll()` no order is promised: a
+  monitor reads the tap alone, both directions.
+- **Its bound.** At most `WIRE_KEPT` (16 384) records wait unpolled; one past them is not kept and
+  is counted in `ChannelStatus::wire_dropped`, as every frame store of the suite bounds itself
+  and counts what it loses (aranha's listener, its hub, the bench's monitor). The bench drains it
+  every 20 ms at most. Not asked for: nothing is copied and no queue held.
 - **Distinct from** C-012, the link's rules, which the tap observes and does not change (the same
-  frames, stamps and counters with the tap or without it), from the events of `poll()`, which
-  stay as they are, and from aranha's listener (C-142), which keeps the Ethernet frames heard on a
-  raw wire, a layer below a channel's.
+  frames, sequence numbers, events and counters with the tap or without it), and from aranha's
+  listener (C-142), which keeps the Ethernet frames heard on a raw wire, a layer below a channel's.
+- **Found on the way** (C-012, 2026-12-10): a burst of sends past the 4096 commands a wake-up
+  handles lost every 4097th, the command taken at the end of a full wake-up and then left; the
+  tap's test of its bound met it. Fixed, and held by C-012's own test.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);

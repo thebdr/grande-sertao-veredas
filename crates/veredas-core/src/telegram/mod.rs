@@ -25,7 +25,7 @@ pub mod framing;
 pub mod schema;
 
 pub use catalog::{Catalog, CatalogError, Message};
-pub use channel::{Channel, ChannelConfig, ChannelEvent, PeerId, Role};
+pub use channel::{Channel, ChannelConfig, ChannelEvent, PeerId, Role, WireRecord};
 pub use compose::{Compose, ComposeError, ComposeSpec};
 pub use framing::{DecodeError, Frame, Framing, Segment};
 pub use schema::{ChannelSpec, SchemaError};

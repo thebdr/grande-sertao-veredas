@@ -51,6 +51,9 @@ const RETRY_MAX: Duration = Duration::from_secs(15);
 const READS_PER_TICK: usize = 64;
 /// Commands handled per wake-up before the tick gets its turn again.
 const COMMANDS_PER_WAKE: usize = 4096;
+/// Records the wire tap keeps unpolled; past them a record is not kept, and is counted in
+/// [`ChannelStatus::wire_dropped`] (C-076).
+pub const WIRE_KEPT: usize = 16_384;
 /// Undecodable bytes tolerated (at least this, or one largest frame) before a peer is judged to
 /// be speaking some other protocol.
 const MIN_UNDECODABLE: usize = 64 * 1024;
@@ -70,11 +73,61 @@ pub struct ChannelConfig {
     pub name: String,
     pub role: Role,
     pub spec: ChannelSpec,
+    /// Record every frame for [`Channel::poll_wire`] (C-076); false from [`ChannelConfig::new`].
+    pub wire_tap: bool,
 }
 
 impl ChannelConfig {
     pub fn new(name: impl Into<String>, role: Role, spec: ChannelSpec) -> ChannelConfig {
-        ChannelConfig { name: name.into(), role, spec }
+        ChannelConfig { name: name.into(), role, spec, wire_tap: false }
+    }
+
+    /// The same channel, recording every frame it writes and reads for [`Channel::poll_wire`].
+    pub fn with_wire_tap(self) -> ChannelConfig {
+        ChannelConfig { wire_tap: true, ..self }
+    }
+}
+
+/// One frame as the wire carried it, in the order the link completed it (C-076): what a channel
+/// started [`ChannelConfig::with_wire_tap`] records for [`Channel::poll_wire`], both directions,
+/// for a monitor. Not an event: [`ChannelEvent`] stays as its owners match it. Every record
+/// names its peer by id and by the address its `Connected` event gave (`addr`), so a reader
+/// needs no event to name it; `at_us` is the wall clock, in microseconds since the Unix epoch,
+/// when the link completed the write or the read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WireRecord {
+    /// The socket took the frame's last byte: `raw` is exactly what was written, the stamped
+    /// sequence number included. `by_link`: a keep-alive the link sent by itself (the connect
+    /// keep-alive, an idle probe); false for any frame the owner sent.
+    #[non_exhaustive]
+    Sent { peer: PeerId, addr: String, at_us: i64, raw: Vec<u8>, by_link: bool },
+    /// A frame the link read and decoded, exactly as it arrived; keep-alives and frames skipped
+    /// as duplicates included.
+    #[non_exhaustive]
+    Received { peer: PeerId, addr: String, at_us: i64, raw: Vec<u8> },
+    /// A frame queued for a peer that was dropped before the socket took all of it: its first
+    /// `written` bytes went over the wire.
+    #[non_exhaustive]
+    Unsent { peer: PeerId, addr: String, at_us: i64, raw: Vec<u8>, written: usize },
+}
+
+/// The wall clock in microseconds since the Unix epoch, for the wire tap's times: the clock of
+/// `now_unix_ms` (C-008) at a finer grain, a clock set before 1970 giving the negative offset.
+fn now_unix_us() -> i64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_micros()).unwrap_or(i64::MAX),
+        Err(e) => -i64::try_from(e.duration().as_micros()).unwrap_or(i64::MAX),
+    }
+}
+
+/// The wire tap's sender, bounded at [`WIRE_KEPT`] unpolled records.
+type Tap = std::sync::mpsc::SyncSender<WireRecord>;
+
+/// Hand a record to the tap without waiting: one past the bound is counted, not kept.
+fn record(tap: &Tap, status: &Arc<Mutex<ChannelStatus>>, record: WireRecord) {
+    if let Err(std::sync::mpsc::TrySendError::Full(_)) = tap.try_send(record) {
+        bump(status, |s| s.wire_dropped += 1);
     }
 }
 
@@ -127,6 +180,8 @@ pub struct ChannelStatus {
     /// Times bytes were discarded to regain framing.
     pub resyncs: u64,
     pub dropped_peers: u64,
+    /// Wire tap records not kept: past [`WIRE_KEPT`] unpolled (C-076).
+    pub wire_dropped: u64,
     pub last_error: Option<String>,
 }
 
@@ -135,6 +190,8 @@ pub struct Channel {
     pub status: Arc<Mutex<ChannelStatus>>,
     commands: tokio::sync::mpsc::UnboundedSender<ChannelCommand>,
     events: std::sync::mpsc::Receiver<ChannelEvent>,
+    /// The wire tap's records, when the channel was started with it.
+    wire: Option<std::sync::mpsc::Receiver<WireRecord>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -147,6 +204,12 @@ impl Channel {
         }));
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         let (event_tx, event_rx) = std::sync::mpsc::channel();
+        let (tap, wire) = if config.wire_tap {
+            let (tx, rx) = std::sync::mpsc::sync_channel(WIRE_KEPT);
+            (Some(tx), Some(rx))
+        } else {
+            (None, None)
+        };
         let worker_status = status.clone();
         let name = config.name.clone();
         let thread = std::thread::Builder::new()
@@ -162,10 +225,30 @@ impl Channel {
                         return;
                     }
                 };
-                rt.block_on(run(config, worker_status, cmd_rx, event_tx));
+                rt.block_on(run(config, worker_status, cmd_rx, event_tx, tap));
             })
             .ok();
-        Channel { status, commands: cmd_tx, events: event_rx, thread }
+        Channel { status, commands: cmd_tx, events: event_rx, wire, thread }
+    }
+
+    /// Stop the channel and hand back what its wire tap still holds: the records not yet polled,
+    /// then each frame still queued for a peer at the stop, as `Unsent` (C-076). Empty without
+    /// the tap; [`Channel::stop`] drops them.
+    pub fn finish(mut self) -> Vec<WireRecord> {
+        self.shutdown_and_join();
+        self.poll_wire()
+    }
+
+    /// Drain the wire tap ([`WireRecord`]). Never blocks; always empty for a channel started
+    /// without it.
+    pub fn poll_wire(&self) -> Vec<WireRecord> {
+        let mut out = Vec::new();
+        if let Some(wire) = &self.wire {
+            while let Ok(record) = wire.try_recv() {
+                out.push(record);
+            }
+        }
+        out
     }
 
     /// Drain whatever the channel has said. Never blocks.
@@ -246,7 +329,9 @@ struct Peer {
     /// Bytes not yet forming a complete frame.
     inbox: Vec<u8>,
     /// Frames the socket has not taken yet.
-    outbox: VecDeque<Vec<u8>>,
+    outbox: VecDeque<Outgoing>,
+    /// The wire tap, when the channel was started with it: nothing is copied without it.
+    tap: Option<Tap>,
     /// How much of the front frame the socket has already taken.
     front_sent: usize,
     /// Bytes in the outbox not yet taken by the socket.
@@ -265,8 +350,15 @@ struct Peer {
     undecodable: usize,
 }
 
+/// A frame waiting for the socket, and whether the link sent it by itself (a keep-alive of its
+/// own), for the wire tap.
+struct Outgoing {
+    bytes: Vec<u8>,
+    by_link: bool,
+}
+
 impl Peer {
-    fn new(id: PeerId, addr: String, socket: tokio::net::TcpStream) -> Peer {
+    fn new(id: PeerId, addr: String, socket: tokio::net::TcpStream, tap: Option<Tap>) -> Peer {
         // Nagle off: a small reply must not wait for an ACK.
         let _ = socket.set_nodelay(true);
         let now = tokio::time::Instant::now();
@@ -276,6 +368,7 @@ impl Peer {
             socket,
             inbox: Vec::new(),
             outbox: VecDeque::new(),
+            tap,
             front_sent: 0,
             queued_bytes: 0,
             stalled_since: None,
@@ -298,9 +391,9 @@ impl Peer {
 
     /// Queue a frame and hand the socket whatever it takes now, without waiting. `Err` means
     /// the peer must be dropped (its outbox outgrew the memory bound).
-    fn queue(&mut self, bytes: Vec<u8>, spec: &ChannelSpec, status: &Arc<Mutex<ChannelStatus>>) -> Result<(), String> {
+    fn queue(&mut self, bytes: Vec<u8>, by_link: bool, spec: &ChannelSpec, status: &Arc<Mutex<ChannelStatus>>) -> Result<(), String> {
         self.queued_bytes += bytes.len();
-        self.outbox.push_back(bytes);
+        self.outbox.push_back(Outgoing { bytes, by_link });
         self.push_now(status)?;
         if self.queued_bytes > spec.link.outbox_limit_bytes {
             return Err(format!("{} is not reading: {} bytes queued", self.addr, self.queued_bytes));
@@ -317,16 +410,28 @@ impl Peer {
             // WouldBlock without asking the OS until it has seen a writable edge, and Linux
             // signals one only when a third of the send buffer is free, so a slow but reading
             // peer would look deaf (C-012, refute round 3).
-            match socket2::SockRef::from(&self.socket).send(&frame[self.front_sent..]) {
+            match socket2::SockRef::from(&self.socket).send(&frame.bytes[self.front_sent..]) {
                 Ok(n) => {
                     progressed |= n > 0;
                     self.front_sent += n;
                     self.queued_bytes -= n;
-                    if self.front_sent == frame.len() {
-                        self.outbox.pop_front();
+                    if self.front_sent == frame.bytes.len() {
+                        let done = self.outbox.pop_front();
                         self.front_sent = 0;
                         self.last_tx = tokio::time::Instant::now();
                         bump(status, |s| s.sent += 1);
+                        // Recorded now, before anything is read after this write, so the answer
+                        // to it comes after it in the tap (C-076).
+                        if let (Some(tap), Some(done)) = (&self.tap, done) {
+                            let sent = WireRecord::Sent {
+                                peer: self.id,
+                                addr: self.addr.clone(),
+                                at_us: now_unix_us(),
+                                raw: done.bytes,
+                                by_link: done.by_link,
+                            };
+                            record(tap, status, sent);
+                        }
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -395,6 +500,11 @@ impl Peer {
                 Ok((frame, used)) => {
                     let raw: Vec<u8> = self.inbox.drain(..used).collect();
                     self.undecodable = 0;
+                    // Every frame that decoded, a keep-alive and a duplicate the link skips
+                    // included: the tap is the wire's, not the events' (C-076).
+                    if let Some(tap) = &self.tap {
+                        record(tap, status, WireRecord::Received { peer: self.id, addr: self.addr.clone(), at_us: now_unix_us(), raw: raw.clone() });
+                    }
                     let keepalive = frame.is_keepalive();
                     if let (Some(rules), Some(seq)) = (&spec.sequence, spec.framing.sequence_of(&frame)) {
                         // The receiver skips a repeated number. A keep-alive is never skipped;
@@ -472,7 +582,7 @@ fn greet(peer: &mut Peer, spec: &ChannelSpec, status: &Arc<Mutex<ChannelStatus>>
     if spec.keepalive.on_connect {
         let connect = spec.sequence.as_ref().map(|r| r.connect);
         if let Ok(bytes) = spec.framing.encode(&Frame::default(), connect) {
-            let _ = peer.queue(bytes, spec, status);
+            let _ = peer.queue(bytes, true, spec, status);
         }
     }
 }
@@ -482,6 +592,7 @@ async fn run(
     status: Arc<Mutex<ChannelStatus>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<ChannelCommand>,
     events: std::sync::mpsc::Sender<ChannelEvent>,
+    tap: Option<Tap>,
 ) {
     let spec = &config.spec;
     let mut peers: Vec<Peer> = Vec::new();
@@ -561,7 +672,7 @@ async fn run(
             }
             Some((socket, addr)) = accepted => {
                 let id = NEXT_PEER.fetch_add(1, Ordering::Relaxed);
-                let mut peer = Peer::new(id, addr.clone(), socket);
+                let mut peer = Peer::new(id, addr.clone(), socket, tap.clone());
                 greet(&mut peer, spec, &status);
                 peers.push(peer);
                 set_state(&status, format!("{} peer(s)", peers.len()));
@@ -584,7 +695,7 @@ async fn run(
                         Ok(Ok(socket)) => {
                             let id = NEXT_PEER.fetch_add(1, Ordering::Relaxed);
                             let addr = format!("{host}:{port}");
-                            let mut peer = Peer::new(id, addr.clone(), socket);
+                            let mut peer = Peer::new(id, addr.clone(), socket, tap.clone());
                             greet(&mut peer, spec, &status);
                             peers.push(peer);
                             set_state(&status, format!("connected to {addr}"));
@@ -618,7 +729,7 @@ async fn run(
                     let idle = spec.keepalive.idle;
                     if !idle.is_zero() && p.last_rx.elapsed() >= idle && p.last_tx.elapsed() >= idle {
                         if let Ok(bytes) = encode_probe(p, spec)
-                            && p.queue(bytes, spec, &status).is_ok()
+                            && p.queue(bytes, true, spec, &status).is_ok()
                         {
                             bump(&status, |s| s.keepalives_sent += 1);
                         }
@@ -638,7 +749,23 @@ async fn run(
             }
         }
     }
+    // What the stop leaves queued, for `Channel::finish` (C-076).
+    for peer in peers {
+        unsent(peer, &status);
+    }
     set_state(&status, "stopped");
+}
+
+/// A peer the link lets go, by a drop or the stop: each frame the socket never took whole is
+/// `Unsent`, the front one's first bytes having perhaps gone (C-076).
+fn unsent(peer: Peer, status: &Arc<Mutex<ChannelStatus>>) {
+    if let Some(tap) = &peer.tap {
+        let at_us = now_unix_us();
+        for (k, frame) in peer.outbox.into_iter().enumerate() {
+            let written = if k == 0 { peer.front_sent } else { 0 };
+            record(tap, status, WireRecord::Unsent { peer: peer.id, addr: peer.addr.clone(), at_us, raw: frame.bytes, written });
+        }
+    }
 }
 
 /// One send command: stamp, encode, queue, and drop a peer whose outbox overflows.
@@ -657,7 +784,7 @@ fn handle_command(
             match peers.iter_mut().find(|p| p.id == peer) {
                 Some(p) => match encode_for(p, spec, &frame) {
                     Ok(bytes) => {
-                        if let Err(e) = p.queue(bytes, spec, status) {
+                        if let Err(e) = p.queue(bytes, false, spec, status) {
                             set_error(status, e.clone());
                             let id = p.id;
                             drop_peer(peers, id, &e, status, events);
@@ -673,7 +800,7 @@ fn handle_command(
             for p in peers.iter_mut() {
                 match encode_for(p, spec, &frame) {
                     Ok(bytes) => {
-                        if let Err(e) = p.queue(bytes, spec, status) {
+                        if let Err(e) = p.queue(bytes, false, spec, status) {
                             doomed.push((p.id, e));
                         }
                     }
@@ -696,10 +823,12 @@ fn drop_peer(
 ) {
     if let Some(i) = peers.iter().position(|p| p.id == id) {
         let peer = peers.remove(i);
+        let addr = peer.addr.clone();
+        unsent(peer, status);
         bump(status, |s| {
             s.peers = peers.len();
             s.dropped_peers += 1;
-            s.last_error = Some(format!("{}: {why}", peer.addr));
+            s.last_error = Some(format!("{addr}: {why}"));
         });
         set_state(status, format!("{} peer(s)", peers.len()));
         let _ = events.send(ChannelEvent::Disconnected { peer: id, why: why.to_string() });
