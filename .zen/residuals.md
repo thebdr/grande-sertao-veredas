@@ -807,3 +807,17 @@ scratch tree's `mut/C-056/r4/`):
   or another window meanwhile, it keeps its standing on screen until opened again, the pane's own
   change refused with why (C-257's showing); its drawing is of the report on the disk then (C-259's).
 
+## C-250, the tests' driver's own server (2026-12-10)
+
+Round 17 found gaps in the tests only and round 18 held (`.zen/evidence/C-250.md`, the last two
+sections). Left:
+- The sockets are close-on-exec from their making on Linux (`SOCK_CLOEXEC`, `accept4`): the test
+  reads the flag once the socket exists, so a `fcntl` a moment after would pass it too. A reading
+  of `cpp/test_server.cpp`'s Linux path would hold it.
+- A value nested past 64 levels refused, and `command` refused, are probed by hand, not tested.
+- A read sent after `close` waits for ever (the window's destructor waits for the request, which
+  waits on a command the closed window no longer runs; AnyRpcServer's did the same); the harness
+  asks nothing after `close_window`.
+- An integer parameter sent as a double, and a `dateTime.iso8601` parameter, are refused where
+  AnyRPC converted them; no caller sends one. An idle client holds the one-at-a-time server up to
+  30 s.
