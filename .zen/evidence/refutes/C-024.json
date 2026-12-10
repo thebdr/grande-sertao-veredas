@@ -1,18 +1,20 @@
 {
   "clause": "C-024",
   "verdict": "holds",
-  "ranAt": "2026-11-06T14:08:47.731Z",
-  "headCommit": "613c1e78c42432d24f380833d95a7f2d801c6120",
+  "ranAt": "2026-12-10T13:45:15.424Z",
+  "headCommit": "5aea76e26c0e8890ed36f9c2c7166a4203c2a6c0",
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 7 and 8 of the vendor check's walk under a changing build folder found the code right, each a gap of the test (round 7 the real walk's scratch unpinned, answered in 60f83209; round 8 that pin a copy of the walk, answered in 5aea76e2 by watching the check's own walk); rounds 1 to 6 (2026-11-06) ended with holds; the residuals are in .zen/residuals.md",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/component.rs",
       "file": "crates/veredas-maquinar/tests/component.rs",
-      "symbolSha": "152a7d91f6ed877b300b739233a960c35b0251e936ca8136e8aac02108ec2473"
+      "symbolSha": "75b53e2e55bfa6fea35106ee51e32b2a8b39631ef604c9db5348ff57a276c41f"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",
       "file": "tools/leis/tests/real_tree.rs",
-      "symbolSha": "1d0099b3c3b1a8ed9531a55c85d6bb7c17c72dce5443d2c1054a5fd589d7c839"
+      "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
     }
   ]
 }
