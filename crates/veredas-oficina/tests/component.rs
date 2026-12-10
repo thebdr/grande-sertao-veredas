@@ -693,8 +693,8 @@ fn the_driver_answers_with_its_sockets_past_fd_setsize() {
 }
 
 /// The window tests assert no value read once: an assertion macro (`assert!`, `assert_eq!`,
-/// `assert_ne!`) in a test of the window reads nothing of the window itself (`.property(`,
-/// `.visible(`), since the driver answers an action before its effect has landed and a single read
+/// `assert_ne!`) in a test of the window judges nothing read of the window itself (`.property(`,
+/// `.visible(` in its condition or the values it compares; its message may read for diagnosis), since the driver answers an action before its effect has landed and a single read
 /// straight after can see the value before it (C-250's evidence, "Read once, the class swept").
 /// They wait instead (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`,
 /// `wait_until`). A reading of the sources, comments set aside, strings and raw strings skipped.
@@ -714,27 +714,30 @@ fn the_window_tests_assert_no_value_read_once() {
         files += 1;
         let code = blanked(&text);
         let mut at = 0;
-        while let Some((rel, len)) = ["assert!(", "assert_eq!(", "assert_ne!("].iter().filter_map(|m| code[at..].find(m).map(|i| (i, m.len()))).min() {
+        while let Some((rel, len, judged)) = [("assert!(", 1), ("assert_eq!(", 2), ("assert_ne!(", 2)].iter().filter_map(|(m, n)| code[at..].find(m).map(|i| (i, m.len(), *n))).min() {
             let open = at + rel + len - 1;
             let mut depth = 0usize;
-            let mut close = open;
+            // Where each argument ends at the macro's own level: what is judged is the first
+            // (`assert!`) or the first two (the others); a message after them is not.
+            let mut ends = Vec::new();
             for (i, c) in code[open..].char_indices() {
                 match c {
                     '(' | '[' | '{' => depth += 1,
                     ')' | ']' | '}' => {
                         depth -= 1;
                         if depth == 0 {
-                            close = open + i;
+                            ends.push(open + i);
                             break;
                         }
                     }
+                    ',' if depth == 1 => ends.push(open + i),
                     _ => {}
                 }
             }
-            let args = &code[open..=close];
+            let args = &code[open + 1..*ends.get(judged - 1).or(ends.last()).unwrap_or(&open)];
             if args.contains(".property(") || args.contains(".visible(") {
                 let line = code[..open].matches('\n').count() + 1;
-                found.push(format!("{}:{line}: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("?"), args.lines().next().unwrap_or("").trim()));
+                found.push(format!("{}:{line}: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("?"), args.split_whitespace().collect::<Vec<_>>().join(" ")));
             }
             at = open + 1;
         }
