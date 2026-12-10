@@ -15,15 +15,15 @@
     "records_model"
   ],
   "exitCode": 0,
-  "outputSha": "19dde457025aac09fc86e24e936986a1cc23e2c832387c1bd37e2f80d196e019",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s\n────────────\n Nextest run ID 546fbcdc-204f-4be5-819d-332fefba10e1 with nextest profile: default\n    Starting 3 tests across 2 binaries\n        PASS [   0.023s] (1/3) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   7.261s] (2/3) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  20.588s] (3/3) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  20.589s] 3 tests run: 3 passed, 0 skipped",
-  "ranAt": "2026-12-10T11:07:56.523Z",
-  "headCommit": "751363ce11c963b7a242fe33c0827634ebf74b82",
+  "outputSha": "85aedbf00d508697b80aee58e969da0530df3f3054c34690d7fea7173bd0e2ba",
+  "outputTail": "    Blocking waiting for file lock on package cache\nwarning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s\n────────────\n Nextest run ID 84636110-b330-4d67-98e2-001ab06f0a50 with nextest profile: default\n    Starting 3 tests across 2 binaries\n        PASS [   0.020s] (1/3) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   7.292s] (2/3) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  18.608s] (3/3) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  18.609s] 3 tests run: 3 passed, 0 skipped",
+  "ranAt": "2026-12-10T11:18:32.447Z",
+  "headCommit": "3fd74bc40a69583aec5281c880fdde3db4a3dc6b",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/records.rs",
       "file": "crates/veredas-oficina/tests/records.rs",
-      "fileSha": "6bd31360635f44697eb0d24630120f97083cd714f5c25c9fe8f16fb23ca2c501"
+      "fileSha": "e78060539d61070f341fa3a4e432630341d17c651827ae859f0de01a70a8c024"
     },
     {
       "name": "crates/veredas-oficina/tests/records_model.rs",
