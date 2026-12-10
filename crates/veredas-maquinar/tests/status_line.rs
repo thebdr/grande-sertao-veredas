@@ -562,6 +562,41 @@ fn an_ipv6_bind_is_written_in_brackets_and_a_client_reaches_it_there() {
 }
 
 #[test]
+fn version_wins_over_every_other_argument() {
+    // C-033's rule, said in C-119's section: beside `--ready`, with its word or another, and
+    // beside `--check` (C-119's second round: judging the arguments first passed).
+    let dir = scratch("version");
+    let path = bench(&dir, "[[opc]]\nname = \"plc\"\nport = 0\n");
+    let file = path.to_str().unwrap();
+    for args in [vec![file, "--ready", "xml", "--version"], vec![file, "--ready", "json", "--version"], vec![file, "--ready", "json", "--check", "--version"], vec!["--version", "--ready"]] {
+        let (code, out, err) = output(&args, &dir);
+        assert_eq!((code, out, err.as_str()), (Some(0), format!("veredas-maquinar {}\n", env!("CARGO_PKG_VERSION")), ""), "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_path_that_is_no_utf_8_is_written_with_its_bytes_replaced() {
+    // A bench in a folder whose name is no UTF-8 (C-119's second round): the emitter's file is
+    // written with the invalid byte replaced, a name that then names no file on disk.
+    use std::os::unix::ffi::OsStrExt;
+    let base = scratch("bytes");
+    let dir = base.join(std::ffi::OsStr::from_bytes(b"plant\xff"));
+    std::fs::create_dir_all(&dir).unwrap();
+    bench(&dir, "out_dir = \"logs\"\n\n[[emitter]]\nname = \"scanner\"\ntemplate = \"SCAN\"\nts_format = \"%H\"\ninterval_ms = 50\nfile = \"scan{n}.log\"\n");
+    let run = Run::start(&["bench.toml", "--ready", "json"], &dir);
+    let writing = run.until(Duration::from_secs(20), |l| !part(l, "scanner")["file"].is_null());
+    let real = dir.join("logs").join("scan1.log");
+    let written = part(&writing, "scanner")["file"].as_str().unwrap().to_string();
+    assert_eq!(written, real.to_string_lossy());
+    assert!(written.contains('\u{fffd}') && real.is_file() && !Path::new(&written).exists(), "{written}");
+    let (rest, code, _) = run.end();
+    assert_eq!((rest.last().map(|l| l["state"].clone()), code), (Some(Value::from("stopped")), Some(0)));
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
 fn every_other_arrangement_of_the_flag_is_a_usage_error() {
     let dir = scratch("usage");
     let path = bench(&dir, "[[opc]]\nname = \"plc\"\nport = 0\n");

@@ -488,7 +488,8 @@ machine, a line while it runs is:
   - `emitter`: `file`, the absolute path of the file it writes now (the emitters' folder as the
     bench resolved it against the bench file's folder, made absolute against the bench's working
     folder, joined with the file's name), `null` before its first and while it is `"failed"` (it
-    writes no line then).
+    writes no line then). A path that is no UTF-8 is written with its invalid bytes replaced
+    (U+FFFD), and then names no file on disk.
   - `opc`: `endpoint`, the endpoint URL with the port it bound, an IPv6 address in brackets.
   - `modbus`: `address`, the address and port it bound.
   - `ethernetip`: `address`, the address and encapsulation port it bound (TCP and UDP), and
