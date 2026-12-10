@@ -606,3 +606,8 @@ critic's mutants, exact edits and killing probes are in the scratch tree's `mut/
   none. No statement claims them.
 - The staged layout under the real `patchelf`, and a page drawn from it, are proven only by the first
   ordered cut (the staging's tests and spikes run with a stand-in `patchelf`).
+- Qt's `qmlimportscanner` reads the window's component folder whole: a QML file the window never
+  compiles (under `tests/` or `examples/`) importing `QtWebEngine` brings the runtime too (about
+  270 MB). Oficina's folder holds none today. A QML module the window loads from another crate's
+  folder is not seen by the scan (not WebEngine's alone; the builder's ten-second run refuses a
+  window that cannot load a module).

@@ -2869,6 +2869,14 @@ fn a_window_that_loads_webengine_gets_its_runtime_whole_and_one_that_does_not_no
     let staged_web = base.join("janela-web/out/qt");
     assert!(std::fs::metadata(staged_web.join("libexec/QtWebEngineProcess")).unwrap().permissions().mode() & 0o111 != 0, "the process stays executable");
 
+    // A window linking WebEngine, its QML importing no module of it (as a view made in C++ would):
+    // its own `ldd` decides, and it gets the runtime whole, no WebEngine module (C-291's WebEngine
+    // round 2).
+    let (linked, said, _, needs) = staged_for(&base, &qt, &deps, "janela-ligada", &["libQt6WebEngineQuick.so.6", "libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\n", None);
+    assert_eq!(linked, sorted(common.iter().chain(&web_only).copied().filter(|f| !f.starts_with("qml/QtWebEngine/")).collect()));
+    assert!(said.lines().any(|l| l == "ALFORGE-QT-RUN janela-ligada 0"), "{said}");
+    assert_eq!(needs, "libc.so.6\n");
+
     // A window linking none of WebEngine, its QML importing `QtWebEngine`: the module's plugin loads
     // WebEngine, so the window does, and gets the runtime whole.
     let (qml_only, said, _, needs) = staged_for(&base, &qt, &deps, "janela-qml", &["libQt6Quick.so.6", "libQt6Core.so.6", "libkddockwidgets-qt6.so.4"], "import QtQuick\nimport QtWebEngine\n", None);
