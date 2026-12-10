@@ -12,10 +12,10 @@
     "gate_names"
   ],
   "exitCode": 0,
-  "outputSha": "d68f38c3d2425d777d27226eef8f6f776628487d4566df9a477372c9c87a16b4",
-  "outputTail": "test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.29s\n\n\nrunning 5 tests\ntest a_name_that_is_in_the_tree_is_found_wherever_its_test_is_written ... ok\ntest a_source_file_that_is_not_read_is_named_and_its_tests_are_not_taken_as_missing_in_silence ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.34s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.07s\n     Running tests/gate.rs (target/debug/build/leis/f2e0edf56fe521fa/out/gate-f2e0edf56fe521fa)\n     Running tests/gate_names.rs (target/debug/build/leis/cdef513688e053fe/out/gate_names-cdef513688e053fe)",
-  "ranAt": "2026-12-09T18:03:19.025Z",
-  "headCommit": "d8d8cac864cb717f024d791fc62d4e82f996f236",
+  "outputSha": "040bd08b4e4c6ac88f9101aa1465475ddbf708ef9152da7c5a641f010d9c15de",
+  "outputTail": "test a_source_file_that_is_not_read_is_named_and_its_tests_are_not_taken_as_missing_in_silence ... ok\ntest a_name_that_is_in_the_tree_is_found_wherever_its_test_is_written ... ok\ntest a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longer_found ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\ntest every_folder_of_inputs_is_there_and_holds_a_rust_file_no_test_binary_compiles ... ok\ntest every_rust_file_under_a_member_s_tests_is_in_one_of_its_test_binaries ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.27s\n\n   Compiling leis v0.1.0 (/home/thebdr/code/grande-sertao-veredas/tools/leis)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s\n     Running tests/gate.rs (target/debug/build/leis/f2e0edf56fe521fa/out/gate-f2e0edf56fe521fa)\n     Running tests/gate_names.rs (target/debug/build/leis/cdef513688e053fe/out/gate_names-cdef513688e053fe)",
+  "ranAt": "2026-12-10T18:32:01.797Z",
+  "headCommit": "1669e0bd625f0748dbe09b653816c7d545bdbe4d",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
@@ -25,7 +25,7 @@
     {
       "name": "tools/leis/tests/gate_names.rs",
       "file": "tools/leis/tests/gate_names.rs",
-      "fileSha": "f6e07a4a9fdf80e5ac8f5b2f266deef70a9d258aa4758fc2d40eb4d2c31eff57"
+      "fileSha": "7f917a666044233f070da6d9b0f934d3b2d9bae011974c207fec8c01a79ac04d"
     }
   ]
 }
