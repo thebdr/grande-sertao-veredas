@@ -164,7 +164,9 @@ impl qobject::SupervisaoPages {
         }
         let files = supervisao_files(&folder);
         self.as_mut().set_files(files.iter().map(|f| qs(f)).collect());
-        if self.phase.to_string() != "serving" && self.phase.to_string() != "starting" {
+        // The count is the pane's line only while no host has said anything: a failure's, a found
+        // host's or an ended host's line stays when the list is read again.
+        if self.phase.to_string() == "idle" {
             let status = if files.is_empty() { "no supervisão file (a file stamped veredas-supervisao) in the project's folder".to_string() } else { format!("{} supervisão file(s)", files.len()) };
             self.as_mut().set_status(qs(&status));
         }

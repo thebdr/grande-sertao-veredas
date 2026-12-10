@@ -20,6 +20,8 @@ Rectangle {
     readonly property string address: pages.address
     readonly property int pid: pages.pid
     readonly property string sessionsJson: pages.sessionsJson
+    // Whether the list of files is open, for a test to read.
+    readonly property bool listOpen: filePick.popup.visible
     readonly property string filesJson: JSON.stringify(pages.files)
 
     // Where the session `name`'s page (at `view`, or "" for its own) is opened, for a test to read.

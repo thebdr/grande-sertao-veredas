@@ -111,7 +111,10 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     });
     let next = r#"{"format":"veredas-supervisao-ready","version":1,"address":"http://127.0.0.1:1/","sessions":[{"name":"a","title":"A","path":"/s/a/"}]}"#;
     let next = next.replace(r#"}]}"#, r#"},{"name":"b","title":"B","path":"/s/b/"}]}"#);
-    let cases = format!("  found.toml) echo 'address in use' >&2; exit 2 ;;\n  next.toml) sleep 3; echo '{next}'; cat > /dev/null; exit 0 ;;");
+    // The serving host finishes its own stop (a second, then a mark) once its standard input closes.
+    let mark = std::env::temp_dir().join(format!("oficina-pages-stopped-{}", std::process::id()));
+    let _ = std::fs::remove_file(&mark);
+    let cases = format!("  found.toml) echo 'address in use' >&2; exit 2 ;;\n  next.toml) sleep 3; echo '{next}'; cat > /dev/null; sleep 1; touch {}; exit 0 ;;", mark.display());
     let bind = format!("127.0.0.1:{port}");
     let t = StandIns::new(&cases, &[("found.toml", &bind), ("next.toml", "127.0.0.1:0")]);
     let shell = &t.shell;
@@ -122,13 +125,17 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     // picked kept.
     std::fs::write(t.dir.path().join("later.toml"), "format = \"veredas-supervisao\"\nversion = 1\nbind = \"127.0.0.1:0\"\n").expect("a later file");
     assert_eq!(shell.property(PANE, "filesJson"), r#"["found.toml","next.toml"]"#);
-    shell.click(&item("filePick"));
-    shell.wait_for(PANE, "filesJson", r#"["found.toml","later.toml","next.toml"]"#);
-    shell.key(&item("filePick"), KEY_ESCAPE, 0);
+    open_list(shell);
+    assert_eq!(shell.property(PANE, "filesJson"), r#"["found.toml","later.toml","next.toml"]"#);
     shell.wait_for(&item("filePick"), "currentText", "found.toml");
     start_on(shell, "found.toml");
     phase(shell, "found", Duration::from_secs(30));
     assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "X (x)");
+    // The list opened again: the failure's line kept, the found line too.
+    let line = shell.property(&item("hostStatus"), "text");
+    assert_eq!(line, "the host did not start (exit 2): address in use");
+    open_list(shell);
+    assert_eq!((shell.property(&item("hostStatus"), "text"), shell.visible(&item("foundHost"))), (line, true));
     shell.click(&item("session0/openPage"));
     tab_open(shell, "page_x");
     let rect = |name: &str| shell.invoke("oficina/area", "paneRect", &[X::Str(name.into())]);
@@ -150,6 +157,12 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     tab_open(shell, "page_b");
     assert_eq!(rect("page_b"), rect("page_a"), "the second page tabbed with the first");
     assert_eq!(shell.errors(), Vec::<String>::new());
+    // The window closed while it serves: the host told to stop and its stop waited for, not cut off.
+    let pid: u32 = shell.property(PANE, "pid").parse().expect("its process");
+    shell.invoke("oficina", "close", &[]);
+    ended(pid);
+    assert!(mark.exists(), "the host finished its own stop before the window was gone");
+    let _ = std::fs::remove_file(&mark);
 }
 
 /// The TOML blocks and the SVG block of a reference in `docs/`, in order.
@@ -276,6 +289,14 @@ impl StandIns {
         shell.wait_for(&item("hostStatus"), "text", &format!("{} supervisão file(s)", files.len()));
         StandIns { bin, dir, _home: home, shell }
     }
+}
+
+/// Open the pane's list of files and close it again, as a person looks at it.
+fn open_list(shell: &Shell) {
+    shell.click(&item("filePick"));
+    shell.wait_for(PANE, "listOpen", "true");
+    shell.key(&item("filePick"), KEY_ESCAPE, 0);
+    shell.wait_for(PANE, "listOpen", "false");
 }
 
 /// Wait for the dock `name` to be open (its pane made, then shown).
@@ -467,6 +488,9 @@ esac
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(30), |t| t.starts_with("the host did not start"), "its refusal");
     assert_eq!(shell.property(PANE, "phase"), "failed");
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): refused.toml: the session <b>loop</b> names no binding file");
+    // The list opened again to pick another file: the reason stays said.
+    open_list(&shell);
+    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): refused.toml: the session <b>loop</b> names no binding file");
     assert_eq!(shell.property(&item("hostStatus"), "textFormat"), "PlainText", "its words drawn as their characters");
     // A ready line of another version: refused, the host stopped.
     shell.set_property(&item("filePick"), "currentIndex", "3");
@@ -492,6 +516,8 @@ esac
     assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("a".into()), X::Str("tables".into())]), X::Str("http://127.0.0.1:1/s/a/#tables".into()));
     assert_eq!(shell.invoke(PANE, "pageAddress", &[X::Str("a".into()), X::Str("nothing".into())]), X::Str(String::new()), "a view no page serves");
     phase(&shell, "ended", Duration::from_secs(30));
+    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host ended (exit 3): the session a lost its store");
+    open_list(&shell);
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host ended (exit 3): the session a lost its store");
     assert_eq!(shell.property(PANE, "sessionsJson"), "[]");
     // Each started on the file's path with the flag.
