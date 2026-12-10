@@ -243,17 +243,24 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
             plant_objects_stale(&mut page, false, Duration::from_secs(90));
             restarted = true;
         }
-        // The host stopped and started again on its address under the open page: the page's feed
-        // lost, then open again, the plant's value drawn anew.
+        // The host stopped under the open page (its feed lost), the plant's source stopped while it
+        // is down, the host started again on its address with the source away: the feed open again
+        // and the six read stale, which the reconnection's snapshot alone carries (they change no
+        // more); then the source started again, the six fresh, the plant's value drawn anew.
         if restarted && !host_restarted && start.elapsed() >= HOST_RESTART_AT {
             host.take().unwrap().stop();
             live_mark(&mut page, false, Duration::from_secs(30));
+            bench.take().unwrap().stop();
             host = Some(Host::start(config::load_file(&path).unwrap()).unwrap());
             assert_eq!(host.as_ref().unwrap().addr(), addr, "the host again on its address");
             live_mark(&mut page, true, Duration::from_secs(60));
+            plant_objects_stale(&mut page, true, Duration::from_secs(60));
+            bench = Some(plant_on(&dir.path().join("bench"), port));
+            assert_eq!(bench.as_ref().unwrap().server("plc").unwrap().namespace, namespace, "the plant again under its namespace");
+            next_set = Instant::now();
+            plant_objects_stale(&mut page, false, Duration::from_secs(90));
             bench.as_ref().unwrap().server("plc").unwrap().set("speed", 6.5);
             page.wait_for("document.body.innerText.includes('6.5') || null", Duration::from_secs(30));
-            plant_objects_stale(&mut page, false, Duration::from_secs(60));
             host_restarted = true;
         }
         // The plant's source stopped once more, after the restart: its objects read stale through
@@ -288,6 +295,17 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
         measured.len(),
         measure_from.as_secs() / 60
     );
+    // A trial is read for its events alone: its measured minutes are its new session's warm-up, so
+    // its slopes are printed, never judged.
+    if measure_from != HOST_RESTART_AT + SETTLE {
+        eprintln!("a trial: every event driven; its slopes, its session's warm-up's, are not judged");
+        drop(page);
+        host.take().unwrap().stop();
+        if let Some(b) = bench {
+            b.stop();
+        }
+        return;
+    }
     assert!(heap <= HEAP_PER_HOUR, "the page's JS heap grows {heap:.0} B an hour, past {HEAP_PER_HOUR}");
     assert!(nodes <= NODES_PER_HOUR, "the page's DOM nodes grow {nodes:.1} an hour, past {NODES_PER_HOUR}");
     assert!(listeners <= LISTENERS_PER_HOUR, "the page's event listeners grow {listeners:.1} an hour, past {LISTENERS_PER_HOUR}");
