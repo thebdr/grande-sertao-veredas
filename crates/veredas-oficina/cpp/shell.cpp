@@ -11,6 +11,9 @@
 #include <QGuiApplication>
 #include <QInputMethodEvent>
 #include <QMetaObject>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QTextCharFormat>
 #include <QPoint>
 #include <QQmlApplicationEngine>
@@ -18,9 +21,15 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QVariant>
+#include <QtWebEngineQuick/QtWebEngineQuick>
 
 #include <kddockwidgets/Config.h>
 #include <kddockwidgets/qtquick/Platform.h>
+
+#ifdef Q_OS_WIN
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+#endif
 
 #ifdef OFICINA_DRIVER
 #include <Spix/AnyRpcServer.h>
@@ -119,6 +128,73 @@ QString heldText(QTextDocument *doc, int from, int to)
     c.setPosition(std::clamp(from, 0, end));
     c.setPosition(std::clamp(to, 0, end), QTextCursor::KeepAnchor);
     return c.selectedText();
+}
+
+// Whether a processor draws the window, asked before the first one (C-256, as the spike's point
+// 6): on a platform with a screen, the adapter of the graphics API Qt Quick draws through. On Windows that is Direct3D 11 on the
+// adapter Qt's RHI takes (the first DXGI lists, or the one `QT_D3D_ADAPTER_INDEX` names), unless
+// `QSG_RHI_BACKEND` asks for OpenGL; elsewhere it is OpenGL, through a context made as Qt Quick
+// makes its own. No OpenGL at all is drawing in software too.
+constexpr const char *SOFTWARE[] = {"llvmpipe", "softpipe", "swrast", "SwiftShader", "GDI Generic", "Microsoft Basic Render", "WARP"};
+
+bool namedSoftware(const QString &adapter)
+{
+    bool software = adapter.isEmpty();
+    for (const char *name : SOFTWARE)
+        software = software || adapter.contains(QLatin1String(name), Qt::CaseInsensitive);
+    return software;
+}
+
+bool openGLInSoftware()
+{
+    QOpenGLContext context;
+    QOffscreenSurface surface;
+    if (!context.create())
+        return true;
+    surface.setFormat(context.format());
+    surface.create();
+    if (!context.makeCurrent(&surface))
+        return true;
+    const auto *renderer = reinterpret_cast<const char *>(context.functions()->glGetString(GL_RENDERER));
+    const QString adapter = QString::fromLatin1(renderer ? renderer : "");
+    context.doneCurrent();
+    return namedSoftware(adapter);
+}
+
+#ifdef Q_OS_WIN
+// WARP, Windows' rasteriser, is a software adapter by its flag, and by its ids (Microsoft's vendor
+// 0x1414, device 0x8C: the Microsoft Basic Render Driver) where a flag is not set.
+bool direct3DInSoftware()
+{
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
+        return true;
+    const UINT wanted = qEnvironmentVariableIsSet("QT_D3D_ADAPTER_INDEX") ? UINT(qEnvironmentVariableIntValue("QT_D3D_ADAPTER_INDEX")) : 0;
+    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+    if (FAILED(factory->EnumAdapters1(wanted, &adapter)))
+        return true;
+    DXGI_ADAPTER_DESC1 desc = {};
+    if (FAILED(adapter->GetDesc1(&desc)))
+        return true;
+    const QString name = QString::fromWCharArray(desc.Description);
+    const bool warp = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8C);
+    return warp || namedSoftware(name);
+}
+#endif
+
+bool drawingInSoftware()
+{
+    // A platform with no screen (`offscreen`, `minimal`) gives Qt Quick no GPU: its own renderer
+    // draws. No context is made to ask, since one would reach for a display the platform does not
+    // use (the one `DISPLAY` names, say).
+    const QString platform = QGuiApplication::platformName();
+    if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal"))
+        return true;
+#ifdef Q_OS_WIN
+    if (qEnvironmentVariable("QSG_RHI_BACKEND").compare(QLatin1String("opengl"), Qt::CaseInsensitive) != 0)
+        return direct3DInSoftware();
+#endif
+    return openGLInSoftware();
 }
 
 } // namespace
@@ -318,8 +394,18 @@ bool oficina_forget_steps(QObject *edit)
     argv.push_back(nullptr);
     int argc = static_cast<int>(owned.size());
 
+    // WebEngine shares its OpenGL context with Qt Quick: it is set up before the application.
+    QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv.data());
     QGuiApplication::setApplicationName(QStringLiteral("Oficina"));
+
+    // Drawing in software: Chromium told to leave the GPU alone, before WebEngine's first page reads
+    // its flags (C-256). The one process variable set outside the Linux block below (C-252).
+    if (drawingInSoftware()) {
+        QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+        flags.append(" --disable-gpu");
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags.trimmed());
+    }
 
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtQuick);
     QQmlApplicationEngine engine;

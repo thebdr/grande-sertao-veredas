@@ -72,12 +72,14 @@ mod shell {
         let lib = deps.join("lib");
         let include = deps.join("include");
 
-        let qml = QmlModule::new("Oficina").qml_files(["qml/Main.qml", "qml/ProjectPane.qml", "qml/EditorPane.qml", "qml/TrailPane.qml", "qml/SessionPane.qml", "qml/RunsPane.qml"]);
+        let qml = QmlModule::new("Oficina").qml_files(["qml/Main.qml", "qml/ProjectPane.qml", "qml/EditorPane.qml", "qml/TrailPane.qml", "qml/SessionPane.qml", "qml/RunsPane.qml", "qml/PagesPane.qml", "qml/PagePane.qml"]);
         let builder = CxxQtBuilder::new_qml_module(qml)
             .qt_module("Gui")
             .qt_module("Quick")
             .qt_module("QuickControls2")
-            .files(["src/shell/glue.rs", "src/shell/tree.rs", "src/shell/document.rs", "src/shell/trail.rs", "src/shell/session.rs", "src/shell/runs.rs"])
+            // Supervisão's pages, shown as top-level pages (C-256).
+            .qt_module("WebEngineQuick")
+            .files(["src/shell/glue.rs", "src/shell/tree.rs", "src/shell/document.rs", "src/shell/trail.rs", "src/shell/session.rs", "src/shell/runs.rs", "src/shell/pages.rs"])
             .cpp_file("cpp/shell.cpp");
         // SAFETY: the closure only adds include folders, definitions and flags to the C++ build.
         let builder = unsafe {
@@ -107,6 +109,10 @@ mod shell {
             for l in ["SpixQtQuick", "SpixCore", "anyrpc"] {
                 println!("cargo::rustc-link-lib={l}");
             }
+        }
+        if windows {
+            // The adapter Direct3D draws on, asked before the first window (cpp/shell.cpp).
+            println!("cargo::rustc-link-lib=dxgi");
         }
         if !windows {
             // Oficina runs from its build folder: the libraries are found where they were linked

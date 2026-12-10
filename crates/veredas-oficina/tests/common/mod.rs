@@ -377,6 +377,23 @@ impl Shell {
         self.key(path, KEY_RETURN, 0);
     }
 
+    /// What `expression` gives in the page of the pane at `pane`, read through the pane's hook in a
+    /// world of its own (`evaluate`), as JSON.
+    pub fn eval(&self, pane: &str, expression: &str) -> String {
+        self.eval_with(pane, "evaluate", expression)
+    }
+
+    /// `eval` through another of the pane's hooks (`evaluateInPage`, the page's own world).
+    pub fn eval_with(&self, pane: &str, hook: &str, expression: &str) -> String {
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let script = format!("JSON.stringify([{n}, (function () {{ try {{ return {expression}; }} catch (e) {{ return 'error: ' + e; }} }})()])");
+        self.invoke(pane, hook, &[X::Str(script)]);
+        let prefix = format!("[{n},");
+        let got = self.wait_until(pane, "probe", Duration::from_secs(10), |v| v.starts_with(&prefix), "the page's answer");
+        got[prefix.len()..got.len() - 1].to_string()
+    }
+
     pub fn screenshot(&self, path: &str, file: &Path) {
         self.call("takeScreenshot", &[X::Str(path.into()), X::Str(file.display().to_string())]);
     }

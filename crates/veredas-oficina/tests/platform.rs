@@ -18,8 +18,9 @@ use common::Shell;
 /// Where the platform is put in the window's start: inside the one block compiled for Linux alone,
 /// so no other system's window is given one. Every line of code (its comments set aside) that
 /// names a platform (`platform"`, the platform's variable, `xcb`) or sets a variable of the
-/// process (`qputenv`, `putenv`, `setenv`) lies inside that block. A reading of the source, against
-/// accidents; the window on Windows is started below, in the guest.
+/// process (`qputenv`, `putenv`, `setenv`) lies inside that block, but the one line setting the web
+/// view's Chromium flags for every system (C-256). A reading of the source, against accidents; the
+/// window on Windows is started below, in the guest.
 #[test]
 fn the_platform_is_named_for_linux_alone() {
     let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp/shell.cpp")).expect("the window's start");
@@ -45,7 +46,14 @@ fn the_platform_is_named_for_linux_alone() {
     }
     let end = end.expect("the Linux block closed");
     let words = ["platform\"", "QT_QPA_PLATFORM", "xcb", "qputenv", "putenv", "setenv"];
+    // The one variable set for every system: the web view's Chromium flags, drawing in software
+    // (C-256), written whole on its line so nothing else rides on it.
+    let chromium = "qputenv(\"QTWEBENGINE_CHROMIUM_FLAGS\", flags.trimmed());";
+    assert_eq!(lines.iter().filter(|l| l.contains("QTWEBENGINE_CHROMIUM_FLAGS")).filter(|l| l.contains("putenv") || l.contains("setenv")).count(), 1, "Chromium's flags set once");
     for (i, l) in lines.iter().enumerate() {
+        if *l == chromium {
+            continue;
+        }
         if words.iter().any(|w| l.contains(w)) {
             assert!(i > start && i < end, "line {} names a platform or sets a variable outside the Linux block: {l}", i + 1);
         }

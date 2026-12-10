@@ -1,6 +1,7 @@
 // Oficina's window: the workbench, its panes docked by KDDockWidgets. The project pane first, an
-// editor for each file opened from it (C-253), the logs (C-255) and the session (C-254) across the
-// bottom; the inspector and the rest arrive with their clauses (docs/oficina-plan.md).
+// editor for each file opened from it (C-253), the logs (C-255), the session (C-254), the runs
+// (C-257) and supervisão's host (C-256) across the bottom, a supervisão page opened as a tab where
+// the editors open; the inspector and the rest arrive with their clauses (docs/oficina-plan.md).
 import QtQuick
 import QtQuick.Controls
 import com.kdab.dockwidgets 2.0 as KDDW
@@ -59,6 +60,19 @@ ApplicationWindow {
         }
     }
 
+    // A supervisão session's page (C-256): a tab where the editors open.
+    Component {
+        id: pageDock
+        KDDW.DockWidget {
+            property string session
+            readonly property alias page: pane
+            PagePane {
+                id: pane
+                anchors.fill: parent
+            }
+        }
+    }
+
     KDDW.DockingArea {
         id: area
         objectName: "area"
@@ -69,6 +83,8 @@ ApplicationWindow {
         // and opened again for its file.
         property var editors: []
         property int opened: 0
+        // The supervisão pages' docks, one per session opened; closed with their host.
+        property var pages: []
 
         // The docks as they stand, for a test to read (the tests' driver reaches items, not the
         // docks themselves): each dock's name, open, floating, whether its pane sits inside this
@@ -102,6 +118,12 @@ ApplicationWindow {
             dockNamed(name).actualTitleBar.onCloseClicked();
         }
 
+        // Whether a dock is open, for a test to read.
+        function describeOpen(name) {
+            const d = dockNamed(name);
+            return d ? d.isOpen : false;
+        }
+
         // A dock's title as its title bar draws it (the current tab's, for docks tabbed together).
         function dockTitle(name) {
             return dockNamed(name).actualTitleBar.title;
@@ -109,13 +131,13 @@ ApplicationWindow {
 
         // Where a dock's pane is drawn in the window, for a test to read: left, top, width, height.
         function paneRect(name) {
-            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : dockNamed(name).editor;
+            const pane = name === "project" ? projectPane : name === "logs" ? trailPane : name === "session" ? sessionPane : name === "runs" ? runsPane : name === "pages" ? pagesPane : name.startsWith("page_") ? dockNamed(name).page : dockNamed(name).editor;
             const at = pane.mapToItem(null, 0, 0);
             return JSON.stringify([at.x, at.y, pane.width, pane.height]);
         }
 
         function dockNamed(name) {
-            return [projectDock, logsDock, sessionDock, runsDock].concat(editors).find((d) => d.uniqueName === name);
+            return [projectDock, logsDock, sessionDock, runsDock, pagesDock].concat(editors, pages).find((d) => d.uniqueName === name);
         }
 
         // Where the logs dock sits, for a test to read: open, floating, its pane inside this
@@ -157,6 +179,38 @@ ApplicationWindow {
                 addDockWidget(dock, KDDW.KDDockWidgets.Location_OnRight, projectDock.isOpen ? projectDock : null, Qt.size(900, 800));
             editors = editors.concat([dock]);
             dock.setAsCurrentTab();
+        }
+
+        // A session's page, opened the first time as a tab beside an open editor or page (or to the
+        // right of the project), opened again and brought forward after, at `url`.
+        function openPage(name, title, url) {
+            let dock = pages.find((d) => d.session === name);
+            if (!dock) {
+                dock = pageDock.createObject(area, { uniqueName: "page_" + name, session: name });
+                dock.page.objectName = "page_" + name;
+                const beside = editors.concat(pages).find((d) => d.isOpen);
+                if (beside)
+                    beside.addDockWidgetAsTab(dock);
+                else
+                    addDockWidget(dock, KDDW.KDDockWidgets.Location_OnRight, projectDock.isOpen ? projectDock : null, Qt.size(900, 800));
+                pages = pages.concat([dock]);
+            } else if (!dock.isOpen) {
+                openDock(dock.uniqueName);
+            }
+            // Its tab named by the session's name (a lowercase name, its page's path), its title
+            // shown in the Pages pane as plain text.
+            dock.title = name;
+            dock.page.url = url;
+            dock.setAsCurrentTab();
+        }
+
+        // The host stopped or ended (or one found serving is left for another start): its pages'
+        // tabs close.
+        function closePages() {
+            for (const d of pages) {
+                if (d.isOpen)
+                    d.close();
+            }
         }
 
         KDDW.DockWidget {
@@ -212,6 +266,26 @@ ApplicationWindow {
             }
         }
 
+        // Supervisão's host started on a supervisão file of the project, its sessions' pages opened
+        // from it (C-256): a tab beside the logs, the session and the runs.
+        KDDW.DockWidget {
+            id: pagesDock
+            uniqueName: "pages"
+            title: qsTr("Pages")
+            PagesPane {
+                id: pagesPane
+                objectName: "pagesPane"
+                anchors.fill: parent
+                folder: projectPane.folder
+                onOpenPage: (name, title, url) => area.openPage(name, title, url)
+                onPhaseChanged: if (phase !== "serving" && phase !== "found") area.closePages()
+            }
+        }
+
+        function showPages() {
+            pagesDock.setAsCurrentTab();
+        }
+
         // The session dock brought forward, as a person clicks its tab.
         function showSession() {
             sessionDock.setAsCurrentTab();
@@ -232,6 +306,7 @@ ApplicationWindow {
             addDockWidget(logsDock, KDDW.KDDockWidgets.Location_OnBottom, null, Qt.size(1280, 261));
             logsDock.addDockWidgetAsTab(sessionDock);
             logsDock.addDockWidgetAsTab(runsDock);
+            logsDock.addDockWidgetAsTab(pagesDock);
             logsDock.setAsCurrentTab();
         }
     }

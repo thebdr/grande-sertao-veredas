@@ -109,3 +109,7 @@ required-features = ["driver"]
 [[test]]
 name = "runs"
 required-features = ["driver"]
+
+[[test]]
+name = "pages"
+required-features = ["driver"]

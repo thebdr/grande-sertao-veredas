@@ -477,6 +477,50 @@ report, showing it and drawing it are Oficina's (C-257, C-259).
 - **Not yet:** a replay over a stored window (`replay … --from --to`), the record as a document
   (C-259), the record of an earlier run opened from the tree.
 
+**Supervisão's pages as tabs: what the window does** (C-256, 2026-12-10). Built on supervisão's
+host as a program drives it: `veredas-supervisao <supervisao.toml> --ready json` writes one line,
+`veredas-supervisao-ready` 1 (`docs/supervisao-plan.md`, "The ready line for a program (C-057)"),
+once its address answers and every session has started, and serves until its standard input
+closes. Oficina starts it from beside its own executable, as a release ships them, links nothing of
+supervisão's (L5), reads the line and refuses a `format` or `version` it does not know.
+- **The Pages pane**, a tab beside the logs, the session and the runs, lists the project's
+  supervisão files (C-048's, the TOML files under the project's folder whose stamp core's one
+  header reader finds `veredas-supervisao`, read whole as the tree reads them, by path) and starts
+  the host on the one picked. Started, it shows where the host serves and each
+  session by its title and name; a host that does not start shows its reason (its standard error)
+  and its exit status, and one whose line is out of the reference's shape or of another version is
+  stopped, the reason said. Stop closes the host's standard input, as does the window's closing.
+- **A session's page as a tab**: opened, the session's page (the address and the session's `path`;
+  an address the host bound unspecified, `0.0.0.0` or `[::]`, reached at the loopback, as C-057's
+  reference asks of a program) shows in a tab of the window's web view named by the session's name,
+  where the editors open, as a top-level page (the pages refuse a frame); file names, session titles
+  and the host's words are drawn as their characters (entry 34); its views (`#layout`, `#tables`, `#series`, `#alarms`) are offered from the pane
+  and from the page's own bar, its dashboards from the page's bar. The page finds no bridge
+  object: no web channel is offered to a page Oficina does not ship (the review's entry 32); a test
+  reads the page through a hook on Oficina's side, in a world of its own. The host stopped or
+  ended, its pages' tabs close.
+- **Drawing in software**: where what draws the window is a processor (no OpenGL, or a renderer
+  named as software: llvmpipe, softpipe, swrast, SwiftShader, WARP, Microsoft Basic Render, GDI
+  Generic), the web view is started without the GPU (`--disable-gpu`), as the spike's point 6 did.
+  The footer's word on it and effects off come with the clause that promises virtual machines.
+- **A host already serving the file** (the tester machine serves one at boot; Q373, as the
+  orchestrator decided it meanwhile on 2026-12-10): when a start ends with no line and a supervisão
+  host answers its sessions (`GET /api/sessions`) at the address the file binds (its `bind`, a port
+  of its own), the pane says so, shows that host's sessions and opens their pages; Oficina stops
+  nothing it did not start, and says it cannot tell which version of the file that host runs.
+- **A second session, until the host joins**: the host still starts its own portal sessions (its
+  join of the shared instance waits for a pass-through in portal's client), so a page's plant is a
+  second session on the same plant, with a write switch of its own, unseen by the instance's users
+  (decision 4 of 2026-12-09); the pane says so.
+- **Not yet:** a page's own dashboards listed by Oficina (they come from the binding file, which
+  is supervisão's to read: the page's bar lists them), the host on a target over SSH, a host
+  serving the file found before a start (a rendezvous of the host's, planned with its join: Q373),
+  pages in the system browser where Chromium cannot draw. The
+  page's behaviour is supervisão's, claimed in Chromium as its tests drive it (C-047, Q48) and over
+  a run in C-056; in Qt WebEngine C-256 holds the page loading, its headline and a view. The
+  drawing probe's list of software renderers is C-256's: the clause that promises virtual machines
+  (minor 52) amends it rather than restating it.
+
 **The shared instance in use** (C-099 on main, 2026-12-09): log trailing (C-255) joins it, starting
 it when none runs; session control and health (C-254) reads its snapshot through the same
 membership. When supervisão's host still runs sessions of its own, Oficina's instance is a second
@@ -585,7 +629,8 @@ only, on Linux laptops only: on a Windows laptop it goes through a target (Q45, 
 - **No project or plant logic in QML.**
 - **Through portal.** Oficina owns no plant connection: it reaches a plant through the host's
   shared portal instance, which it starts or joins (C-254), linking portal's client alone, and a
-  target through SSH. The one exception is the IO check from a laptop: the light
+  target through SSH; supervisão's pages (C-256) excepted until its host joins that instance, a
+  second session meanwhile (decision 4 of 2026-12-09). The one exception is the IO check from a laptop: the light
   controlador session Oficina starts there drives a module itself, on controlador's real-time
   path, behind Oficina's own arming step. It embeds supervisão's pages, never supervisão's code.
 - **Oficina changes a plant only through gates it does not own:** the commissioning switch armed
@@ -691,11 +736,14 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   its capacity (C-255), in the runner's test group `timed` (`.config/nextest.toml`, the
   orchestrator's file: a test of Oficina's renamed there, or a new one that measures time, is told
   to the orchestrator). Free: every other test, whose waits have deadlines that only bound a wait;
-  the five that drive the window (`component`, `tree`, `platform`, `document`, `trail`) among
-  them, which wait for what they read (a row drawn, a focus taken, a text typed) rather than for a
+  the tests that drive the window (`component`, `tree`, `platform`, `document`, `trail`, `session`,
+  `form`, `runs`, `pages`) among them, which wait for what they read (a row drawn, a focus taken, a text typed) rather than for a
   while, click once and wait rather than click again, and start their windows with no input
   method of the machine's (the person's IBus once turned typed capitals into small letters under
-  the machine's full load, 2026-12-09). The package's pre-push run is the suite's gate in two
+  the machine's full load, 2026-12-09). `pages` drives Qt WebEngine's Chromium inside the window
+  (a page loaded, read through the window's hook within a deadline that only bounds the wait),
+  taken as free until the orchestrator says whether it belongs with the browser tests (asked
+  2026-12-10). The package's pre-push run is the suite's gate in two
   passes (C-300), the free tests with no lock and the grouped ones behind it:
   `tools/gate.sh --profile no-browser -p leis -p veredas-oficina --features veredas-oficina/driver`,
   run bare and its exit code read. C-255's recorded run, which holds the timed two, takes the

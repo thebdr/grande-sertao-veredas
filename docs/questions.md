@@ -4270,6 +4270,36 @@ Wayland is claimed once the window's tests run on a headless Wayland compositor.
 
 ---
 
+## Q373 - Supervisão's host already serving a project's file: how does Oficina open its pages?
+
+**Raised** 2026-12-10, by the oficina session, from C-256's confrontation with the contract: the
+tester machine (C-292, `tools/alforge/src/maquina.rs`) runs `veredas-supervisao supervisao.toml` as
+a service at boot in `~/planta`, its file binding `0.0.0.0:8902`. Oficina opened on `~/planta`
+lists that file, and "Start the host" fails there (the address in use): C-256 starts a host and
+reads its ready line, and has no way to find one already serving. The suite's grain is "whichever
+comes first starts it, the other joins" (Q31 entry 22, C-099), but supervisão's host publishes no
+rendezvous a program finds it by.
+- (a) **Supervisão publishes a rendezvous** for a running host (its address and sessions, as the
+  ready line holds them), and Oficina opens the pages of the host it finds before starting one.
+  Supervisão's change, asked through the orchestrator; Oficina's is small.
+- (b) **The tester machine stops serving the host itself**: Oficina starts it when a person opens
+  the pages; the machine's own screens (without Oficina) then show no page until someone starts it.
+  Releases' change (C-292).
+- (c) **As it is, the limit stated**: on a machine already serving the host, Oficina's pane says the
+  host's own refusal (its address in use) and the person opens the pages in a browser.
+
+**Taken meanwhile**: (c), stated in C-256's limits.
+
+**Decided meanwhile by the orchestrator** 2026-12-10: the machine's service stays (it is the page a
+person watches). In place of the bare limit, when a start fails and a supervisão host answers its
+sessions at the file's bound address (`/api/sessions`), the pane says so, shows that host's
+sessions and opens their pages; Oficina starts and stops nothing it did not start, and says it
+cannot tell which version of the file that host runs. Built in C-256. The lasting answer, a
+rendezvous for supervisão's host as portal's instance has one, is planned with the host's join;
+the question goes to the architect with (a) recommended.
+
+**Reversible?** Yes: (a) adds a look before the start; (b) changes the machine's service alone.
+
 ## Q320 - How a person confirms a run's gated writes, and a switch a run finds armed
 
 **Raised** 2026-11-25, by the comissionador session, from the architect's ruling on Q314 (b): the

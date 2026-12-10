@@ -1,0 +1,322 @@
+//! Supervisão's pages as tabs (C-256): the Pages pane's object. It lists the project's supervisão
+//! files, starts supervisão's host on the one picked (its executable beside Oficina's own, as a
+//! release ships them) with `--ready json`, reads the one line the host writes once it serves
+//! (through the model's [`crate::pages`]), and stops it by closing its standard input. It links
+//! nothing of supervisão's.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QString, QStringList};
+use serde_json::{Value, json};
+
+use crate::pages::{Ready, Session, VIEWS, bound, fetch_sessions, page, read_ready, supervisao_files};
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
+    }
+
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, phase)]
+        #[qproperty(QString, status)]
+        #[qproperty(QStringList, files)]
+        #[qproperty(QString, file)]
+        #[qproperty(QString, address)]
+        #[qproperty(QString, sessions_json, cxx_name = "sessionsJson")]
+        #[qproperty(i32, pid)]
+        #[qproperty(QString, found)]
+        type SupervisaoPages = super::SupervisaoPagesRust;
+
+        /// Watch the project in `folder`: its supervisão files listed.
+        #[qinvokable]
+        fn watch(self: Pin<&mut SupervisaoPages>, folder: &QString) -> bool;
+        /// Start supervisão's host on `file` (a path under the project's folder) and wait for its
+        /// ready line.
+        #[qinvokable]
+        fn start(self: Pin<&mut SupervisaoPages>, file: &QString);
+        /// Stop the host: its standard input closed, as when the window closes.
+        #[qinvokable]
+        fn stop(self: Pin<&mut SupervisaoPages>);
+        /// The address of the session `name`'s page, at `view` (one of the page's views, or empty
+        /// for its own); empty for a session or a view the host does not serve.
+        #[qinvokable]
+        #[cxx_name = "pageAddress"]
+        fn page_address(self: &SupervisaoPages, name: &QString, view: &QString) -> QString;
+    }
+
+    impl cxx_qt::Threading for SupervisaoPages {}
+}
+
+pub struct SupervisaoPagesRust {
+    folder: Option<PathBuf>,
+    /// What the host's ready line said, while it serves.
+    ready: Option<Ready>,
+    /// The host's standard input, while it runs: closed, the host stops.
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
+    /// Each host's number: what an earlier host's threads report is dropped once another starts.
+    hosts: Arc<AtomicU64>,
+    phase: QString,
+    status: QString,
+    files: QStringList,
+    file: QString,
+    address: QString,
+    sessions_json: QString,
+    pid: i32,
+    /// A host already serving the file's address, not started here: what the pane says of it.
+    found: QString,
+}
+
+impl Default for SupervisaoPagesRust {
+    fn default() -> SupervisaoPagesRust {
+        SupervisaoPagesRust {
+            folder: None,
+            ready: None,
+            stdin: Arc::default(),
+            hosts: Arc::default(),
+            phase: qs("idle"),
+            status: qs("no project open"),
+            files: QStringList::default(),
+            file: QString::default(),
+            address: QString::default(),
+            sessions_json: qs("[]"),
+            pid: 0,
+            found: QString::default(),
+        }
+    }
+}
+
+/// The window's closing closes the host's standard input: the host stops.
+impl Drop for SupervisaoPagesRust {
+    fn drop(&mut self) {
+        if let Ok(mut s) = self.stdin.lock() {
+            s.take();
+        }
+    }
+}
+
+fn qs(s: &str) -> QString {
+    QString::from(s)
+}
+
+fn supervisao_exe() -> PathBuf {
+    let name = if cfg!(windows) { "veredas-supervisao.exe" } else { "veredas-supervisao" };
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// The last lines of what the host wrote on standard error, for the pane's line.
+fn said(err: &str) -> String {
+    let lines: Vec<&str> = err.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if lines.is_empty() { "it said nothing on standard error".to_string() } else { lines[lines.len().saturating_sub(3)..].join(" / ") }
+}
+
+impl qobject::SupervisaoPages {
+    fn watch(mut self: Pin<&mut Self>, folder: &QString) -> bool {
+        let folder = PathBuf::from(folder.to_string());
+        if !folder.is_dir() {
+            self.as_mut().set_status(qs(&format!("{} is no folder", folder.display())));
+            return false;
+        }
+        let files = supervisao_files(&folder);
+        self.as_mut().set_files(files.iter().map(|f| qs(f)).collect());
+        if self.phase.to_string() != "serving" && self.phase.to_string() != "starting" {
+            let status = if files.is_empty() { "no supervisão file (a file stamped veredas-supervisao) in the project's folder".to_string() } else { format!("{} supervisão file(s)", files.len()) };
+            self.as_mut().set_status(qs(&status));
+        }
+        self.as_mut().rust_mut().folder = Some(folder);
+        true
+    }
+
+    fn ended(mut self: Pin<&mut Self>, phase: &str, status: String) {
+        self.as_mut().set_phase(qs(phase));
+        self.as_mut().set_status(qs(&status));
+        self.as_mut().set_address(QString::default());
+        self.as_mut().set_sessions_json(qs("[]"));
+        self.as_mut().set_pid(0);
+        self.as_mut().set_found(QString::default());
+        self.as_mut().rust_mut().ready = None;
+    }
+
+    /// The host did not start, and a supervisão host already serves the file's address: its
+    /// sessions shown and its pages offered; it is neither stopped from here nor known to run this
+    /// version of the file.
+    fn found_host(mut self: Pin<&mut Self>, status: String, address: String, sessions: Vec<Session>) {
+        let file = self.file.to_string();
+        self.as_mut().ended("found", status);
+        let list: Vec<Value> = sessions.iter().map(|s| json!([s.name, s.title, s.path])).collect();
+        self.as_mut().set_address(qs(&address));
+        self.as_mut().set_sessions_json(qs(&Value::from(list).to_string()));
+        let line = format!(
+            "A supervisão host already serves {address}, started outside this window: its {} session(s) open here; it is not stopped from here, and which version of {file} it runs is not known here.",
+            sessions.len()
+        );
+        self.as_mut().set_found(qs(&line));
+        self.as_mut().rust_mut().ready = Some(Ready { address, sessions });
+    }
+
+    fn serving(mut self: Pin<&mut Self>, ready: Ready) {
+        let sessions: Vec<Value> = ready.sessions.iter().map(|s| json!([s.name, s.title, s.path])).collect();
+        self.as_mut().set_address(qs(&ready.address));
+        self.as_mut().set_sessions_json(qs(&Value::from(sessions).to_string()));
+        self.as_mut().set_phase(qs("serving"));
+        let status = format!("serving on {}: {} session(s)", ready.address, ready.sessions.len());
+        self.as_mut().set_status(qs(&status));
+        self.as_mut().rust_mut().ready = Some(ready);
+    }
+
+    fn page_address(&self, name: &QString, view: &QString) -> QString {
+        let (name, view) = (name.to_string(), view.to_string());
+        let Some(ready) = self.ready.as_ref() else { return QString::default() };
+        let Some(session) = ready.sessions.iter().find(|s| s.name == name) else { return QString::default() };
+        if view.is_empty() {
+            return qs(&page(&ready.address, &session.path, None));
+        }
+        if !VIEWS.iter().any(|(v, _)| *v == view) {
+            return QString::default();
+        }
+        qs(&page(&ready.address, &session.path, Some(&view)))
+    }
+
+    fn start(mut self: Pin<&mut Self>, file: &QString) {
+        let Some(folder) = self.folder.clone() else { return };
+        let phase = self.phase.to_string();
+        if phase == "starting" || phase == "serving" || phase == "stopping" {
+            return;
+        }
+        let path = folder.join(file.to_string());
+        let mine = self.hosts.fetch_add(1, SeqCst) + 1;
+        self.as_mut().set_file(file.clone());
+        self.as_mut().set_phase(qs("starting"));
+        self.as_mut().set_status(qs(&format!("starting supervisão's host on {file}")));
+        let exe = supervisao_exe();
+        let spawned = Command::new(&exe).arg(&path).arg("--ready").arg("json").current_dir(&folder).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+        let mut child = match spawned {
+            Ok(c) => c,
+            Err(e) => {
+                self.ended("failed", format!("cannot start {}: {e}", exe.display()));
+                return;
+            }
+        };
+        self.as_mut().set_pid(i32::try_from(child.id()).unwrap_or(0));
+        if let Ok(mut s) = self.stdin.lock() {
+            *s = child.stdin.take();
+        }
+        let stdin = Arc::clone(&self.stdin);
+        let thread = self.qt_thread();
+        // What it writes on standard error, kept for the pane's line when it ends.
+        let err = Arc::new(Mutex::new(String::new()));
+        if let Some(mut e) = child.stderr.take() {
+            let err = Arc::clone(&err);
+            std::thread::spawn(move || {
+                let mut text = String::new();
+                let _ = e.read_to_string(&mut text);
+                if let Ok(mut held) = err.lock() {
+                    *held = text;
+                }
+            });
+        }
+        let Some(out) = child.stdout.take() else { return };
+        std::thread::spawn(move || {
+            let mut out = BufReader::new(out);
+            let mut line = String::new();
+            let read = out.read_line(&mut line);
+            let mut refused = None;
+            let mut served = false;
+            match read {
+                Ok(n) if n > 0 => match read_ready(&line) {
+                    Ok(ready) => {
+                        served = true;
+                        let _ = thread.queue(move |s| {
+                            if s.hosts.load(SeqCst) == mine {
+                                s.serving(ready);
+                            }
+                        });
+                        // What it writes afterwards is read and dropped, so a full pipe never
+                        // holds it.
+                        let _ = std::io::copy(&mut out, &mut std::io::sink());
+                    }
+                    // A line out of the reference: the host is stopped, the reason said.
+                    Err(why) => {
+                        refused = Some(why);
+                        if let Ok(mut s) = stdin.lock() {
+                            s.take();
+                        }
+                    }
+                },
+                _ => {}
+            }
+            // Its end: waited for, killed when it does not end within ten seconds of being told
+            // (its standard input closed).
+            let mut told: Option<Instant> = None;
+            let code = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status.code().unwrap_or(-1),
+                    Ok(None) => {
+                        if told.is_none() && stdin.lock().map(|s| s.is_none()).unwrap_or(true) {
+                            told = Some(Instant::now());
+                        }
+                        if told.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
+                            let _ = child.kill();
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Err(_) => break -1,
+                }
+            };
+            // Standard error's reader ends with the process.
+            std::thread::sleep(Duration::from_millis(100));
+            let err = err.lock().map(|e| e.clone()).unwrap_or_default();
+            // Started and gone without a line: a supervisão host already serving the file's
+            // address (its sessions' list answering there) is offered, Q373 as the orchestrator
+            // took it on 2026-12-10.
+            let found = if served || refused.is_some() {
+                None
+            } else {
+                std::fs::read_to_string(&path).ok().and_then(|t| bound(&t)).and_then(|a| fetch_sessions(&a).ok().map(|ss| (a, ss)))
+            };
+            let _ = thread.queue(move |mut s| {
+                if s.hosts.load(SeqCst) != mine {
+                    return;
+                }
+                if let Ok(mut held) = s.stdin.lock() {
+                    held.take();
+                }
+                let (phase, status) = match (refused, s.phase.to_string().as_str()) {
+                    (Some(why), _) => ("failed", format!("the host's ready line is not read: {why}; the host stopped (exit {code})")),
+                    (None, "stopping") => ("stopped", format!("the host stopped (exit {code})")),
+                    (None, "starting") => ("failed", format!("the host did not start (exit {code}): {}", said(&err))),
+                    (None, _) => ("ended", format!("the host ended (exit {code}): {}", said(&err))),
+                };
+                if let (Some((address, sessions)), "failed", true) = (found, phase, status.starts_with("the host did not start")) {
+                    s.as_mut().found_host(status, address, sessions);
+                    return;
+                }
+                s.as_mut().ended(phase, status);
+            });
+        });
+    }
+
+    fn stop(mut self: Pin<&mut Self>) {
+        let phase = self.phase.to_string();
+        if phase != "serving" && phase != "starting" {
+            return;
+        }
+        if let Ok(mut s) = self.stdin.lock() {
+            s.take();
+        }
+        self.as_mut().set_phase(qs("stopping"));
+        self.as_mut().set_status(qs("stopping the host: its standard input closed"));
+    }
+}
