@@ -479,6 +479,30 @@ critic's mutants named there):
   wait's check showing the membership itself, and a press while waiting leaving a membership of
   the project the wait took and the pane has not shown.
 
+## C-256, supervisão's pages as tabs: verified 2026-12-10 after five rounds
+
+Rounds 1 to 3 found the code wrong (each answered, two of the answers bringing the next round's
+finding); rounds 4 and 5 found gaps in the tests only. Left, as limits the statement names or gaps
+not answered by a test (the accounts are the last sections of `.zen/evidence/C-256.md`):
+
+- **How long the window's closing lasts** (round 5): no test asserts the window ends as soon as the
+  host does (a closing that always waited the full ten seconds would pass); a bound would make the
+  page tests timed tests.
+- **A second session until the host joins** the project's instance (decision 4 of 2026-12-09): the
+  pane says so; the join waits for a pass-through in portal's client.
+- **A host already serving** (Q373): found only after a start fails, at the file's bound address
+  now, its version unknown; a host bound to a port the system chooses never found. The lasting
+  answer, a rendezvous of the host's, is planned with its join.
+- **The drawing probe's OpenGL and Direct3D branches** are run by no test here (the tests run on
+  `offscreen`, no private X server installed); the virtual-machine clause amends the probe.
+- **Not built:** dashboards listed by Oficina (the page's bar lists them), the host over SSH, pages in
+  the system browser where Chromium cannot draw, the footer's word on drawing in software.
+- **Windows:** the page tests are Linux's (they use `/proc` and shell stand-ins); the window starts
+  with WebEngine and the probe there, and the model's page tests pass (the Windows record).
+- **Not tested, no weight found** (round 5): the Pages pane's own place, the status with no
+  supervisão file, the 64 KiB cap on the first line (a longer line refused and the pipe closed
+  early, the host then ending as supervisão ends on a closed pipe).
+
 ## C-257, a test run and its report: verified 2026-12-10 after nine rounds
 
 Rounds 4 and 5 found gaps in the tests only; comissionador's repairs of an edited instance then
