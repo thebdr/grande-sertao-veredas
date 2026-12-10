@@ -1,24 +1,49 @@
 {
   "clause": "C-012",
-  "command": "cargo test -p veredas-core --test telegram_channel",
+  "command": "cargo nextest run --profile no-browser -p leis -p abaco-oracle -p alforge -p mestres -p veredas-aranha -p veredas-comissionador -p veredas-controlador -p veredas-core -p veredas-maquinar -p veredas-oficina -p veredas-portal -p veredas-supervisao -E package(veredas-core) & binary(telegram_channel)",
   "commandArgv": [
     "cargo",
-    "test",
+    "nextest",
+    "run",
+    "--profile",
+    "no-browser",
+    "-p",
+    "leis",
+    "-p",
+    "abaco-oracle",
+    "-p",
+    "alforge",
+    "-p",
+    "mestres",
+    "-p",
+    "veredas-aranha",
+    "-p",
+    "veredas-comissionador",
+    "-p",
+    "veredas-controlador",
     "-p",
     "veredas-core",
-    "--test",
-    "telegram_channel"
+    "-p",
+    "veredas-maquinar",
+    "-p",
+    "veredas-oficina",
+    "-p",
+    "veredas-portal",
+    "-p",
+    "veredas-supervisao",
+    "-E",
+    "package(veredas-core) & binary(telegram_channel)"
   ],
   "exitCode": 0,
-  "outputSha": "16af684d147e325b940e227b83c09a60d0f564bec9e522683863691f512f82be",
-  "outputTail": "test a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading ... ok\ntest a_reading_peer_takes_a_burst_past_the_outbox_limit ... ok\ntest a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped ... ok\ntest a_dialer_retries_until_the_listener_appears ... ok\ntest a_slow_but_reading_peer_is_never_judged_deaf ... ok\ntest uncounted_probes_never_bring_a_data_frame_back_round_to_the_last ... ok\ntest a_peer_that_stops_reading_is_dropped_without_wedging_the_channel ... ok\ntest a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out ... ok\ntest a_deaf_peer_is_dropped_by_the_write_timeout ... ok\n\ntest result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.07s\n\n   Compiling veredas-core v2.0.0-alpha.1 (/home/thebdr/code/grande-sertao-veredas/crates/veredas-core)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.59s\n     Running tests/telegram_channel.rs (target/debug/build/veredas-core/cdc87abe449dc6f6/out/telegram_channel-cdc87abe449dc6f6)",
-  "ranAt": "2026-11-22T15:40:45.330Z",
-  "headCommit": "974fe62f321b0ad7bbebef1ac965bedb5193f6a9",
+  "outputSha": "3e2710d2da9c1149f1330d63e8d38aaded876945b2ffd5170eafd5ff04f46db7",
+  "outputTail": "        PASS [   3.136s] (15/27) veredas-core::telegram_channel the_progressive_number_wraps_from_255_to_1\n        PASS [   3.556s] (16/27) veredas-core::telegram_channel an_idle_link_is_probed_once_per_window_and_never_while_the_peer_talks\n        PASS [   3.631s] (17/27) veredas-core::telegram_channel a_burst_past_a_wake_ups_commands_loses_no_frame\n        PASS [   4.061s] (18/27) veredas-core::telegram_channel two_channels_exchange_telegrams_in_both_directions\n        PASS [   5.050s] (19/27) veredas-core::telegram_channel a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading\n        PASS [   5.060s] (20/27) veredas-core::telegram_channel a_reading_peer_takes_a_burst_past_the_outbox_limit\n        PASS [   5.128s] (21/27) veredas-core::telegram_channel a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped\n        PASS [   5.514s] (22/27) veredas-core::telegram_channel a_dialer_retries_until_the_listener_appears\n        PASS [   6.035s] (23/27) veredas-core::telegram_channel a_slow_but_reading_peer_is_never_judged_deaf\n        PASS [   6.177s] (24/27) veredas-core::telegram_channel uncounted_probes_never_bring_a_data_frame_back_round_to_the_last\n        PASS [   8.674s] (25/27) veredas-core::telegram_channel a_peer_that_stops_reading_is_dropped_without_wedging_the_channel\n        PASS [  21.897s] (26/27) veredas-core::telegram_channel a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out\n        PASS [  43.093s] (27/27) veredas-core::telegram_channel a_deaf_peer_is_dropped_by_the_write_timeout\n────────────\n     Summary [  43.094s] 27 tests run: 27 passed, 0 skipped",
+  "ranAt": "2026-12-10T15:40:29.163Z",
+  "headCommit": "c399732569868929b1174eb311074785c80cbfc1",
   "tests": [
     {
       "name": "crates/veredas-core/tests/telegram_channel.rs",
       "file": "crates/veredas-core/tests/telegram_channel.rs",
-      "fileSha": "4f575b428c434ffd555973b32512c42192cb5a57bb8bfb101a0924168f2fe452"
+      "fileSha": "f485294839120dd5e809fa50cf8383bb3989843c84162c8e110b42f45df31d95"
     }
   ]
 }

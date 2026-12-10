@@ -1,0 +1,49 @@
+{
+  "clause": "C-076",
+  "command": "cargo nextest run --profile no-browser -p leis -p abaco-oracle -p alforge -p mestres -p veredas-aranha -p veredas-comissionador -p veredas-controlador -p veredas-core -p veredas-maquinar -p veredas-oficina -p veredas-portal -p veredas-supervisao -E package(veredas-core) & binary(telegram_wire)",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "--profile",
+    "no-browser",
+    "-p",
+    "leis",
+    "-p",
+    "abaco-oracle",
+    "-p",
+    "alforge",
+    "-p",
+    "mestres",
+    "-p",
+    "veredas-aranha",
+    "-p",
+    "veredas-comissionador",
+    "-p",
+    "veredas-controlador",
+    "-p",
+    "veredas-core",
+    "-p",
+    "veredas-maquinar",
+    "-p",
+    "veredas-oficina",
+    "-p",
+    "veredas-portal",
+    "-p",
+    "veredas-supervisao",
+    "-E",
+    "package(veredas-core) & binary(telegram_wire)"
+  ],
+  "exitCode": 0,
+  "outputSha": "e3f007186cf6784e62871e98ea6902a93f1d0f3b7593a3b2e65d90022e535c7a",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s\n────────────\n Nextest run ID ae3a622e-b7e1-4b8c-b221-fd7ed6a8be47 with nextest profile: no-browser\n    Starting 9 tests across 1 binary (159 binaries skipped)\n        PASS [   0.037s] (1/9) veredas-core::telegram_wire a_frame_to_every_peer_is_one_record_per_peer_with_its_own_stamp\n        PASS [   0.038s] (2/9) veredas-core::telegram_wire the_tap_holds_every_frame_both_ways_exactly_as_the_wire_carried_it\n        PASS [   0.043s] (3/9) veredas-core::telegram_wire two_tapped_channels_each_see_the_others_bytes\n        PASS [   0.060s] (4/9) veredas-core::telegram_wire a_channel_that_does_not_ask_records_nothing_and_its_link_is_unchanged\n        PASS [   0.330s] (5/9) veredas-core::telegram_wire the_links_own_probe_is_sent_by_the_link\n        PASS [   1.001s] (6/9) veredas-core::telegram_wire finish_hands_back_the_tail_and_what_the_stop_left_queued\n        PASS [   1.817s] (7/9) veredas-core::telegram_wire an_answer_comes_after_the_frame_it_answers_in_the_tap\n        PASS [   2.506s] (8/9) veredas-core::telegram_wire a_dropped_peers_queue_is_unsent_with_the_bytes_that_went\n        PASS [   7.775s] (9/9) veredas-core::telegram_wire the_tap_keeps_its_bound_and_counts_what_it_cannot_keep\n────────────\n     Summary [   7.775s] 9 tests run: 9 passed, 0 skipped",
+  "ranAt": "2026-12-10T15:40:37.618Z",
+  "headCommit": "c399732569868929b1174eb311074785c80cbfc1",
+  "tests": [
+    {
+      "name": "crates/veredas-core/tests/telegram_wire.rs",
+      "file": "crates/veredas-core/tests/telegram_wire.rs",
+      "fileSha": "3d27a2192c83aa0d8b55c15c8fd61e2bd3be2d6cdf0a48367008c257ce9ded21"
+    }
+  ]
+}
