@@ -32,6 +32,7 @@ use crate::reflexo::{self, PointKind, Points, ReflexoConfig, ReflexoError, Refle
 use crate::modbus::{self, ModbusConfig, ModbusError, ModbusHandle, ModbusStatus};
 use crate::profinet::{self, ProfinetConfig, ProfinetError, ProfinetHandle, ProfinetStatus};
 use crate::opc::{self, OpcConfig, OpcError, OpcHandle, OpcStatus};
+use crate::status;
 
 /// The format name every bench file states.
 pub const FORMAT: &str = "veredas-bench";
@@ -854,6 +855,8 @@ pub struct Bench {
     pub fisica: Vec<(String, FisicaHandle)>,
     pub reflexo: Vec<(String, ReflexoHandle)>,
     pub channels: Vec<(String, BenchChannel)>,
+    /// Where the emitters write, as the bench resolved it: an emitter's file is named in it.
+    out_dir: PathBuf,
 }
 
 impl Bench {
@@ -877,6 +880,7 @@ impl Bench {
             fisica: Vec::new(),
             reflexo: Vec::new(),
             channels: Vec::new(),
+            out_dir: spec.out_dir.clone(),
         };
         for (i, mut e) in spec.emitters.into_iter().enumerate() {
             if e.seed.is_none() {
@@ -984,6 +988,63 @@ impl Bench {
         }
         for (name, c) in &self.channels {
             out.push((name.clone(), PartStatus::Channel(Box::new(c.status()))));
+        }
+        out
+    }
+
+    /// Every part as the status line for a program names it (C-119; [`crate::status`]), in
+    /// [`Bench::status`]'s order: its kind, name and state, and the addresses it bound.
+    pub fn status_parts(&self) -> Vec<status::Part> {
+        let mut out: Vec<status::Part> = self
+            .status()
+            .into_iter()
+            .filter_map(|(name, part)| {
+                let running = status::State::Running;
+                Some(match part {
+                    PartStatus::Emitter(s) => status::Part::Emitter {
+                        name,
+                        state: running,
+                        file: s.current_file.map(|f| self.out_dir.join(f).display().to_string()),
+                        error: s.last_error.map(|e| e.to_string()),
+                    },
+                    PartStatus::Opc { endpoint_url, .. } => status::Part::Opc { name, state: running, endpoint: endpoint_url },
+                    PartStatus::Modbus { addr, .. } => status::Part::Modbus { name, state: running, address: addr.to_string() },
+                    PartStatus::Enip { addr, io_addr, .. } => {
+                        status::Part::Ethernetip { name, state: running, address: addr.to_string(), io_address: io_addr.to_string() }
+                    }
+                    PartStatus::Profinet { interface, station, status } => {
+                        status::Part::Profinet { name, state: running, interface, station, mac: status.mac.to_string() }
+                    }
+                    PartStatus::Ethercat { interface, .. } => status::Part::Ethercat { name, state: running, interface },
+                    PartStatus::Fisica(_) => status::Part::Fisica { name, state: running },
+                    PartStatus::Reflexo { status, .. } => status::Part::Reflexo { name, state: running, error: status.last_error },
+                    // Channels are taken below, with their roles.
+                    PartStatus::Channel(_) => return None,
+                })
+            })
+            .collect();
+        for (name, c) in &self.channels {
+            let s = c.status();
+            let (role, listens, address) = match c.role() {
+                Role::Listen { bind, port } => ("listen", true, s.listening_on.clone().unwrap_or_else(|| socket_text(bind, *port))),
+                Role::Connect { host, port } => ("connect", false, socket_text(host, *port)),
+            };
+            let state = match s.wire.state.as_str() {
+                "stopped" => status::State::Stopped,
+                "failed" => status::State::Failed,
+                _ if !s.peers.is_empty() => status::State::Connected,
+                "retrying" => status::State::Retrying,
+                _ if listens => status::State::Listening,
+                _ => status::State::Connecting,
+            };
+            out.push(status::Part::Channel {
+                name: name.clone(),
+                state,
+                role: role.into(),
+                address,
+                peers: s.peers.len(),
+                error: s.last_error.or(s.wire.last_error),
+            });
         }
         out
     }
@@ -1125,5 +1186,14 @@ impl Bench {
         for (_, c) in self.channels {
             c.stop();
         }
+    }
+}
+
+/// A host and a port as a socket address is written (an IPv6 address in brackets), or as
+/// `host:port` when the host is a name.
+fn socket_text(host: &str, port: u16) -> String {
+    match host.trim().parse::<std::net::IpAddr>() {
+        Ok(ip) => std::net::SocketAddr::new(ip, port).to_string(),
+        Err(_) => format!("{}:{port}", host.trim()),
     }
 }

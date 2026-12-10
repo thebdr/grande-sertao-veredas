@@ -1215,9 +1215,9 @@ fn the_executable_checks_and_runs_a_bench_file() {
     assert!(String::from_utf8_lossy(&out.stderr).starts_with(&format!("{}: the bench file: read ", dir.join("missing.toml").display())));
     // No file, or an unknown option: exit 1 with the usage.
     let out = Command::new(exe).output().unwrap();
-    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stderr).trim()), (Some(1), "usage: veredas-maquinar <bench.toml> [--check] | --version"));
+    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stderr).trim()), (Some(1), "usage: veredas-maquinar <bench.toml> [--check | --ready json] | --version"));
     let out = Command::new(exe).arg(&path).arg("--nope").output().unwrap();
-    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stderr).trim()), (Some(1), "unknown option `--nope`\nusage: veredas-maquinar <bench.toml> [--check] | --version"));
+    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stderr).trim()), (Some(1), "unknown option `--nope`\nusage: veredas-maquinar <bench.toml> [--check | --ready json] | --version"));
     // A run: every part's status line once a second, until stdin says stop.
     let mut child = Command::new(exe).arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let stdout = child.stdout.take().unwrap();
@@ -1308,7 +1308,8 @@ emitters first, then servers (OPC UA, then Modbus, then EtherNet/IP), then PROFI
 EtherCAT segments, then scenes, then their models, then channels, each kind in the file's order
 (TOML groups a kind's tables under one key, so a file keeps no order across kinds), and the executable
 `veredas-maquinar <bench.toml>` runs it from the command line (`--check` reads, checks and
-prints the plan without starting anything). No device is named anywhere: a
+prints the plan without starting anything; `--ready json` writes the status lines a program reads,
+`docs/maquinar-plan.md`, "The bench's status for a program"). No device is named anywhere: a
 plant's bench is a folder of files like the ones below, kept outside the suite's code.
 
 Every plain-text config and project file of Veredas 2 follows this pattern (`docs/questions.md`
@@ -1927,7 +1928,7 @@ mod round_3 {
         let out = Command::new(exe).arg(dir.join("first.toml")).arg(&path).arg("--check").output().unwrap();
         assert_eq!(
             (out.status.code(), String::from_utf8_lossy(&out.stderr).trim().to_string()),
-            (Some(1), format!("a second bench file `{}`\nusage: veredas-maquinar <bench.toml> [--check] | --version", path.display()))
+            (Some(1), format!("a second bench file `{}`\nusage: veredas-maquinar <bench.toml> [--check | --ready json] | --version", path.display()))
         );
         drop(squat);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -2037,7 +2038,7 @@ mod round_4 {
         for opt in ["-h", "-V", "-c", "--help"] {
             let out = Command::new(EXE).arg(opt).output().unwrap();
             assert_eq!(out.status.code(), Some(1), "{opt}");
-            assert_eq!(String::from_utf8_lossy(&out.stderr), format!("unknown option `{opt}`\nusage: veredas-maquinar <bench.toml> [--check] | --version\n"));
+            assert_eq!(String::from_utf8_lossy(&out.stderr), format!("unknown option `{opt}`\nusage: veredas-maquinar <bench.toml> [--check | --ready json] | --version\n"));
         }
     }
 

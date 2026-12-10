@@ -254,7 +254,7 @@ refute round found and what it changed is in the clause's evidence note.
 ## C-033: The bench file and the executable: one file for the whole plant, run from the command line
 - **Date:** 2026-11-06
 - **Source:** user (docs/veredas-plan.md "veredas-maquinar": a library with an executable on top; docs/maquinar-plan.md "Scope": the bench file, "Rules": a library first, one executable on top; docs/questions.md Q12)
-- **Description:** One TOML file stating `format = "veredas-bench"` and `version = 1` (`docs/bench-schema.md`) lists the plant's parts by name; `bench::load` reads it and every file it points at and refuses by place whatever the file or a part's own module refuses, before anything binds, opens or spawns, and `Bench::start` runs every part behind one handle in a fixed order, a part that cannot start stopping and naming the ones before it. The executable `veredas-maquinar <bench.toml>` runs a bench file until stdin says `stop` or closes or a signal comes, its parts' lines printed at the start and once a second, with `--check` and `--version`, exit 0, 2 for a refused file or a part that cannot start, 1 for a usage error. Its cases and its limits are in its evidence file, "The clause in full".
+- **Description:** One TOML file stating `format = "veredas-bench"` and `version = 1` (`docs/bench-schema.md`) lists the plant's parts by name; `bench::load` reads it and every file it points at and refuses by place whatever the file or a part's own module refuses, before anything binds, opens or spawns, and `Bench::start` runs every part behind one handle in a fixed order, a part that cannot start stopping and naming the ones before it. The executable `veredas-maquinar <bench.toml>` runs a bench file until stdin says `stop` or closes or a signal comes, its parts' lines printed at the start and once a second, with `--check` and `--version`, exit 0, 2 for a refused file or a part that cannot start, 1 for a usage error; `--ready json` writes a program's status lines in place of a person's (C-119). Its cases and its limits are in its evidence file, "The clause in full".
 - **Verification:** automated → crates/veredas-maquinar/tests/bench_file.rs
 - **Evidence:** .zen/evidence/C-033.md
 - **Status:** verified
@@ -1164,6 +1164,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Verification:** automated → crates/veredas-maquinar/tests/description.rs
 - **Evidence:** .zen/evidence/C-117.md
 - **Status:** verified
+
+## C-119: The bench tells a program how it stands: status lines, `--ready json`
+- **Date:** 2026-12-10
+- **Source:** the orchestrator's order of 2026-12-10 (13:52), for Oficina, which starts the bench beside a session and reads what its executable prints
+- **Description:** With `--ready json`, the bench's executable writes on standard output status lines alone, each one JSON object stamped `"format": "veredas-bench-status"` and `"version": 1`: the first once every part has started, then one a second, the last once every part has stopped; each names every part with its kind, name, state and the addresses it bound. A reader gone ends the bench with exit 74, a bench that does not start writes no line, and without the flag the lines a person reads are unchanged. It overlaps C-033 (the executable, whose stop, exit codes and person's lines it keeps) and takes supervisão's convention for a program's line (C-057); the plan's section "The bench's status for a program" states it.
+- **Verification:** automated → crates/veredas-maquinar/tests/status_line.rs
+- **Evidence:** .zen/evidence/C-119.md
+- **Status:** pending
 
 ## Pending Contract Deltas
 

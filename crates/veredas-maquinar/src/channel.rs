@@ -156,6 +156,10 @@ pub struct ChannelStatus {
     pub undecodable: u64,
     pub controller: Option<ControllerStatus>,
     pub last_error: Option<String>,
+    /// Where a listening channel listens, the port it bound (the system's choice when the file
+    /// says 0), as core's link first said it (`listening on <address>`); `None` before that, and
+    /// for a dialling channel.
+    pub listening_on: Option<String>,
 }
 
 /// A knob turned on the controller from outside.
@@ -177,6 +181,7 @@ enum Request {
 /// A running bench channel. Dropping it stops the link.
 pub struct BenchChannel {
     pub name: String,
+    role: Role,
     status: Arc<Mutex<ChannelStatus>>,
     requests: Sender<Request>,
     shutdown: Arc<std::sync::atomic::AtomicBool>,
@@ -186,6 +191,11 @@ pub struct BenchChannel {
 impl BenchChannel {
     pub fn status(&self) -> ChannelStatus {
         self.status.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Whether it listens or dials, and where, as its configuration says.
+    pub fn role(&self) -> &Role {
+        &self.role
     }
 
     /// Send a message now, built from these values, to one peer or to everyone.
@@ -280,6 +290,7 @@ pub fn start(cfg: ChannelConfig) -> Result<BenchChannel, ChannelError> {
     let worker_status = status.clone();
     let worker_shutdown = shutdown.clone();
     let name = cfg.name.clone();
+    let role = cfg.role.clone();
     let thread = std::thread::Builder::new()
         .name(format!("maquinar-channel-{name}"))
         .spawn(move || {
@@ -287,7 +298,7 @@ pub fn start(cfg: ChannelConfig) -> Result<BenchChannel, ChannelError> {
             run(cfg, cyclic, worker_status, req_rx, worker_shutdown)
         })
         .map_err(ChannelError::Thread)?;
-    Ok(BenchChannel { name, status, requests: req_tx, shutdown, thread: Some(thread) })
+    Ok(BenchChannel { name, role, status, requests: req_tx, shutdown, thread: Some(thread) })
 }
 
 fn stamp() -> String {
@@ -547,6 +558,11 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
         // The status pane, then the knobs' answers.
         if let Ok(mut s) = status.lock() {
             s.wire = link.channel.status();
+            if s.listening_on.is_none()
+                && let Some(at) = s.wire.state.strip_prefix("listening on ")
+            {
+                s.listening_on = Some(at.to_string());
+            }
             s.peers = peers.clone();
             s.controller = controller.as_ref().map(Controller::status);
         }

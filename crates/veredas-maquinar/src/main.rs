@@ -1,13 +1,17 @@
-//! `veredas-maquinar <bench.toml> [--check]`: run a bench file until stdin closes or says `stop`, or
-//! the process is asked to end (SIGTERM or SIGINT on Unix, as a service manager or a terminal asks),
-//! printing every part's status line once at the start and then once a second (a server's line
-//! carries the address it got); with `--check`, read and check the file and its referenced files,
-//! print the plan, and exit without starting anything. `--version` prints the executable's name and
-//! version.
+//! `veredas-maquinar <bench.toml> [--check | --ready json]`: run a bench file until stdin closes or
+//! says `stop`, or the process is asked to end (SIGTERM or SIGINT on Unix, as a service manager or a
+//! terminal asks), printing every part's status line once at the start and then once a second (a
+//! server's line carries the address it got); with `--check`, read and check the file and its
+//! referenced files, print the plan, and exit without starting anything. `--version` prints the
+//! executable's name and version. With `--ready json`, stdout holds the status lines for a program
+//! alone (C-119, [`veredas_maquinar::status`]): the first once every part has started, one a second,
+//! the last once every part has stopped.
 //!
 //! Exit codes: 0 when the bench ran and stopped, the check passed or the version was printed; 2 when
 //! the file or a referenced file is refused, or a part could not start, with the reason on stderr;
-//! 1 on a usage error. A stdout closed or no longer read changes none of them, nor a stderr closed.
+//! 1 on a usage error; with `--ready json`, 74 when a line cannot be written (stdout's reader gone),
+//! the bench stopped. Without it, a stdout closed or no longer read changes none of them; a stderr
+//! closed changes none of them either way.
 
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -17,35 +21,40 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-const USAGE: &str = "usage: veredas-maquinar <bench.toml> [--check] | --version";
+const USAGE: &str = "usage: veredas-maquinar <bench.toml> [--check | --ready json] | --version";
+
+/// The exit status when a status line for a program cannot be written: sysexits' I/O error, as
+/// supervisão's host answers its own reader gone (C-057).
+const EXIT_OUTPUT: i32 = 74;
 
 /// How long a write that found a non-blocking stdout full waits before it tries again.
 const AGAIN: Duration = Duration::from_millis(20);
 
-/// Prints a line whole, a stdout closed or failing ignored: what the bench does does not hang on
-/// it. A stdout left non-blocking (a parent's shared terminal leaves its stdout so with its stdin)
-/// that is full takes the rest of the line a moment later (round 8: the line was dropped, the
+/// Prints a line whole, or says why it could not: what the bench does does not hang on it, and a
+/// caller that does not care drops the error (a person's lines: a stdout closed or failing is
+/// ignored). A stdout left non-blocking (a parent's shared terminal leaves its stdout so with its
+/// stdin) that is full takes the rest of the line a moment later (round 8: the line was dropped, the
 /// start's lines among them, whenever the reader fell behind).
-fn say(line: &str) {
-    use std::io::ErrorKind::{Interrupted, WouldBlock};
+fn say(line: &str) -> std::io::Result<()> {
+    use std::io::ErrorKind::{Interrupted, WouldBlock, WriteZero};
     let mut out = std::io::stdout().lock();
     let bytes = format!("{line}\n");
     let mut rest = bytes.as_bytes();
     while !rest.is_empty() {
         match out.write(rest) {
-            Ok(0) => return,
+            Ok(0) => return Err(WriteZero.into()),
             Ok(n) => rest = &rest[n..],
             Err(e) if e.kind() == Interrupted => {}
             Err(e) if e.kind() == WouldBlock => std::thread::sleep(AGAIN),
-            Err(_) => return,
+            Err(e) => return Err(e),
         }
     }
     loop {
         match out.flush() {
-            Ok(()) => return,
+            Ok(()) => return Ok(()),
             Err(e) if e.kind() == Interrupted => {}
             Err(e) if e.kind() == WouldBlock => std::thread::sleep(AGAIN),
-            Err(_) => return,
+            Err(e) => return Err(e),
         }
     }
 }
@@ -64,9 +73,16 @@ fn complain(line: &str) {
 /// far behind is dropped (a second later another says the same).
 const BEHIND: usize = 1024;
 
+/// Why the run ends: asked (stdin, `stop`, a signal), or, for a program, a line it could not write.
+enum End {
+    Asked,
+    Output(std::io::Error),
+}
+
 /// A run's lines go out through a thread of their own that the run never waits for, so a consumer
 /// that has stopped reading never holds the start, a stop, a signal or the end of the run (round 6:
-/// a bounded queue held the end once it was full); its write's failure is ignored.
+/// a bounded queue held the end once it was full). A write's failure is ignored for a person; for a
+/// program it is sent as the run's end, and no line is written after it.
 struct Out {
     lines: Sender<String>,
     queued: Arc<AtomicUsize>,
@@ -74,14 +90,21 @@ struct Out {
 }
 
 impl Out {
-    fn start() -> Out {
+    fn start(program: Option<Sender<End>>) -> Out {
         let (lines, rx) = mpsc::channel::<String>();
         let queued = Arc::new(AtomicUsize::new(0));
         let (done_tx, done) = mpsc::channel();
         let written = Arc::clone(&queued);
         std::thread::spawn(move || {
+            let mut failed = false;
             for line in rx {
-                say(&line);
+                if !failed
+                    && let Err(e) = say(&line)
+                    && let Some(end) = &program
+                {
+                    failed = true;
+                    let _ = end.send(End::Output(e));
+                }
                 written.fetch_sub(1, Ordering::SeqCst);
             }
             let _ = done_tx.send(());
@@ -115,6 +138,13 @@ impl Out {
 }
 
 use veredas_maquinar::bench::{self, Bench};
+use veredas_maquinar::status::{self, Part, State};
+
+/// A usage error: its reason and the usage line on stderr, exit 1.
+fn usage_error(reason: &str) -> ! {
+    complain(&format!("{reason}\n{USAGE}"));
+    std::process::exit(1);
+}
 
 fn main() {
     // The host's timer held fine for the whole run: a 20 ms tick on every platform (Q13).
@@ -122,25 +152,36 @@ fn main() {
     // Read as the system gives them: a path need not be UTF-8.
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
-        say(&format!("veredas-maquinar {}", env!("CARGO_PKG_VERSION")));
+        let _ = say(&format!("veredas-maquinar {}", env!("CARGO_PKG_VERSION")));
         return;
     }
     let mut check = false;
+    // The status lines for a program in place of a person's (C-119).
+    let mut program = false;
     let mut file: Option<PathBuf> = None;
-    for a in &args {
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
         let bytes = a.as_encoded_bytes();
         if a == "--check" {
             check = true;
+        } else if a == "--ready" {
+            match rest.next() {
+                Some(word) if word == "json" && program => usage_error("`--ready json` given twice"),
+                Some(word) if word == "json" => program = true,
+                Some(word) => usage_error(&format!("`--ready` takes `json`, not `{}`", word.to_string_lossy())),
+                None => usage_error("`--ready` takes `json`"),
+            }
         } else if bytes.first() == Some(&b'-') && bytes != b"-" {
             // Any argument beginning with a dash is an option (`-` alone is a file's name).
-            complain(&format!("unknown option `{}`\n{USAGE}", a.to_string_lossy()));
-            std::process::exit(1);
+            usage_error(&format!("unknown option `{}`", a.to_string_lossy()));
         } else if file.is_some() {
-            complain(&format!("a second bench file `{}`\n{USAGE}", a.to_string_lossy()));
-            std::process::exit(1);
+            usage_error(&format!("a second bench file `{}`", a.to_string_lossy()));
         } else {
             file = Some(PathBuf::from(a));
         }
+    }
+    if check && program {
+        usage_error("`--check` and `--ready json` together");
     }
     // SIGTERM and SIGINT are taken before the bench starts, so one that comes early ends the run as
     // stdin closing does, every part stopped and joined, never the process killed under them.
@@ -159,9 +200,9 @@ fn main() {
     };
     let plan = spec.plan();
     if check {
-        say(&format!("{}: {} part(s)", file.display(), plan.len()));
+        let _ = say(&format!("{}: {} part(s)", file.display(), plan.len()));
         for line in plan {
-            say(&format!("  {line}"));
+            let _ = say(&format!("  {line}"));
         }
         return;
     }
@@ -174,15 +215,16 @@ fn main() {
     };
     // Stdin closing is the stop signal: a line "stop" too, and on Unix a SIGTERM or a SIGINT, each
     // heard from before the start's lines go out.
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (tx, rx) = std::sync::mpsc::channel::<End>();
     #[cfg(unix)]
     if let Some(signals) = signals {
         let tx = tx.clone();
         std::thread::spawn(move || {
             let _ = signals.recv();
-            let _ = tx.send(());
+            let _ = tx.send(End::Asked);
         });
     }
+    let out = Out::start(program.then(|| tx.clone()));
     std::thread::spawn(move || {
         // Read as bytes: a line that is not UTF-8 is a line like any other, not an end. A stdin
         // left non-blocking (a parent's shared terminal) has nothing yet, not its end: it is read
@@ -220,31 +262,57 @@ fn main() {
                 cut = false;
             }
         }
-        let _ = tx.send(());
+        let _ = tx.send(End::Asked);
     });
-    let out = Out::start();
-    out.send(format!("{}: {} part(s) running; close stdin or end the process to stop", file.display(), plan.len()));
-    for line in &plan {
-        out.send(format!("  {line}"));
-    }
-    // Every part's status at once, with the addresses the servers got: a consumer that started the
-    // bench on port 0 reads its port here rather than a second later.
-    for line in bench.lines() {
-        out.send(line);
-    }
-    loop {
-        if rx.recv_timeout(Duration::from_secs(1)).is_ok() {
-            break;
+    if program {
+        // Every part started: the first line, every address in it answering.
+        out.send(status::line(State::Running, &bench.status_parts()));
+    } else {
+        out.send(format!("{}: {} part(s) running; close stdin or end the process to stop", file.display(), plan.len()));
+        for line in &plan {
+            out.send(format!("  {line}"));
         }
+        // Every part's status at once, with the addresses the servers got: a consumer that started the
+        // bench on port 0 reads its port here rather than a second later.
         for line in bench.lines() {
-            if !out.offer(line) {
-                break;
+            out.send(line);
+        }
+    }
+    let end = loop {
+        if let Ok(end) = rx.recv_timeout(Duration::from_secs(1)) {
+            break end;
+        }
+        if program {
+            out.offer(status::line(State::Running, &bench.status_parts()));
+        } else {
+            for line in bench.lines() {
+                if !out.offer(line) {
+                    break;
+                }
             }
         }
-    }
+    };
+    // The last line names the parts as they were, every state then stopped.
+    let last: Vec<Part> = if program { bench.status_parts().into_iter().map(Part::stopped).collect() } else { Vec::new() };
     bench.stop();
-    out.send("stopped".into());
+    if let End::Output(e) = end {
+        stopped_by_output(e);
+    }
+    out.send(if program { status::line(State::Stopped, &last) } else { "stopped".into() });
     out.finish();
+    // The last line could not be written either: the program's reader is gone.
+    if let Some(e) = rx.try_iter().find_map(|end| match end {
+        End::Output(e) => Some(e),
+        End::Asked => None,
+    }) {
+        stopped_by_output(e);
+    }
+}
+
+/// A program's reader gone (a status line could not be written), the bench stopped: why, and 74.
+fn stopped_by_output(e: std::io::Error) -> ! {
+    complain(&format!("standard output: {e}: the bench stops"));
+    std::process::exit(EXIT_OUTPUT);
 }
 
 /// A thread that waits for SIGTERM or SIGINT, its handlers installed when this returns; the

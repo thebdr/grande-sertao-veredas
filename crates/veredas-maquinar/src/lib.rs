@@ -18,6 +18,9 @@
 //!   a scene.
 //! - [`profinet`]: a PROFINET device's discovery and naming on a raw network interface (it runs on
 //!   Linux, where aranha's raw link is).
+//! - [`bench`]: the bench file, every part started behind one handle, every part's status.
+//! - [`status`]: the bench's status line for a program, as the executable writes it with
+//!   `--ready json`.
 //!
 //! Nothing here names a device, a vendor or a product: what a controller's telegrams mean is
 //! configuration (a channel file, a catalog, a rules file), as in core (`docs/questions.md` Q8).
@@ -33,4 +36,5 @@ pub mod modbus;
 pub mod opc;
 pub mod profinet;
 pub mod reflexo;
+pub mod status;
 pub mod timer;

@@ -169,7 +169,8 @@ veredas_maquinar
   reflexo     ready-made models (drive, conveyor, sensor, actuator) between a device's named
               points and a scene, stepped on the scene's thread (C-115)
   bench       the bench file (schema), Bench::start, every part's status
-  main.rs     veredas-maquinar <bench.toml> [--check] | --version; stops on stdin's end, `stop`,
+  status      the bench's status line for a program (C-119): its parts, its escapes
+  main.rs     veredas-maquinar <bench.toml> [--check | --ready json] | --version; stops on stdin's end, `stop`,
               SIGTERM or SIGINT
 veredas_core (added for the bench, kept for portal)
   telegram::compose   a body built from named fields: binary fields at offsets, a text template
@@ -480,7 +481,8 @@ unit connected to the machine, a line while it runs is:
   the parts are in the file's order. Each part has its `kind` (one of those nine words, as the
   file names its table), its `name`, its `state`, and the keys of its kind:
   - `emitter`: `file`, the path of the file it writes now (the emitters' folder as the bench
-    resolved it, joined with the file's name), `null` before its first. `error`, its last error,
+    resolved it, against the bench file's folder as the command named it, joined with the file's
+    name), `null` before its first. `error`, its last error,
     or `null`.
   - `opc`: `endpoint`, the endpoint URL with the port it bound.
   - `modbus`: `address`, the address and port it bound.
@@ -492,11 +494,12 @@ unit connected to the machine, a line while it runs is:
   - `fisica` and `reflexo`: no address. `reflexo` has `error`, its last error, or `null`.
   - `channel`: `role`, `"listen"` or `"connect"`; `address`, the address and port it listens on
     (the port the system chose when the file says `0`) or the host and port it dials; `peers`,
-    how many are connected; `error`, its last error, or `null`.
+    how many are connected; `error`, its last error or its link's, or `null`.
 - A part's `state` is `"running"` while the bench runs and `"stopped"` on the last line, but for
   a channel, whose `state` is its link's: `"listening"` (listening, no peer), `"connecting"`
   (dialling, no peer yet), `"connected"` (a peer or more), `"retrying"` (a dial failed, another
-  comes), `"failed"` (it cannot listen) or `"stopped"`.
+  comes), `"failed"` (it cannot listen: a bench whose listening channel cannot listen does not
+  start, so no line names it today) or `"stopped"`.
 - An address is written as Rust writes a socket address: an IPv6 address in brackets.
 - A name, a path or an error that holds a quote, a backslash, a control character (DEL and the
   C1 controls among them) or Unicode's line or paragraph separator is escaped, so the line stays
@@ -539,9 +542,12 @@ differs, and why:
 - The status a second is dropped when the reader falls behind: the bench runs a plant, and a
   reader never holds it.
 
-Built in the bench: `bench::status_line(state, parts)`, the line from the parts' status (pure,
-so the example above is the line it writes for the example's values), `Bench::status` with each
-listening channel's bound address taken at its start, and `main.rs`'s mode.
+Built in the bench: `status::line(state, parts)`, the line from the parts (pure, so the example
+above is the line it writes for the example's values); `Bench::status_parts`, every part as the
+line names it; and `main.rs`'s mode. A listening channel's address is the one its link said first
+(`listening on <address>`, core's words). A peer that connects before the bench has read them
+leaves the address the file gave; with port `0` no peer can, the port being unknown until the
+bench says it.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch the bench
