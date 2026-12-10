@@ -5,7 +5,9 @@
 //! referenced files, print the plan, and exit without starting anything. `--version` prints the
 //! executable's name and version. With `--ready json`, stdout holds the status lines for a program
 //! alone (C-119, [`veredas_maquinar::status`]): the first once every part has started, one a second,
-//! the last once every part has stopped.
+//! the last once every part has stopped. With `--frames <host:port>`, the bench dials that address
+//! before any part starts and writes every frame its parts exchange there (C-120,
+//! [`veredas_maquinar::frames`]).
 //!
 //! Exit codes: 0 when the bench ran and stopped, the check passed or the version was printed; 2 when
 //! the file or a referenced file is refused, or a part could not start, with the reason on stderr;
@@ -21,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-const USAGE: &str = "usage: veredas-maquinar <bench.toml> [--check | --ready json] | --version";
+const USAGE: &str = "usage: veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] | --version";
 
 /// The exit status when a status line for a program cannot be written: sysexits' I/O error, as
 /// supervisão's host answers its own reader gone (C-057).
@@ -67,6 +69,11 @@ const LONGEST_LINE: usize = 4096;
 /// Writes a line to stderr, a stderr closed or failing ignored: the exit code stays the one stated.
 fn complain(line: &str) {
     let _ = writeln!(std::io::stderr().lock(), "{line}");
+}
+
+/// [`complain`], for a thread that owns its line.
+fn complain_owned(line: String) {
+    complain(&line);
 }
 
 /// Lines enough for some seconds of a large bench's status: a status line that finds the writer this
@@ -158,6 +165,8 @@ fn main() {
     let mut check = false;
     // The status lines for a program in place of a person's (C-119).
     let mut program = false;
+    // Where the frames go (C-120).
+    let mut frames_to: Option<String> = None;
     let mut file: Option<PathBuf> = None;
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
@@ -171,6 +180,12 @@ fn main() {
                 Some(word) => usage_error(&format!("`--ready` takes `json`, not `{}`", word.to_string_lossy())),
                 None => usage_error("`--ready` takes `json`"),
             }
+        } else if a == "--frames" {
+            match rest.next() {
+                Some(_) if frames_to.is_some() => usage_error("`--frames` given twice"),
+                Some(at) => frames_to = Some(at.to_string_lossy().into_owned()),
+                None => usage_error("`--frames` takes an address, `<host:port>`"),
+            }
         } else if bytes.first() == Some(&b'-') && bytes != b"-" {
             // Any argument beginning with a dash is an option (`-` alone is a file's name).
             usage_error(&format!("unknown option `{}`", a.to_string_lossy()));
@@ -182,6 +197,9 @@ fn main() {
     }
     if check && program {
         usage_error("`--check` and `--ready json` together");
+    }
+    if check && frames_to.is_some() {
+        usage_error("`--check` and `--frames` together");
     }
     // SIGTERM and SIGINT are taken before the bench starts, so one that comes early ends the run as
     // stdin closing does, every part stopped and joined, never the process killed under them.
@@ -206,7 +224,21 @@ fn main() {
         }
         return;
     }
-    let bench = match Bench::start(spec) {
+    // The program's connection, dialled before any part starts: a dial that fails stops the start.
+    let frames = match &frames_to {
+        None => None,
+        Some(at) => {
+            let token = std::env::var_os(veredas_maquinar::frames::TOKEN).map(|t| t.to_string_lossy().into_owned());
+            match veredas_maquinar::frames::dial(at, token.as_deref(), complain_owned) {
+                Ok(dialled) => Some(dialled),
+                Err(e) => {
+                    complain(&format!("frames {at}: {e}"));
+                    std::process::exit(2);
+                }
+            }
+        }
+    };
+    let bench = match Bench::start_with(spec, frames.as_ref().map(|(sink, _)| sink)) {
         Ok(b) => b,
         Err(e) => {
             complain(&format!("{}: {e}", file.display()));
@@ -299,6 +331,12 @@ fn main() {
         stopped_by_output(e);
     }
     out.send(if program { status::line(State::Stopped, &last) } else { "stopped".into() });
+    // Every part stopped: the frames still queued written for two seconds at most, then the end of
+    // the connection (the last status line goes out meanwhile, on its own thread).
+    if let Some((sink, writer)) = frames {
+        drop(sink);
+        writer.finish(Duration::from_secs(2));
+    }
     out.finish();
     // The last line could not be written either: the program's reader is gone.
     if let Some(e) = rx.try_iter().find_map(|end| match end {

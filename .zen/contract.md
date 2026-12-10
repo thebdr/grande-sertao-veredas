@@ -254,7 +254,7 @@ refute round found and what it changed is in the clause's evidence note.
 ## C-033: The bench file and the executable: one file for the whole plant, run from the command line
 - **Date:** 2026-11-06
 - **Source:** user (docs/veredas-plan.md "veredas-maquinar": a library with an executable on top; docs/maquinar-plan.md "Scope": the bench file, "Rules": a library first, one executable on top; docs/questions.md Q12)
-- **Description:** One TOML file stating `format = "veredas-bench"` and `version = 1` (`docs/bench-schema.md`) lists the plant's parts by name; `bench::load` reads it and every file it points at and refuses by place whatever the file or a part's own module refuses, before anything binds, opens or spawns, and `Bench::start` runs every part behind one handle in a fixed order, a part that cannot start stopping and naming the ones before it. The executable `veredas-maquinar <bench.toml>` runs a bench file until stdin says `stop` or closes or a signal comes, its parts' lines printed at the start and once a second, with `--check` and `--version`, exit 0, 2 for a refused file or a part that cannot start, 1 for a usage error; `--ready json` writes a program's status lines in place of a person's (C-119). Its cases and its limits are in its evidence file, "The clause in full".
+- **Description:** One TOML file stating `format = "veredas-bench"` and `version = 1` (`docs/bench-schema.md`) lists the plant's parts by name; `bench::load` reads it and every file it points at and refuses by place whatever the file or a part's own module refuses, before anything binds, opens or spawns, and `Bench::start` runs every part behind one handle in a fixed order, a part that cannot start stopping and naming the ones before it. The executable `veredas-maquinar <bench.toml>` runs a bench file until stdin says `stop` or closes or a signal comes, its parts' lines printed at the start and once a second, with `--check` and `--version`, exit 0, 2 for a refused file or a part that cannot start, 1 for a usage error; `--ready json` writes a program's status lines in place of a person's (C-119), `--frames <host:port>` sends its parts' frames to a program (C-120). Its cases and its limits are in its evidence file, "The clause in full".
 - **Verification:** automated → crates/veredas-maquinar/tests/bench_file.rs
 - **Evidence:** .zen/evidence/C-033.md
 - **Status:** verified
@@ -1180,6 +1180,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Verification:** automated → crates/veredas-maquinar/tests/status_line.rs
 - **Evidence:** .zen/evidence/C-119.md
 - **Status:** pending verification
+
+## C-120: The bench offers its frames to a program: `--frames <host:port>`
+- **Date:** 2026-12-10
+- **Source:** the orchestrator's order of 2026-12-10 (13:52), item 2, for Oficina's traffic monitor; Oficina's asks of 15:54 (an answer naming its request, the starter's token)
+- **Description:** With `--frames <host:port>`, the bench dials the program's address before any part starts and writes there an opening line with the starter's token (`VEREDAS_BENCH_FRAMES_TOKEN`), then every frame its Modbus servers read or write, one JSON line a frame stamped `veredas-bench-frame` version 1, with its bytes, direction, peer, decoded fields and the request an answer names, then a closing line at the stop; a queue of 4096 drops and counts what a slow reader leaves, never holding a part, and a dial that fails stops the start. It overlaps C-033 (the executable, whose usage line names the flag), C-110 (the Modbus server, whose frames these are), C-119 (the status line, which it leaves untouched) and core's C-076 (the wire tap, through which channel frames are to come); the plan's section "The bench's frames for a program" states it.
+- **Verification:** automated → crates/veredas-maquinar/tests/frames.rs
+- **Evidence:** .zen/evidence/C-120.md
+- **Status:** pending
 
 ## Pending Contract Deltas
 

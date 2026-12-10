@@ -600,6 +600,8 @@ struct Shared {
     /// silence began meanwhile, even if it ended before the delay did.
     silenced: AtomicU64,
     delay_us: AtomicU64,
+    /// Where every frame is offered, read whole or written, when a program asked for them (C-120).
+    frames: Option<crate::frames::PartSink>,
 }
 
 impl Shared {
@@ -817,6 +819,11 @@ impl Drop for ModbusHandle {
 /// Start the server. Blocks until it is listening (or failed), so a caller holding a handle knows
 /// the port is claimed.
 pub fn start(cfg: &ModbusConfig) -> Result<ModbusHandle, ModbusError> {
+    start_with(cfg, None)
+}
+
+/// [`start`], every frame the server reads or writes offered to `frames` (C-120).
+pub fn start_with(cfg: &ModbusConfig, frames: Option<crate::frames::PartSink>) -> Result<ModbusHandle, ModbusError> {
     let compiled = compile(cfg)?;
     let bind = cfg.bind.trim().to_string();
     let port = cfg.port;
@@ -828,6 +835,7 @@ pub fn start(cfg: &ModbusConfig) -> Result<ModbusHandle, ModbusError> {
         silent: AtomicBool::new(false),
         silenced: AtomicU64::new(0),
         delay_us: AtomicU64::new(0),
+        frames,
     });
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<SocketAddr, ModbusError>>();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
@@ -1001,6 +1009,9 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>, mu
         let unit = header[6];
         if !(MIN_LENGTH..=MAX_LENGTH).contains(&length) {
             // The stream cannot be read on from a length no frame has: close it.
+            if let Some(frames) = &shared.frames {
+                frames.offer(crate::frames::Direction::In, None, &peer, &header, None);
+            }
             shared.lock().status.malformed += 1;
             return;
         }
@@ -1009,6 +1020,12 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>, mu
             r = fill_exact(&mut rd, &mut ahead, &mut pdu, &shared.silent, &mut read_silent) => if r.is_err() { return },
             _ = ended(&mut gone, generation) => return,
         }
+        // Offered read whole, before it is judged: its number names it in its answer.
+        let request_seq = shared.frames.as_ref().map(|frames| {
+            let adu = [&header[..], &pdu[..]].concat();
+            let fields = crate::frames::modbus_fields(crate::frames::Direction::In, &adu).map(crate::frames::Fields::Modbus);
+            frames.offer(crate::frames::Direction::In, None, &peer, &adu, fields)
+        });
         // Judged by its whole span: the stretches ending before it are gone, so the first left
         // overlaps it when it begins before its end (a frame begun in an untouched delay and ended
         // in a touched one included).
@@ -1132,6 +1149,10 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>, mu
         if !written {
             count(&mut shared.lock(), -1);
             return;
+        }
+        if let Some(frames) = &shared.frames {
+            let fields = crate::frames::modbus_fields(crate::frames::Direction::Out, &frame).map(crate::frames::Fields::Modbus);
+            frames.offer(crate::frames::Direction::Out, request_seq, &peer, &frame, fields);
         }
     }
 }

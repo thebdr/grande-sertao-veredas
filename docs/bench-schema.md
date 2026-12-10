@@ -14,7 +14,9 @@ EtherCAT segments, then scenes, then their models, then channels, each kind in t
 (TOML groups a kind's tables under one key, so a file keeps no order across kinds), and the executable
 `veredas-maquinar <bench.toml>` runs it from the command line (`--check` reads, checks and
 prints the plan without starting anything; `--ready json` writes the status lines a program reads,
-`docs/maquinar-plan.md`, "The bench's status for a program"). No device is named anywhere: a
+`docs/maquinar-plan.md`, "The bench's status for a program"; `--frames <host:port>` sends the
+frames its parts exchange to a program, "The bench's frames for a program"). No device is named
+anywhere: a
 plant's bench is a folder of files like the ones below, kept outside the suite's code.
 
 Every plain-text config and project file of Veredas 2 follows this pattern (`docs/questions.md`

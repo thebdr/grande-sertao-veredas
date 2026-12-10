@@ -868,6 +868,12 @@ impl Bench {
     /// is named. Emitters draw from the bench's seed plus their index when they have no seed
     /// of their own; channels from the bench's seed.
     pub fn start(spec: BenchSpec) -> Result<Bench, BenchError> {
+        Bench::start_with(spec, None)
+    }
+
+    /// [`Bench::start`], every frame of the parts that offer them (the Modbus servers, C-120) offered
+    /// to `frames`.
+    pub fn start_with(spec: BenchSpec, frames: Option<&crate::frames::Sink>) -> Result<Bench, BenchError> {
         if !spec.emitters.is_empty() {
             std::fs::create_dir_all(&spec.out_dir).map_err(|source| BenchError::Read { place: "out_dir".into(), path: spec.out_dir.clone(), source })?;
         }
@@ -896,7 +902,7 @@ impl Bench {
             bench.servers.push((name, handle));
         }
         for (name, cfg) in spec.modbus {
-            let handle = modbus::start(&cfg).map_err(|source| BenchError::Modbus { name: name.clone(), source })?;
+            let handle = modbus::start_with(&cfg, frames.map(|f| f.part(&name, "modbus"))).map_err(|source| BenchError::Modbus { name: name.clone(), source })?;
             bench.modbus.push((name, handle));
         }
         for (name, cfg) in spec.ethernetip {

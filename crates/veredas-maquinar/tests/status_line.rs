@@ -14,7 +14,7 @@ use serde_json::Value;
 use veredas_maquinar::status::{self, FORMAT, Part, State, VERSION};
 
 const EXE: &str = env!("CARGO_BIN_EXE_veredas-maquinar");
-const USAGE: &str = "usage: veredas-maquinar <bench.toml> [--check | --ready json] | --version";
+const USAGE: &str = "usage: veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] | --version";
 
 fn doc(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(name);
@@ -172,8 +172,11 @@ fn output(args: &[&str], dir: &Path) -> (Option<i32>, String, String) {
 
 #[test]
 fn the_plan_s_example_is_the_line_the_code_writes() {
-    let plan = blocks("maquinar-plan.md", "json");
-    assert_eq!(plan.len(), 1, "the plan's one JSON block");
+    // The JSON block of the plan's section on the status line (C-120's section has its own).
+    let plan = doc("maquinar-plan.md");
+    let section = plan.split("\n## The bench's status for a program (C-119)\n").nth(1).expect("the section").split("\n## ").next().unwrap();
+    let plan: Vec<String> = section.split("```json\n").skip(1).map(|b| b[..b.find("```").unwrap()].to_string()).collect();
+    assert_eq!(plan.len(), 1, "the section's one JSON block");
     let parts = [
         Part::Emitter { name: "scanner".into(), state: State::Running, file: Some("/srv/plant/logs/20261210_scanner1.log".into()), error: None },
         Part::Opc { name: "plc".into(), state: State::Running, endpoint: "opc.tcp://127.0.0.1:49152/".into(), error: None },

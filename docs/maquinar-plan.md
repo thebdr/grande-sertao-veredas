@@ -170,7 +170,10 @@ veredas_maquinar
               points and a scene, stepped on the scene's thread (C-115)
   bench       the bench file (schema), Bench::start, every part's status
   status      the bench's status line for a program (C-119): its parts, its escapes
-  main.rs     veredas-maquinar <bench.toml> [--check | --ready json] | --version; stops on stdin's end, `stop`,
+  frames      the frames the parts exchange, for a program (C-120): the lines, Modbus's fields,
+              the queue that drops and counts, the dial, the opening and closing lines
+  main.rs     veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] | --version;
+              stops on stdin's end, `stop`,
               SIGTERM or SIGINT
 veredas_core (added for the bench, kept for portal)
   telegram::compose   a body built from named fields: binary fields at offsets, a text template
@@ -569,6 +572,130 @@ line names it; and `main.rs`'s mode. A listening channel's address is the one it
 (`listening on <address>`, core's words). A peer that connects before the bench has read them
 leaves the address the file gave; with port `0` no peer can, the port being unknown until the
 bench says it.
+
+## The bench's frames for a program (C-120)
+Oficina's traffic monitor shows the frames a bench exchanges, each with its bytes, its direction
+and its decoded fields (the orchestrator's order of 2026-12-10, 13:52, item 2; `docs/oficina-plan.md`,
+"The bench's surfaces"). It reads what the executable sends, linking nothing of the bench's (L5).
+
+**Over what: a connection the program offers.** `--frames <host:port>` (beside `--ready json` or
+without it) makes the bench dial that address over TCP once its file is read, before any part
+starts, and write the frames there as JSON lines, one frame a line, each ending at one line break.
+The program listens on an address it chose (a loopback one, in practice), so the bench reports no
+address of its own and C-119's status line is untouched. Kept apart from standard output, a flood
+of frames never delays or drops a status line, and a status line never waits behind a frame.
+- **Who listens there, and who dialled.** Both ends are told apart by the starter, not by the bench.
+  - The bench sends every frame, in clear, to whatever listens at the address the command names,
+    and cannot tell the program that started it from another process listening there. The
+    starter binds its port before it starts the bench, so no other process is dialled in its
+    place. The bench takes any address, a loopback one or another machine's (a bench on a lab
+    machine watched from a desk), as it binds its parts' ports where its file says.
+  - The starter cannot tell the bench from another process of the machine that connects to its
+    port first. The bench's first line on the connection, before any frame, says so: it carries a
+    token the starter gave the bench outside the command line, in the environment variable
+    `VEREDAS_BENCH_FRAMES_TOKEN`, which another user does not see as arguments are seen. The
+    starter takes the connection whose first line holds its token and closes the others.
+  - The token tells a starter its own bench from another process, and nothing else: it is no
+    secret of the plant's, the bench writes it on that first line alone (never on standard output
+    or standard error), and the frames stay a simulator's traffic, sent in clear, what its parts
+    exchange with their clients, never anything of the bench's own.
+- A dial that fails, or that no one answers within 5 s, stops the start: nothing starts, nothing
+  goes to standard output, the reason goes to standard error (`frames <host:port>: <reason>`), exit
+  2, as for a part that cannot start.
+- The connection lost while the bench runs (the program closed it, a write failed): the bench says
+  `frames: <reason>: no more frames` once on standard error and runs on without frames; its exit
+  status is not changed by it.
+- At the stop, once every part has stopped, the frames still waiting are written for two seconds
+  at most, then the closing line, then the bench closes its end: the program reads the end of the
+  stream. A stream that ends without its closing line was cut (the connection lost, or the two
+  seconds past).
+- The bench reads nothing from the connection.
+
+**The bound: frames dropped and counted, never the bench held.** Between the parts and the
+connection, a queue holds 4096 frames. A frame offered when the queue is full is dropped; a part
+never waits for the queue or the connection. Every frame the bench offers takes the next number,
+`seq` from 1, whether it is written or dropped, and each line says in `dropped` how many frames
+were dropped since the line before it: a reader sees each gap and counts it. A reader stuck while
+frames came leaves the queue full, and every frame offered meanwhile is dropped: a later frame's
+line counts them, and the closing line counts those after the last frame's line.
+
+**Which protocols, in order.**
+1. **Modbus/TCP first**, both directions. The bench reads every request and writes every answer
+   itself, so each frame's bytes are exactly what went over the wire.
+2. **Channels next.** A frame the bench receives comes with its bytes as they arrived, but a frame
+   it sends is encoded by core's link, which stamps a sequence number per peer when it sends: the
+   bytes on the wire are known inside core alone. Channel frames come once core reports the bytes
+   it sends (asked of core through the orchestrator), both directions together, so a reader never
+   sees half a conversation; their `fields` are stated here when they come.
+3. Then EtherNet/IP, the PROFINET device and the EtherCAT segment, each when it is asked for.
+4. Not OPC UA: its frames are its stack's secure-channel exchanges, and what a client reads of it
+   is values, which portal's pages show.
+
+A new kind comes without a change of `version`: a reader passes over a line whose `kind` it does
+not know. A change to what a kind's line says changes `version`.
+
+**The lines.** Each line is one JSON object, its keys in this order. The connection opens with a
+line of its own, then a line a frame, and closes with a line of its own. A Modbus client reading
+two holding registers from 10 at unit 1, and the bench's answer, on a connection opened with the
+token `e1d4c0a7`, the bench then stopped:
+
+```json
+{"format":"veredas-bench-frames","version":1,"line":"opening","token":"e1d4c0a7"}
+{"format":"veredas-bench-frame","version":1,"seq":1,"answers":null,"dropped":0,"at":"2026-12-10T14:42:01.123456Z","part":"drive","kind":"modbus","direction":"in","peer":"127.0.0.1:50123","bytes":"0001000000060103000a0002","fields":{"transaction":1,"protocol":0,"unit":1,"function":3,"address":10,"quantity":2}}
+{"format":"veredas-bench-frame","version":1,"seq":2,"answers":1,"dropped":0,"at":"2026-12-10T14:42:01.123610Z","part":"drive","kind":"modbus","direction":"out","peer":"127.0.0.1:50123","bytes":"000100000007010304002a0000","fields":{"transaction":1,"protocol":0,"unit":1,"function":3,"values":[42,0]}}
+{"format":"veredas-bench-frames","version":1,"line":"closing","offered":2,"dropped":0}
+```
+
+The stream's own lines, `format` always `"veredas-bench-frames"`, `version` `1`, and `line`
+saying which:
+- `"opening"`, written once the dial succeeds and before any frame: `token`, the value of
+  `VEREDAS_BENCH_FRAMES_TOKEN` as the bench's environment holds it (an empty one `""`, one that is
+  no UTF-8 read with its invalid bytes replaced), or `null` without the variable.
+- `"closing"`, written at the stop after the last frame's line: `offered`, how many frames the
+  bench offered in all (the last `seq`), and `dropped`, how many of them were dropped after the
+  last frame's line.
+
+A frame's line:
+- `format` is always `"veredas-bench-frame"` and `version` is `1`; a reader refuses a version it
+  does not know.
+- `seq` and `dropped`, as above.
+- `answers`: the `seq` of the frame the bench read and wrote this one in answer to, or `null`.
+  Every frame the bench received is `null`, and so is one it sent unasked. A Modbus answer names
+  its request; a request the server leaves unanswered (a protocol identifier that is not 0, a
+  silence, a connection gone first) is named by no answer. A request the queue dropped is still
+  named by its answer, so a reader can say the answer's request was dropped. A kind that pairs no
+  frames writes `null` on every line; each kind says how it pairs when it comes.
+- `at`: the bench's wall clock (the system's, in UTC, to the microsecond), read when the part read
+  the frame whole (`in`) or wrote it (`out`). Order is `seq`'s: the frames in the order the bench
+  offered them, every part together, which within one connection is the order on the wire. `at`
+  across parts compares clock reads taken on different threads at different points, a moment
+  apart from the wire; a clock set back moves them all. C-119's status line carries no time, and
+  portal stamps what it reads with its own clock: `at` is not that time.
+- `part`: the part's name; `kind`: its kind, as the bench file names its table.
+- `direction`: `"in"`, a frame the bench received, or `"out"`, one it sent.
+- `peer`: the other end's address and port.
+- `bytes`: the frame as it went over the wire, in lowercase hexadecimal, two digits a byte.
+- `fields`: what the frame says, by the kind's rules below, or `null` when it cannot be read.
+
+**A Modbus frame's `fields`.** Every frame: `transaction`, `protocol`, `unit` and `function` (the
+function code as sent, its high bit set in an exception). Then, by function:
+- A request (`in`): `address` and `quantity` for 1 to 4 (the reads); `address` and `value`, the
+  word as sent, for 5 and 6 (`65280` sets a coil, `0` clears it); `address`, `quantity` and
+  `values` for 15 (each bit, `0` or `1`, as many as `quantity`) and 16 (each word); `address`,
+  `and_mask` and `or_mask` for 22; `read_address`, `read_quantity`, `write_address`,
+  `write_quantity` and `values` for 23. A function the bench does not answer, or a request too
+  short for its function, has the four keys alone.
+- An answer (`out`): `values` for 1 and 2 (every bit of the bytes sent, eight a byte, as the
+  answer carries them) and for 3, 4 and 23 (each word); the request's `address` and `value` for 5
+  and 6, `address` and `quantity` for 15 and 16, `address`, `and_mask` and `or_mask` for 22; an
+  exception's `exception`, its code.
+- A request whose protocol identifier is not 0 is offered as read, its fields as they are; the
+  server drops it unanswered (C-110). A header whose length no frame has is offered with the seven
+  bytes read and `fields` `null`; the server then closes the connection.
+
+**The arguments.** `veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] |
+--version`. `--frames` without its address, twice, or beside `--check` is a usage error, exit 1;
+its address is read when the bench dials it. Without it, nothing changes.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch the bench

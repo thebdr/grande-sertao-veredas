@@ -94,7 +94,7 @@ pub fn line(state: State, parts: &[Part]) -> String {
 /// DEL, the C1 controls (U+007F to U+009F) and Unicode's line and paragraph separators (U+2028,
 /// U+2029), which JSON leaves as they are, escaped as `\u` and four lowercase hex digits, as JSON
 /// escapes the controls below U+0020. They occur only inside strings, every key being ASCII.
-fn escape_beyond_json(text: &str) -> String {
+pub(crate) fn escape_beyond_json(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
