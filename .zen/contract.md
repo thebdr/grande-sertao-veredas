@@ -1059,7 +1059,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** A channel started with `ChannelConfig::with_wire_tap()` records every frame it writes and reads, its bytes exactly as they went over the wire (the stamped sequence number and the link's own keep-alives included), in the order the link completed them, for `Channel::poll_wire()`; a channel that does not ask copies nothing, and `ChannelEvent` is unchanged, so portal builds and behaves as before. It overlaps C-012, the link it observes, whose frames, sequence numbers, events and counters are the same with the tap or without it, leaves portal's channel (C-039) and the bench's (C-029), which match `ChannelEvent`, as they are, and is distinct from C-142, aranha's listener, which keeps every Ethernet frame heard on a raw wire verbatim (a link layer's frames, not a TCP channel's). What it records and leaves out, its order and its limits are in the clause's evidence file.
 - **Verification:** automated → crates/veredas-core/tests/telegram_wire.rs
 - **Evidence:** .zen/evidence/C-076.md
-- **Status:** pending
+- **Status:** verified
 
 ## C-250: veredas-oficina — the workshop: a model with no Qt, its window and the tests' driver behind features
 - **Date:** 2026-11-25

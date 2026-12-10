@@ -1,13 +1,15 @@
 {
   "clause": "C-076",
-  "verdict": "refuted",
-  "ranAt": "2026-12-10T16:37:01.736Z",
-  "headCommit": "4b1e5261a119428cca71833ce8e18f90829d5a1f",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T17:09:49.024Z",
+  "headCommit": "231c250ea6db56e77e9f5b8ce2354616c5d5959e",
   "tests": [
     {
       "name": "crates/veredas-core/tests/telegram_wire.rs",
       "file": "crates/veredas-core/tests/telegram_wire.rs",
-      "symbolSha": "7fe6670a8884e7b8b825229f13997a355a744119c843b7cc9fa0ed52fa8b40aa"
+      "symbolSha": "4f5cba7bb78ca0942af242b4907b1fb6bfeb4ca096234ca049e313c05362e6ad"
     }
-  ]
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "the stopping rule of 2026-12-10: rounds 1 (at c3997325, six gaps in the test) and 2 (at 45a317f8, five gaps and a test that could fail on correct code) found faults of the test alone, the code right, each answered (45a317f8, 231c250e) and its mutants killed; what they left is in .zen/residuals.md"
 }

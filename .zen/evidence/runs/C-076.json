@@ -35,15 +35,15 @@
     "package(veredas-core) & binary(telegram_wire)"
   ],
   "exitCode": 0,
-  "outputSha": "cea01650873f0e3473a8dbd615b163ccc9e6c708c47e1b83014d991ffbce0e1b",
-  "outputTail": "        PASS [   0.050s] ( 4/16) veredas-core::telegram_wire an_unsent_record_is_stamped_by_the_wall_clock\n        PASS [   0.057s] ( 5/16) veredas-core::telegram_wire two_tapped_channels_each_see_the_others_bytes\n        PASS [   0.060s] ( 6/16) veredas-core::telegram_wire a_channel_that_does_not_ask_records_nothing_and_its_link_is_unchanged\n        PASS [   0.087s] ( 7/16) veredas-core::telegram_wire an_answer_comes_after_the_frame_it_answers_in_the_tap\n        PASS [   0.090s] ( 8/16) veredas-core::telegram_wire finish_hands_back_the_tail_and_what_the_stop_left_queued\n        PASS [   0.113s] ( 9/16) veredas-core::telegram_wire an_untapped_channel_holds_no_queue\n        PASS [   0.139s] (10/16) veredas-core::telegram_wire every_record_past_the_bound_is_counted_whatever_its_kind\n        PASS [   0.179s] (11/16) veredas-core::telegram_wire the_tap_keeps_its_bound_and_counts_what_it_cannot_keep\n        PASS [   0.339s] (12/16) veredas-core::telegram_wire the_links_own_probe_is_sent_by_the_link\n        PASS [   0.458s] (13/16) veredas-core::telegram_wire a_sent_frame_is_stamped_when_the_socket_took_its_last_byte\n        PASS [   1.016s] (14/16) veredas-core::telegram_wire a_prompt_answer_comes_after_its_question\n        PASS [   2.483s] (15/16) veredas-core::telegram_wire a_dropped_peers_queue_is_unsent_with_the_bytes_that_went\n        PASS [   7.461s] (16/16) veredas-core::telegram_wire a_busy_link_and_a_dropped_peer_go_alike_with_the_tap_and_without\n────────────\n     Summary [   7.462s] 16 tests run: 16 passed, 0 skipped",
-  "ranAt": "2026-12-10T16:23:33.117Z",
-  "headCommit": "45a317f85ba2fcf7c292e02e058cb6c923667b63",
+  "outputSha": "8a8c00e3a460bea141b0936e623d0a4b61833904b427272d7b4e8c784087b2d3",
+  "outputTail": "        PASS [   0.103s] ( 8/20) veredas-core::telegram_wire finish_hands_back_the_tail_and_what_the_stop_left_queued\n        PASS [   0.116s] ( 9/20) veredas-core::telegram_wire an_untapped_channel_holds_no_queue\n        PASS [   0.167s] (10/20) veredas-core::telegram_wire every_record_past_the_bound_is_counted_whatever_its_kind\n        PASS [   0.168s] (11/20) veredas-core::telegram_wire the_tap_keeps_its_bound_and_counts_what_it_cannot_keep\n        PASS [   0.176s] (12/20) veredas-core::telegram_wire an_unsent_record_is_stamped_at_the_stop_not_at_its_queueing\n        PASS [   0.328s] (13/20) veredas-core::telegram_wire the_links_own_probe_is_sent_by_the_link\n        PASS [   0.424s] (14/20) veredas-core::telegram_wire an_answer_to_a_frame_that_went_late_comes_after_it\n        PASS [   0.464s] (15/20) veredas-core::telegram_wire a_sent_frame_is_stamped_when_the_socket_took_its_last_byte\n        PASS [   0.469s] (16/20) veredas-core::telegram_wire the_times_stay_in_order_across_a_stall\n        PASS [   1.031s] (17/20) veredas-core::telegram_wire a_prompt_answer_comes_after_its_question\n        PASS [   1.482s] (18/20) veredas-core::telegram_wire a_peer_dropped_for_its_outbox_lists_its_queue\n        PASS [   2.445s] (19/20) veredas-core::telegram_wire a_dropped_peers_queue_is_unsent_with_the_bytes_that_went\n        PASS [   7.465s] (20/20) veredas-core::telegram_wire a_busy_link_and_a_dropped_peer_go_alike_with_the_tap_and_without\n────────────\n     Summary [   7.466s] 20 tests run: 20 passed, 0 skipped",
+  "ranAt": "2026-12-10T17:09:39.892Z",
+  "headCommit": "231c250ea6db56e77e9f5b8ce2354616c5d5959e",
   "tests": [
     {
       "name": "crates/veredas-core/tests/telegram_wire.rs",
       "file": "crates/veredas-core/tests/telegram_wire.rs",
-      "fileSha": "7fe6670a8884e7b8b825229f13997a355a744119c843b7cc9fa0ed52fa8b40aa"
+      "fileSha": "4f5cba7bb78ca0942af242b4907b1fb6bfeb4ca096234ca049e313c05362e6ad"
     }
   ]
 }
