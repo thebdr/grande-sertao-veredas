@@ -1,19 +1,20 @@
 {
- "clause": "C-250",
- "verdict": "holds",
- "ranAt": "2026-12-09T03:55:49.571Z",
- "headCommit": "d33a2343025649d98106ae3d8759590e2aadb64d",
- "tests": [
-  {
-   "name": "crates/veredas-oficina/tests/component.rs",
-   "file": "crates/veredas-oficina/tests/component.rs",
-   "symbolSha": "e11bdf846c13387faa5f27dfca21424492c4abf9208dfd6defbbaae7e2592399"
-  },
-  {
-   "name": "tools/leis/tests/real_tree.rs",
-   "file": "tools/leis/tests/real_tree.rs",
-   "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
-  }
- ],
- "criticVerdict": "holds"
+  "clause": "C-250",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T13:22:18.321Z",
+  "headCommit": "ecbad96b0fa20dd93d3244ce4f4e4b762bc68fa8",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/component.rs",
+      "file": "crates/veredas-oficina/tests/component.rs",
+      "symbolSha": "f70104ca7166f44d43d576e4dcd7bc51f48f57305da812a92833e955d0b2c4fb"
+    },
+    {
+      "name": "tools/leis/tests/real_tree.rs",
+      "file": "tools/leis/tests/real_tree.rs",
+      "symbolSha": "8dcab973a8d2d31fbf3ed2986dd27bb0a6a15a58fb281883728ecea293c308e2"
+    }
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "round 18 held at bd13f170; round 17 found gaps in the tests only, answered in bd13f170 (stopping rule; residuals in .zen/residuals.md)"
 }
