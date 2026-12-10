@@ -48,8 +48,11 @@ idle_ms = {idle_ms}
     .unwrap()
 }
 
-fn layout() -> Framing {
-    spec(0, "").framing
+/// The layout, parsed once: a raw peer that parses the channel file at every frame answers a tick
+/// late, and an order test with such a peer proves little (C-076 round 1).
+fn layout() -> &'static Framing {
+    static LAYOUT: std::sync::OnceLock<Framing> = std::sync::OnceLock::new();
+    LAYOUT.get_or_init(|| spec(0, "").framing)
 }
 
 fn payload(id: u64, body: &[u8]) -> Frame {
@@ -899,4 +902,335 @@ fn finish_hands_back_the_tail_and_what_the_stop_left_queued() {
     deaf.read_to_end(&mut got).expect("the rest of the link");
     assert_eq!(got.len(), wire.len());
     assert!(got == wire, "the bytes read differ from the records'");
+}
+
+/// A channel listening, its port, and the peer a raw socket became.
+fn listening_with_a_peer(spec: ChannelSpec, tap: bool) -> (Channel, std::net::TcpStream, PeerId) {
+    let (ch, port) = listen(spec, tap);
+    let raw = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let peer = loop {
+        if let Some(peer) = ch.poll().into_iter().find_map(|e| match e {
+            ChannelEvent::Connected { peer, .. } => Some(peer),
+            _ => None,
+        }) {
+            break peer;
+        }
+        assert!(Instant::now() < deadline, "no connection");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    (ch, raw, peer)
+}
+
+#[test]
+fn a_prompt_answer_comes_after_its_question() {
+    // A peer that answers each frame the moment it has read it whole, nothing parsed on the way,
+    // the owner sending one frame at a time: each answer's Received after its question's Sent
+    // (C-076 round 1: a Sent held past the next tick's reads passed the slower peer's test).
+    let (ch, mut raw, peer) = listening_with_a_peer(spec(0, ""), true);
+    let connect_len = layout().encode(&Frame::default(), Some(0)).unwrap().len();
+    let frame_len = layout()
+        .encode(&payload(1, &[0, 0, 0]), Some(1))
+        .unwrap()
+        .len();
+    let answers: Vec<Vec<u8>> = (0..50u8).map(|i| raw_frame(i + 1, &[i, i, i])).collect();
+    raw.set_nodelay(true).unwrap();
+    raw.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut first = vec![0u8; connect_len];
+    raw.read_exact(&mut first).unwrap();
+    let answering = std::thread::spawn(move || {
+        let mut question = vec![0u8; frame_len];
+        for answer in &answers {
+            raw.read_exact(&mut question).unwrap();
+            raw.write_all(answer).unwrap();
+        }
+        raw
+    });
+    let mut wire = Vec::new();
+    let mut answered = 0;
+    for i in 0..50u8 {
+        ch.send(peer, payload(1, &[i, i, i]));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while answered <= usize::from(i) {
+            assert!(Instant::now() < deadline, "no answer to {i}");
+            answered += ch
+                .poll()
+                .iter()
+                .filter(|e| matches!(e, ChannelEvent::Received { .. }))
+                .count();
+            wire.extend(ch.poll_wire());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let _raw = answering.join().expect("the answering peer");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while wire
+        .iter()
+        .filter(|r| matches!(r, WireRecord::Sent { .. }))
+        .count()
+        < 51
+    {
+        assert!(Instant::now() < deadline);
+        wire.extend(ch.poll_wire());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let place = |sent: bool, body: &[u8]| -> usize {
+        wire.iter()
+            .position(|r| match r {
+                WireRecord::Sent { raw, .. } if sent => read(raw).1 == body,
+                WireRecord::Received { raw, .. } if !sent => read(raw).1 == body,
+                _ => false,
+            })
+            .unwrap_or_else(|| panic!("no record of {body:?}"))
+    };
+    let misordered: Vec<u8> = (0..50u8)
+        .filter(|i| place(false, &[*i; 3]) < place(true, &[*i; 3]))
+        .collect();
+    assert!(
+        misordered.is_empty(),
+        "answers before their questions: {misordered:?}"
+    );
+}
+
+#[test]
+fn a_sent_frame_is_stamped_when_the_socket_took_its_last_byte() {
+    // More than the kernel's buffers take, for a peer that reads nothing for 400 ms and then
+    // everything: the last frame went after the peer began to read, and is stamped so (C-076
+    // round 1: a frame stamped when it was queued passed).
+    let (ch, mut raw, peer) = listening_with_a_peer(spec(0, ""), true);
+    let n = 3000;
+    for _ in 0..n {
+        ch.send(peer, payload(1, &[b'q'; 4000]));
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    let reading_from = now_us();
+    raw.set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let mut chunk = vec![0u8; 65536];
+    let mut wire = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while wire
+        .iter()
+        .filter(|r| matches!(r, WireRecord::Sent { .. }))
+        .count()
+        < n + 1
+    {
+        assert!(Instant::now() < deadline, "{:?}", ch.status());
+        let _ = raw.read(&mut chunk);
+        wire.extend(ch.poll_wire());
+    }
+    let last = wire
+        .iter()
+        .rev()
+        .find_map(|r| match r {
+            WireRecord::Sent { at_us, .. } => Some(*at_us),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        last >= reading_from,
+        "the last frame went after {reading_from} but is stamped {last}"
+    );
+}
+
+#[test]
+fn an_unsent_record_is_stamped_by_the_wall_clock() {
+    // The stop's queue for a deaf peer: each Unsent record within the finish's own clock (C-076
+    // round 1: a time of 0 passed).
+    let (ch, _deaf, peer) = listening_with_a_peer(spec(0, ""), true);
+    for _ in 0..1000 {
+        ch.send(peer, payload(5, &[7u8; 4000]));
+    }
+    let before = now_us();
+    let records = ch.finish();
+    let after = now_us();
+    let times: Vec<i64> = records
+        .iter()
+        .filter_map(|r| match r {
+            WireRecord::Unsent { at_us, .. } => Some(*at_us),
+            _ => None,
+        })
+        .collect();
+    assert!(!times.is_empty(), "nothing left queued at the stop");
+    assert!(
+        times.iter().all(|t| *t >= before && *t <= after),
+        "{:?} not within {before}..{after}",
+        &times[..3.min(times.len())]
+    );
+}
+
+#[test]
+fn an_untapped_channel_holds_no_queue() {
+    // Past WIRE_KEPT frames, a channel that did not ask has dropped nothing, because it kept
+    // nothing (C-076 round 1: records built and kept for every channel, only their poll gated,
+    // passed).
+    let (ch, mut raw, peer) = listening_with_a_peer(spec(0, ""), false);
+    raw.set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    let n = WIRE_KEPT + 100;
+    for i in 0..n {
+        ch.send(peer, payload(1, &(i as u32).to_le_bytes()));
+    }
+    let mut chunk = vec![0u8; 65536];
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while ch.status().sent < n as u64 + 1 {
+        assert!(Instant::now() < deadline, "{:?}", ch.status());
+        let _ = raw.read(&mut chunk);
+    }
+    assert!(ch.poll_wire().is_empty());
+    assert_eq!(
+        ch.status().wire_dropped,
+        0,
+        "an untapped channel held records"
+    );
+}
+
+/// The owner writes every 60 ms for 1.2 s to a silent peer, on a channel that probes after 300 ms
+/// idle both ways: the keep-alives the channel counts and the peer reads.
+fn steady(tap: bool) -> (u64, usize) {
+    let (ch, mut raw, peer) = listening_with_a_peer(spec(300, ""), tap);
+    raw.set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    let mut got = Vec::new();
+    let mut chunk = [0u8; 4096];
+    for i in 0..20u8 {
+        ch.send(peer, payload(1, &[i; 3]));
+        let until = Instant::now() + Duration::from_millis(60);
+        while Instant::now() < until {
+            if let Ok(k) = raw.read(&mut chunk) {
+                got.extend_from_slice(&chunk[..k]);
+            }
+        }
+    }
+    let keepalives = split(&got).iter().filter(|f| read(f).1.is_empty()).count();
+    (ch.status().keepalives_sent, keepalives)
+}
+
+/// A deaf peer dropped by a 300 ms write timeout: why, and the counters after.
+fn deaf_dropped(tap: bool) -> (String, u64, u64) {
+    let (ch, _deaf, peer) =
+        listening_with_a_peer(spec(0, "\n[link]\nwrite_timeout_ms = 300\n"), tap);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        ch.send(peer, payload(23, &[b'x'; 4000]));
+        std::thread::sleep(Duration::from_millis(2));
+        if let Some(why) = ch.poll().into_iter().find_map(|e| match e {
+            ChannelEvent::Disconnected { why, .. } => Some(why),
+            _ => None,
+        }) {
+            let s = ch.status();
+            return (why, s.dropped_peers, s.peers as u64);
+        }
+        assert!(Instant::now() < deadline, "the deaf peer was never dropped");
+    }
+}
+
+#[test]
+fn a_busy_link_and_a_dropped_peer_go_alike_with_the_tap_and_without() {
+    // The link's own probing and its drop, with the tap and without it (C-076 round 1: the write's
+    // time moved under the tap's guard made an untapped channel probe a peer it was busy writing
+    // to, and passed the single exchange the comparison ran).
+    let (plain, tapped) = (steady(false), steady(true));
+    assert_eq!(
+        plain, tapped,
+        "keep-alives counted and read: without the tap {plain:?}, with it {tapped:?}"
+    );
+    let (plain, tapped) = (deaf_dropped(false), deaf_dropped(true));
+    assert_eq!(plain, tapped);
+    assert_eq!(
+        plain,
+        (
+            "write timed out — the peer is not reading".to_string(),
+            1,
+            0
+        )
+    );
+}
+
+#[test]
+fn an_owners_keepalive_to_every_peer_is_not_the_links() {
+    // C-076 round 1: an owner's keep-alive sent to every peer marked as the link's own passed.
+    let (ch, mut raw, _peer) = listening_with_a_peer(spec(0, ""), true);
+    raw.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    ch.send_all(Frame::default());
+    let mut seen = Seen::new();
+    seen.until(&ch, "two sent records", |s| s.sent().len() == 2);
+    let flags: Vec<bool> = seen.sent().iter().map(|(_, _, by_link)| *by_link).collect();
+    assert_eq!(
+        flags,
+        vec![true, false],
+        "the connect keep-alive the link's, the owner's not"
+    );
+}
+
+#[test]
+fn every_record_past_the_bound_is_counted_whatever_its_kind() {
+    // With the tap full, the sent, received and unsent records past it are counted, each once:
+    // the kept and the dropped together are every record made (C-076 round 1: an unsent or a
+    // received record past the bound lost uncounted passed).
+    let (ch, port) = listen(spec(0, ""), true);
+    let status = ch.status.clone();
+    let mut reader = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let a = loop {
+        if let Some(p) = ch.poll().into_iter().find_map(|e| match e {
+            ChannelEvent::Connected { peer, .. } => Some(peer),
+            _ => None,
+        }) {
+            break p;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let _deaf = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let b = loop {
+        if let Some(p) = ch.poll().into_iter().find_map(|e| match e {
+            ChannelEvent::Connected { peer, .. } => Some(peer),
+            _ => None,
+        }) {
+            break p;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    // The reader takes WIRE_KEPT frames: the tap is full past the two connect keep-alives.
+    reader
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    for i in 0..WIRE_KEPT {
+        ch.send(a, payload(1, &(i as u32).to_le_bytes()));
+    }
+    let mut chunk = vec![0u8; 65536];
+    while status.lock().unwrap().sent < WIRE_KEPT as u64 + 2 {
+        assert!(
+            Instant::now() < deadline + Duration::from_secs(30),
+            "{:?}",
+            ch.status()
+        );
+        let _ = reader.read(&mut chunk);
+    }
+    // Then the reader writes 100 frames, and the deaf peer is sent 2000 it cannot all take.
+    for i in 0..100u8 {
+        reader.write_all(&raw_frame(i + 1, &[i])).unwrap();
+    }
+    for _ in 0..2000 {
+        ch.send(b, payload(5, &[9u8; 4000]));
+    }
+    while status.lock().unwrap().received < 100 {
+        assert!(
+            Instant::now() < deadline + Duration::from_secs(60),
+            "{:?}",
+            ch.status()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let kept = ch.finish();
+    let dropped = status.lock().unwrap().wire_dropped;
+    assert_eq!(kept.len(), WIRE_KEPT);
+    // Every record made: two connect keep-alives, the reader's frames, its 100, and the deaf
+    // peer's 2000, each sent or left unsent once.
+    assert_eq!(
+        kept.len() as u64 + dropped,
+        2 + WIRE_KEPT as u64 + 100 + 2000
+    );
 }

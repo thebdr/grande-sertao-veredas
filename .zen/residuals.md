@@ -120,6 +120,12 @@ stopping rule. Left from them:
   no finding: cargo leaves `CARGO_TARGET_TMPDIR` to the tests. It is the orchestrator's, being
   repaired in maquinar.
 
+## C-076, a channel's wire tap: open (round 1 answered, 2026-12-10)
+
+- **"Copies nothing" is held by its effect only.** An untapped channel holds no queue, drops
+  nothing and gives nothing. A variant that built each record and threw it away would pass every
+  test; only an allocation count in the test executable could see it.
+
 ## C-049, the host: verified 2026-12-09 by the stopping rule
 
 Rounds 22 and 23 (confirmation rounds after portal's shared instance) found gaps in the tests

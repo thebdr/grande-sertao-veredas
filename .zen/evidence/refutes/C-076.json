@@ -1,0 +1,13 @@
+{
+  "clause": "C-076",
+  "verdict": "refuted",
+  "ranAt": "2026-12-10T15:59:38.733Z",
+  "headCommit": "ee9051d9e5bca6815dfe310bee7d3c9ca25e2d3c",
+  "tests": [
+    {
+      "name": "crates/veredas-core/tests/telegram_wire.rs",
+      "file": "crates/veredas-core/tests/telegram_wire.rs",
+      "symbolSha": "3d27a2192c83aa0d8b55c15c8fd61e2bd3be2d6cdf0a48367008c257ce9ded21"
+    }
+  ]
+}
