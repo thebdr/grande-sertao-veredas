@@ -14,6 +14,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::{Shell, X};
+
+const KEY_RETURN: i64 = 0x0100_0004;
 use plant::Plant;
 
 const PANE: &str = "oficina/runsPane";
@@ -103,8 +105,16 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
         ]
     );
 
-    // The earlier one opened: the pane's record, the run shown before cleared.
+    // A test checked first (its run offered), then the earlier record opened: the pane's record,
+    // the run shown before cleared, the check's offer gone with its phase.
+    let tests: Vec<String> = serde_json::from_str(&shell.property(PANE, "testsJson")).expect("the tests");
+    shell.set_property(&item("testPick"), "currentIndex", &tests.iter().position(|t| t == "none.test").expect("none.test").to_string());
+    reveal(&shell, "checkRun");
+    shell.click(&item("checkRun"));
+    phase(&shell, "ready", Duration::from_secs(30));
     open(&shell, 1, "runs/n/0001");
+    assert_eq!(shell.property(PANE, "phase"), "opened");
+    assert!(!shell.visible(&item("startRun")), "the check's offer gone");
     assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting witness");
     let signatures = shell.property(&item("recordSignatures"), "text");
     assert!(signatures.starts_with("tester: Ana Lima, "), "{signatures}");
@@ -132,8 +142,9 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     // The list read again: as the records now stand.
     let now = listed(&shell, &shell.property(PANE, "recordsJson"));
     assert_eq!(now[1].1, "N run 1: passed, signed");
-    // The record that cannot be read, opened: why, no standing.
+    // The record that cannot be read, opened: why, no standing, nothing said of the drawing before.
     open(&shell, 2, "runs/x/0001");
+    assert_eq!(shell.property(&item("drawStatus"), "text"), "");
     shell.wait_for(&item("recordError"), "text", "report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
     assert_eq!(shell.property(&item("recordStanding"), "text"), "");
     // A folder the list does not name a run's: refused, the record shown kept.
@@ -243,6 +254,61 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     assert_eq!(shell.property(&item("recordError"), "text"), "");
     let second = veredas_oficina::record::parse(&std::fs::read_to_string(t.dir.path().join("runs/n/0002/report.toml")).expect("the report")).expect("reads");
     assert!(second.signatures.is_empty());
+
+    // The slow record opened again and signed by its witness, then opened once more on the same
+    // pick before the answer comes: its own answer shown, as the disk holds it.
+    open(&shell, at("runs/s/0001"), "runs/s/0001");
+    shell.wait_for(&item("recordStanding"), "text", "awaiting witness");
+    signed_as(&shell, 1, "Rui Costa");
+    reveal(&shell, "openRecord");
+    shell.click(&item("openRecord"));
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(slow.join("report.toml")).expect("the report").contains("name = \"Rui Costa\"") {
+        assert!(std::time::Instant::now() < until, "the slow record never signed by its witness");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    shell.wait_for(&item("recordStanding"), "text", "signed");
+    assert!(shell.property(&item("recordSignatures"), "text").contains("witness: Rui Costa, "));
+
+    // A record reached since through a link (its test's folder moved, a link in its place):
+    // refused; then put back.
+    std::fs::rename(t.dir.path().join("runs/n"), t.dir.path().join("moved-n")).expect("moved");
+    std::os::unix::fs::symlink(t.dir.path().join("moved-n"), t.dir.path().join("runs/n")).expect("a link");
+    shell.invoke(PANE, "openRecordAt", &[X::Str("runs/n/0002".into())]);
+    shell.wait_for(&item("recordError"), "text", "runs/n/0002 is no record the list names");
+    std::fs::remove_file(t.dir.path().join("runs/n")).expect("the link removed");
+    std::fs::rename(t.dir.path().join("moved-n"), t.dir.path().join("runs/n")).expect("put back");
+
+    // A record picked, then gone from the disk: its words; the list read again clears the pick.
+    shell.invoke(PANE, "pick", &[X::Int(at("runs/a/0001") as i64)]);
+    shell.wait_for(PANE, "pickedFolder", "runs/a/0001");
+    std::fs::remove_dir_all(t.dir.path().join("runs/a")).expect("removed");
+    reveal(&shell, "openRecord");
+    shell.click(&item("openRecord"));
+    shell.wait_for(&item("recordError"), "text", "the record kept in runs/a/0001 is gone since the list was read: read the list again");
+    let gone = listed(&shell, &shell.property(PANE, "recordsJson"));
+    assert!(!gone.iter().any(|r| r.0 == "runs/a/0001"));
+    shell.wait_for(PANE, "pickedFolder", "");
+    assert_eq!(shell.property(&item("openRecord"), "enabled"), "false");
+
+    // The list open while a listing replaces it and moves the pick: its highlight follows the pick,
+    // and Return keeps it.
+    let pick = gone.iter().position(|r| r.0 == "runs/n/0002").expect("runs/n/0002");
+    shell.invoke(PANE, "pick", &[X::Int(pick as i64)]);
+    shell.wait_for(PANE, "pickedFolder", "runs/n/0002");
+    std::fs::create_dir_all(t.dir.path().join("runs/b/0001")).expect("a run's folder");
+    std::fs::write(t.dir.path().join("runs/b/0001/report.toml"), &kept).expect("a report sorting first");
+    let before = shell.property(PANE, "recordsJson");
+    reveal(&shell, "recordPick");
+    shell.click(&item("recordPick"));
+    shell.wait_for(PANE, "recordsOpen", "true");
+    shell.wait_until(PANE, "recordsJson", Duration::from_secs(60), |j| j != before, "the listing's end, the list open");
+    shell.wait_for(&item("recordPick"), "currentIndex", &(pick + 1).to_string());
+    shell.wait_for(&item("recordPick"), "highlighted", &(pick + 1).to_string());
+    shell.wait_for(PANE, "recordsOpen", "true");
+    shell.key(&item("recordPick"), KEY_RETURN, 0);
+    shell.wait_for(PANE, "recordsOpen", "false");
+    assert_eq!(shell.property(PANE, "pickedFolder"), "runs/n/0002");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 

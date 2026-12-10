@@ -733,20 +733,21 @@ impl qobject::TestRuns {
         }
     }
 
-    /// Run a record command (`note` or `sign`) on the record kept, its answer applied, unless the
-    /// pane shows another record by then (C-260's first refute round: an answer for one record
-    /// shown on the record opened after it).
+    /// Run a record command (`note` or `sign`) on the record kept, its answer applied while the
+    /// pane shows that record's folder, opened again meanwhile or not, and dropped once it shows
+    /// another (C-260's refute rounds 1 and 2: an answer for one record shown on the record opened
+    /// after it; a record opened again losing its own answer).
     fn record(self: Pin<&mut Self>, args: Vec<String>) {
         let Some(folder) = self.folder.clone() else { return };
         if self.kept.is_empty() {
             return;
         }
-        let mine = self.records;
+        let on = self.kept.to_string();
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             let answer = output(&folder, &args).and_then(|(code, out, err)| read_change(&out).map_err(|e| if out.trim().is_empty() { format!("exit {code}: {}", err.trim()) } else { e }));
             let _ = thread.queue(move |s| {
-                if s.records == mine {
+                if s.kept.to_string() == on {
                     s.changed(answer);
                 }
             });
@@ -818,16 +819,24 @@ impl qobject::TestRuns {
             return;
         }
         let Some(project) = self.folder.clone() else { return };
-        // A record the last listing named, reached through no link (one made since the listing).
-        let linked = {
-            let mut at = project.clone();
-            folder.split('/').any(|part| {
-                at.push(part);
-                at.symlink_metadata().map_or(true, |m| m.file_type().is_symlink())
-            })
-        };
+        // A record the last listing named, still there, reached through no link (one made since
+        // the listing).
+        let (mut gone, mut linked) = (false, false);
+        let mut at = project.clone();
+        for part in folder.split('/') {
+            at.push(part);
+            match at.symlink_metadata() {
+                Ok(m) if m.file_type().is_symlink() => linked = true,
+                Ok(_) => {}
+                Err(_) => gone = true,
+            }
+        }
         if !self.listed.contains(&folder) || linked {
             self.as_mut().set_record_error(qs(&format!("{folder} is no record the list names")));
+            return;
+        }
+        if gone {
+            self.as_mut().set_record_error(qs(&format!("the record kept in {folder} is gone since the list was read: read the list again")));
             return;
         }
         // The run shown before cleared, so the two never mix; the record opened shown as a record

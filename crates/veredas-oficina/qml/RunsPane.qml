@@ -121,7 +121,15 @@ Rectangle {
         if (at < 0)
             pickedFolder = "";
         recordPick.currentIndex = at;
+        // The list open as it was replaced: its highlight still at the old place, where Return
+        // would pick another record. Opened again, it highlights the pick (no listing for that).
+        if (recordPick.popup.visible) {
+            pane.reopening = true;
+            recordPick.popup.close();
+            recordPick.popup.open();
+        }
     }
+    property bool reopening: false
     // A person's pick in the list, as `activated` makes it (for a test too).
     function pick(index) {
         recordPick.currentIndex = index;
@@ -183,6 +191,8 @@ Rectangle {
                     textRole: "said"
                     enabled: !pane.busy
                     onActivated: (index) => pane.pick(index)
+                    // For a test: where the open list's highlight stands.
+                    readonly property int highlighted: highlightedIndex
                     displayText: currentIndex >= 0 ? currentText : qsTr("The project's records")
                     Layout.preferredWidth: 280
                     // The list read again each time it is opened, so a record kept or signed since
@@ -190,7 +200,10 @@ Rectangle {
                     Connections {
                         target: recordPick.popup
                         function onAboutToShow() {
-                            runs.listRecords();
+                            if (pane.reopening)
+                                pane.reopening = false;
+                            else
+                                runs.listRecords();
                         }
                     }
                     contentItem: Text {

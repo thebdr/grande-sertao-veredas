@@ -759,4 +759,6 @@ scratch tree's `mut/C-056/r4/`):
   wait needs an instance running an earlier version of the project; a check ends in a blink); the
   same guard as a run under way's, which the test drives.
 - **Windows**: the records' window test is Linux's alone; the model's runs there.
+- **A listing that ends after a later one began** says nothing (its number checked); no test drives
+  the two at once.
 
