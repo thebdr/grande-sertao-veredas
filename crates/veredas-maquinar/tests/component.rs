@@ -701,6 +701,29 @@ fn the_dep_info_walk_passes_over_what_is_removed_under_it_and_fails_on_any_other
     }
 }
 
+#[test]
+fn the_vendor_check_s_walk_meets_the_tests_scratch_and_does_not_enter_it() {
+    // C-024's seventh refute round: the planted walk is handed its scratch, so nothing held that
+    // the real walk's (`tests_scratch`) is the folder it meets in the build folder, spelled as the
+    // walk spells it. Oficina's records test locks a folder in the tests' scratch while the suite
+    // runs: a walk that entered it would fail on it. Walked as the vendor check walks, once a
+    // profile: the scratch listed once in each, nothing below it met.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let scratch = tests_scratch();
+    let (mut met, mut inside) = (0, Vec::new());
+    for profile in ["debug", "release"] {
+        dep_info_lists(&build_dirs(&root, &own_target_dir()), profile, &scratch, &mut |p| {
+            if p == scratch {
+                met += 1;
+            } else if p.starts_with(&scratch) {
+                inside.push(p.to_path_buf());
+            }
+        });
+    }
+    assert_eq!(met, 2, "the walk lists {} once in each profile", scratch.display());
+    assert_eq!(inside, Vec::<PathBuf>::new());
+}
+
 /// Crates the bench must never carry, by name prefix: a database (test-only and light), a
 /// desktop UI (Q12), and any member of the suite but core (the plan's rule: core alone until
 /// aranha exists; never portal, whose store and desktop the bench never pulls).
