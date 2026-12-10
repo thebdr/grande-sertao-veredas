@@ -15,4 +15,4 @@ toml = { workspace = true }
 
 [dev-dependencies]
 # The tests' sources read as Rust, for the names the runner's file gives (tests/gate_names.rs).
-syn = { workspace = true, features = ["full"] }
+syn = { workspace = true, features = ["full", "visit"] }
