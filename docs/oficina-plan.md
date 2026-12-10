@@ -782,9 +782,13 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   KDDockWidgets. In the workspace's unified build its crates give two of Ábaco's crates a feature
   each, `span-locations` on proc-macro2 and `std` on foldhash, which Ábaco reviewed (C-220,
   2026-11-26).
-- **`driver`**, the tests' driver: Spix's server inside the window, started only when
-  `OFICINA_SPIX_PORT` names a port; Spix and AnyRPC in `OFICINA_DEPS`. Only the tests build it:
-  what ships carries no test server.
+- **`driver`**, the tests' driver: Spix's commands, served inside the window by its own server
+  (`cpp/test_server.cpp`, XML-RPC over HTTP as Spix's own served them) on 127.0.0.1 alone, only
+  when `OFICINA_SPIX_PORT` names a port; 0, the tests' way, is a port the system chooses, which the
+  window says on its error output (`Oficina's test server listens on 127.0.0.1:<port>`), and a port
+  it cannot hold ends it with 69, said. Spix in `OFICINA_DEPS` (AnyRPC is built for Spix's library,
+  not linked: Spix's own server over it lost its port to another test's window under load and then
+  aborted in `select`, C-250's evidence). Only the tests build it: what ships carries no test server.
 - **Its tests.** A clause's test drives the window through Spix, on Qt's `offscreen` platform
   unless `OFICINA_TEST_PLATFORM` names another (`xcb` for X11, `windows`):
   `QMAKE=$HOME/.local/opt/Qt/6.12.0/gcc_64/bin/qmake cargo nextest run -p veredas-oficina --features driver`.

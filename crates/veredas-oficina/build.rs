@@ -1,10 +1,10 @@
 //! Builds Oficina's window when the `shell` feature asks for it: the QML module `Oficina`, the
-//! bridge and the C++ side of the seam, linking Qt and KDDockWidgets, and Spix with AnyRPC when the
-//! tests' `driver` is on. `shell` is on by default (docs/questions.md Q370); without it
-//! (`--no-default-features`) the script builds nothing and the model needs no Qt.
+//! bridge and the C++ side of the seam, linking Qt and KDDockWidgets, and Spix with the window's
+//! own test server when the tests' `driver` is on. `shell` is on by default (docs/questions.md
+//! Q370); without it (`--no-default-features`) the script builds nothing and the model needs no Qt.
 //!
 //! `QMAKE` names Qt's qmake, in cargo's environment, since cxx-qt's own build scripts read it too
-//! (unset, cxx-qt looks on `PATH`). `OFICINA_DEPS` names where KDDockWidgets, Spix and AnyRPC are
+//! (unset, cxx-qt looks on `PATH`). `OFICINA_DEPS` names where KDDockWidgets and Spix are
 //! installed (`~/.local/opt/oficina-deps` by default, the home folder being `USERPROFILE` on
 //! Windows).
 
@@ -83,6 +83,8 @@ mod shell {
             .cpp_file("cpp/shell.cpp")
             // A kept run's record drawn as PDF by QtGui's own writer (C-259).
             .cpp_file("cpp/record.cpp");
+        // The tests' server, under Spix's commands (C-250).
+        let builder = if driver { builder.cpp_file("cpp/test_server.cpp") } else { builder };
         // SAFETY: the closure only adds include folders, definitions and flags to the C++ build.
         let builder = unsafe {
             builder.cc_builder(move |cc| {
@@ -108,8 +110,12 @@ mod shell {
         // its Linux one by the SONAME alone.
         println!("cargo::rustc-link-lib={}", if windows { "kddockwidgets-qt62" } else { "kddockwidgets-qt6" });
         if driver {
-            for l in ["SpixQtQuick", "SpixCore", "anyrpc"] {
+            // Spix's commands alone: its server (over AnyRPC) is not linked, Oficina serves them.
+            for l in ["SpixQtQuick", "SpixCore"] {
                 println!("cargo::rustc-link-lib={l}");
+            }
+            if windows {
+                println!("cargo::rustc-link-lib=ws2_32");
             }
         }
         if windows {

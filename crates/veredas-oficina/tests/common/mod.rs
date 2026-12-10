@@ -1,6 +1,8 @@
 //! The driver every test of the window uses: Oficina's executable (built with the `driver` feature)
-//! started on Qt's `offscreen` platform, or the one `OFICINA_TEST_PLATFORM` names, with Spix's test
-//! server on a port of its own, and a small XML-RPC client that speaks to it.
+//! started on Qt's `offscreen` platform, or the one `OFICINA_TEST_PLATFORM` names, serving Spix's
+//! commands on 127.0.0.1 at a port the system chose for it and the window said (cpp/test_server.cpp),
+//! and a small XML-RPC client that speaks to it. The port is the window's from its start, so no
+//! other process, another test's window among them, can take it between a choice and a bind.
 //!
 //! Spix answers an action (a click, typed text) before the action has landed in the interface: a
 //! read straight after it can see the state before. So a test never reads once; it waits for the
@@ -17,7 +19,7 @@ extern crate cxx_qt_lib;
 extern crate veredas_oficina;
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -43,7 +45,8 @@ impl X {
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    // A carriage return as a reference: an XML reader turns a raw one into a line feed.
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\r', "&#13;")
 }
 
 fn unescape(s: &str) -> String {
@@ -162,9 +165,21 @@ pub struct Shell {
     closed: std::cell::Cell<bool>,
 }
 
-/// A port nobody listens on now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its address").port()
+/// What the window says on its error output once its test server listens, before the port.
+pub const LISTENS: &str = "Oficina's test server listens on 127.0.0.1:";
+
+/// The port the window said it listens on, in its log `text`: its line whole, ended, so that a
+/// line read while it is written is not read short.
+pub fn said_port(text: &str) -> Option<u16> {
+    let rest = &text[text.find(LISTENS)? + LISTENS.len()..];
+    rest[..rest.find('\n')?].trim_end_matches('\r').parse().ok()
+}
+
+/// A log's name of its own for each window a test process starts.
+fn log_path() -> std::path::PathBuf {
+    static STARTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-{}-{n}.log", std::process::id()))
 }
 
 impl Shell {
@@ -183,10 +198,14 @@ impl Shell {
     /// [`Shell::start_with`], the window's executable at `exe` (a copy of it beside stand-ins of
     /// the executables it starts, for a test).
     pub fn start_exe(exe: &Path, args: &[&str], envs: &[(&str, &str)], unset: &[&str]) -> Shell {
-        let port = free_port();
-        let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-{port}.log"));
+        Shell::start_command(Command::new(exe), args, envs, unset)
+    }
+
+    /// [`Shell::start_exe`], the command given whole: the window's executable, or a program that
+    /// becomes it (`exec`), so that the process the test holds is the window.
+    pub fn start_command(mut cmd: Command, args: &[&str], envs: &[(&str, &str)], unset: &[&str]) -> Shell {
+        let log = log_path();
         let out = std::fs::File::create(&log).expect("the log");
-        let mut cmd = Command::new(exe);
         // Qt's platform: `offscreen` (no display) unless the run names another, `xcb` for X11.
         let platform = std::env::var("OFICINA_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".to_string());
         // On Windows `offscreen` reads fonts from Qt's own `lib/fonts`, which Qt no longer fills:
@@ -197,7 +216,8 @@ impl Shell {
         }
         cmd.args(args)
             .env("QT_QPA_PLATFORM", platform)
-            .env("OFICINA_SPIX_PORT", port.to_string())
+            // A port the system chooses, said by the window.
+            .env("OFICINA_SPIX_PORT", "0")
             .stdin(Stdio::null())
             .stdout(out.try_clone().expect("the log"))
             .stderr(out);
@@ -214,9 +234,24 @@ impl Shell {
         for k in unset {
             cmd.env_remove(k);
         }
-        let child = cmd.spawn().expect("the shell starts");
-        let shell = Shell { child, port, log, closed: std::cell::Cell::new(false) };
+        let mut child = cmd.spawn().expect("the shell starts");
         let until = Instant::now() + Duration::from_secs(30);
+        let read = |log: &Path| std::fs::read_to_string(log).unwrap_or_default();
+        let port = loop {
+            if let Some(port) = said_port(&read(&log)) {
+                break port;
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                panic!("the shell ended ({status}) before its test server listened; its log:\n{}", read(&log));
+            }
+            if Instant::now() >= until {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the shell's test server never listened; its log:\n{}", read(&log));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let shell = Shell { child, port, log, closed: std::cell::Cell::new(false) };
         loop {
             if shell.try_call("wait", &[X::Int(1)]).is_ok() {
                 return shell;
@@ -224,6 +259,16 @@ impl Shell {
             assert!(Instant::now() < until, "the shell's test server never answered; its log:\n{}", shell.log_text());
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// The window's process id.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// The port its test server listens on.
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     pub fn log_text(&self) -> String {

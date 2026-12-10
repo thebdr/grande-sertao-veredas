@@ -23,8 +23,9 @@ default = ["shell"]
 # The window: Qt 6.12, whose qmake `QMAKE` names in cargo's environment, KDDockWidgets in
 # `OFICINA_DEPS` (`~/.local/opt/oficina-deps` by default).
 shell = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:veredas-portal", "dep:tokio"]
-# The tests' driver: Spix's server inside the window, started only when `OFICINA_SPIX_PORT` names
-# a port; Spix and AnyRPC in `OFICINA_DEPS`. Never in a build that ships.
+# The tests' driver: Spix's commands, served by the window's own server on 127.0.0.1 only when
+# `OFICINA_SPIX_PORT` names a port (0: the system's choice, said); Spix in `OFICINA_DEPS`. Never in
+# a build that ships.
 driver = ["shell"]
 
 [dependencies]

@@ -1,0 +1,658 @@
+// The tests' driver's server (C-250): Spix's commands served over XML-RPC on HTTP, as Spix's own
+// AnyRpcServer served them, by Oficina's code. AnyRPC, under that server, bound every interface,
+// went on when its port was taken (another window had it, under the suite's load) with no socket at
+// all, and handed that socket's -1 to `select`, which glibc ends by SIGABRT ("bit out of range 0 -
+// FD_SETSIZE on fd_set"); `select` cannot watch a descriptor past FD_SETSIZE either. Here: 127.0.0.1
+// alone, a port the system chooses when the test names 0 and reported to it, a port that cannot be
+// held refused before anything is served, and `poll`, which has no such bound.
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include "veredas-oficina/cpp/test_server.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <climits>
+#include <condition_variable>
+#include <cstring>
+#include <exception>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <QByteArray>
+#include <QLocale>
+#include <QString>
+#include <QXmlStreamReader>
+
+#include <Spix/Data/Geometry.h>
+#include <Spix/Data/Variant.h>
+
+namespace {
+
+using spix::Variant;
+
+#ifdef _WIN32
+using Socket = SOCKET;
+using PollFd = WSAPOLLFD;
+const Socket NoSocket = INVALID_SOCKET;
+
+int pollOn(PollFd *fds, unsigned n, int ms)
+{
+    return WSAPoll(fds, n, ms);
+}
+
+void closeSocket(Socket s)
+{
+    closesocket(s);
+}
+
+std::string lastError()
+{
+    return "Windows Sockets error " + std::to_string(WSAGetLastError());
+}
+
+// A socket the window's own children (the hosts it starts) do not get.
+void keepFromChildren(Socket s)
+{
+    SetHandleInformation(reinterpret_cast<HANDLE>(s), HANDLE_FLAG_INHERIT, 0);
+}
+
+int sendSome(Socket s, const char *data, int n)
+{
+    return send(s, data, n, 0);
+}
+#else
+using Socket = int;
+using PollFd = pollfd;
+const Socket NoSocket = -1;
+
+int pollOn(PollFd *fds, unsigned n, int ms)
+{
+    return ::poll(fds, n, ms);
+}
+
+void closeSocket(Socket s)
+{
+    ::close(s);
+}
+
+std::string lastError()
+{
+    return std::strerror(errno);
+}
+
+void keepFromChildren(Socket s)
+{
+    ::fcntl(s, F_SETFD, ::fcntl(s, F_GETFD) | FD_CLOEXEC);
+}
+
+int sendSome(Socket s, const char *data, int n)
+{
+    // A client gone before its answer is written is not the window's end (no SIGPIPE).
+    return static_cast<int>(::send(s, data, static_cast<size_t>(n), MSG_NOSIGNAL));
+}
+#endif
+
+// How long a client may take between two pieces of its request, and the most a request may hold.
+constexpr int ClientPatienceMs = 30000;
+constexpr int StepMs = 200;
+constexpr std::size_t MostRequest = 64u * 1024u * 1024u;
+
+// A request refused: XML-RPC's fault code and its words.
+struct Refused {
+    int code;
+    std::string why;
+};
+
+std::string escaped(const std::string &s)
+{
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        switch (c) {
+        case '&': out += "&amp;"; break;
+        case '<': out += "&lt;"; break;
+        case '>': out += "&gt;"; break;
+        // A reference, so that no reader's line-end normalisation changes it.
+        case '\r': out += "&#13;"; break;
+        default: out += c;
+        }
+    }
+    return out;
+}
+
+void writeValue(std::string &out, const Variant &v)
+{
+    static_assert(Variant::TypeIndexCount == 9, "every type of Spix's Variant written");
+    out += "<value>";
+    switch (v.index()) {
+    case Variant::Nullptr:
+        out += "<nil/>";
+        break;
+    case Variant::Bool:
+        out += std::get<bool>(v) ? "<boolean>1</boolean>" : "<boolean>0</boolean>";
+        break;
+    case Variant::Int: {
+        const long long n = std::get<long long>(v);
+        const bool small = n >= INT_MIN && n <= INT_MAX;
+        out += small ? "<int>" : "<i8>";
+        out += std::to_string(n);
+        out += small ? "</int>" : "</i8>";
+        break;
+    }
+    case Variant::Uint: {
+        const unsigned long long n = std::get<unsigned long long>(v);
+        const bool small = n <= static_cast<unsigned long long>(INT_MAX);
+        out += small ? "<int>" : "<i8>";
+        out += std::to_string(n);
+        out += small ? "</int>" : "</i8>";
+        break;
+    }
+    case Variant::Double:
+        out += "<double>";
+        out += QByteArray::number(std::get<double>(v), 'g', QLocale::FloatingPointShortest).toStdString();
+        out += "</double>";
+        break;
+    case Variant::String:
+        out += "<string>" + escaped(std::get<std::string>(v)) + "</string>";
+        break;
+    case Variant::Time: {
+        const auto t = std::chrono::system_clock::to_time_t(std::get<std::chrono::time_point<std::chrono::system_clock>>(v));
+        out += "<dateTime.iso8601>" + std::to_string(static_cast<long long>(t)) + "</dateTime.iso8601>";
+        break;
+    }
+    case Variant::List:
+        out += "<array><data>";
+        for (const auto &item : std::get<Variant::ListType>(v))
+            writeValue(out, item);
+        out += "</data></array>";
+        break;
+    case Variant::Map:
+        out += "<struct>";
+        for (const auto &[name, item] : std::get<Variant::MapType>(v)) {
+            out += "<member><name>" + escaped(name) + "</name>";
+            writeValue(out, item);
+            out += "</member>";
+        }
+        out += "</struct>";
+        break;
+    }
+    out += "</value>";
+}
+
+std::string answered(const Variant &v)
+{
+    std::string out = "<?xml version=\"1.0\"?><methodResponse><params><param>";
+    writeValue(out, v);
+    out += "</param></params></methodResponse>";
+    return out;
+}
+
+std::string fault(const Refused &r)
+{
+    Variant::MapType m;
+    m["faultCode"] = Variant(static_cast<long long>(r.code));
+    m["faultString"] = Variant(r.why);
+    std::string out = "<?xml version=\"1.0\"?><methodResponse><fault>";
+    writeValue(out, Variant(m));
+    out += "</fault></methodResponse>";
+    return out;
+}
+
+[[noreturn]] void malformed(const QString &why)
+{
+    throw Refused {-32700, "Not an XML-RPC call: " + why.toStdString()};
+}
+
+// From the end of a value's type element to `</value>`: blanks alone.
+void closeValue(QXmlStreamReader &r)
+{
+    while (!r.atEnd()) {
+        const auto t = r.readNext();
+        if (t == QXmlStreamReader::Characters && r.isWhitespace())
+            continue;
+        if (t == QXmlStreamReader::EndElement && r.name() == u"value")
+            return;
+        break;
+    }
+    malformed(QStringLiteral("a value holds more than one thing"));
+}
+
+// One value, the reader at its `<value>`; left at its `</value>`.
+Variant readValue(QXmlStreamReader &r)
+{
+    QString text;
+    while (!r.atEnd()) {
+        const auto t = r.readNext();
+        if (t == QXmlStreamReader::Characters) {
+            text += r.text();
+            continue;
+        }
+        // A value with no type is a string, every character of it.
+        if (t == QXmlStreamReader::EndElement)
+            return Variant(text.toStdString());
+        if (t != QXmlStreamReader::StartElement)
+            continue;
+        if (!text.trimmed().isEmpty())
+            malformed(QStringLiteral("text beside a value's type"));
+        const QString type = r.name().toString();
+        Variant v;
+        if (type == u"string") {
+            v = Variant(r.readElementText().toStdString());
+        } else if (type == u"int" || type == u"i4" || type == u"i8") {
+            bool ok = false;
+            const qlonglong n = r.readElementText().trimmed().toLongLong(&ok, 10);
+            if (!ok)
+                malformed(QStringLiteral("an integer that does not read"));
+            v = Variant(static_cast<long long>(n));
+        } else if (type == u"boolean") {
+            const QString b = r.readElementText().trimmed();
+            if (b != u"0" && b != u"1")
+                malformed(QStringLiteral("a boolean neither 0 nor 1"));
+            v = Variant(b == u"1");
+        } else if (type == u"double") {
+            bool ok = false;
+            const double d = r.readElementText().trimmed().toDouble(&ok);
+            if (!ok)
+                malformed(QStringLiteral("a double that does not read"));
+            v = Variant(d);
+        } else if (type == u"nil") {
+            r.skipCurrentElement();
+            v = Variant(nullptr);
+        } else if (type == u"array") {
+            Variant::ListType list;
+            if (!r.readNextStartElement() || r.name() != u"data")
+                malformed(QStringLiteral("an array without its data"));
+            while (r.readNextStartElement()) {
+                if (r.name() != u"value")
+                    malformed(QStringLiteral("an array holding other than values"));
+                list.push_back(readValue(r));
+            }
+            if (r.readNextStartElement())
+                malformed(QStringLiteral("an array holding more than its data"));
+            v = Variant(std::move(list));
+        } else if (type == u"struct") {
+            Variant::MapType map;
+            while (r.readNextStartElement()) {
+                if (r.name() != u"member" || !r.readNextStartElement() || r.name() != u"name")
+                    malformed(QStringLiteral("a struct's member without its name"));
+                const std::string name = r.readElementText().toStdString();
+                if (!r.readNextStartElement() || r.name() != u"value")
+                    malformed(QStringLiteral("a struct's member without its value"));
+                map[name] = readValue(r);
+                if (r.readNextStartElement())
+                    malformed(QStringLiteral("a struct's member holding more"));
+            }
+            v = Variant(std::move(map));
+        } else {
+            malformed(QStringLiteral("a value of type ") + type);
+        }
+        if (r.hasError())
+            malformed(r.errorString());
+        closeValue(r);
+        return v;
+    }
+    malformed(r.hasError() ? r.errorString() : QStringLiteral("a value not closed"));
+}
+
+struct Call {
+    std::string method;
+    std::vector<Variant> params;
+};
+
+Call readCall(const QByteArray &body)
+{
+    QXmlStreamReader r(body);
+    Call call;
+    if (!r.readNextStartElement() || r.name() != u"methodCall")
+        malformed(QStringLiteral("no methodCall"));
+    if (!r.readNextStartElement() || r.name() != u"methodName")
+        malformed(QStringLiteral("no methodName"));
+    call.method = r.readElementText().trimmed().toStdString();
+    if (r.readNextStartElement()) {
+        if (r.name() != u"params")
+            malformed(QStringLiteral("other than params after the method's name"));
+        while (r.readNextStartElement()) {
+            if (r.name() != u"param" || !r.readNextStartElement() || r.name() != u"value")
+                malformed(QStringLiteral("a param without its value"));
+            call.params.push_back(readValue(r));
+            if (r.readNextStartElement())
+                malformed(QStringLiteral("a param holding more than one value"));
+        }
+    }
+    if (r.hasError())
+        malformed(r.errorString());
+    return call;
+}
+
+// A call's parameters, each read as its method takes it.
+struct Params {
+    const std::string &method;
+    const std::vector<Variant> &v;
+
+    void count(std::size_t least, std::size_t most) const
+    {
+        if (v.size() < least || v.size() > most)
+            throw Refused {-32602, method + ": " + std::to_string(v.size()) + " parameters"};
+    }
+    [[noreturn]] void wrong(std::size_t i, const char *what) const
+    {
+        throw Refused {-32602, method + ": parameter " + std::to_string(i + 1) + " is not " + what};
+    }
+    std::string str(std::size_t i) const
+    {
+        if (v[i].index() != Variant::String)
+            wrong(i, "a string");
+        return std::get<std::string>(v[i]);
+    }
+    long long integer(std::size_t i) const
+    {
+        if (v[i].index() != Variant::Int)
+            wrong(i, "an integer");
+        return std::get<long long>(v[i]);
+    }
+    double real(std::size_t i) const
+    {
+        if (v[i].index() == Variant::Int)
+            return static_cast<double>(std::get<long long>(v[i]));
+        if (v[i].index() != Variant::Double)
+            wrong(i, "a number");
+        return std::get<double>(v[i]);
+    }
+    Variant::ListType list(std::size_t i) const
+    {
+        if (v[i].index() != Variant::List)
+            wrong(i, "an array");
+        return std::get<Variant::ListType>(v[i]);
+    }
+    std::vector<std::string> strings(std::size_t i) const
+    {
+        std::vector<std::string> out;
+        for (const auto &item : list(i)) {
+            if (item.index() != Variant::String)
+                wrong(i, "an array of strings");
+            out.push_back(std::get<std::string>(item));
+        }
+        return out;
+    }
+};
+
+class Server final : public spix::TestServer
+{
+public:
+    Server(Socket socket)
+        : m_socket(socket)
+    {
+    }
+
+    ~Server() override
+    {
+        // The loop ends within a step, after the request it is answering. A request that waits on
+        // the window's commands when the window has ended would wait on: the tests ask nothing of
+        // a window ending (their drop asks `quit`, which waits on nothing, and then waits).
+        m_running.store(false);
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_ended.wait(lock, [this] { return m_exited; });
+        closeSocket(m_socket);
+    }
+
+protected:
+    void executeTest() override
+    {
+        while (m_running.load()) {
+            PollFd p {};
+            p.fd = m_socket;
+            p.events = POLLIN;
+            const int n = pollOn(&p, 1, StepMs);
+            if (n < 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(StepMs));
+            if (n <= 0)
+                continue;
+            const Socket client = ::accept(m_socket, nullptr, nullptr);
+            if (client == NoSocket)
+                continue;
+            keepFromChildren(client);
+            serve(client);
+            closeSocket(client);
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_exited = true;
+        }
+        m_ended.notify_all();
+    }
+
+private:
+    // Waits for `client` to have something to read, in steps, while the server runs.
+    bool readable(Socket client)
+    {
+        for (int waited = 0; waited < ClientPatienceMs && m_running.load(); waited += StepMs) {
+            PollFd p {};
+            p.fd = client;
+            p.events = POLLIN;
+            const int n = pollOn(&p, 1, StepMs);
+            if (n > 0)
+                return true;
+            if (n < 0)
+                return false;
+        }
+        return false;
+    }
+
+    void serve(Socket client)
+    {
+        std::string raw;
+        std::size_t headEnd = std::string::npos;
+        std::size_t length = 0;
+        bool lengthNamed = false;
+        char buf[16384];
+        while (true) {
+            if (headEnd == std::string::npos) {
+                headEnd = raw.find("\r\n\r\n");
+                if (headEnd != std::string::npos) {
+                    QByteArray head = QByteArray::fromStdString(raw.substr(0, headEnd)).toLower();
+                    for (const QByteArray &line : head.split('\n')) {
+                        if (line.startsWith("content-length:")) {
+                            length = line.mid(15).trimmed().toULongLong(&lengthNamed);
+                        }
+                    }
+                    headEnd += 4;
+                    if (!lengthNamed || length > MostRequest) {
+                        reply(client, "400 Bad Request", std::string());
+                        return;
+                    }
+                }
+            }
+            if (headEnd != std::string::npos && raw.size() >= headEnd + length)
+                break;
+            if (raw.size() > MostRequest || !readable(client))
+                return;
+            const auto got = ::recv(client, buf, static_cast<int>(sizeof buf), 0);
+            if (got <= 0)
+                return;
+            raw.append(buf, static_cast<std::size_t>(got));
+        }
+        const QByteArray body = QByteArray::fromStdString(raw.substr(headEnd, length));
+        std::string out;
+        try {
+            const Call call = readCall(body);
+            out = answered(dispatch(call));
+        } catch (const Refused &r) {
+            out = fault(r);
+        } catch (const std::exception &e) {
+            out = fault(Refused {-32603, e.what()});
+        }
+        reply(client, "200 OK", out);
+    }
+
+    void reply(Socket client, const char *status, const std::string &body)
+    {
+        std::string out = std::string("HTTP/1.1 ") + status + "\r\nContent-Type: text/xml\r\nContent-Length: "
+            + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+        std::size_t sent = 0;
+        while (sent < out.size()) {
+            const int n = sendSome(client, out.data() + sent, static_cast<int>(std::min<std::size_t>(out.size() - sent, INT_MAX)));
+            if (n <= 0)
+                return;
+            sent += static_cast<std::size_t>(n);
+        }
+    }
+
+    // Spix's commands, by the names and parameters its own server took.
+    Variant dispatch(const Call &call)
+    {
+        const Params p {call.method, call.params};
+        const std::string &m = call.method;
+        if (m == "wait") {
+            p.count(1, 1);
+            wait(std::chrono::milliseconds(p.integer(0)));
+        } else if (m == "mouseClick") {
+            p.count(1, 1);
+            mouseClick(p.str(0));
+        } else if (m == "mouseClickWithButton") {
+            p.count(2, 3);
+            const auto modifiers = p.v.size() == 3 ? static_cast<spix::KeyModifier>(p.integer(2)) : spix::KeyModifiers::None;
+            mouseClick(p.str(0), static_cast<spix::MouseButton>(p.integer(1)), modifiers);
+        } else if (m == "mouseClickWithOffset") {
+            p.count(3, 3);
+            mouseClick(p.str(0), spix::Point(0, 0), spix::Point(p.real(1), p.real(2)));
+        } else if (m == "mouseClickWithProportion") {
+            p.count(3, 3);
+            mouseClick(p.str(0), spix::Point(p.real(1), p.real(2)));
+        } else if (m == "mouseBeginDrag") {
+            p.count(1, 1);
+            mouseBeginDrag(p.str(0));
+        } else if (m == "mouseEndDrag") {
+            p.count(1, 1);
+            mouseEndDrag(p.str(0));
+        } else if (m == "mouseDropUrls") {
+            p.count(2, 2);
+            mouseDropUrls(p.str(0), p.strings(1));
+        } else if (m == "inputText") {
+            p.count(2, 2);
+            inputText(p.str(0), p.str(1));
+        } else if (m == "enterKey") {
+            p.count(3, 3);
+            enterKey(p.str(0), static_cast<int>(p.integer(1)), static_cast<unsigned>(p.integer(2)));
+        } else if (m == "getStringProperty") {
+            p.count(2, 2);
+            return Variant(getStringProperty(p.str(0), p.str(1)));
+        } else if (m == "setStringProperty") {
+            p.count(3, 3);
+            setStringProperty(p.str(0), p.str(1), p.str(2));
+        } else if (m == "invokeMethod") {
+            p.count(3, 3);
+            return invokeMethod(p.str(0), p.str(1), p.list(2));
+        } else if (m == "getBoundingBox") {
+            p.count(1, 1);
+            const spix::Rect b = getBoundingBox(p.str(0));
+            return Variant(Variant::ListType {Variant(b.topLeft.x), Variant(b.topLeft.y), Variant(b.size.width), Variant(b.size.height)});
+        } else if (m == "existsAndVisible") {
+            p.count(1, 1);
+            return Variant(existsAndVisible(p.str(0)));
+        } else if (m == "waitForItem") {
+            p.count(2, 2);
+            return Variant(waitForItem(p.str(0), std::chrono::milliseconds(p.integer(1))));
+        } else if (m == "getErrors") {
+            p.count(0, 0);
+            Variant::ListType errors;
+            for (auto &e : getErrors())
+                errors.emplace_back(std::move(e));
+            return Variant(std::move(errors));
+        } else if (m == "takeScreenshot") {
+            p.count(2, 2);
+            takeScreenshot(p.str(0), p.str(1));
+        } else if (m == "takeScreenshotAsBase64") {
+            p.count(1, 1);
+            return Variant(takeScreenshotAsBase64(p.str(0)));
+        } else if (m == "quit") {
+            p.count(0, 0);
+            quit();
+        } else if (m == "command") {
+            p.count(2, 2);
+            genericCommand(p.str(0), p.str(1));
+        } else {
+            throw Refused {-32601, "No method " + m};
+        }
+        return Variant(nullptr);
+    }
+
+    Socket m_socket;
+    std::atomic<bool> m_running {true};
+    std::mutex m_mutex;
+    std::condition_variable m_ended;
+    bool m_exited = false;
+};
+
+} // namespace
+
+namespace oficina {
+
+std::unique_ptr<spix::TestServer> serveTests(spix::QtQmlBot &bot, std::uint16_t port, std::uint16_t &bound,
+                                             std::string &why)
+{
+#ifdef _WIN32
+    WSADATA data;
+    if (const int e = WSAStartup(MAKEWORD(2, 2), &data); e != 0) {
+        why = "Windows Sockets error " + std::to_string(e);
+        return nullptr;
+    }
+    const Socket s = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_NO_HANDLE_INHERIT);
+#else
+    const Socket s = ::socket(AF_INET, SOCK_STREAM, 0);
+#endif
+    if (s == NoSocket) {
+        why = lastError();
+        return nullptr;
+    }
+    keepFromChildren(s);
+#ifdef _WIN32
+    // Nobody else may bind the port beside it, with or without SO_REUSEADDR.
+    const BOOL exclusive = TRUE;
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char *>(&exclusive), sizeof exclusive);
+#else
+    // A port named again soon after a former window's connections closed is free to bind.
+    const int reuse = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
+#endif
+    sockaddr_in at {};
+    at.sin_family = AF_INET;
+    at.sin_port = htons(port);
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof at;
+    if (::bind(s, reinterpret_cast<const sockaddr *>(&at), sizeof at) != 0 || ::listen(s, 16) != 0
+        || ::getsockname(s, reinterpret_cast<sockaddr *>(&at), &size) != 0) {
+        why = lastError();
+        closeSocket(s);
+        return nullptr;
+    }
+    bound = ntohs(at.sin_port);
+    auto server = std::make_unique<Server>(s);
+    bot.runTestServer(*server);
+    return server;
+}
+
+} // namespace oficina

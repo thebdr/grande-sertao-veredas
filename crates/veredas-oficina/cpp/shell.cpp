@@ -1,7 +1,9 @@
 #include "veredas-oficina/cpp/shell.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <string>
 #include <vector>
@@ -37,11 +39,33 @@
 #endif
 
 #ifdef OFICINA_DRIVER
-#include <Spix/AnyRpcServer.h>
+#include <cstdio>
+
 #include <Spix/QtQmlBot.h>
+
+#include "veredas-oficina/cpp/test_server.h"
 #endif
 
 namespace {
+
+#ifdef OFICINA_DRIVER
+// The port a test names for the driver: ASCII decimal digits alone, from 0 to 65535 (leading zeros
+// read as zeros); nothing for anything else (a sign, a blank, another base, a trailing word).
+std::optional<std::uint16_t> testPort(const QString &named)
+{
+    if (named.isEmpty())
+        return std::nullopt;
+    unsigned port = 0;
+    for (const QChar c : named) {
+        if (c < u'0' || c > u'9')
+            return std::nullopt;
+        port = port * 10 + (c.unicode() - u'0');
+        if (port > 65535)
+            return std::nullopt;
+    }
+    return static_cast<std::uint16_t>(port);
+}
+#endif
 
 // The window's close, asked of the window before KDDockWidgets sees it (C-253). KDDockWidgets
 // filters the window's close event to close every dock, an unsaved editor's among them, before
@@ -431,18 +455,24 @@ bool oficina_forget_steps(QObject *edit)
     KDDockWidgets::QtQuick::Platform::instance()->setQmlEngine(&engine);
 
 #ifdef OFICINA_DRIVER
-    // The tests' driver (the `driver` feature, never in a build that ships): Spix's server, started
-    // only when a test names its port, a decimal number from 1 to 65535. Anything else starts none:
-    // AnyRPC keeps only a port's low 16 bits (65536 would bind a port the system chooses), and Qt's
-    // own integer reader takes octal and hexadecimal too.
-    std::unique_ptr<spix::AnyRpcServer> server;
+    // The tests' driver (the `driver` feature, never in a build that ships): Spix's commands served
+    // on 127.0.0.1 (cpp/test_server.cpp), only when a test names a port, decimal digits alone from 0
+    // (a port the system chooses) to 65535; anything else serves none. The port held is said on
+    // the error output; a port that cannot be held ends the window, said, with 69 (EX_UNAVAILABLE).
+    // The bot is declared first, so it outlives the server.
     std::unique_ptr<spix::QtQmlBot> bot;
-    bool named = false;
-    const ushort port = qEnvironmentVariable("OFICINA_SPIX_PORT").toUShort(&named, 10);
-    if (named && port > 0) {
-        server = std::make_unique<spix::AnyRpcServer>(port);
+    std::unique_ptr<spix::TestServer> server;
+    if (const auto port = testPort(qEnvironmentVariable("OFICINA_SPIX_PORT"))) {
         bot = std::make_unique<spix::QtQmlBot>();
-        bot->runTestServer(*server);
+        std::uint16_t bound = 0;
+        std::string why;
+        server = oficina::serveTests(*bot, *port, bound, why);
+        if (!server) {
+            std::fprintf(stderr, "Oficina's test server cannot listen on 127.0.0.1:%u: %s\n", unsigned(*port), why.c_str());
+            return 69;
+        }
+        std::fprintf(stderr, "Oficina's test server listens on 127.0.0.1:%u\n", unsigned(bound));
+        std::fflush(stderr);
     }
 #endif
 

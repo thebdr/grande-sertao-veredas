@@ -469,37 +469,51 @@ fn the_window_that_ships_carries_no_test_server() {
     assert!(!answered, "something answered on port {port}");
 }
 
-/// The TCP sockets `pid` listens on, read from `/proc` (Linux): its sockets' inodes against the
-/// listening rows (state `0A`) of `/proc/net/tcp` and `tcp6`.
+/// The TCP sockets `pid` listens on, read from `/proc` (Linux), each with the descriptor that
+/// holds it: its sockets' inodes against the listening rows (state `0A`) of `/proc/net/tcp` and
+/// `tcp6`.
 #[cfg(target_os = "linux")]
-fn listening(pid: u32) -> Vec<String> {
-    let inodes: BTreeSet<String> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+fn listening_held(pid: u32) -> Vec<(u32, String)> {
+    let sockets: Vec<(u32, String)> = std::fs::read_dir(format!("/proc/{pid}/fd"))
         .expect("the process's descriptors")
-        .filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
-        .filter_map(|l| l.to_str()?.strip_prefix("socket:[")?.strip_suffix(']').map(str::to_string))
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let fd = e.file_name().to_str()?.parse().ok()?;
+            let link = std::fs::read_link(e.path()).ok()?;
+            Some((fd, link.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.to_string()))
+        })
         .collect();
     ["/proc/net/tcp", "/proc/net/tcp6"]
         .iter()
         .flat_map(|t| std::fs::read_to_string(t).expect("the TCP table").lines().skip(1).map(str::to_string).collect::<Vec<_>>())
-        .filter(|row| {
+        .filter_map(|row| {
             let f: Vec<&str> = row.split_whitespace().collect();
-            f.len() > 9 && f[3] == "0A" && inodes.contains(f[9])
+            let (fd, _) = sockets.iter().find(|(_, inode)| f.len() > 9 && f[3] == "0A" && inode == f[9])?;
+            Some((*fd, row.clone()))
         })
         .collect()
 }
 
-/// Spix's server starts only when `OFICINA_SPIX_PORT` names a port, a decimal number from 1 to
-/// 65535: the driver's own executable started with the variable unset, `0`, below 0, above 65535
-/// (which would wrap to a port of the system's choosing or another one), written in hexadecimal,
-/// and not a number stays up and listens on no TCP port (read from `/proc` on Linux; elsewhere
-/// Spix's own default port, 9000, and 4321, where the tried values would land, refuse).
+/// [`listening_held`], the rows alone.
+#[cfg(target_os = "linux")]
+fn listening(pid: u32) -> Vec<String> {
+    listening_held(pid).into_iter().map(|(_, row)| row).collect()
+}
+
+/// The driver serves only when `OFICINA_SPIX_PORT` names a port, ASCII decimal digits alone from 0
+/// (a port the system chooses, the tests' own) to 65535: the driver's own executable started with
+/// the variable unset, empty, below 0, above 65535 (which would wrap to a port of the system's
+/// choosing or another one), written in hexadecimal, signed, with a blank, in other digits than
+/// ASCII's, and not a number stays up and listens on no TCP port (read from `/proc` on Linux;
+/// elsewhere Spix's own default port, 9000, and 4321, where the tried values would land, refuse).
 #[test]
 fn the_driver_listens_only_on_a_port_named() {
     let platform = std::env::var("OFICINA_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".to_string());
     // A port followed by anything (`4321x`, `4321.5`, `4321 x`) names none either: a reader that
     // takes a decimal prefix would open 4321. Nor does a negative number that wraps to 4321 under
-    // unsigned negation (strtoul's and stoul's way), on 64 bits and on 32 (Windows' `long`).
-    let values = [None, Some("0"), Some("-1"), Some("65536"), Some("70000"), Some("0x10E1"), Some("4321x"), Some("4321.5"), Some("4321 x"), Some("-18446744073709547295"), Some("-4294962975"), Some("not-a-port")];
+    // unsigned negation (strtoul's and stoul's way), on 64 bits and on 32 (Windows' `long`), nor a
+    // sign or a blank a number reader skips, nor Arabic-Indic digits a Unicode reader takes.
+    let values = [None, Some(""), Some("-1"), Some("65536"), Some("70000"), Some("0x10E1"), Some("4321x"), Some("4321.5"), Some("4321 x"), Some("-18446744073709547295"), Some("-4294962975"), Some("+4321"), Some(" 4321"), Some("4321 "), Some("\u{664}\u{663}\u{662}\u{661}"), Some("not-a-port")];
     for value in values {
         let mut command = Command::new(env!("CARGO_BIN_EXE_veredas-oficina"));
         command.env("QT_QPA_PLATFORM", &platform).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -523,6 +537,87 @@ fn the_driver_listens_only_on_a_port_named() {
         assert!(running, "the driver's executable stayed up with OFICINA_SPIX_PORT {value:?}");
         assert!(listens.is_empty(), "the driver listens with OFICINA_SPIX_PORT {value:?}: {listens:?}");
     }
+}
+
+/// Started as every test starts it (`OFICINA_SPIX_PORT` 0), the driver listens on a port the
+/// system chose, holds it from its start, and says it on its error output; the harness speaks to
+/// that port. On Linux, read from `/proc`: the window's one listening socket is bound to 127.0.0.1
+/// at the port said, no other interface. Elsewhere, the port said answers.
+#[test]
+fn the_driver_listens_on_loopback_alone_at_the_port_it_says() {
+    let shell = Shell::start(&[], &[]);
+    assert_eq!(common::said_port(&shell.log_text()), Some(shell.port()), "the port said is the one spoken to");
+    assert_eq!(shell.property("oficina", "title"), "Oficina");
+    #[cfg(target_os = "linux")]
+    {
+        let local: Vec<String> = listening(shell.pid()).iter().filter_map(|row| row.split_whitespace().nth(1).map(str::to_string)).collect();
+        assert_eq!(local, [format!("0100007F:{:04X}", shell.port())], "the window listens on 127.0.0.1 at the port it said, alone");
+    }
+}
+
+/// A port named that another process holds is refused in words before anything is served: the
+/// window ends at once with 69 (EX_UNAVAILABLE), saying it cannot listen there and why, and says
+/// no port it listens on. AnyRPC's server, the driver's before, went on with no socket and ended
+/// the window by SIGABRT in `select` (glibc's `bit out of range 0 - FD_SETSIZE`): four window tests
+/// met it under the suite's load, another test's window having taken the port first.
+#[test]
+fn a_port_the_driver_cannot_hold_ends_the_window_in_words() {
+    let holder = TcpListener::bind("127.0.0.1:0").expect("a port held");
+    let port = holder.local_addr().expect("its address").port();
+    let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("veredas-oficina-held-{}.log", std::process::id()));
+    let out = std::fs::File::create(&log).expect("the log");
+    let platform = std::env::var("OFICINA_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".to_string());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-oficina"))
+        .env("QT_QPA_PLATFORM", platform)
+        .env("OFICINA_SPIX_PORT", port.to_string())
+        .stdin(Stdio::null())
+        .stdout(out.try_clone().expect("the log"))
+        .stderr(out)
+        .spawn()
+        .expect("the driver's executable starts");
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("its state") {
+            break status;
+        }
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the window stayed up on a port it cannot hold; its log:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let text = std::fs::read_to_string(&log).expect("its log");
+    assert_eq!(status.code(), Some(69), "the window's end: {status}; its log:\n{text}");
+    let said = format!("Oficina's test server cannot listen on 127.0.0.1:{port}: ");
+    assert!(text.contains(&said), "the window says why it ends; its log:\n{text}");
+    assert_eq!(common::said_port(&text), None, "no port said to listen on");
+    drop(holder);
+}
+
+/// The driver past the bound AnyRPC's `select` had, FD_SETSIZE (1024 descriptors): the window
+/// started with its descriptors 3 to 1100 taken (bash opens them, then becomes the window), so its
+/// listening socket and every connection it accepts are numbered past 1024. It answers call after
+/// call, and its listening socket, read from `/proc`, is held by a descriptor past 1024. Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_driver_answers_with_its_sockets_past_fd_setsize() {
+    let mut command = Command::new("bash");
+    command.args([
+        "-c",
+        "if [ \"$(ulimit -n)\" != unlimited ] && [ \"$(ulimit -n)\" -lt 1200 ]; then ulimit -n 1200; fi; \
+         for ((i = 3; i <= 1100; i++)); do eval \"exec $i</dev/null\"; done; exec \"$@\"",
+        "bash",
+        env!("CARGO_BIN_EXE_veredas-oficina"),
+    ]);
+    let shell = Shell::start_command(command, &[], &[], &[]);
+    for _ in 0..20 {
+        assert_eq!(shell.property("oficina", "title"), "Oficina");
+    }
+    let held: Vec<u32> = listening_held(shell.pid()).into_iter().map(|(fd, _)| fd).collect();
+    assert_eq!(held.len(), 1, "one listening socket: {held:?}");
+    assert!(held[0] > 1024, "the listening socket is held past FD_SETSIZE: descriptor {}", held[0]);
+    assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
 }
 
 /// The whole window as it draws now: Spix's screenshot, written by Qt as a binary PPM (its pixels
