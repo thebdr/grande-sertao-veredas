@@ -732,7 +732,9 @@ scratch tree's `mut/C-056/r4/`):
 - **Which order a row takes** (round 6): whole here, whole on a fresh page (the heading moving, part
   of the page left empty), or cut under the heading; the tests hold the outcome (no heading alone, a
   three-line row whole beside it), not the choice for each height between three lines and the band.
-- **Windows** is not run yet for C-259 (the guest, announced to the orchestrator before it starts).
+- **Windows** (run at cae99225): the model and every window test of the crate pass there, but
+  `tests/record.rs` is Linux's alone: the drawing, Windows' own save dialog and the PDF read back
+  are not run on Windows.
 
 ## C-251, the table of formats' rule (2026-12-10)
 - **A format stated in prose or code alone** (round 1 of the amendment): the check reads the formats
