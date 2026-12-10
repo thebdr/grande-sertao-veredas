@@ -14,11 +14,11 @@
     "--test",
     "formats_model"
   ],
-  "exitCode": 100,
-  "outputSha": "41b78f80ce90b90987e017468f3a729f74e37c2d772dbf27fd904b887116a4a6",
-  "outputTail": "\n    thread 'the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp' (3745298) panicked at crates/veredas-oficina/tests/common/mod.rs:282:58:\n    existsAndVisible: the server closed before answering\n    the shell's log:\n    Spix server is enabled. Only use this in a safe environment.\n    *** bit out of range 0 - FD_SETSIZE on fd_set ***: terminated\n\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n  Cancelling due to test failure: 1 test still running\n        PASS [  10.536s] (7/7) veredas-oficina::tree names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read\n────────────\n     Summary [  10.537s] 7 tests run: 6 passed, 1 failed, 1 skipped\n        FAIL [  10.536s] (6/7) veredas-oficina::tree the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp\nerror: test run failed",
-  "ranAt": "2026-12-10T10:27:25.435Z",
-  "headCommit": "1904a0eece14fc8592bc3a153745d4551541da48",
+  "exitCode": 0,
+  "outputSha": "bfff8fa4ad1556c377a4a80c414490eee95224f13e228193a178d60ef438300a",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s\n────────────\n Nextest run ID d06a54f7-2529-483e-b133-190bf55675ce with nextest profile: default\n    Starting 7 tests across 2 binaries (1 test skipped)\n        PASS [   0.018s] (1/7) veredas-oficina::formats_model a_mark_lets_a_row_stand_before_its_first_text_and_after_its_last_and_nothing_else\n        PASS [   0.018s] (2/7) veredas-oficina::tree only_the_refresh_button_reads_again\n        PASS [   0.093s] (3/7) veredas-oficina::formats_model the_table_of_formats_owes_the_suite_s_texts_a_row_each_and_no_row_without_a_text_or_a_mark\n        PASS [   1.043s] (4/7) veredas-oficina::tree names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read\n        PASS [   1.066s] (5/7) veredas-oficina::tree the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp\n        PASS [   3.063s] (6/7) veredas-oficina::tree a_refresh_keeps_the_open_folders_and_the_selection\n        PASS [   4.061s] (7/7) veredas-oficina::tree a_folder_is_read_when_it_opens_and_again_only_when_refreshed\n────────────\n     Summary [   4.061s] 7 tests run: 7 passed, 1 skipped",
+  "ranAt": "2026-12-10T10:27:49.708Z",
+  "headCommit": "b32eaad380f7517ebb7893d3497b3f3eea1585b4",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/tree.rs",
