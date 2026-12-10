@@ -5,9 +5,14 @@
 //!
 //! The executables must be built in the same build folder as Oficina's: `cargo build -p
 //! veredas-comissionador -p veredas-portal -p veredas-maquinar --bins` (under the engine lock).
-#![cfg(target_os = "linux")]
+//!
+//! The tests over live runs are Linux's alone: a run in the Runs pane joins the project's shared
+//! portal instance, which portal serves on Linux only (Windows waits with portal's P-024), and is
+//! stopped by Linux's interrupt (C-257). The pick under each style reads records planted by the
+//! test and runs everywhere, Windows 11's own style (FluentWinUI3) among them.
 
 mod common;
+#[cfg(target_os = "linux")]
 mod plant;
 
 use std::path::Path;
@@ -16,9 +21,11 @@ use std::time::Duration;
 use common::{Shell, X};
 
 const KEY_RETURN: i64 = 0x0100_0004;
+#[cfg(target_os = "linux")]
 use plant::Plant;
 
 const PANE: &str = "oficina/runsPane";
+#[cfg(target_os = "linux")]
 const KEY_ESCAPE: i64 = 0x0100_0000;
 
 fn item(name: &str) -> String {
@@ -30,11 +37,13 @@ fn reveal(shell: &Shell, name: &str) {
     std::thread::sleep(Duration::from_millis(100));
 }
 
+#[cfg(target_os = "linux")]
 fn phase(shell: &Shell, expected: &str, within: Duration) {
     shell.wait_until(PANE, "phase", within, |p| p == expected, expected);
 }
 
 /// Run the test named `name`, writing nothing, to its end: its record's folder.
+#[cfg(target_os = "linux")]
 fn run(shell: &Shell, name: &str) -> String {
     let tests: Vec<String> = serde_json::from_str(&shell.property(PANE, "testsJson")).expect("the tests");
     let index = tests.iter().position(|t| t == name).unwrap_or_else(|| panic!("{name} in {tests:?}")).to_string();
@@ -63,6 +72,7 @@ fn listed(shell: &Shell, before: &str) -> Vec<(String, String, bool)> {
 }
 
 /// Open the record at `index` of the list, as a person picks it and presses Open.
+#[cfg(target_os = "linux")]
 fn open(shell: &Shell, index: usize, folder: &str) {
     shell.invoke(PANE, "pick", &[X::Int(index as i64)]);
     shell.wait_for(PANE, "pickedFolder", folder);
@@ -71,6 +81,7 @@ fn open(shell: &Shell, index: usize, folder: &str) {
     shell.wait_for(&item("runKept"), "text", &format!("kept in {folder}"));
 }
 
+#[cfg(target_os = "linux")]
 fn signed_as(shell: &Shell, role: usize, name: &str) {
     reveal(shell, "record");
     shell.set_property(&item("signRole"), "currentIndex", &role.to_string());
@@ -78,6 +89,7 @@ fn signed_as(shell: &Shell, role: usize, name: &str) {
     shell.click(&item("signRecord"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     let t = Plant::new();
@@ -196,6 +208,7 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another() {
     let t = Plant::new();
@@ -395,12 +408,14 @@ fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_s
     }
 }
 
+#[cfg(target_os = "linux")]
 fn pdftotext(pdf: &Path) -> String {
     let out = std::process::Command::new("pdftotext").args(["-raw"]).arg(pdf).arg("-").output().expect("pdftotext (poppler-utils)");
     assert!(out.status.success());
     String::from_utf8(out.stdout).expect("UTF-8")
 }
 
+#[cfg(target_os = "linux")]
 fn flat(text: &str) -> String {
     text.split_whitespace().collect()
 }
