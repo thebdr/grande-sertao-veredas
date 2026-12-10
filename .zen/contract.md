@@ -1139,7 +1139,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** The Runs pane lists the records the project keeps (each run's folder under a `runs` folder of the project, named as comissionador names one, holding a report; hidden folders and links not followed, a run being kept passed over), each by its test's id, run's number, verdict and standing read by C-259's reader, or why its report cannot be read, by test folder and newest run first, read again each time the list opens; one opened becomes the pane's record, the run shown before cleared, and is shown, noted, signed and drawn as a record a run just kept (C-257, C-259), in this window or one started later; none opens while a run is under way, nor a folder the list would not name. It overlaps C-257 (the pane, its record's note, signatures and standing), C-259 (the reader, the document) and comissionador's C-204 (the record and its keeping, `runs/<id>/<nnnn>/`) and C-210 (`note` and `sign`, which it drives on the record opened); it reads them and states none. A replay over a stored window stays C-203's and unoffered; a record opened from the project's tree and records kept elsewhere (`--runs`) stay out. Its limits and the cases its tests hold are its evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-oficina/tests/records.rs, crates/veredas-oficina/tests/records_model.rs
 - **Evidence:** .zen/evidence/C-260.md
-- **Status:** pending
+- **Status:** verified
 
 ## C-300: A gate in two passes: the machine's lock held only for the tests the runner's file groups
 - **Date:** 2026-12-09

@@ -1,0 +1,20 @@
+{
+  "clause": "C-260",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T11:42:36.892Z",
+  "headCommit": "336ded28689bb33173db13423fe0b7ee2ea1c0d6",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/records.rs",
+      "file": "crates/veredas-oficina/tests/records.rs",
+      "symbolSha": "20b00c9f790bb5e8afc86a94a75e2fd4a4be12a3b114a032ef046343084d148f"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/records_model.rs",
+      "file": "crates/veredas-oficina/tests/records_model.rs",
+      "symbolSha": "80a85d1d577f13bc17e018b5c96a53869953842fffc9d9f6570ee468aff89fc7"
+    }
+  ],
+  "criticVerdict": "holds",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 6 and 7 found the code right, gaps in the tests only (rounds 1 to 5 refuted, each answered with a test that fails on the code it answered); what is left is in .zen/residuals.md (C-260) and the last sections of .zen/evidence/C-260.md"
+}
