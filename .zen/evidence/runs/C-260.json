@@ -15,15 +15,15 @@
     "records_model"
   ],
   "exitCode": 0,
-  "outputSha": "728417a8fe1be852fa56e352ceb9994d9e39688b990e50e86a017639deace49c",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n────────────\n Nextest run ID 4414cf8f-d205-4e30-b396-4cd81bffb35a with nextest profile: default\n    Starting 3 tests across 2 binaries\n        PASS [   0.026s] (1/3) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   7.289s] (2/3) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  13.274s] (3/3) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  13.275s] 3 tests run: 3 passed, 0 skipped",
-  "ranAt": "2026-12-10T10:49:08.898Z",
-  "headCommit": "b003ddfc3f242c1ac3f2930b469507eeb5d727a7",
+  "outputSha": "19dde457025aac09fc86e24e936986a1cc23e2c832387c1bd37e2f80d196e019",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s\n────────────\n Nextest run ID 546fbcdc-204f-4be5-819d-332fefba10e1 with nextest profile: default\n    Starting 3 tests across 2 binaries\n        PASS [   0.023s] (1/3) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   7.261s] (2/3) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n        PASS [  20.588s] (3/3) veredas-oficina::records a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another\n────────────\n     Summary [  20.589s] 3 tests run: 3 passed, 0 skipped",
+  "ranAt": "2026-12-10T11:07:56.523Z",
+  "headCommit": "751363ce11c963b7a242fe33c0827634ebf74b82",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/records.rs",
       "file": "crates/veredas-oficina/tests/records.rs",
-      "fileSha": "d8f2779cb28139ef08f80e2441a4d3cb77740de7d929df74482624bff4d559bf"
+      "fileSha": "6bd31360635f44697eb0d24630120f97083cd714f5c25c9fe8f16fb23ca2c501"
     },
     {
       "name": "crates/veredas-oficina/tests/records_model.rs",
