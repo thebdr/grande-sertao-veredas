@@ -214,7 +214,8 @@ fn target_roots(manifest_dir: &Path) -> Vec<PathBuf> {
 /// Every source file rustc read for the package at `manifest_dir`, as cargo's dep-info files
 /// record it once `cargo build --all-targets --all-features` (the debug profile) and `cargo
 /// check --release` of the same (the release profile: `debug_assertions` is a `cfg` too, and a
-/// check writes the same dep-info as a build, after expansion, without the codegen) have run:
+/// check writes the same dep-info as a build, after expansion, without the codegen) have run
+/// (`dep_info_lists`: the tests' scratch not entered, an entry removed under the walk passed over):
 /// each target's crate root (wherever a `path` put it), its modules, and every file an
 /// `include_str!`, `include_bytes!`, `include!` or `#[path]` pulled in, from anywhere, in
 /// whatever form rustc accepted (a raw string, a `concat!`, an `env!`, a macro, an alias, a
@@ -238,15 +239,8 @@ fn files_rustc_read(manifest_dir: &Path, target_dir: &Path, package: &str) -> Ve
     for (profile, args) in profiles {
         let out = Command::new(env!("CARGO")).args(args).arg(target_dir).current_dir(manifest_dir).output().unwrap();
         assert!(out.status.success(), "cargo {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
-        let mut infos: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
-        for dir in build_dirs(manifest_dir, target_dir) {
-            dep_infos(&dir, profile, &mut infos);
-        }
         let mut seen_roots: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
-        for path in infos {
-            let text = std::fs::read_to_string(&path).unwrap();
-            let Some(first) = text.lines().find(|l| l.contains(": ")) else { continue };
-            let listed = dep_info_paths(first);
+        for listed in dep_info_lists(&build_dirs(manifest_dir, target_dir), profile, &tests_scratch(), &mut |_| {}).into_values() {
             let resolve = |p: &str| {
                 let p = Path::new(p);
                 if p.is_absolute() { p.to_path_buf() } else { root.join(p) }
@@ -307,28 +301,69 @@ fn build_dirs(manifest_dir: &Path, target_dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// `result`'s value, or `None` when what it reached is gone (`NotFound`): an entry another test or
+/// build removed between the walk's listing it and reading it, or a build directory cargo has not
+/// made. Every other error fails the test, naming `at`.
+fn unless_gone<T>(result: std::io::Result<T>, at: &Path) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: {e}", at.display()),
+    }
+}
+
+/// The folder cargo hands integration tests for their scratch (`CARGO_TARGET_TMPDIR`), inside
+/// the build folder: cargo puts no build unit there, and other tests make and remove folders in
+/// it while this one runs (core's `features` test its whole doc folder, 84 times a run).
+fn tests_scratch() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    dir.canonicalize().unwrap_or(dir)
+}
+
 /// Every dep-info file (`.d`) under `dir`, however deep, whose path below it passes through a
 /// folder named `profile`: `<profile>/deps/` in one of cargo's layouts, a build unit's own folder
 /// under `<profile>/build/` in its newer one. Where cargo puts a unit is cargo's to change; that
 /// a profile's units sit under the profile's folder is the one thing read here. rustc's
-/// incremental caches hold no dep-info and are passed over.
-fn dep_infos(dir: &Path, profile: &str, out: &mut std::collections::BTreeSet<PathBuf>) {
-    fn walk(base: &Path, dir: &Path, profile: &str, out: &mut std::collections::BTreeSet<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let entry = entry.unwrap();
+/// incremental caches hold no dep-info and are passed over, and so is `scratch`, the tests'.
+/// Other tests and builds change the folder while the walk runs: an entry gone between its listing
+/// and its reading is passed over (`unless_gone`), so the result is what it would have been
+/// without it. `met` sees each entry as it is listed, before it is read.
+fn dep_infos(dir: &Path, profile: &str, scratch: &Path, out: &mut std::collections::BTreeSet<PathBuf>, met: &mut dyn FnMut(&Path)) {
+    fn walk(base: &Path, dir: &Path, profile: &str, scratch: &Path, out: &mut std::collections::BTreeSet<PathBuf>, met: &mut dyn FnMut(&Path)) {
+        let Some(entries) = unless_gone(std::fs::read_dir(dir), dir) else { return };
+        for entry in entries {
+            let Some(entry) = unless_gone(entry, dir) else { continue };
             let path = entry.path();
-            if entry.file_type().unwrap().is_dir() {
-                if path.file_name().is_some_and(|n| n != "incremental") {
-                    walk(base, &path, profile, out);
+            met(&path);
+            let Some(kind) = unless_gone(entry.file_type(), &path) else { continue };
+            if kind.is_dir() {
+                if path.file_name().is_some_and(|n| n != "incremental") && path != scratch {
+                    walk(base, &path, profile, scratch, out, met);
                 }
             } else if path.extension().is_some_and(|e| e == "d") && path.strip_prefix(base).is_ok_and(|r| r.components().any(|c| c.as_os_str() == profile)) {
                 out.insert(path);
             }
         }
     }
-    if dir.is_dir() {
-        walk(dir, dir, profile, out);
+    walk(dir, dir, profile, scratch, out, met);
+}
+
+/// What the first line of each dep-info under `dirs` (`dep_infos`, each folder taken by its
+/// canonical path, as `scratch` is) lists after its target, by the dep-info's path. A dep-info
+/// gone between the walk and its reading is passed over, as one gone during the walk is.
+fn dep_info_lists(dirs: &[PathBuf], profile: &str, scratch: &Path, met: &mut dyn FnMut(&Path)) -> std::collections::BTreeMap<PathBuf, Vec<String>> {
+    let bases: std::collections::BTreeSet<PathBuf> = dirs.iter().filter_map(|d| unless_gone(d.canonicalize(), d)).collect();
+    let mut infos: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+    for base in &bases {
+        dep_infos(base, profile, scratch, &mut infos, met);
     }
+    let mut lists = std::collections::BTreeMap::new();
+    for path in infos {
+        let Some(text) = unless_gone(std::fs::read_to_string(&path), &path) else { continue };
+        let Some(first) = text.lines().find(|l| l.contains(": ")) else { continue };
+        lists.insert(path, dep_info_paths(first));
+    }
+    lists
 }
 
 /// Where this test's own build put its artifacts: the target dir the nested build reuses, so
@@ -580,6 +615,90 @@ fn every_file_rustc_pulls_in_from_outside_the_crate_folder_is_read_too() {
     assert_eq!(dep_info_paths("# env-dep:CARGO=x"), Vec::<String>::new());
     assert_eq!(dep_info_paths("crates\\x\\src\\lib.rs:"), Vec::<String>::new());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A planted build folder for the dep-info walk: dep-infos of the debug profile in both of
+/// cargo's layouts, one under `incremental`, one of the release profile, one outside any
+/// profile's folder, one in the tests' scratch, and a file that is no dep-info. Each `.d` lists
+/// `src/lib.rs` and its own path.
+fn planted_build_folder(case: &str) -> PathBuf {
+    let files: Vec<(&str, String)> = [
+        "a/debug/deps/a.d",
+        "a/debug/deps/liba.rlib",
+        "b/debug/deps/b.d",
+        "b/debug/build/x/out/c.d",
+        "c/release/deps/r.d",
+        "debug/incremental/i.d",
+        "debug/u.d",
+        "scratch/debug/s.d",
+        "x/y.d",
+    ]
+    .into_iter()
+    .map(|p| (p, format!("{p}: src/lib.rs {p}\n")))
+    .collect();
+    let tree = planted(&format!("walk-{case}"), &files.iter().map(|(p, t)| (*p, t.as_str())).collect::<Vec<_>>());
+    tree.canonicalize().unwrap()
+}
+
+/// The walk of `tree` for the debug profile, its scratch `tree/scratch`, with `met` seeing each
+/// entry as it is listed: each dep-info's path below `tree` and what it lists. A build directory
+/// cargo has not made (`tree/absent`) is walked too.
+fn walked(tree: &Path, met: &mut dyn FnMut(&Path)) -> Vec<(String, Vec<String>)> {
+    dep_info_lists(&[tree.to_path_buf(), tree.join("absent")], "debug", &tree.join("scratch"), met)
+        .into_iter()
+        .map(|(p, l)| (p.strip_prefix(tree).unwrap().to_string_lossy().replace('\\', "/"), l))
+        .collect()
+}
+
+#[test]
+fn the_dep_info_walk_passes_over_what_is_removed_under_it_and_fails_on_any_other_error() {
+    // Other tests and builds change the build folder while the walk runs (on 2026-12-10 the whole
+    // suite was red at `read_dir`: NotFound, core's `features` test having removed a folder under
+    // the tests' scratch between the walk's listing it and reading it). What is removed during
+    // the walk leaves the result what it would have been without it.
+    let listed = |p: &str| (p.to_string(), vec!["src/lib.rs".to_string(), p.to_string()]);
+    let whole = vec![listed("a/debug/deps/a.d"), listed("b/debug/build/x/out/c.d"), listed("b/debug/deps/b.d"), listed("debug/u.d")];
+    let tree = planted_build_folder("whole");
+    assert_eq!(walked(&tree, &mut |_| {}), whole, "every debug dep-info but the scratch's and the incremental cache's");
+    std::fs::remove_dir_all(&tree).unwrap();
+    // (case, what is removed as the walk lists it, what the walk finds)
+    let without = |gone: &[&str]| -> Vec<(String, Vec<String>)> { whole.iter().filter(|(p, _)| !gone.contains(&p.as_str())).cloned().collect() };
+    let cases = [
+        ("folder", "b", without(&["b/debug/deps/b.d", "b/debug/build/x/out/c.d"])),
+        ("deep", "b/debug/build", without(&["b/debug/build/x/out/c.d"])),
+        ("file", "a/debug/deps/a.d", without(&["a/debug/deps/a.d"])),
+    ];
+    for (case, gone, expected) in cases {
+        let tree = planted_build_folder(case);
+        let target = tree.join(gone);
+        let mut removed = 0;
+        let found = walked(&tree, &mut |p| {
+            if p == target {
+                if p.is_dir() { std::fs::remove_dir_all(p).unwrap() } else { std::fs::remove_file(p).unwrap() }
+                removed += 1;
+            }
+        });
+        assert_eq!(removed, 1, "{case}: `{gone}` was met once");
+        assert_eq!(found, expected, "{case}: `{gone}` removed as it was listed");
+        std::fs::remove_dir_all(&tree).unwrap();
+    }
+    // Any other error fails the test by the path: a folder the walk may not read, a dep-info it
+    // may not read.
+    #[cfg(unix)]
+    for (case, locked) in [("unreadable-folder", "b/debug/deps"), ("unreadable-file", "debug/u.d")] {
+        use std::os::unix::fs::PermissionsExt;
+        let tree = planted_build_folder(case);
+        let path = tree.join(locked);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = if path.is_dir() { std::fs::read_dir(&path).is_ok() } else { std::fs::read(&path).is_ok() };
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| walked(&tree, &mut |_| {})));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        std::fs::remove_dir_all(&tree).unwrap();
+        assert!(!readable, "{case}: the test runs as a user a mode of 000 keeps out");
+        let message = outcome.err().map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default()).unwrap_or_default();
+        assert!(message.starts_with(&format!("{}: ", path.display())) && message.contains("ermission denied"), "{case}: {message:?}");
+    }
 }
 
 /// Crates the bench must never carry, by name prefix: a database (test-only and light), a
