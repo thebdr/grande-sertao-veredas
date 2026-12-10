@@ -15,15 +15,15 @@
     "formats_model"
   ],
   "exitCode": 0,
-  "outputSha": "0706dc29b88ad78c9da75f880cc58dfc6353647f65dfa3ab25ab85252b67daa5",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n────────────\n Nextest run ID b81edbdf-052b-4d3d-af72-62912ee4f378 with nextest profile: default\n    Starting 7 tests across 2 binaries (1 test skipped)\n        PASS [   0.017s] (1/7) veredas-oficina::formats_model a_mark_lets_a_row_stand_before_its_first_text_and_after_its_last_and_nothing_else\n        PASS [   0.017s] (2/7) veredas-oficina::tree only_the_refresh_button_reads_again\n        PASS [   0.092s] (3/7) veredas-oficina::formats_model the_table_of_formats_owes_the_suite_s_texts_a_row_each_and_no_row_without_a_text_or_a_mark\n        PASS [   0.677s] (4/7) veredas-oficina::tree the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp\n        PASS [   0.734s] (5/7) veredas-oficina::tree names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read\n        PASS [   2.400s] (6/7) veredas-oficina::tree a_refresh_keeps_the_open_folders_and_the_selection\n        PASS [   4.014s] (7/7) veredas-oficina::tree a_folder_is_read_when_it_opens_and_again_only_when_refreshed\n────────────\n     Summary [   4.014s] 7 tests run: 7 passed, 1 skipped",
-  "ranAt": "2026-12-10T15:44:55.060Z",
-  "headCommit": "1e56783ea090b29faaea05173b66c17dce60b039",
+  "outputSha": "4dea5a450b20b5ef9b88c9bd8640dc2ea49af292d30333ca4f4b86e787a3b340",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID f525b197-1ea7-4c5e-a723-6c62663d6a0a with nextest profile: default\n    Starting 7 tests across 2 binaries (1 test skipped)\n        PASS [   0.020s] (1/7) veredas-oficina::formats_model a_mark_lets_a_row_stand_before_its_first_text_and_after_its_last_and_nothing_else\n        PASS [   0.021s] (2/7) veredas-oficina::tree only_the_refresh_button_reads_again\n        PASS [   0.118s] (3/7) veredas-oficina::formats_model the_table_of_formats_owes_the_suite_s_texts_a_row_each_and_no_row_without_a_text_or_a_mark\n        PASS [   0.633s] (4/7) veredas-oficina::tree names_fold_their_case_past_ascii_an_option_comes_first_and_the_limit_is_read\n        PASS [   0.819s] (5/7) veredas-oficina::tree the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by_its_stamp\n        PASS [   2.702s] (6/7) veredas-oficina::tree a_refresh_keeps_the_open_folders_and_the_selection\n        PASS [   4.244s] (7/7) veredas-oficina::tree a_folder_is_read_when_it_opens_and_again_only_when_refreshed\n────────────\n     Summary [   4.245s] 7 tests run: 7 passed, 1 skipped",
+  "ranAt": "2026-12-10T17:23:48.679Z",
+  "headCommit": "ee6635b60971cb55c3675ab30e76085a7177b1b3",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/tree.rs",
       "file": "crates/veredas-oficina/tests/tree.rs",
-      "fileSha": "6b0d0bb88582a50987a3a78a4c7af6ee348004199a7b06eef6d0f8ec7a360a95"
+      "fileSha": "48a99709188a6c8fed21806eb14bc7aab08eb041449ed13b9d2a4e742a7a7eb4"
     },
     {
       "name": "crates/veredas-oficina/tests/formats_model.rs",

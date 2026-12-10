@@ -13,10 +13,10 @@
     "platform"
   ],
   "exitCode": 0,
-  "outputSha": "209956ae546c145c22499c8e78d620f779548234304d07a5d8c6afaeac005c7a",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n────────────\n Nextest run ID cd32447a-3048-4f8b-b0ed-70325cd0b033 with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.018s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   1.233s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  26.763s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  36.515s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  36.515s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-10T15:45:32.131Z",
-  "headCommit": "1e56783ea090b29faaea05173b66c17dce60b039",
+  "outputSha": "435bce4f9126cf8dedae6fec00fe02f985758fe21396d955cae15837e307e2be",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID a8356353-1c62-4240-83a1-80697c4a7e3d with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.013s] (1/4) veredas-oficina::platform the_platform_is_named_for_linux_alone\n        PASS [   1.332s] (2/4) veredas-oficina::platform linux::a_named_platform_with_no_display_reaches_none_and_the_folder_still_opens\n        PASS [  26.676s] (3/4) veredas-oficina::platform linux::a_platform_the_person_names_is_kept\n        PASS [  35.340s] (4/4) veredas-oficina::platform linux::with_no_platform_named_the_window_takes_x11_in_every_session_that_offers_wayland\n────────────\n     Summary [  35.341s] 4 tests run: 4 passed, 0 skipped",
+  "ranAt": "2026-12-10T17:24:24.630Z",
+  "headCommit": "ee6635b60971cb55c3675ab30e76085a7177b1b3",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/platform.rs",

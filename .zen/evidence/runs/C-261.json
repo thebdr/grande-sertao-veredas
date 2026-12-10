@@ -15,15 +15,15 @@
     "search_model"
   ],
   "exitCode": 0,
-  "outputSha": "4b095aa88eb17066525f79393e304a4c2da3ab38b403daa699e81cf2010c4900",
-  "outputTail": "        PASS [   0.034s] ( 4/16) veredas-oficina::search_model a_line_s_rich_text_escapes_every_character_and_marks_its_matches\n        PASS [   0.034s] ( 5/16) veredas-oficina::search_model a_file_is_shown_from_the_project_s_folder_when_inside_it\n        PASS [   0.022s] ( 6/16) veredas-oficina::search_model a_copy_is_the_lines_exactly_or_as_grep_prints_them\n        PASS [   0.035s] ( 7/16) veredas-oficina::search_model a_long_line_is_drawn_to_its_first_characters_and_the_rest_counted\n        PASS [   0.024s] ( 8/16) veredas-oficina::search_model a_line_is_drawn_in_pieces_its_matches_marked_its_escapes_as_pictures\n        PASS [   2.109s] ( 9/16) veredas-oficina::search the_project_is_read_again_at_each_search_and_each_file_searched_once\n        PASS [   2.192s] (10/16) veredas-oficina::search the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found\n        PASS [   2.437s] (11/16) veredas-oficina::search refusals_and_what_cannot_be_read_are_said\n        PASS [   2.536s] (12/16) veredas-oficina::search a_new_search_stops_the_one_running_and_none_of_its_rows_land_after\n        PASS [   2.635s] (13/16) veredas-oficina::search a_search_is_stopped_by_the_person\n        PASS [   3.032s] (14/16) veredas-oficina::search the_cut_at_64_mib_stops_a_search_that_would_not_end\n        PASS [   3.848s] (15/16) veredas-oficina::search the_query_is_shaped_by_the_form\n        PASS [  24.566s] (16/16) veredas-oficina::search a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters\n────────────\n     Summary [  24.567s] 16 tests run: 16 passed, 0 skipped",
-  "ranAt": "2026-12-10T16:34:57.850Z",
-  "headCommit": "69fe1970a2b142cdafaea2e38ac2de7fbabf8189",
+  "outputSha": "1f45eefd0dfc44311a25c94b0404c5f327f71947de74827268e4e7b9b1848007",
+  "outputTail": "        PASS [   0.030s] ( 4/16) veredas-oficina::search_model a_line_s_rich_text_escapes_every_character_and_marks_its_matches\n        PASS [   0.025s] ( 5/16) veredas-oficina::search_model rows_come_as_found_a_file_s_head_before_its_first_line_and_its_count_once_done\n        PASS [   0.036s] ( 6/16) veredas-oficina::search_model a_long_line_is_drawn_to_its_first_characters_and_the_rest_counted\n        PASS [   0.028s] ( 7/16) veredas-oficina::search_model the_totals_and_the_end_are_said_in_words\n        PASS [   0.045s] ( 8/16) veredas-oficina::search_model a_file_that_comes_again_after_it_was_done_is_headed_again_and_each_head_says_its_own_count\n        PASS [   2.148s] ( 9/16) veredas-oficina::search the_project_is_read_again_at_each_search_and_each_file_searched_once\n        PASS [   2.176s] (10/16) veredas-oficina::search the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found\n        PASS [   2.509s] (11/16) veredas-oficina::search refusals_and_what_cannot_be_read_are_said\n        PASS [   2.774s] (12/16) veredas-oficina::search a_new_search_stops_the_one_running_and_none_of_its_rows_land_after\n        PASS [   2.774s] (13/16) veredas-oficina::search a_search_is_stopped_by_the_person\n        PASS [   3.064s] (14/16) veredas-oficina::search the_cut_at_64_mib_stops_a_search_that_would_not_end\n        PASS [   3.987s] (15/16) veredas-oficina::search the_query_is_shaped_by_the_form\n        PASS [  77.588s] (16/16) veredas-oficina::search a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters\n────────────\n     Summary [  77.589s] 16 tests run: 16 passed, 0 skipped",
+  "ranAt": "2026-12-10T17:35:39.746Z",
+  "headCommit": "ee6635b60971cb55c3675ab30e76085a7177b1b3",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/search.rs",
       "file": "crates/veredas-oficina/tests/search.rs",
-      "fileSha": "baf011e03f9b34500023f6c66f3bcae948f1201a11cbfdf84d6b9f6dbdaa4621"
+      "fileSha": "0bdf3123ae84801f324068ec1f6503eb643bef1baf9e1413c4f7a345258d0e8a"
     },
     {
       "name": "crates/veredas-oficina/tests/search_model.rs",
