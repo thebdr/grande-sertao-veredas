@@ -945,7 +945,10 @@ impl Bench {
         for c in spec.channels {
             let name = c.name.clone();
             let listens = matches!(c.role, Role::Listen { .. });
-            let handle = channel::start(ChannelConfig { name: c.name, role: c.role, spec: c.spec, catalog: c.catalog, messages: c.messages, controller: c.controller, seed: spec.seed })
+            let handle = channel::start_with(
+                ChannelConfig { name: c.name, role: c.role, spec: c.spec, catalog: c.catalog, messages: c.messages, controller: c.controller, seed: spec.seed },
+                frames.map(|f| f.part(&name, "channel")),
+            )
                 .map_err(|source| BenchError::Channel { name: name.clone(), source })?;
             // A listening channel either listens or cannot start, as a server's port taken: its
             // wire says which within moments (a dialling one retries, so it has no such moment).

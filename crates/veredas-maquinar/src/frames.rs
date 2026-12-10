@@ -72,11 +72,38 @@ pub struct ModbusFields {
     pub exception: Option<u8>,
 }
 
+/// One message a channel frame carries, as the catalog reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChannelMessage {
+    /// The id it rides with, `None` in a layout without ids.
+    pub id: Option<u64>,
+    /// The catalog's name, `None` when the message is not read.
+    pub message: Option<String>,
+    /// Its fields by name, each the text the catalog's reading rules give it, `None` when it is
+    /// not read.
+    pub values: Option<std::collections::BTreeMap<String, String>>,
+    /// Why it is not read, `None` when it is.
+    pub refused: Option<String>,
+}
+
+/// What a channel frame says: whether it is a keep-alive, who sent it, its messages, and what of
+/// it never went over the wire; a key that does not apply is not written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChannelFields {
+    pub keepalive: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_link: Option<bool>,
+    pub messages: Vec<ChannelMessage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsent: Option<usize>,
+}
+
 /// What a frame says, by its kind's rules.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum Fields {
     Modbus(ModbusFields),
+    Channel(ChannelFields),
 }
 
 #[derive(Serialize)]
@@ -233,13 +260,32 @@ impl PartSink {
     /// Offer a frame, read whole or written just now; `answers`, the `seq` of the frame this one
     /// answers. Its own `seq`, whether it was queued or dropped (0 when the sink is poisoned).
     pub fn offer(&self, direction: Direction, answers: Option<u64>, peer: &std::net::SocketAddr, bytes: &[u8], fields: Option<Fields>) -> u64 {
-        let at = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
-        let peer = peer.to_string();
+        self.offer_stamped(chrono::Utc::now(), direction, answers, &peer.to_string(), bytes, fields)
+    }
+
+    /// Offer a frame stamped `at_us` (microseconds since the Unix epoch) by whoever read or wrote
+    /// it, its other end named `peer` as that one names it.
+    pub fn offer_at(&self, at_us: i64, direction: Direction, answers: Option<u64>, peer: &str, bytes: &[u8], fields: Option<Fields>) -> u64 {
+        let at = chrono::DateTime::<chrono::Utc>::from_timestamp_micros(at_us).unwrap_or_default();
+        self.offer_stamped(at, direction, answers, peer, bytes, fields)
+    }
+
+    /// `n` frames lost before the bench saw them (a channel's tap full): each takes its `seq` and
+    /// is counted on the next line, as a frame the queue dropped.
+    pub fn lost(&self, n: u64) {
+        if let Ok(mut count) = self.sink.count.lock() {
+            count.seq += n;
+            count.dropped += n;
+        }
+    }
+
+    fn offer_stamped(&self, at: chrono::DateTime<chrono::Utc>, direction: Direction, answers: Option<u64>, peer: &str, bytes: &[u8], fields: Option<Fields>) -> u64 {
+        let at = at.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
         // Numbered and queued under one lock, so the lines go out in their numbers' order and
         // each carries the drops since the one before it.
         let Ok(mut count) = self.sink.count.lock() else { return 0 };
         count.seq += 1;
-        let text = line(count.seq, answers, count.dropped, &at, &self.name, self.kind, direction, &peer, bytes, fields.as_ref());
+        let text = line(count.seq, answers, count.dropped, &at, &self.name, self.kind, direction, peer, bytes, fields.as_ref());
         match self.sink.tx.try_send(text) {
             Ok(()) => count.dropped = 0,
             Err(TrySendError::Full(_)) => count.dropped += 1,

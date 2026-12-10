@@ -663,6 +663,151 @@ fn a_stuck_reader_holds_the_end_two_seconds_at_most() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The fenced TOML blocks of a document, in order.
+fn toml_blocks(name: &str) -> Vec<String> {
+    doc(name).split("```toml\n").skip(1).map(|b| b[..b.find("```").unwrap()].to_string()).collect()
+}
+
+#[test]
+fn a_channel_s_frames_go_both_ways_with_their_messages_as_the_catalog_reads_them() {
+    // The worked example's machine and unit, each on its own channel, through core's wire tap: the
+    // same bytes out of one end and into the other, the link's keep-alives marked as its own, the
+    // catalog's messages read, a dialling channel's peer as the file names it.
+    let dir = scratch("channels");
+    std::fs::write(dir.join("channel.toml"), toml_blocks("channel-schema.md")[0].as_bytes()).unwrap();
+    let controller = toml_blocks("controller-schema.md");
+    std::fs::write(dir.join("catalog.toml"), controller[0].as_bytes()).unwrap();
+    std::fs::write(dir.join("machine.toml"), controller[1].as_bytes()).unwrap();
+    std::fs::write(dir.join("unit.toml"), controller[2].as_bytes()).unwrap();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(
+        dir.join("bench.toml"),
+        format!(
+            "format = \"veredas-bench\"\nversion = 1\n\n\
+             [[channel]]\nname = \"machine\"\nrole = \"listen\"\nport = {port}\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\ncontroller = \"machine.toml\"\n\n\
+             [[channel]]\nname = \"unit\"\nrole = \"connect\"\nhost = \"localhost\"\nport = {port}\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\ncontroller = \"unit.toml\"\n"
+        ),
+    )
+    .unwrap();
+    let before = chrono::Utc::now();
+    let (mut run, _program, _) = Run::start(&dir, None);
+    // The machine announces an item, the unit answers it, the machine reports the outcome.
+    let started = Instant::now();
+    let mut lines = Vec::new();
+    while !lines.iter().any(|v: &Value| v["part"] == "machine" && v["direction"] == "in" && v["fields"]["messages"][0]["message"] == "answer") {
+        assert!(started.elapsed() < Duration::from_secs(20), "no answer read by the machine: {lines:?}");
+        lines.push(run.frame());
+    }
+    drop(run.child.stdin.take());
+    loop {
+        let v = run.frame();
+        if v["format"] == STREAM {
+            assert_eq!((v["offered"].as_u64(), v["dropped"].as_u64()), (lines.last().map(|l: &Value| l["seq"].as_u64().unwrap()), Some(0)), "{v}");
+            break;
+        }
+        lines.push(v);
+    }
+    let after = chrono::Utc::now();
+    assert_eq!(run.child.wait().unwrap().code(), Some(0));
+    let mut unit_peer = None;
+    let mut machine_peer = None;
+    for (i, v) in lines.iter().enumerate() {
+        assert_eq!((v["seq"].as_u64(), v["dropped"].as_u64(), v["kind"].as_str()), (Some(i as u64 + 1), Some(0), Some("channel")), "{v}");
+        // Only a frame the bench sent because its controller answered a message names another.
+        let answering = v["direction"] == "out" && v["fields"]["messages"].as_array().is_some_and(|m| m.iter().any(|m| m["message"] == "answer"));
+        assert_eq!(v["answers"].is_null(), !answering, "{v}");
+        let stamp = chrono::DateTime::parse_from_rfc3339(v["at"].as_str().unwrap()).unwrap().with_timezone(&chrono::Utc);
+        assert!(stamp >= before && stamp <= after, "{v}");
+        let fields = v["fields"].as_object().unwrap_or_else(|| panic!("every frame read: {v}"));
+        let keys: Vec<&str> = fields.keys().map(String::as_str).collect();
+        // Sent frames say who sent them; received ones do not (serde_json reads keys sorted).
+        let expected: &[&str] = if v["direction"] == "out" { &["by_link", "keepalive", "messages"] } else { &["keepalive", "messages"] };
+        assert_eq!(keys, expected, "{v}");
+        assert_eq!(fields["keepalive"].as_bool(), Some(fields["messages"].as_array().unwrap().is_empty()), "{v}");
+        let peer = v["peer"].as_str().unwrap().to_string();
+        match v["part"].as_str().unwrap() {
+            "unit" => assert_eq!(unit_peer.get_or_insert(peer.clone()), &peer),
+            _ => assert_eq!(machine_peer.get_or_insert(peer.clone()), &peer),
+        }
+    }
+    assert_eq!(unit_peer.as_deref(), Some(format!("localhost:{port}").as_str()), "a dialling channel names its peer as the file does");
+    assert!(machine_peer.as_deref().is_some_and(|p| p.starts_with("127.0.0.1:")), "{machine_peer:?}");
+    // What one end read, the other wrote, byte for byte, in the order it was written: what was read
+    // is the start of what was written (the frames in flight at the stop written but not read).
+    let wire = |part: &str, direction: &str| -> Vec<String> { lines.iter().filter(|v| v["part"] == part && v["direction"] == direction).map(|v| v["bytes"].as_str().unwrap().to_string()).collect() };
+    for (from, to) in [("unit", "machine"), ("machine", "unit")] {
+        let (sent, read) = (wire(from, "out"), wire(to, "in"));
+        assert!(!read.is_empty() && sent.starts_with(&read), "{from} wrote {sent:?}, {to} read {read:?}");
+    }
+    // The link's connect keep-alive is its own; the messages the controllers sent are not.
+    for part in ["unit", "machine"] {
+        let out: Vec<&Value> = lines.iter().filter(|v| v["part"] == part && v["direction"] == "out").collect();
+        assert!(out.iter().any(|v| v["fields"]["by_link"] == true && v["fields"]["keepalive"] == true), "{part}: {out:?}");
+        assert!(out.iter().all(|v| v["fields"]["by_link"] == false || v["fields"]["keepalive"] == true), "{part}: {out:?}");
+    }
+    let said = |part: &str, direction: &str, message: &str| lines.iter().find(|v| v["part"] == part && v["direction"] == direction && v["fields"]["messages"][0]["message"] == message).cloned();
+    let announce = said("machine", "out", "announce").expect("the machine announced");
+    assert_eq!(said("unit", "in", "announce").map(|v| v["bytes"].clone()), Some(announce["bytes"].clone()));
+    let item = &announce["fields"]["messages"][0];
+    assert!(item["id"].is_u64() && item["values"]["item"].is_string(), "{item}");
+    let answer = said("unit", "out", "answer").expect("the unit answered");
+    assert_eq!(answer["fields"]["messages"][0]["values"]["item"], item["values"]["item"], "the answer names the announced item");
+    // The answer names the frame that carried the announcement, as the unit read it.
+    let heard = lines.iter().find(|v| v["part"] == "unit" && v["direction"] == "in" && v["bytes"] == announce["bytes"]).unwrap();
+    assert_eq!(answer["answers"], heard["seq"], "{answer}");
+    // Every message read: `refused` null beside a name and values.
+    for v in &lines {
+        for m in v["fields"]["messages"].as_array().unwrap() {
+            assert!(m["message"].is_string() && m["values"].is_object() && m["refused"].is_null(), "{v}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_message_the_catalog_does_not_read_says_why() {
+    // Frames a client the bench did not write sends a listening channel: an id the catalog lacks, a
+    // body of a fixed-length message cut short, a body a message's pattern refuses. Each is read
+    // as far as the framing goes, its message refused in the bench's words.
+    let dir = scratch("refused");
+    let channel_file = toml_blocks("channel-schema.md")[0].clone();
+    let catalog_file = toml_blocks("controller-schema.md")[0].clone();
+    std::fs::write(dir.join("channel.toml"), channel_file.as_bytes()).unwrap();
+    std::fs::write(dir.join("catalog.toml"), catalog_file.as_bytes()).unwrap();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("bench.toml"), format!("format = \"veredas-bench\"\nversion = 1\n\n[[channel]]\nname = \"machine\"\nrole = \"listen\"\nport = {port}\nchannel = \"channel.toml\"\ncatalog = \"catalog.toml\"\n")).unwrap();
+    let (mut run, _program, _) = Run::start(&dir, None);
+    let spec = veredas_core::telegram::schema::load(&channel_file).unwrap();
+    let catalog = veredas_core::telegram::catalog::load(&catalog_file).unwrap();
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let me = client.local_addr().unwrap();
+    let sent: Vec<(u64, Vec<u8>, &str)> = vec![
+        (99, b"abcd".to_vec(), "no message with id 99"),
+        (25, vec![1, 0, 2], "body of 3 bytes, heartbeat wants 4"),
+        (23, b"nothing like it".to_vec(), "the body does not satisfy outcome's rules"),
+    ];
+    let mut wire = Vec::new();
+    for (n, (id, body, _)) in sent.iter().enumerate() {
+        let raw = spec.framing.encode(&catalog.frame(&spec.framing, *id, body.clone()), Some(n as u64 + 1)).unwrap();
+        client.write_all(&raw).unwrap();
+        wire.push(raw);
+    }
+    let mut read = Vec::new();
+    while read.len() < sent.len() {
+        let v = run.frame();
+        if v["direction"] == "in" && v["peer"] == me.to_string() && v["fields"]["keepalive"] == false {
+            read.push(v);
+        }
+    }
+    for ((v, raw), (id, _, why)) in read.iter().zip(&wire).zip(&sent) {
+        assert_eq!(v["bytes"], hex(raw), "{v}");
+        assert_eq!(v["fields"]["messages"], serde_json::json!([{ "id": id, "message": null, "values": null, "refused": why }]), "{v}");
+    }
+    drop(run.child.stdin.take());
+    assert_eq!(run.child.wait().unwrap().code(), Some(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// C-120's first refute round: the critic's probes, kept as pins: the frames of answers a delay, a
 /// silence or a drop touches, through the library, and two parts' frames in one stream.
 mod round_1 {

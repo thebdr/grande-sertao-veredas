@@ -170,8 +170,9 @@ veredas_maquinar
               points and a scene, stepped on the scene's thread (C-115)
   bench       the bench file (schema), Bench::start, every part's status
   status      the bench's status line for a program (C-119): its parts, its escapes
-  frames      the frames the parts exchange, for a program (C-120): the lines, Modbus's fields,
-              the queue that drops and counts, the dial, the opening and closing lines
+  frames      the frames the parts exchange, for a program (C-120): the lines, Modbus's and a
+              channel's fields, the queue that drops and counts, the dial, the opening and
+              closing lines
   main.rs     veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] | --version;
               stops on stdin's end, `stop`,
               SIGTERM or SIGINT
@@ -635,11 +636,10 @@ line counts them, and the closing line counts those after the last frame's line.
 **Which protocols, in order.**
 1. **Modbus/TCP first**, both directions. The bench reads every request and writes every answer
    itself, so each frame's bytes are exactly what went over the wire.
-2. **Channels next.** A frame the bench receives comes with its bytes as they arrived, but a frame
-   it sends is encoded by core's link, which stamps a sequence number per peer when it sends: the
-   bytes on the wire are known inside core alone. Channel frames come once core reports the bytes
-   it sends (asked of core through the orchestrator), both directions together, so a reader never
-   sees half a conversation; their `fields` are stated here when they come.
+2. **Channels next**, both directions, through core's wire tap (C-076, on main at c3997325): a
+   frame the bench receives comes with its bytes as they arrived, and one it sends with the bytes
+   core's link wrote, the sequence number it stamps per peer included. Their lines are stated
+   below, "A channel's frames".
 3. Then EtherNet/IP, the PROFINET device and the EtherCAT segment, each when it is asked for.
 4. Not OPC UA: its frames are its stack's secure-channel exchanges, and what a client reads of it
    is values, which portal's pages show.
@@ -706,6 +706,57 @@ function code as sent, its high bit set in an exception). Then, by function:
 - A request whose protocol identifier is not 0 is offered as read, its fields as they are; the
   server drops it unanswered (C-110). A header whose length no frame has is offered with the seven
   bytes read and `fields` `null`; the server then closes the connection.
+
+**A channel's frames** (the second kind, through core's wire tap, C-076). With `--frames`, every
+`[[channel]]` part starts its link with the tap on and drains it at every turn of its loop, which
+waits for an event a tick at most (20 ms): each record becomes a frame line, in the order the link
+completed them.
+- `direction`: `"in"` for a frame the link read whole and decoded (a keep-alive and a frame skipped
+  as a duplicate among them), `"out"` for one whose last byte the socket took, and for one the
+  link dropped before the socket took all of it.
+- `at`: core's stamp, the moment the link completed the write or the read, on the bench's wall
+  clock (UTC, to the microsecond): not the moment the bench drained it.
+- `peer`: what the link names the other end by. For a listening channel, the address and port it
+  accepted the peer from; for a dialling one, the host and port it dials as the file gives them,
+  which may be a name (`plant.local:5020`), not an address.
+- `bytes`: what went over the wire: the whole frame, but for a frame the link dropped part-way,
+  whose bytes are the ones it wrote before (none when it wrote none).
+- `answers`: on a frame the bench sent because its controller (C-031, its rules C-030's file)
+  answered a message it read, the `seq` of the received frame that carried that message; `null`
+  on every other channel frame (a received one, a keep-alive, a message the bench sends on its own
+  or on a schedule, one the link sends). The bench knows the pairing because it chose to answer:
+  it keeps, for each peer, the order of the frames it handed the link, each marked with the frame
+  it answers, and the link writes a peer's frames in that order (C-076); a frame the catalog or
+  the framing refuses is never handed. An answer to everyone (no peer named) is marked for every
+  peer the bench knew when it sent it; a peer that connected meanwhile gets it with `answers`
+  `null`. A received frame's number is kept for its answer by peer and bytes, the latest 4096: two
+  frames of the same bytes from one peer are named by the later one's.
+- `fields`, in this order:
+  - `keepalive`: `true` for a frame that carries no message.
+  - `by_link`: on a sent frame, `true` for a keep-alive the link sent by itself (the connect
+    keep-alive, an idle probe), `false` for one the bench sent; absent on a received frame.
+  - `messages`: each message the frame carries, in its order, as the catalog reads it: `id` (the
+    id it rides with, or `null` in a layout without ids), `message` (the catalog's name, or
+    `null`), `values` (its fields by name, in name order, each the text the catalog's reading
+    rules give it, `null` when the message is not read) and `refused` (why the message is not
+    read, `null` when it is). `values` is what the catalog reads from the bytes, not a second
+    reading: a field the bytes cut short is no value, and the whole message is then refused. The
+    reasons are the bench's words, core's catalog saying only whether it reads a body: `no message
+    with id <n>` (the catalog has none), `body of <n> bytes, <name> wants <m>` (a message of fixed
+    length), `the body does not satisfy <name>'s rules` (any other refusal), `no id in the frame`
+    (a segment whose id the framing does not carry).
+  - `unsent`: on a frame the link dropped part-way, how many of its bytes never went; absent
+    otherwise. A frame dropped with none of its bytes written is a line with `bytes` `""` and
+    `unsent` its whole length: a reader sees it was never sent, and its `messages` say what it
+    would have said.
+- Its drops are counted with the queue's: core's tap keeps 16384 records unpolled at most, and
+  counts the rest (`wire_dropped`). At each drain the bench offers the frames the drain brought,
+  then that count's growth as that many frames dropped: the tap drops the newest past its bound,
+  so the lost ones came after the ones kept, and their numbers come after the drain's frames. Each
+  takes its `seq` and is counted in the next line's `dropped` and in the closing line, so "n frames
+  dropped" covers both places a channel frame can be lost.
+- At the stop, the link is finished rather than stopped: what the tap still holds comes back,
+  frames still queued for a peer as dropped ones, and is offered before the closing line.
 
 **The arguments.** `veredas-maquinar <bench.toml> [--check | --ready json] [--frames <host:port>] |
 --version`. `--frames` without its address, twice, or beside `--check` is a usage error, exit 1;

@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use veredas_core::rng::Pcg32;
 use veredas_core::telegram::catalog::Catalog;
-use veredas_core::telegram::channel::{Channel, ChannelConfig as WireConfig, ChannelEvent, ChannelStatus as WireStatus, PeerId, Role};
+use veredas_core::telegram::channel::{Channel, ChannelConfig as WireConfig, ChannelEvent, ChannelStatus as WireStatus, PeerId, Role, WireRecord};
 use veredas_core::telegram::framing::{Frame, preview};
 use veredas_core::telegram::schema::ChannelSpec;
 
@@ -275,6 +275,12 @@ pub fn check_id_field(spec: &ChannelSpec, catalog: &Catalog) -> Result<(), Chann
 
 /// Start a bench channel. Returns once its thread runs; a bind failure shows in the status.
 pub fn start(cfg: ChannelConfig) -> Result<BenchChannel, ChannelError> {
+    start_with(cfg, None)
+}
+
+/// [`start`], every frame its link reads or writes offered to `frames` (C-120), through core's wire
+/// tap (C-076).
+pub fn start_with(cfg: ChannelConfig, frames: Option<crate::frames::PartSink>) -> Result<BenchChannel, ChannelError> {
     check_id_field(&cfg.spec, &cfg.catalog)?;
     let empty = BTreeMap::new();
     let mut cyclic = Vec::new();
@@ -295,7 +301,7 @@ pub fn start(cfg: ChannelConfig) -> Result<BenchChannel, ChannelError> {
         .name(format!("maquinar-channel-{name}"))
         .spawn(move || {
             let _timer = crate::timer::FineTimer::hold();
-            run(cfg, cyclic, worker_status, req_rx, worker_shutdown)
+            run(cfg, cyclic, worker_status, req_rx, worker_shutdown, frames)
         })
         .map_err(ChannelError::Thread)?;
     Ok(BenchChannel { name, role, status, requests: req_tx, shutdown, thread: Some(thread) })
@@ -349,21 +355,24 @@ impl Link {
         self.catalog.frame(&self.spec.framing, id, body)
     }
 
-    /// Build and send a message, or say why not.
-    fn send(&self, message: &str, fields: &HashMap<String, String>, to: Option<PeerId>) {
+    /// Build and send a message, or say why not: whether it was handed to the link (a message the
+    /// catalog or the framing refuses is not).
+    fn send(&self, message: &str, fields: &HashMap<String, String>, to: Option<PeerId>) -> bool {
         match self.catalog.encode(message, fields) {
             None => {
                 trouble(&self.status, format!("{message}: the catalog has no such message"), format!("{message} not sent: the catalog has no such message"));
+                false
             }
             Some(Err(e)) => {
                 trouble(&self.status, format!("{message}: {e}"), format!("{message} not sent: {e}"));
+                false
             }
             Some(Ok((id, body))) => {
                 if body.is_empty() && self.spec.framing.segment.is_none() {
                     // The wire carries an empty body as a keep-alive in a layout without
                     // segments: the peer would never see a message.
                     trouble(&self.status, format!("{message}: an empty body is a keep-alive in a layout without segments"), format!("{message} not sent: an empty body is a keep-alive in a layout without segments"));
-                    return;
+                    return false;
                 }
                 let line = RxLine {
                     at: stamp(),
@@ -378,7 +387,7 @@ impl Link {
                 // before the message is counted as sent; the sequence is the channel's.
                 if let Err(e) = self.spec.framing.encode(&frame, None) {
                     trouble(&self.status, format!("{message}: {e}"), format!("{message} not sent: {e}"));
-                    return;
+                    return false;
                 }
                 // Counted and shown before it goes: a peer never counts a frame the sender has
                 // not counted yet.
@@ -390,6 +399,7 @@ impl Link {
                     Some(peer) => self.channel.send(peer, frame),
                     None => self.channel.send_all(frame),
                 }
+                true
             }
         }
     }
@@ -401,8 +411,13 @@ impl Link {
     }
 }
 
-fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<Mutex<ChannelStatus>>, requests: Receiver<Request>, shutdown: Arc<std::sync::atomic::AtomicBool>) {
-    let channel = Channel::start(WireConfig::new(cfg.name.clone(), cfg.role.clone(), cfg.spec.clone()));
+fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<Mutex<ChannelStatus>>, requests: Receiver<Request>, shutdown: Arc<std::sync::atomic::AtomicBool>, frames: Option<crate::frames::PartSink>) {
+    let wire = WireConfig::new(cfg.name.clone(), cfg.role.clone(), cfg.spec.clone());
+    let channel = Channel::start(if frames.is_some() { wire.with_wire_tap() } else { wire });
+    // The tap's records not kept, so far: their growth at each drain is offered as frames lost.
+    let mut tap_dropped = 0u64;
+    // Which received frame each frame the bench sends answers (C-120's `answers`).
+    let mut pairing = Pairing::default();
     let link = Link { channel, catalog: cfg.catalog, spec: cfg.spec, status: status.clone() };
     let mut controller = cfg.controller.map(|rules| Controller::new(rules, cfg.seed));
     let mut rng = match cfg.seed {
@@ -426,7 +441,19 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
             events.push(e);
         }
         events.extend(link.channel.poll());
-        let mut outgoing: Vec<Outgoing> = Vec::new();
+        // The wire tap drained at every turn, a tick at most apart (C-120).
+        if let Some(frames) = &frames {
+            for record in link.channel.poll_wire() {
+                offer_record(frames, &link.spec, &link.catalog, record, &mut pairing);
+            }
+            let dropped = link.channel.status().wire_dropped;
+            if dropped > tap_dropped {
+                frames.lost(dropped - tap_dropped);
+                tap_dropped = dropped;
+            }
+        }
+        // What the bench sends this turn, each marked with the bytes of the frame it answers.
+        let mut outgoing: Vec<(Outgoing, Option<Vec<u8>>)> = Vec::new();
         for event in events {
             match event {
                 ChannelEvent::Connected { peer, addr } => {
@@ -435,12 +462,13 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
                 }
                 ChannelEvent::Disconnected { peer, why } => {
                     peers.retain(|p| *p != peer);
+                    pairing.gone(peer);
                     note_text(&status, format!("peer {peer} disconnected: {why}"));
                 }
                 ChannelEvent::KeepAlive { peer, .. } => {
                     note(&status, RxLine { at: stamp(), direction: Direction::In, message: String::new(), fields: BTreeMap::new(), preview: "(keep-alive)".into(), peer: Some(peer) });
                 }
-                ChannelEvent::Received { peer, frame, .. } => {
+                ChannelEvent::Received { peer, frame, raw } => {
                     for (id, body) in link.messages_of(&frame) {
                         let Some(id) = id else {
                             if let Ok(mut s) = status.lock() {
@@ -463,7 +491,8 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
                                     });
                                 }
                                 if let Some(c) = controller.as_mut() {
-                                    outgoing.extend(c.on_message(&message.name, &fields, Some(peer)));
+                                    // An answer to this frame: its bytes name it.
+                                    outgoing.extend(c.on_message(&message.name, &fields, Some(peer)).into_iter().map(|o| (o, Some(raw.clone()))));
                                 }
                             }
                             None => {
@@ -496,7 +525,11 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
         let mut replies: Vec<Reply> = Vec::new();
         while let Ok(request) = requests.try_recv() {
             match request {
-                Request::SendNow { message, fields, to } => link.send(&message, &fields, to),
+                Request::SendNow { message, fields, to } => {
+                    if link.send(&message, &fields, to) {
+                        pairing.handed(to, &peers, None);
+                    }
+                }
                 Request::Knob(knob, reply) => {
                     let result = match controller.as_mut() {
                         None => Err("this channel has no controller".to_string()),
@@ -509,7 +542,7 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
                             Knob::Register(name, v) => c.set_register(&name, v).map_err(|e| e.to_string()),
                             Knob::AnnounceNow => {
                                 if let Some(o) = c.announce_now() {
-                                    outgoing.push(o);
+                                    outgoing.push((o, None));
                                 }
                                 Ok(())
                             }
@@ -527,7 +560,7 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
         let elapsed = now.duration_since(last).as_millis() as u64;
         last += Duration::from_millis(elapsed);
         if let Some(c) = controller.as_mut() {
-            outgoing.extend(c.tick(elapsed, peers.len()));
+            outgoing.extend(c.tick(elapsed, peers.len()).into_iter().map(|o| (o, None)));
         }
         for (i, (message, every, fields)) in cyclic.iter_mut().enumerate() {
             if *every == 0 || now < due[i] {
@@ -542,16 +575,22 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
             due[i] = next;
             let mut ctx = Context { fields: &empty_fields, registers: &empty_registers, blocked: &[], rng: &mut rng };
             match fields.render(&mut ctx) {
-                Ok(values) => link.send(message, &values, None),
+                Ok(values) => {
+                    if link.send(message, &values, None) {
+                        pairing.handed(None, &peers, None);
+                    }
+                }
                 Err(e) => note_text(&status, format!("{message} not sent: {e}")),
             }
         }
-        for o in outgoing {
+        for (o, answers) in outgoing {
             if o.message.is_empty() {
                 note_text(&status, o.note);
             } else {
                 note_text(&status, o.note.clone());
-                link.send(&o.message, &o.fields, o.to);
+                if link.send(&o.message, &o.fields, o.to) {
+                    pairing.handed(o.to, &peers, answers.as_deref());
+                }
             }
         }
 
@@ -570,8 +609,124 @@ fn run(cfg: ChannelConfig, mut cyclic: Vec<(String, u64, Fields)>, status: Arc<M
             let _ = reply.send(result);
         }
     }
-    link.channel.stop();
+    match &frames {
+        // Finished, not stopped: what the tap still holds is offered, frames still queued for a
+        // peer among it as dropped ones.
+        Some(frames) => {
+            for record in link.channel.finish() {
+                offer_record(frames, &link.spec, &link.catalog, record, &mut pairing);
+            }
+        }
+        None => link.channel.stop(),
+    }
     if let Ok(mut s) = status.lock() {
         s.wire.state = "stopped".into();
     }
+}
+
+/// One record of core's wire tap as a frame line: its direction, its other end as the link names
+/// it, what went over the wire, and what the frame says (C-120, "A channel's frames").
+fn offer_record(frames: &crate::frames::PartSink, spec: &ChannelSpec, catalog: &Catalog, record: WireRecord, pairing: &mut Pairing) {
+    use crate::frames::Direction;
+    match record {
+        WireRecord::Sent { peer, addr, at_us, raw, by_link, .. } => {
+            // A keep-alive of the link's own answers nothing and was handed by no one.
+            let answers = if by_link { None } else { pairing.sent(peer) };
+            let fields = wire_fields(spec, catalog, &raw, Some(by_link), None);
+            frames.offer_at(at_us, Direction::Out, answers, &addr, &raw, fields);
+        }
+        WireRecord::Received { peer, addr, at_us, raw, .. } => {
+            let fields = wire_fields(spec, catalog, &raw, None, None);
+            let seq = frames.offer_at(at_us, Direction::In, None, &addr, &raw, fields);
+            pairing.received(peer, raw, seq);
+        }
+        WireRecord::Unsent { peer, addr, at_us, raw, written, .. } => {
+            let answers = pairing.sent(peer);
+            let written = written.min(raw.len());
+            let fields = wire_fields(spec, catalog, &raw, Some(false), Some(raw.len() - written));
+            frames.offer_at(at_us, Direction::Out, answers, &addr, &raw[..written], fields);
+        }
+        _ => {}
+    }
+}
+
+/// How many received frames' numbers are kept for an answer to name.
+const PAIRED: usize = 4096;
+
+/// Which received frame each frame the bench sends answers, for the frames' `answers` (C-120): for
+/// each peer, the frames handed the link in order, each marked with the bytes of the frame it
+/// answers (the link writes a peer's frames in the order it was handed them, C-076); and the
+/// numbers the received frames took, by peer and bytes, the latest [`PAIRED`] kept.
+#[derive(Default)]
+struct Pairing {
+    handed: HashMap<PeerId, std::collections::VecDeque<Option<Vec<u8>>>>,
+    numbered: HashMap<(PeerId, Vec<u8>), u64>,
+    order: std::collections::VecDeque<((PeerId, Vec<u8>), u64)>,
+}
+
+impl Pairing {
+    /// A frame handed the link for `to` (every peer the bench knows when `None`), answering the
+    /// frame of these bytes or none.
+    fn handed(&mut self, to: Option<PeerId>, peers: &[PeerId], answers: Option<&[u8]>) {
+        let targets: Vec<PeerId> = match to {
+            Some(p) => vec![p],
+            None => peers.to_vec(),
+        };
+        for p in targets {
+            self.handed.entry(p).or_default().push_back(answers.map(<[u8]>::to_vec));
+        }
+    }
+
+    /// A peer gone: what was handed for it and never written is let go.
+    fn gone(&mut self, peer: PeerId) {
+        self.handed.remove(&peer);
+    }
+
+    /// A received frame offered under `seq`.
+    fn received(&mut self, peer: PeerId, raw: Vec<u8>, seq: u64) {
+        self.numbered.insert((peer, raw.clone()), seq);
+        self.order.push_back(((peer, raw), seq));
+        if self.order.len() > PAIRED
+            && let Some((key, old)) = self.order.pop_front()
+            && self.numbered.get(&key) == Some(&old)
+        {
+            self.numbered.remove(&key);
+        }
+    }
+
+    /// The `seq` of the frame the next frame the bench handed for `peer` answers, if any.
+    fn sent(&mut self, peer: PeerId) -> Option<u64> {
+        let answers = self.handed.get_mut(&peer)?.pop_front()??;
+        self.numbered.get(&(peer, answers)).copied()
+    }
+}
+
+/// What a whole frame says, by the channel file's framing and the catalog: `None` when the framing
+/// cannot read it.
+fn wire_fields(spec: &ChannelSpec, catalog: &Catalog, raw: &[u8], by_link: Option<bool>, unsent: Option<usize>) -> Option<crate::frames::Fields> {
+    let (frame, _) = spec.framing.decode(raw).ok()?;
+    let messages = catalog
+        .messages_of(&spec.framing, &frame)
+        .into_iter()
+        .map(|(id, body)| {
+            // Read by the catalog, or the reason it is not: core's catalog says only yes or no, so
+            // the reason is the bench's, as fine as it can tell.
+            let read: Result<(String, std::collections::BTreeMap<String, String>), String> = match id {
+                None => Err("no id in the frame".to_string()),
+                Some(id) => match (catalog.by_id(id), catalog.decode(id, &body)) {
+                    (_, Some((message, values))) => Ok((message.name.clone(), values.into_iter().collect())),
+                    (None, None) => Err(format!("no message with id {id}")),
+                    (Some(message), None) => Err(match message.compose_spec.len {
+                        Some(len) if body.len() != len => format!("body of {} bytes, {} wants {len}", body.len(), message.name),
+                        _ => format!("the body does not satisfy {}'s rules", message.name),
+                    }),
+                },
+            };
+            match read {
+                Ok((message, values)) => crate::frames::ChannelMessage { id, message: Some(message), values: Some(values), refused: None },
+                Err(why) => crate::frames::ChannelMessage { id, message: None, values: None, refused: Some(why) },
+            }
+        })
+        .collect();
+    Some(crate::frames::Fields::Channel(crate::frames::ChannelFields { keepalive: frame.is_keepalive(), by_link, messages, unsent }))
 }

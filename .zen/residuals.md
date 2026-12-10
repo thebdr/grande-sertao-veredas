@@ -463,6 +463,11 @@ and mutants in `~/.cache/veredas/maquinar/critic-c120-work/`):
   the section says the dial; not driven (localhost names one here).
 - **A flood never delays a status line**: true by construction (the frames' writer and the status
   lines' are threads of their own, sharing no lock), untested.
+- **The channel kind's rarer records are not driven**: a frame the link dropped part-way
+  (`Unsent`, shown out with the bytes written and `unsent` the rest), the tap's own drops (counted
+  as lost frames at the drain after them), and the tail `Channel::finish` returns at the stop. Each
+  needs the link held in a state a test reaches only by filling a peer's socket for minutes, or
+  core's tap past 16384 records within one 20 ms turn.
 
 ## C-119, the bench's status for a program: refute rounds from 2026-12-10
 
