@@ -4298,6 +4298,20 @@ cannot tell which version of the file that host runs. Built in C-256. The lastin
 rendezvous for supervisão's host as portal's instance has one, is planned with the host's join;
 the question goes to the architect with (a) recommended.
 
+**(a) designed** 2026-12-10 by supervisão, nothing built before the ruling (df081f52,
+`docs/supervisao-plan.md`, "A host found, not started twice"): one host per supervisão file, a
+lock and a rendezvous file of its own beside portal's rule, the host answering who it is; Oficina
+goes on starting the executable and reading the ready line. Ruling (a) rules three choices inside
+it, the designed one first:
+1. **A second start on the same file.** With `--ready json` it writes the found host's line and
+   exits; without the flag (a person, the machine's service) it waits and takes the file over when
+   that host stops. Or: both find and exit.
+2. **A file edited since the host read it.** The second start is refused, naming the host to stop.
+   Or: the starter may choose the host on its old reading.
+3. **How Oficina tells a host it did not start.** The ready line gains `started` and becomes
+   version 2, Oficina and supervisão changing together. Or: the line stays and Oficina reads the
+   rendezvous file itself, a second reader of supervisão's file.
+
 **Reversible?** Yes: (a) adds a look before the start; (b) changes the machine's service alone.
 
 ## Q320 - How a person confirms a run's gated writes, and a switch a run finds armed
