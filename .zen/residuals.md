@@ -696,3 +696,11 @@ of `.zen/evidence/C-057.md`; the critic's edits and logs are in the scratch tree
   sentence to C-049; the suggested hold here: C-049's inputs (`hello`, a line in Latin-1, an empty
   line with and without its carriage return) sent before the close, the host serving on and
   standard output holding the line alone.
+- **The stop's reasons, across sessions and sources (round 8, after the handled write was
+  verified again on 2026-12-10).** The test drives one session with one failing source and accepts
+  the stop's reason absent on the 74 path, so the first session's reasons alone (its M1), the first
+  failing source alone (M2) or the 74 path's stop left to `Drop` (M3) pass. The suggested hold, from
+  the critic's probe (`mut/C-057/r8/probe.py`): a second session `hall` failing as `loop` does,
+  standard error exactly both reasons on the exit-0 path; and on the 74 path standard output's pipe
+  filled before the start (the address fixed in the file), both sources' failure awaited through
+  their health, the reader then dropped, standard error exactly the 74 reason and both stops' (unix).

@@ -447,7 +447,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** With `--ready json`, the host's executable writes one line on standard output and nothing else, once its address answers and every session has started. The line is a JSON object stamped `"format": "veredas-supervisao-ready"` and `"version": 1`, holding the address it serves and each session's name, title and path, the list `/api/sessions` serves. A host that does not start writes no line, a `--ready` with another word is a usage error, and without the flag the lines a person reads are unchanged. It overlaps C-049 (the host and its executable) and Oficina's C-256 (the tabs that read the line), and is distinct from comissionador's C-209 (a run told to a program): another executable's output, one line here, on the same convention (a format and a version in the object, a reader refusing what it does not know, a person's output unchanged without the flag). Every case and every limit, as they stand, are the evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-supervisao/tests/ready.rs
 - **Evidence:** .zen/evidence/C-057.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-070: The controller's state text: one writer, one reader, the table of reasons
 - **Date:** 2026-11-22
