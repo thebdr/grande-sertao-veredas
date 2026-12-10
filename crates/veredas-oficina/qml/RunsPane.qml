@@ -81,6 +81,11 @@ Rectangle {
         drawDialog.currentFolder = text.substring(0, text.lastIndexOf("/"));
         drawDialog.selectedFile = target;
         drawDialog.open();
+        // Qt Quick's own dialog (no system dialog offered) shows the file offered with its name
+        // field empty, or holding the name typed at its last opening: the name put there, as a
+        // save dialog offers it.
+        const name = decodeURIComponent(text.substring(text.lastIndexOf("/") + 1));
+        Qt.callLater(() => runs.offerName(pane, name));
     }
     // For a test: whether the dialog asks, and the file it offers.
     readonly property bool drawAsking: drawDialog.visible

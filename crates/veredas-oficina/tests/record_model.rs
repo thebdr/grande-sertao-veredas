@@ -25,7 +25,7 @@ fn outcome_row(i: usize) -> Vec<String> {
         "plc".to_string(),
         String::new(),
         i.to_string(),
-        if i % 2 == 0 { "rerouted, \"4\"".to_string() } else { "line\r\nfeed".to_string() },
+        if i.is_multiple_of(2) { "rerouted, \"4\"".to_string() } else { "line\r\nfeed".to_string() },
     ]
 }
 
@@ -436,4 +436,18 @@ fn a_document_s_name_is_the_test_s_id_and_the_run_s_number() {
     assert_eq!(named("T", 10000), "T-10000.pdf");
     assert_eq!(named("a/b\\c:d*e?f\"g<h>i|j\u{7}k", 12), "a_b_c_d_e_f_g_h_i_j_k-0012.pdf");
     assert_eq!(named("Válvula 3", 2), "Válvula 3-0002.pdf");
+}
+
+#[test]
+fn a_page_s_head_names_an_id_whole_to_64_characters_and_cut_past_them() {
+    let dir = scratch();
+    kept(dir.path());
+    let id64 = "A".repeat(63) + "é";
+    let long = id64.clone() + "Z".repeat(1000).as_str();
+    for (id, head) in [(id64.clone(), id64.clone()), (long.clone(), id64.clone() + "…")] {
+        std::fs::write(dir.path().join("report.toml"), reference().replacen("id = \"CHK-012\"", &format!("id = \"{id}\""), 1)).expect("the report");
+        let doc = document(&record::read(dir.path(), "r").expect("reads"));
+        assert_eq!(doc["header"][0], format!("{head} · run 1"));
+        assert_eq!(doc["blocks"][1]["text"], format!("{id}: Destination 4 full, items come round"), "the body names it whole");
+    }
 }

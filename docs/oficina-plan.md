@@ -503,7 +503,9 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
 - **Drawn where the person says**: under the record kept, "Draw as PDF…" asks for a file as a save
   dialog does (Qt's `FileDialog`, the system's own where it has one), offering the person's
   documents folder (their home when it has none) and `<test id>-<nnnn>.pdf`, the run's number as
-  its folder writes it (a character a file name cannot hold on Windows or Linux written `_`). The
+  its folder writes it (a character a file name cannot hold on Windows or Linux written `_`). Where
+  the system offers none (the tester machine, the tests' offscreen platform), the dialog is Qt
+  Quick's, which leaves its name field empty: the window puts the offered name there. The
   file is written whole or not at all (a save file renamed over the path once every page is
   drawn: a failure leaves what was there). The record is read away from the window's thread and
   drawn on it, where Qt's fonts live; the pane says `drawn in <path>: <n> page(s)`, or `not drawn:
@@ -526,18 +528,21 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   each one's first 500 rows (`No row in the run's window.`; past 500, how many its file holds and
   where); the test that ran and each function file, as text. Every text of the record is drawn as
   its characters, never read as markup (entry 34). The head and the foot are whole on every page,
-  wrapped where long (a test's id runs to 64 characters). Pages are cut between two lines or two
-  rows of a table, never through one, so each line is drawn once, on one page, between the head and
-  the foot; a heading and a table's head stay on the page of what follows them; a table's head is
-  drawn again on each page it runs onto; an evidence wider than the page takes a smaller type, 5.5
-  points at the least, before its values wrap. Each table is laid out once, so the time grows with
+  wrapped where long (a test's id runs to 64 characters; one edited past that is cut in the head).
+  Pages are cut between two lines or two rows of a table, never through a line (a row taller than a
+  page cut where each page ends), so each line is drawn once, on one page, between the head and the
+  foot; a blank line never begins a page; a heading and a table's head stay on the page of what
+  follows them; a table's head is drawn again on each page it runs onto; an evidence wider than the
+  page takes a smaller type, 5.5 points at the least, and past that goes in groups of whole columns,
+  each beside its first (the time). Each table is laid out once, so the time grows with
   the record alone (Qt's paginating text document, tried first, drew a line at a page's edge on
   both pages, the copy out of sight but found by a search, and laid a table out again for each of
   its cells: minutes for 500 rows; C-259's first refute round).
 - **Tested** over real runs of comissionador's executable (a test that writes and waits on the
   bench's answer, so its window holds rows of its table, a test naming its signers, a test of a
   64-character id), the PDF read back by poppler's tools (`pdfinfo`, `pdffonts`, `pdftotext`: the
-  Debian package `poppler-utils`, on the development machine). The record's window tests are
+  Debian package `poppler-utils`, on the development machine); the paging in this machine's fonts
+  and in DejaVu (`fonts-dejavu`, the tester machine's), through a fontconfig file. The record's window tests are
   `tests/record.rs`, behind the `driver` feature like every window test, so a cut's suite run and
   GitHub's build, which enable no `driver`, run none of them; the model's (`tests/record_model.rs`)
   run everywhere.

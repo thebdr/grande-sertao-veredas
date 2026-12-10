@@ -34,6 +34,9 @@ pub mod qobject {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
+        include!(<QtCore/QObject>);
+        #[cxx_name = "QObject"]
+        type QtObject;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
         include!("veredas-oficina/cpp/shell.h");
@@ -42,6 +45,8 @@ pub mod qobject {
         fn oficina_draw_pdf(document: &QString, path: &QString, error: &mut QString) -> i32;
         /// The folder the person's documents go to, or their home folder.
         fn oficina_documents() -> QString;
+        /// Put `name` in Qt Quick's own save dialog's empty file name field, in the window of `item`.
+        unsafe fn oficina_offer_file_name(item: *mut QtObject, name: &QString) -> bool;
     }
 
     unsafe extern "RustQt" {
@@ -137,6 +142,10 @@ pub mod qobject {
         /// Draw the record kept as a PDF document at `target` (C-259).
         #[qinvokable]
         fn draw(self: Pin<&mut TestRuns>, target: &QUrl);
+        /// The name offered, shown in Qt Quick's own save dialog, in the window of `item` (C-259).
+        #[qinvokable]
+        #[cxx_name = "offerName"]
+        unsafe fn offer_name(self: &TestRuns, item: *mut QtObject, name: &QString) -> bool;
     }
 
     impl cxx_qt::Threading for TestRuns {}
@@ -740,6 +749,14 @@ impl qobject::TestRuns {
         let documents = PathBuf::from(qobject::oficina_documents().to_string());
         let name = self.folder.as_ref().filter(|_| !self.kept.is_empty()).and_then(|f| record::report(&f.join(self.kept.to_string())).ok()).map(|(r, _)| record::document_name(&r));
         QUrl::from_local_file(&qs(&documents.join(name.as_deref().unwrap_or("record.pdf")).display().to_string()))
+    }
+
+    /// # Safety
+    /// `item` is a live QObject, or null: QML passes the pane itself.
+    unsafe fn offer_name(&self, item: *mut qobject::QtObject, name: &QString) -> bool {
+        // SAFETY: QML hands over the pane, alive for the call; the C++ side checks it is an item
+        // in a window.
+        unsafe { qobject::oficina_offer_file_name(item, name) }
     }
 
     fn draw(mut self: Pin<&mut Self>, target: &QUrl) {

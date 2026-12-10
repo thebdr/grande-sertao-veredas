@@ -46,6 +46,12 @@ bool oficina_commit(QObject *edit, const QString &text, int start, int length);
 // with why in `error`. On the window's thread, where Qt's fonts live.
 ::std::int32_t oficina_draw_pdf(const QString &document, const QString &path, QString &error);
 
+// Qt Quick's own save dialog (where the system offers none: the offscreen platform, the tester
+// machine's desktop as the release stages Qt) opens with its file name field empty though it has a
+// file to offer, and keeps the name typed at its last opening: put `name` there, in the window of
+// `item`, when that field shows. False where the dialog is the system's own (no such field).
+bool oficina_offer_file_name(QObject *item, const QString &name);
+
 // The folder the person's documents go to (Qt's standard location), or their home folder when it
 // does not exist.
 QString oficina_documents();

@@ -22,6 +22,9 @@ pub const REPORT_VERSION: u32 = 1;
 pub const REPORT_FILE: &str = "report.toml";
 /// The copy of the test that ran, in the run's folder.
 pub const TEST_FILE: &str = "test.test";
+/// The longest test id a page's head names whole: comissionador's bound on a test's id (`MAX_ID`);
+/// a report edited by hand past it has its id cut there in the head, whole in the body.
+pub const HEAD_ID: usize = 64;
 /// The rows of each table's evidence the document draws; how many more its file holds is said.
 pub const EVIDENCE_ROWS: usize = 500;
 /// The longest text of the run's folder drawn whole (the test that ran, a function file): 1 MiB,
@@ -522,6 +525,12 @@ pub fn document_name(r: &Report) -> String {
     format!("{id}-{:04}.pdf", r.run.number)
 }
 
+/// A test's id as a page's head names it: whole up to [`HEAD_ID`] characters, else its first ones
+/// and `…`.
+pub fn head_id(id: &str) -> String {
+    if id.chars().count() <= HEAD_ID { id.to_string() } else { id.chars().take(HEAD_ID).collect::<String>() + "…" }
+}
+
 fn yes(b: bool) -> &'static str {
     if b { "yes" } else { "no" }
 }
@@ -628,7 +637,7 @@ pub fn document(r: &Record) -> Value {
     json!({
         "title": format!("Acceptance report: {}, run {}", p.test.id, p.run.number),
         "creator": format!("Oficina {}", env!("CARGO_PKG_VERSION")),
-        "header": [format!("{} · run {}", p.test.id, p.run.number), format!("{} · {}", p.run.verdict, standing)],
+        "header": [format!("{} · run {}", head_id(&p.test.id), p.run.number), format!("{} · {}", p.run.verdict, standing)],
         "footer": format!("Drawn from {}/{REPORT_FILE} by Oficina {}", r.folder, env!("CARGO_PKG_VERSION")),
         "blocks": blocks,
     })

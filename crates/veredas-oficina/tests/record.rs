@@ -16,7 +16,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use common::{Shell, X};
+use common::{CONTROL, KEY_A, KEY_RETURN, Shell, X};
 use plant::{Plant, WRITES, beside, test_of};
 use sha2::Digest;
 
@@ -188,11 +188,33 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     shell.set_property(&item("signName"), "text", "Zé <b>Ninguém</b> & Co");
     shell.click(&item("signRecord"));
     shell.wait_for(&item("recordStanding"), "text", "awaiting witness");
-    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the document");
-    let pdf = out.path().join("the record of N.pdf");
-    let status = draw(&shell, &format!("file://{}", pdf.display()));
+    // The dialog a tester gets where the system offers none (the offscreen platform here; the
+    // tester machine's XFCE, the release staging no platform theme): Qt Quick's own, its file
+    // name field holding the name offered, retyped as a person does, Return pressed.
+    reveal(&shell, "drawRecord");
+    shell.click(&item("drawRecord"));
+    shell.wait_for(PANE, "drawAsking", "true");
+    let field = "oficina/fileNameTextField";
+    shell.wait_for(field, "visible", "true");
+    shell.wait_for(field, "text", "N-0001.pdf");
+    // The field focused (the dialog's own popup takes no click of the driver's), its name
+    // selected whole, typed over, Return pressed.
+    shell.invoke(field, "forceActiveFocus", &[]);
+    shell.wait_for(field, "activeFocus", "true");
+    shell.key(field, KEY_A, CONTROL);
+    shell.type_text(field, "the record of N.pdf");
+    shell.wait_for(field, "text", "the record of N.pdf");
+    shell.key(field, KEY_RETURN, 0);
+    // Its Save pressed (a button the driver has no name for): the dialog accepted.
+    shell.invoke(PANE, "acceptDrawing", &[]);
+    let pdf = t.home.path().join("the record of N.pdf");
+    let status = shell.wait_until(&item("drawStatus"), "text", Duration::from_secs(60), |s| s.starts_with(&format!("drawn in {}: ", pdf.display())) || s.starts_with("not drawn: "), "drawn where the field says");
     let n = pages(&status, &pdf);
-    assert!(!std::fs::read_dir(out.path()).expect("the folder").any(|e| e.expect("an entry").path() != pdf), "the document alone, no file left beside it");
+    assert_eq!(shell.property(PANE, "drawAsking"), "false", "the dialog closed");
+    let mut there: Vec<String> = std::fs::read_dir(t.home.path()).expect("the home").map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".pdf")).collect();
+    there.sort();
+    assert_eq!(there, ["W-0001.pdf", "the record of N.pdf"], "the two documents, no file left beside them");
+    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the refusals");
     let text = poppler("pdftotext", &["-raw"], &pdf);
     let all = flat(&text);
     for s in [
@@ -273,8 +295,11 @@ fn page_texts(pdf: &Path, pages: u32) -> Vec<String> {
     (1..=pages).map(|p| poppler("pdftotext", &["-raw", "-f", &p.to_string(), "-l", &p.to_string()], pdf)).collect()
 }
 
-/// Every word's box on every page (`pdftotext -bbox`): its top and bottom, in points.
-fn boxes(pdf: &Path) -> Vec<Vec<(String, f64, f64)>> {
+/// A word on a page and its box: its text, top, bottom, left and right, in points.
+type WordBox = (String, f64, f64, f64, f64);
+
+/// Every word's box on every page (`pdftotext -bbox`).
+fn boxes(pdf: &Path) -> Vec<Vec<WordBox>> {
     let html = poppler("pdftotext", &["-bbox"], pdf);
     let mut pages = Vec::new();
     for page in html.split("<page ").skip(1) {
@@ -282,7 +307,7 @@ fn boxes(pdf: &Path) -> Vec<Vec<(String, f64, f64)>> {
         for w in page.split("<word ").skip(1) {
             let attr = |k: &str| -> f64 { w.split(&format!("{k}=\"")).nth(1).and_then(|r| r.split('"').next()).and_then(|v| v.parse().ok()).expect(k) };
             let text = w.split('>').nth(1).and_then(|r| r.split('<').next()).unwrap_or_default().to_string();
-            out.push((text, attr("yMin"), attr("yMax")));
+            out.push((text, attr("yMin"), attr("yMax"), attr("xMin"), attr("xMax")));
         }
         pages.push(out);
     }
@@ -329,16 +354,61 @@ fn holds_its_band(pdf: &Path, pages: u32, head: &[String], foot: &str) {
     // and above the foot's first, so none is drawn where the head or the foot hides it.
     let foot_words = words(&format!("{foot} page of"));
     for (i, page) in boxes(pdf).iter().enumerate() {
-        let (heads, rest): (Vec<_>, Vec<_>) = page.iter().partition(|(_, top, _)| *top < 60.0);
-        let head_bottom = heads.iter().map(|(_, _, b)| *b).fold(0.0, f64::max);
-        let foot_top = rest.iter().filter(|(w, top, _)| *top > 760.0 && (foot_words.contains_key(w) || w.parse::<u32>().is_ok())).map(|(_, t, _)| *t).fold(f64::MAX, f64::min);
-        for (w, top, bottom) in &rest {
+        let (heads, rest): (Vec<_>, Vec<_>) = page.iter().partition(|(_, top, ..)| *top < 60.0);
+        let head_bottom = heads.iter().map(|(_, _, b, ..)| *b).fold(0.0, f64::max);
+        let foot_top = rest.iter().filter(|(w, top, ..)| *top > 760.0 && (foot_words.contains_key(w) || w.parse::<u32>().is_ok())).map(|(_, t, ..)| *t).fold(f64::MAX, f64::min);
+        for (w, top, bottom, ..) in &rest {
             let in_foot = *top >= foot_top - 0.5;
             assert!(*top > head_bottom && (in_foot || *bottom < foot_top), "page {}: {w:?} at {top}..{bottom}, the head ending at {head_bottom} and the foot beginning at {foot_top}", i + 1);
+        }
+        // Within the page's margins (18 mm each side of an A4 page), and no word over another.
+        let margin = 18.0 / 25.4 * 72.0;
+        for (w, _, _, left, right) in page {
+            assert!(*left >= margin - 0.5 && *right <= 595.28 - margin + 0.5, "page {}: {w:?} from {left} to {right}, past a margin", i + 1);
+        }
+        let mut sorted: Vec<_> = page.iter().collect();
+        sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for (k, a) in sorted.iter().enumerate() {
+            for b in &sorted[k + 1..] {
+                if b.1 >= a.2 - 0.01 {
+                    break;
+                }
+                let apart = a.4 <= b.3 + 0.01 || b.4 <= a.3 + 0.01 || a.2 <= b.1 + 0.01 || b.2 <= a.1 + 0.01;
+                assert!(apart, "page {}: {:?} and {:?} drawn over each other", i + 1, a.0, b.0);
+            }
         }
     }
 }
 
+/// The report `kept` with the first `from` replaced by `to`, written.
+fn edit(report: &Path, kept: &str, from: &str, to: &str) {
+    assert!(kept.contains(from), "{from}");
+    std::fs::write(report, kept.replacen(from, to, 1)).expect("the report");
+}
+
+/// A fontconfig file preferring DejaVu Sans and DejaVu Sans Mono, the families the tester
+/// machine's recipe installs (`fonts-dejavu`), over this machine's own (Noto Sans here).
+const DEJAVU: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <match target="pattern">
+    <test qual="any" name="family"><string>sans-serif</string></test>
+    <edit name="family" mode="prepend" binding="strong"><string>DejaVu Sans</string></edit>
+  </match>
+  <match target="pattern">
+    <test qual="any" name="family"><string>Sans Serif</string></test>
+    <edit name="family" mode="prepend" binding="strong"><string>DejaVu Sans</string></edit>
+  </match>
+  <match target="pattern">
+    <test qual="any" name="family"><string>monospace</string></test>
+    <edit name="family" mode="prepend" binding="strong"><string>DejaVu Sans Mono</string></edit>
+  </match>
+</fontconfig>
+"#;
+
+/// The paging held in the tester machine's fonts: the window started with fontconfig preferring
+/// DejaVu (installed here too), the documents embedding DejaVu and no other family.
 #[test]
 fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole() {
     let t = Plant::new();
@@ -348,7 +418,10 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     let id = "ACCEPTANCE-CONVEYOR-WEST-DESTINATION-ROUTING-CHECK-REVISION-12-A";
     assert_eq!(id.len(), 64);
     std::fs::write(t.dir.path().join("zid.test"), test_of(id, "  step r report plc_main.level\n")).expect("a test of a long id");
-    let shell = t.start();
+    let fonts = t.home.path().join("dejavu.conf");
+    std::fs::write(&fonts, DEJAVU).expect("the fontconfig file");
+    let fonts = fonts.display().to_string();
+    let shell = t.start_with(&[("FONTCONFIG_FILE", &fonts)]);
     shell.wait_for(&item("runStatus"), "text", "8 test file(s)");
     let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder for the documents");
     let version = env!("CARGO_PKG_VERSION");
@@ -359,6 +432,9 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     let status = draw_to(&shell, &pdf);
     let n = pages(&status, &pdf);
     holds_its_band(&pdf, n, &[format!("{id} · run 1"), "passed · unsigned".to_string()], &format!("Drawn from {folder}/report.toml by Oficina {version}"));
+    // DejaVu's families alone, each embedded (a subset's name is `ABCDEF+<font>`).
+    let families: std::collections::BTreeSet<String> = poppler("pdffonts", &[], &pdf).lines().skip(2).filter_map(|l| l.split_whitespace().next()).map(|n| n.split('+').next_back().unwrap_or(n).to_string()).collect();
+    assert!(families.contains("DejaVuSans") && families.iter().all(|f| f.starts_with("DejaVuSans")), "{families:?}");
 
     // The writing test's record, its note lengthened line by line so that each heading, each
     // table's end and the note's own lines fall at every height of a page in turn.
@@ -390,6 +466,65 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
         }
     }
 
+    std::fs::write(&report, &kept).expect("the report as kept");
+
+    // The test that ran, its lines added one by one, each ending in a line feed, so that its last
+    // line falls at every height of a page in turn: no page left with no text of the record.
+    let test_file = t.dir.path().join(&folder).join("test.test");
+    let test_text = std::fs::read_to_string(&test_file).expect("the test that ran");
+    assert!(test_text.ends_with('\n'));
+    for added in 0..=70usize {
+        let more: String = (1..=added).map(|l| format!("# t{l:03}\n")).collect();
+        std::fs::write(&test_file, format!("{test_text}{more}")).expect("the test");
+        let pdf = out.path().join(format!("test-{added}.pdf"));
+        let n = pages(&draw_to(&shell, &pdf), &pdf);
+        holds_its_band(&pdf, n, &head, &foot);
+        let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+        for l in 1..=added {
+            assert_eq!(all.get(&format!("t{l:03}")), Some(&1), "{added} lines added: t{l:03}");
+        }
+    }
+    // A run of blank lines longer than a page inside it: no page of blank lines alone.
+    std::fs::write(&test_file, format!("{test_text}# zbefore\n{}# zafter\n", "\n".repeat(150))).expect("the test");
+    let pdf = out.path().join("blank.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &head, &foot);
+    let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+    assert_eq!((all.get("zbefore"), all.get("zafter")), (Some(&1), Some(&1)));
+    std::fs::write(&test_file, &test_text).expect("the test as kept");
+
+    // A first row taller than a page, under its heading: a step's detail of 1,500 words, then a
+    // criterion measuring 150 values. The heading, the table's head and the row's first lines on
+    // one page, the row cut between its lines onto the next pages, each word once.
+    let detail: Vec<String> = (1..=1500).map(|w| format!("d{w:04}")).collect();
+    edit(&report, &kept, "detail = \"plc_main.run := 1: Good\"", &format!("detail = \"{}\"", detail.join(" ")));
+    let pdf = out.path().join("tall-step.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &head, &foot);
+    let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+    for w in &detail {
+        assert_eq!(all.get(w), Some(&1), "{w}");
+    }
+    assert_eq!(all.get("Steps"), Some(&1));
+    let measured: Vec<String> = (1..=150).map(|m| format!("\"m{m:03} = 1\"")).collect();
+    edit(&report, &kept, "measured = [\"plc_main.level = 0.9\"]", &format!("measured = [{}]", measured.join(", ")));
+    let pdf = out.path().join("tall-criterion.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &head, &foot);
+    let all = words(&poppler("pdftotext", &["-raw"], &pdf));
+    for m in 1..=150 {
+        assert_eq!(all.get(&format!("m{m:03}")), Some(&1), "m{m:03}");
+    }
+
+    // A report edited by hand to an id far past comissionador's 64 characters: the head names its
+    // first 64 and `…`, the body keeps the record's text on every page.
+    let long = format!("{}{}", "L".repeat(64), "X".repeat(236));
+    edit(&report, &kept, "id = \"W\"", &format!("id = \"{long}\""));
+    let pdf = out.path().join("long-id.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &[format!("{}… · run 1", "L".repeat(64)), "passed · unsigned".to_string()], &foot);
+    std::fs::write(&report, &kept).expect("the report as kept");
+
     // Evidence of 600 rows of 15 columns: its first 500 drawn, each cell once, within the drawing's
     // deadline (Qt's own document laid a table out again for each cell: minutes at this size).
     let csv = t.dir.path().join(&folder).join("evidence/plc_main.csv");
@@ -407,13 +542,41 @@ fn a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whol
     holds_its_band(&pdf, n, &head, &foot);
     let text = poppler("pdftotext", &["-raw"], &pdf);
     let all = words(&text);
+    // In groups of columns where the fonts make it wider than the page at the smallest type
+    // (DejaVu's do), its first column beside each group.
+    let groups = text.matches("Columns ").count().max(1);
     for r in 1..=600 {
         for c in 0..15 {
             let cell = format!("r{r:04}c{c:02}");
-            assert_eq!(all.get(&cell).copied(), if r <= 500 { Some(1) } else { None }, "{cell}");
+            let times = if c == 0 { groups } else { 1 };
+            assert_eq!(all.get(&cell).copied(), if r <= 500 { Some(times) } else { None }, "{cell}");
         }
     }
     assert!(flat(&text).contains(&flat("The first 500 of its 600 rows; every one is in evidence/plc_main.csv.")), "{text}");
+
+    // Evidence of 255 columns, more than the page takes at the smallest type: drawn in groups of
+    // columns, each said, no word over another and none past a margin, each cell once.
+    let columns: Vec<String> = ["time", "arrival", "source", "key", "seq"].iter().map(|s| s.to_string()).chain((1..=250).map(|c| format!("k{c:03}"))).collect();
+    let mut text = columns.join(",") + "\n";
+    for r in 1..=20 {
+        text += &((0..255).map(|c| format!("v{r:02}x{c:03}")).collect::<Vec<_>>().join(",") + "\n");
+    }
+    std::fs::write(&csv, text).expect("the evidence");
+    std::fs::write(&report, kept.replacen(&format!("\nrows = {kept_rows}\n"), "\nrows = 20\n", 1)).expect("the report");
+    let pdf = out.path().join("columns.pdf");
+    let n = pages(&draw_to(&shell, &pdf), &pdf);
+    holds_its_band(&pdf, n, &head, &foot);
+    let text = poppler("pdftotext", &["-raw"], &pdf);
+    let all = words(&text);
+    // Its groups, each said; the first column (the time) beside each, every other column once.
+    let groups = text.matches("Columns ").count();
+    assert!(groups >= 2 && flat(&text).contains(&flat("Columns 1 to ")) && text.matches(", beside its first:").count() == groups - 1, "{text}");
+    for r in 1..=20 {
+        assert_eq!(all.get(&format!("v{r:02}x000")), Some(&groups), "v{r:02}x000");
+        for c in 1..255 {
+            assert_eq!(all.get(&format!("v{r:02}x{c:03}")), Some(&1), "v{r:02}x{c:03}");
+        }
+    }
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 

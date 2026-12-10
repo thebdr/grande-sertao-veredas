@@ -29,6 +29,8 @@
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QPen>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -124,12 +126,16 @@ public:
     }
 
     // A text's lines, each of its own lines (a line feed, or a carriage return and a line feed,
-    // ends one) laid out to `width`, one under the other.
+    // ends one; a line feed ending the text opens no line after it) laid out to `width`, one under
+    // the other; an empty text one empty line.
     std::vector<Placed> lines(const QString &text, const QFont &font, qreal width)
     {
         std::vector<Placed> out;
         qreal y = 0;
-        for (QString part : text.split(QLatin1Char('\n'))) {
+        QStringList parts = text.split(QLatin1Char('\n'));
+        if (parts.size() > 1 && parts.last().isEmpty())
+            parts.removeLast();
+        for (QString part : parts) {
             if (part.endsWith(QLatin1Char('\r')))
                 part.chop(1);
             const QTextLayout *layout = lay(part, font, width);
@@ -156,6 +162,13 @@ qreal heightOf(const QTextLayout *layout)
     return h;
 }
 
+// Whether a laid-out line draws nothing (no character, or blanks alone).
+bool blank(const Placed &p)
+{
+    const QTextLine line = p.layout->lineAt(p.index);
+    return p.layout->text().mid(line.textStart(), line.textLength()).trimmed().isEmpty();
+}
+
 // What a page draws, in the body's own place: a text's line with its top at `at`, a ground, a rule.
 struct Op
 {
@@ -167,17 +180,87 @@ struct Op
 };
 using Page = std::vector<Op>;
 
-// An indivisible piece of the document, laid out: the space before it (none at a page's top), its
-// height, whether it stays on the page of the piece after it (a heading, a table's head), the table
-// whose row it is (that table's head drawn again at the top of a page it begins), and its drawing.
+// A table's row: its cells' lines, the columns' edges, the cells' padding, whether it is the
+// table's head (on a grey ground) and whether the table is ruled.
+struct Row
+{
+    std::vector<std::vector<Placed>> cells;
+    std::vector<qreal> x;
+    qreal pad;
+    bool head;
+    bool ruled;
+
+    // The lines of each cell from `from` that fit in `room` (each cell's to its first that does
+    // not; a cell with none left takes none), and the piece's height. With `force`, at least one
+    // line of each cell left, whatever the room.
+    qreal piece(const std::vector<size_t> &from, qreal room, bool force, std::vector<size_t> &to) const
+    {
+        to = from;
+        qreal height = 0;
+        bool any = false;
+        for (size_t c = 0; c < cells.size(); ++c) {
+            const auto &lines = cells[c];
+            if (from[c] >= lines.size())
+                continue;
+            const qreal base = lines[from[c]].y;
+            while (to[c] < lines.size() && lines[to[c]].y + lines[to[c]].height - base + 2 * pad <= room)
+                ++to[c];
+            if (to[c] == from[c] && force)
+                to[c] = from[c] + 1;
+            if (to[c] > from[c]) {
+                any = true;
+                height = std::max(height, lines[to[c] - 1].y + lines[to[c] - 1].height - base);
+            }
+        }
+        return any ? height + 2 * pad : 0;
+    }
+
+    bool done(const std::vector<size_t> &next) const
+    {
+        for (size_t c = 0; c < cells.size(); ++c)
+            if (next[c] < cells[c].size())
+                return false;
+        return true;
+    }
+
+    // The lines of each cell from `from` to `to`, drawn at `y` as a piece `h` high.
+    void draw(Page &page, qreal y, const std::vector<size_t> &from, const std::vector<size_t> &to, qreal h) const
+    {
+        if (head)
+            page.push_back({Op::Ground, nullptr, 0, QPointF(0, y), QPointF(x.back(), y + h)});
+        for (size_t c = 0; c < cells.size(); ++c) {
+            if (from[c] >= to[c])
+                continue;
+            const qreal base = cells[c][from[c]].y;
+            for (size_t k = from[c]; k < to[c]; ++k)
+                page.push_back({Op::Line, cells[c][k].layout, cells[c][k].index, QPointF(x[c] + pad, y + pad + cells[c][k].y - base), {}});
+        }
+        if (ruled) {
+            page.push_back({Op::Rule, nullptr, 0, QPointF(0, y), QPointF(x.back(), y)});
+            page.push_back({Op::Rule, nullptr, 0, QPointF(0, y + h), QPointF(x.back(), y + h)});
+            for (qreal at : x)
+                page.push_back({Op::Rule, nullptr, 0, QPointF(at, y), QPointF(at, y + h)});
+        }
+    }
+};
+
+// An indivisible piece of the document's text (a line), or a table's row (cut where a page ends):
+// the space before it (none at a page's top), its height, the least of it a page must hold (a
+// row's first lines when the row is taller than a page), whether it stays on the page of the piece
+// after it (a heading, a table's head), whether it draws nothing (a blank line, which never begins
+// a page), and the table whose row it is (that table's head drawn again at the top of a page).
 struct Unit
 {
     qreal above = 0;
     qreal height = 0;
+    qreal least = 0;
     bool keep = false;
+    bool blank = false;
     int table = -1;
     bool head = false;
-    std::function<void(Page &, qreal)> draw;
+    const QTextLayout *layout = nullptr;
+    int index = 0;
+    std::shared_ptr<const Row> row;
 };
 
 // The document's pieces, in order, from the model's blocks.
@@ -206,11 +289,11 @@ public:
         for (const Placed &p : m_texts.lines(text, font, m_width)) {
             Unit u;
             u.above = first ? m_below + above * m_pt : 0;
-            u.height = p.height;
+            u.height = u.least = p.height;
             u.keep = heading;
-            const QTextLayout *layout = p.layout;
-            const int index = p.index;
-            u.draw = [layout, index](Page &page, qreal y) { page.push_back({Op::Line, layout, index, QPointF(0, y), {}}); };
+            u.blank = blank(p);
+            u.layout = p.layout;
+            u.index = p.index;
             units.push_back(std::move(u));
             first = false;
         }
@@ -218,18 +301,21 @@ public:
     }
 
     // A table: its head on a grey ground (when `ruled`; a table of fields has none, its names in
-    // bold), drawn again at the top of each page it runs onto, then its rows, each a piece, a row
-    // taller than a page cut between two of its cells' lines. Each column takes its share of the
-    // width when `widths` names one per column, else what its widest text asks, shared fairly
-    // when they ask more than the page has.
-    void table(const QJsonArray &head, const QJsonArray &rows, const QJsonArray &widths, bool small, bool ruled)
+    // bold), drawn again at the top of each page it runs onto, then its rows, each cut where a page
+    // ends when it does not fit whole. Each column takes its share of the width when `widths` names
+    // one per column, else what its widest text asks, in a smaller type when the table is wider
+    // than the page (5.5 points at the least); still wider, the table is drawn in groups of columns
+    // that fit, each said.
+    // A group of a wider table's columns is drawn in that table's type (`type`, its cells' and its
+    // head's) and never grouped again.
+    void table(const QJsonArray &head, const QJsonArray &rows, const QJsonArray &widths, bool small, bool ruled, const std::pair<QFont, QFont> *type = nullptr)
     {
         const int columns = int(head.size());
         if (columns == 0)
             return;
         const qreal pad = 2 * m_pt;
-        QFont cellFont = small ? m_fonts.small : m_fonts.body;
-        QFont headFont = small ? m_fonts.smallBold : m_fonts.bold;
+        QFont cellFont = type ? type->first : (small ? m_fonts.small : m_fonts.body);
+        QFont headFont = type ? type->second : (small ? m_fonts.smallBold : m_fonts.bold);
         const auto fontOf = [&](bool isHead, int c) -> const QFont & { return isHead ? headFont : (!ruled && c == 0 ? m_fonts.bold : cellFont); };
 
         std::vector<qreal> w(columns, 0);
@@ -263,18 +349,59 @@ public:
             // A table wider than the page is set in a smaller type first, 5.5 points at the
             // least, so its values stay whole on their lines; past that, its columns share the
             // width and a value wraps.
-            if (total > m_width) {
+            if (total > m_width && !type) {
                 const qreal padding = columns * 2 * pad;
                 const qreal scale = std::clamp((m_width - padding) / std::max<qreal>(total - padding, 1), 5.5 / cellFont.pointSizeF(), 1.0);
                 cellFont.setPointSizeF(cellFont.pointSizeF() * scale);
                 headFont.setPointSizeF(headFont.pointSizeF() * scale);
                 measure();
             }
+            // Still wider than the page at the smallest type: the table goes in groups of
+            // columns that each fit, every group after the first beside the table's first
+            // column (the time, for an evidence), each said, so every value stays whole on its
+            // line (one wider than the page alone wraps).
+            if (total > m_width && columns > 1 && !type) {
+                // Each group the first column and as many after it as fit (one at least).
+                std::vector<std::vector<int>> groups(1, std::vector<int>{0});
+                qreal used = asks[0];
+                for (int c = 1; c < columns; ++c) {
+                    if (groups.back().size() > 1 && used + asks[c] > m_width) {
+                        groups.push_back({0});
+                        used = asks[0];
+                    }
+                    groups.back().push_back(c);
+                    used += asks[c];
+                }
+                // One group alone (a value wider than the page beside the first): no groups, the
+                // columns sharing the width below.
+                for (size_t k = 0; groups.size() > 1 && k < groups.size(); ++k) {
+                    const std::vector<int> &g = groups[k];
+                    const QString words = k == 0
+                        ? QStringLiteral("Columns 1 to %1 of its %2:").arg(g.back() + 1).arg(columns)
+                        : QStringLiteral("Columns %1 to %2 of its %3, beside its first:").arg(g[1] + 1).arg(g.back() + 1).arg(columns);
+                    paragraph(words, small ? m_fonts.small : m_fonts.body, 3, 0, true);
+                    QJsonArray part, partRows;
+                    for (int c : g)
+                        part.append(head[c]);
+                    for (const QJsonValue &r : rows) {
+                        const QJsonArray row = r.toArray();
+                        QJsonArray cells;
+                        for (int c : g)
+                            cells.append(c < row.size() ? row[c] : QJsonValue(QString()));
+                        partRows.append(cells);
+                    }
+                    const std::pair<QFont, QFont> groupType(cellFont, headFont);
+                    table(part, partRows, QJsonArray(), small, ruled, &groupType);
+                }
+                if (groups.size() > 1)
+                    return;
+            }
             if (total <= m_width) {
                 for (int c = 0; c < columns; ++c)
                     w[c] = asks[c] * m_width / total;
             } else {
-                // A column asking less than an even share takes what it asks; the others share the rest.
+                // A column asking less than an even share takes what it asks; the others share
+                // the rest (one column, or the first beside one wider than the page).
                 std::vector<int> open(columns);
                 for (int c = 0; c < columns; ++c)
                     open[c] = c;
@@ -309,59 +436,33 @@ public:
         // The table's first piece takes the space the block before asks, and 3 points.
         bool opening = true;
         const auto row = [&](const QJsonArray &texts, bool isHead) {
-            std::vector<std::vector<Placed>> cells(columns);
+            auto r = std::make_shared<Row>();
+            r->cells.resize(columns);
             for (int c = 0; c < columns; ++c)
-                cells[c] = m_texts.lines(c < texts.size() ? texts[c].toString() : QString(), fontOf(isHead, c), w[c] - 2 * pad);
-            // No piece taller than a page leaves room for: the page less the table's head.
-            const qreal limit = std::max<qreal>(m_body - (isHead ? 0 : headHeight) - 2 * pad, 1);
-            std::vector<size_t> next(columns, 0);
-            for (;;) {
-                std::vector<size_t> from(next), to(next);
-                std::vector<qreal> base(columns, 0);
-                qreal height = 0;
-                for (int c = 0; c < columns; ++c) {
-                    const auto &lines = cells[c];
-                    if (from[c] >= lines.size())
-                        continue;
-                    base[c] = lines[from[c]].y;
-                    // At least one line, then each that still fits.
-                    to[c] = from[c] + 1;
-                    while (to[c] < lines.size() && lines[to[c]].y + lines[to[c]].height - base[c] <= limit)
-                        ++to[c];
-                    height = std::max(height, lines[to[c] - 1].y + lines[to[c] - 1].height - base[c]);
-                }
-                Unit u;
-                u.above = opening ? m_below + 3 * m_pt : 0;
-                opening = false;
-                u.height = height + 2 * pad;
-                u.keep = isHead;
-                u.table = ruled ? table : -1;
-                u.head = isHead;
-                u.draw = [cells, from, to, base, x, pad, isHead, ruled, h = u.height](Page &page, qreal y) {
-                    if (isHead)
-                        page.push_back({Op::Ground, nullptr, 0, QPointF(0, y), QPointF(x.back(), y + h)});
-                    for (size_t c = 0; c < cells.size(); ++c)
-                        for (size_t k = from[c]; k < to[c]; ++k)
-                            page.push_back({Op::Line, cells[c][k].layout, cells[c][k].index, QPointF(x[c] + pad, y + pad + cells[c][k].y - base[c]), {}});
-                    if (ruled) {
-                        page.push_back({Op::Rule, nullptr, 0, QPointF(0, y), QPointF(x.back(), y)});
-                        page.push_back({Op::Rule, nullptr, 0, QPointF(0, y + h), QPointF(x.back(), y + h)});
-                        for (qreal at : x)
-                            page.push_back({Op::Rule, nullptr, 0, QPointF(at, y), QPointF(at, y + h)});
-                    }
-                };
-                if (isHead) {
-                    heads[table] = int(units.size());
-                    headHeight = u.height;
-                }
-                units.push_back(std::move(u));
-                next = to;
-                bool done = true;
-                for (int c = 0; c < columns; ++c)
-                    done = done && next[c] >= cells[c].size();
-                if (done)
-                    break;
+                r->cells[c] = m_texts.lines(c < texts.size() ? texts[c].toString() : QString(), fontOf(isHead, c), w[c] - 2 * pad);
+            r->x = x;
+            r->pad = pad;
+            r->head = isHead;
+            r->ruled = ruled;
+            const std::vector<size_t> none(columns, 0);
+            std::vector<size_t> all;
+            Unit u;
+            u.above = opening ? m_below + 3 * m_pt : 0;
+            opening = false;
+            u.height = r->piece(none, 1e12, true, all);
+            // A row a fresh page cannot hold whole (below its table's head) asks of a page its
+            // first lines alone; a row it can, the whole row.
+            std::vector<size_t> first;
+            u.least = u.height <= m_body - headHeight ? u.height : r->piece(none, 0, true, first);
+            u.keep = isHead;
+            u.table = ruled ? table : -1;
+            u.head = isHead;
+            u.row = r;
+            if (isHead) {
+                heads[table] = int(units.size());
+                headHeight = u.height;
             }
+            units.push_back(std::move(u));
         };
         if (ruled)
             row(head, true);
@@ -377,36 +478,89 @@ private:
     qreal m_width;
     qreal m_body;
     qreal m_pt;
-    // The space the block before asks after it, added before the next.
+    // The space the block before asks, added before the next.
     qreal m_below = 0;
 };
 
-// The pieces cut into pages of `body` height: a piece begins a new page when it, with the pieces
-// that stay with it, does not fit below what the page holds; a table's row beginning a page has its
-// table's head drawn above it.
+// The pieces cut into pages of `body` height. A piece begins a new page when the least of it, with
+// the least of the pieces that stay with it, does not fit below what the page holds; a blank line
+// never begins a page (it is dropped there); a table's row beginning a page has its table's head
+// drawn above it; a row is drawn whole where it fits, on a new page when it does not fit here and
+// a page holds it whole, else cut between its cells' lines where each page ends. A page left with
+// nothing at the end is dropped.
 std::vector<Page> paginate(const std::vector<Unit> &units, const std::vector<int> &heads, qreal body)
 {
     std::vector<Page> pages(1);
     qreal y = 0;
+    // Where the page's own text begins: below its table's head, when one was drawn at its top.
+    qreal start = 0;
+    const auto open = [&] {
+        pages.emplace_back();
+        y = start = 0;
+    };
+    const auto headOf = [&](int table) {
+        if (table < 0 || heads[table] < 0)
+            return;
+        const Row &h = *units[heads[table]].row;
+        const std::vector<size_t> none(h.cells.size(), 0);
+        std::vector<size_t> all;
+        const qreal height = h.piece(none, 1e12, true, all);
+        h.draw(pages.back(), y, none, all, height);
+        y += height;
+        start = y;
+    };
     for (size_t i = 0; i < units.size(); ++i) {
         const Unit &u = units[i];
-        qreal need = u.height;
+        if (u.blank && y == 0)
+            continue;
+        qreal need = u.least;
         for (size_t j = i; j + 1 < units.size() && units[j].keep; ++j)
-            need += units[j + 1].above + units[j + 1].height;
-        if (y > 0 && y + u.above + need > body) {
-            pages.emplace_back();
-            y = 0;
-        }
-        if (y == 0 && u.table >= 0 && !u.head && heads[u.table] >= 0) {
-            const Unit &head = units[heads[u.table]];
-            head.draw(pages.back(), y);
-            y += head.height;
-        } else if (y > 0) {
+            need += units[j + 1].above + units[j + 1].least;
+        if (y > 0 && y + u.above + need > body)
+            open();
+        if (u.blank && y == 0)
+            continue;
+        if (y == 0 && u.table >= 0 && !u.head)
+            headOf(u.table);
+        else if (y > 0)
             y += u.above;
+        if (!u.row) {
+            pages.back().push_back({Op::Line, u.layout, u.index, QPointF(0, y), {}});
+            y += u.height;
+            continue;
         }
-        u.draw(pages.back(), y);
-        y += u.height;
+        const Row &r = *u.row;
+        // Whole on a new page, when it does not fit here and a page holds it whole.
+        if (y + u.height > body && y > start && u.least == u.height) {
+            open();
+            if (!u.head)
+                headOf(u.table);
+        }
+        std::vector<size_t> next(r.cells.size(), 0), to;
+        for (;;) {
+            qreal h = r.piece(next, body - y, false, to);
+            if (h == 0) {
+                if (y > start) {
+                    open();
+                    if (!u.head)
+                        headOf(u.table);
+                    continue;
+                }
+                // A line taller than a page: drawn all the same.
+                h = r.piece(next, body - y, true, to);
+            }
+            r.draw(pages.back(), y, next, to, h);
+            y += h;
+            next = to;
+            if (r.done(next))
+                break;
+            open();
+            if (!u.head)
+                headOf(u.table);
+        }
     }
+    if (pages.size() > 1 && pages.back().empty())
+        pages.pop_back();
     return pages;
 }
 
@@ -536,6 +690,18 @@ std::int32_t oficina_draw_pdf(const QString &document, const QString &path, QStr
         return -1;
     }
     return count;
+}
+
+bool oficina_offer_file_name(QObject *item, const QString &name)
+{
+    auto *quick = qobject_cast<QQuickItem *>(item);
+    QObject *window = quick ? quick->window() : nullptr;
+    if (!window)
+        return false;
+    QObject *field = window->findChild<QObject *>(QStringLiteral("fileNameTextField"));
+    if (!field || !field->property("visible").toBool())
+        return false;
+    return field->setProperty("text", name);
 }
 
 QString oficina_documents()

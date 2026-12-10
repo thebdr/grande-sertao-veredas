@@ -115,8 +115,15 @@ impl Plant {
     }
 
     pub fn start(&self) -> Shell {
+        self.start_with(&[])
+    }
+
+    /// The window on the project, its home the plant's, `envs` set besides.
+    pub fn start_with(&self, envs: &[(&str, &str)]) -> Shell {
         let home = self.home.path().display().to_string();
-        let shell = Shell::start(&[self.dir.path().to_str().expect("a UTF-8 path")], &[("HOME", &home)]);
+        let mut all = vec![("HOME", home.as_str())];
+        all.extend_from_slice(envs);
+        let shell = Shell::start(&[self.dir.path().to_str().expect("a UTF-8 path")], &all);
         shell.invoke("oficina/area", "showRuns", &[]);
         shell
     }
