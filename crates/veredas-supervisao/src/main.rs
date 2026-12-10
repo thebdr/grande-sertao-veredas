@@ -24,7 +24,9 @@ enum Mode {
 fn main() {
     // Read as the system hands them, so a path that is no UTF-8 is read as it stands.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    let flag = |a: &std::ffi::OsString| a.to_str().is_some_and(|s| s.starts_with("--"));
+    // A flag is an argument that starts with `--`, read by its bytes, so one that is no UTF-8 after
+    // its dashes is a flag too, never a file's name.
+    let flag = |a: &std::ffi::OsString| a.as_encoded_bytes().starts_with(b"--");
     let (path, mode) = match args.as_slice() {
         [p] if !flag(p) => (PathBuf::from(p), Mode::Serve),
         [p, c] if c == "--check" && !flag(p) => (PathBuf::from(p), Mode::Check),

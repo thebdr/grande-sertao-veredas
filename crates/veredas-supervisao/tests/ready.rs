@@ -330,3 +330,50 @@ fn page_reads() -> Vec<String> {
     }
     reads.into_iter().collect()
 }
+
+/// An argument that is no UTF-8: unix's bytes, Windows' wide characters with an unpaired surrogate.
+fn not_utf8(prefix: &str) -> std::ffi::OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bytes = prefix.as_bytes().to_vec();
+        bytes.push(0xff);
+        std::ffi::OsString::from_vec(bytes)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let mut wide: Vec<u16> = prefix.encode_utf16().collect();
+        wide.push(0xD800);
+        std::ffi::OsString::from_wide(&wide)
+    }
+}
+
+/// The edges of what a flag is, each in the file's place of the five forms the executable takes: an
+/// argument of one dash (`-h`, `-`) or none that is no UTF-8 is a file's name (the run taken, the
+/// file missing: exit 2, nothing on standard output); `--` alone and an argument starting with `--`
+/// that is no UTF-8 after it are flags (exit 64, the usage line alone on standard error).
+#[test]
+fn a_flag_is_an_argument_that_starts_with_two_dashes_whatever_follows() {
+    let edges: [(std::ffi::OsString, bool); 5] = [("-h".into(), false), ("-".into(), false), (not_utf8("x"), false), ("--".into(), true), (not_utf8("--"), true)];
+    for (edge, is_flag) in &edges {
+        let forms: [Vec<std::ffi::OsString>; 5] = [
+            vec![edge.clone()],
+            vec![edge.clone(), "--check".into()],
+            vec!["--check".into(), edge.clone()],
+            vec![edge.clone(), "--ready".into(), "json".into()],
+            vec!["--ready".into(), "json".into(), edge.clone()],
+        ];
+        for args in forms {
+            let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(out.stdout.is_empty(), "{args:?}");
+            if *is_flag {
+                assert_eq!((out.status.code(), err.as_str()), (Some(64), format!("{USAGE}\n").as_str()), "{args:?}: a flag");
+            } else {
+                assert_eq!(out.status.code(), Some(2), "{args:?}: a file's name, missing: {err}");
+                assert!(err.contains("cannot read"), "{args:?}: {err}");
+            }
+        }
+    }
+}

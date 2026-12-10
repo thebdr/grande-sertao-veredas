@@ -321,8 +321,8 @@ the file `bind = "127.0.0.1:8902"` with the worked example's one session:
   that form.
 - A host that does not start writes nothing on standard output: its reason goes to standard error,
   with exit status 2, as without the flag. A `--ready` with any other word, or beside `--check`, is
-  a usage error (exit 64). An argument that starts with `--` is a flag, and any other is the file's
-  name.
+  a usage error (exit 64). An argument that starts with `--` is a flag, whatever follows, even what
+  is no UTF-8, and any other is the file's name.
 - Without the flag, the lines a person reads are unchanged. Either way the host serves until its
   standard input closes.
 
