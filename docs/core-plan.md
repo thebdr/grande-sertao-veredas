@@ -450,12 +450,15 @@ executables 14.5 GB before it, 8.3 after):
   push where it can, and a push of evidence or prose alone rebuilds nothing.
 - **C-073's `features` test** writes about 2.2 GB a run after a change to core (core in each of its
   28 forms, development and release, and a probe per form, in `<target>/tmp/features-check`), about
-  5.5 GB when a dependency or a feature moves and every form's third-party crates rebuild. It takes
-  380 to 630 s when only core moved, and took 1274 s on 2026-11-26 when the forms rebuilt; its
-  override in `.config/nextest.toml` (e0d35414) ends it after forty minutes, not twenty. A change
-  to `Cargo.lock` alone counts as a moved dependency: with one line moved, a dev-dependency of the
-  laws that no form of core builds, its slowest test took 946 s in the orchestrator's tree on
-  2026-12-09.
+  5.5 GB when a dependency or a feature moves and every form's third-party crates rebuild. Its
+  slowest test, `the_compiler_sees_each_layer_where_its_feature_puts_it`, takes about 110 s when
+  nothing moved (ten runs in a row, 106 to 111 s), 197 s after core's source moved and 200 s from a
+  new build folder (2026-12-10, after the repair below); its override in `.config/nextest.toml`
+  holds the limit the orchestrator sets on those figures. Until 2026-12-10 its time grew by about
+  80 s a run whatever moved, its 84 rustdoc views merging into one search index that kept every
+  earlier view ("Traps", rustdoc keeps a crate's old search index): the figures measured before
+  then (380 to 630 s, 1274 s, and the 946 s once put down to a lock change) are that growth's, not
+  the build's.
 - **A C-074 kill-check** writes about 0.15 GB a mutant: core's library and the one test file the
   clause links, built alone (`--test opc_server`).
 - **One package set per build folder.** The build and every run of it name the same packages:
@@ -478,6 +481,18 @@ and e0d35414 went out from it while C-075 waited).
 ## Traps
 Recorded as the port meets them.
 
+- **Rustdoc keeps a crate's old search index.** `cargo doc` into a doc folder holding an earlier
+  run's output merges the crate's search index (`search.index/`, rustdoc 1.100) into the folder's
+  and keeps what the earlier run wrote for the same crate: the index grows by about 60 KB a run of
+  one crate, and every run reads and writes all of it (a view took 14 s at 95 MB, 0.9 s from an
+  empty folder; C-073's test went from 220 s to its 2400 s limit in two days of whole-suite runs,
+  2026-12-10). A view that must see nothing of another starts from a cleared doc folder; the pages
+  are the same either way, measured file for file.
+- **A test's executable run by hand misses rustup's toolchain.** Under cargo or nextest, rustup's
+  proxy sets `RUSTUP_TOOLCHAIN` for every rustc below it; a test executable run directly from a
+  shell has none, and a crate that pins its own toolchain in its folder (`flagset` 0.4.7's
+  `rust-toolchain.toml`, 1.65, installed on the machine) is then compiled by that rustc, which
+  refuses `--check-cfg` (2026-12-10). Run one by hand with `RUSTUP_TOOLCHAIN=stable`.
 - **`cargo nextest show-config` builds every test executable of the workspace.** Asked only to
   check `.config/nextest.toml`, it compiled the engine's crate outside the engine lock and wrote
   5.1 GB into the critic tree before it was stopped (2026-12-09). A run of the laws alone

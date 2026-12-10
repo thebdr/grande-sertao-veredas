@@ -1772,11 +1772,22 @@ fn lock_crates() -> BTreeSet<String> {
 /// `all.html` is kept as a page only: its sections mirror the pages.
 fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<String, String> {
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("features-check");
+    // Each view starts from a doc folder that holds nothing another view wrote. Rustdoc merges
+    // the search index of the crate it documents into the one it finds in the doc folder, and
+    // keeps what an earlier run wrote for that same crate: the index grew at every view of every
+    // run (about 60 KB a view), and every view read and wrote all of it (177 MB in the
+    // orchestrator's tree after two days, the test from 220 s to its limit of 2400 s, about 80 s
+    // more a run; measured 2026-12-10). The pages a view reads are the same either way.
+    let doc = target.join("doc");
+    match std::fs::remove_dir_all(&doc) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{}: {e}", doc.display()),
+        _ => {}
+    }
     // Rustdoc links a dependency's type, with its full path as the link's title, only when a
     // folder of that crate's name stands in the doc folder; without one it writes the bare name,
     // and two dependencies' `Error`s read the same. A folder for every crate of the lock.
     for name in lock_crates() {
-        std::fs::create_dir_all(target.join("doc").join(name)).unwrap();
+        std::fs::create_dir_all(doc.join(name)).unwrap();
     }
     let list = features.join(",");
     let (docs, args): (PathBuf, Vec<String>) = if private {
@@ -1839,7 +1850,6 @@ fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<Str
         .to_vec();
         (target.join("doc").join("facade"), args)
     };
-    let _ = std::fs::remove_dir_all(&docs);
     let out = Command::new(env!("CARGO"))
         .args(&args)
         .env("CARGO_TARGET_DIR", &target)
@@ -1877,6 +1887,32 @@ fn rustdoc_view(features: &[&str], private: bool, profile: &str) -> BTreeMap<Str
         }
     }
     found
+}
+
+/// Every file of the views' doc folder, by its path there, with its length.
+fn doc_lengths() -> BTreeMap<String, u64> {
+    let doc = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("features-check")
+        .join("doc");
+    let mut lengths = BTreeMap::new();
+    let mut dirs = vec![doc.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let e = e.unwrap();
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+                continue;
+            }
+            let rel = p
+                .strip_prefix(&doc)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            lengths.insert(rel, e.metadata().unwrap().len());
+        }
+    }
+    lengths
 }
 
 /// The paths a consumer names for every public item a view shows: each item's page
@@ -1993,6 +2029,29 @@ fn the_compiler_sees_each_layer_where_its_feature_puts_it() {
             || (matches!(feature, "modbus" | "enip") && FIELDBUS_LINE.contains(&entry))
     };
     let forms = forms();
+    // A view leaves the doc folder as one view of its form writes it, whatever views ran before
+    // it, in this run or an earlier one: the same view twice leaves every file the same length.
+    // The search index once grew at every view, and the test's time with it.
+    let once = rustdoc_view(&forms[0], true, "dev");
+    let after_once = doc_lengths();
+    let twice = rustdoc_view(&forms[0], true, "dev");
+    let after_twice = doc_lengths();
+    assert_eq!(once, twice, "the same view twice reads otherwise");
+    let grown: Vec<String> = after_twice
+        .iter()
+        .filter(|(path, length)| after_once.get(*path) != Some(length))
+        .map(|(path, length)| format!("{path}: {:?} -> {length}", after_once.get(path)))
+        .chain(
+            after_once
+                .keys()
+                .filter(|path| !after_twice.contains_key(*path))
+                .map(|path| format!("{path}: gone")),
+        )
+        .collect();
+    assert!(
+        grown.is_empty(),
+        "the same view twice leaves the doc folder otherwise: {grown:?}"
+    );
     for private in [true, false] {
         let views: Vec<BTreeMap<String, String>> = forms
             .iter()
