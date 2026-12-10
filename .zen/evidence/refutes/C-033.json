@@ -1,13 +1,15 @@
 {
   "clause": "C-033",
-  "verdict": "refuted",
-  "ranAt": "2026-12-10T00:44:32.961Z",
-  "headCommit": "e901a3d51c04da396d30d3f8f3a34bfcc146bf40",
+  "verdict": "holds",
+  "ranAt": "2026-12-10T02:22:26.555Z",
+  "headCommit": "79a7aa7843765edcab274223a15e1a460ae19b4c",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/bench_file.rs",
       "file": "crates/veredas-maquinar/tests/bench_file.rs",
-      "symbolSha": "09dc24eb8d0db09fb000766c6493b9826cfabdc1a1942634c625f027e617e49d"
+      "symbolSha": "d5346b37a9353194bf30c1dc24e3c8bbae6d32d2a77f914b4fe80817a5045358"
     }
-  ]
+  ],
+  "criticVerdict": "refuted",
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md, \"The zen loop here\"): rounds 9 and 10 found the code right, round 9 the stdin limit unpinned (answered in 45c6fe27), round 10 three gaps of the test (a deep out_dir pinned in 79a7aa78, the start's and the end's lines queued left in the residuals, their probes needing the machine's lock); rounds 1 to 8 found the code wrong and were answered in it; the residuals are in .zen/residuals.md"
 }

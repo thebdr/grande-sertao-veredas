@@ -257,7 +257,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** One TOML file stating `format = "veredas-bench"` and `version = 1` (`docs/bench-schema.md`) lists the plant's parts by name; `bench::load` reads it and every file it points at and refuses by place whatever the file or a part's own module refuses, before anything binds, opens or spawns, and `Bench::start` runs every part behind one handle in a fixed order, a part that cannot start stopping and naming the ones before it. The executable `veredas-maquinar <bench.toml>` runs a bench file until stdin says `stop` or closes or a signal comes, its parts' lines printed at the start and once a second, with `--check` and `--version`, exit 0, 2 for a refused file or a part that cannot start, 1 for a usage error. Its cases and its limits are in its evidence file, "The clause in full".
 - **Verification:** automated → crates/veredas-maquinar/tests/bench_file.rs
 - **Evidence:** .zen/evidence/C-033.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-034: veredas-portal — the gateway
 - **Date:** 2026-11-07
