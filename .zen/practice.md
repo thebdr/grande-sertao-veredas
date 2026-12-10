@@ -54,7 +54,8 @@ A build writes only what the change in hand needs. On 2026-12-09 the sessions wr
 the SSD in five hours.
 
 **Why:** a test executable that links the database engine is 135 to 180 MB, and a workspace test
-build links about 190 executables; the test runner builds every test executable of the packages
+build linked about 190 executables on 2026-12-09 (179 on 2026-12-10, falling as crates move to
+one test program each, below); the test runner builds every test executable of the packages
 cargo selects before a filter applies; a version move or a lock change leaves the old units
 beside the new. To measure again: a session's writes are `write_bytes` in `/proc/<pid>/io` of its
 process (reaped children included), the disk's are field 7 x 512 of `/sys/block/<disk>/stat`.
@@ -79,6 +80,38 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   folder. The orchestrator adds a tree, then stops the cache's server (`sccache --stop-server`):
   it reads the list only when it starts, and the next compile starts it again. On an error naming sccache, rerun that command with
   `RUSTC_WRAPPER=` in front and tell the orchestrator.
+- **A crate's tests are one program** (decided 2026-12-10 from a trial on comissionador, which
+  moved first, 18646a84; each other crate at a clause boundary the orchestrator names). Every
+  program under `tests/` links its crate's whole dependency tree again: the suite's 161 test
+  programs were 12 GiB, and a gate of a crate low in the graph wrote 8 to 12 GiB. On
+  comissionador 13 programs of 1102 MB became one of 161 MB, a line changed in its library
+  writes 246 MB where it wrote 1187, and the same 176 tests run in the same time.
+  - **The move.** `tests/<x>.rs` becomes `tests/suite/<x>.rs`; `tests/suite/main.rs` holds
+    `mod common;` and a `mod` for each file; in each file `mod common;` becomes
+    `use crate::common;`. No test is renamed: its name gains its module (`x::name`), and a
+    `test()` filter of the runner's file still matches it.
+  - **A second program only where cargo needs one**: a `[[test]]` with `required-features` or
+    `harness = false` (Oficina's window tests behind `driver`, beside its model's tests).
+  - **In the same commit**: the contract's Verification links (`tests/suite/<x>.rs`; a run
+    record hashes its own module's file, so a clause's record still stales alone); the plan and
+    the docs that name a test's path, with the copies tests hold of them; every `binary()` of the
+    crate in `.config/nextest.toml`, which becomes test names by module (the law reads
+    `tests/<dir>/main.rs` and is red on a name left behind; a timed test that lost its group
+    would run under load); any test of the crate that reads its own `tests/` folder.
+  - **After it**: each clause's run recorded again, `cargo nextest run --profile no-browser -p
+    <crate> --test suite -E 'test(/^<module>::/)'`, behind the suite's lock where its tests are
+    grouped; a line in each clause's evidence that the move changed no assertion, so its
+    critic's verdict stands.
+  - **What it costs**: a test-file edit and a mutant's build compile all of the crate's tests
+    (one to two and a half seconds more on comissionador, more on a crate with many window
+    tests); one test file that does not compile stops every module; under a bare `cargo test`
+    the tests of former programs share a process, where nextest runs each alone.
+  - The laws' tests (`tools/leis`) stay one program a law: they are small, and a law's record
+    is read by its file.
+  - Measuring a build's writes: read the build's gross `write_bytes` or `sync` first, since a
+    file replaced within thirty seconds of its writing cancels the earlier bytes; and count the
+    compile cache's server apart, since a crate that misses the cache is compiled under the
+    server, in no build's process tree.
 - One kept build folder per tree. No seed is copied, per round or per suite run. A folder is not
   reset for its size: its member sweeps it of the units its gate no longer uses
   (`python3 -I ~/.cache/veredas/orquestrador/tools/sweep-target.py [--apply] <cargo's selection>`
@@ -173,8 +206,13 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   freshness by file times, so the mutant is linked into the member's own next run.
 - Its brief says to `cd` into the scratch tree in every shell and script. A log naming another
   path is a run that did not happen: check the path before taking a "held" or a "green".
-- A mutant run names its clause's test files (`--test a --test b`), never a package's whole
-  tests; a critic of a law builds `-p leis` only.
+- A mutant run builds the test program its clause's tests are in and runs those tests alone,
+  never a package's whole tests. In a crate whose tests are one program (`tests/suite/main.rs`, a
+  module per file), the mutant is built with `cargo nextest run -p <crate> --test suite --no-run`
+  and run with `--test suite -E 'test(/^a::/) | test(/^b::/)'`, one module for each file the
+  clause links. The build is the whole program whatever the clause; the filter keeps the run to
+  its tests. In a crate not yet moved: `--test a --test b`. A critic of a law builds `-p leis`
+  only.
 - A file restored after a mutant is older than the mutant's build: `touch` it before the next
   build, or the next run is the mutant's binary. After any mix-up,
   `git ls-files crates/<crate> | xargs touch` before recording a run.

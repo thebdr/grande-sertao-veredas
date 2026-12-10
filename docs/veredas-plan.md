@@ -554,6 +554,34 @@ texts silent or stale on it.
 5. A release holds `veredas-portal` of its own release beside every executable that joins an
    instance; the release tool checks it.
 
+2026-12-10, a crate's tests as one program (the orchestrator, inside the entry of 2026-12-09 on
+the SSD's writes: a build writes only what the change in hand needs). Measured again on
+2026-12-10: 2584 GiB in the 43 hours since boot, and 100 to 250 GiB an hour with core, the bench
+and Oficina at work. What was done on 2026-12-09 holds (line tables only, no incremental
+compilation, the shared engine in members' trees, the compile cache, the sweep). What is left is
+the count of test programs: 161 of 76 MB, 12 GiB together, one for each file under a crate's
+`tests/`, each linking its crate's whole dependency tree; a change to a crate links again every
+program standing on it. Comissionador tried its 13 as one, in a scratch tree: 1102 MB of programs
+became 161, a line in its library writes 246 MB where it wrote 1187, the same 176 tests pass in
+the same time; a test-file edit and a critic's mutant build compile all of the crate's tests, one
+to two and a half seconds more there.
+1. What is decided. A crate's tests are one test program (`tests/suite/main.rs`, a module for each
+   file), with a second only where cargo needs one for a feature or a harness. The laws' tests
+   stay one program a law.
+2. Its scope and order. Comissionador moved first, as the pilot (18646a84). Each other crate moves
+   at a clause boundary of its member, named by the orchestrator, one crate a commit; portal's
+   waits for its session. One `git revert` takes a crate back.
+3. What changes for a member. Its clauses' test links, its run records' commands, its plan and
+   docs' paths and its names in the runner's file move with the files; a clause's run and a
+   mutant's run filter by module. The practice file has the move, the two commands and the cost
+   (`.zen/practice.md`, "Builds" and "Refute critics").
+4. How it is checked. The runner lists the same tests before and after, by name less the module;
+   the law that reads the runner's file is red on a name left behind; each clause's run is
+   recorded again; the orchestrator's whole-suite run reports what its build writes.
+Two levers the trial named are not decided: what the compile cache's server writes (its cache is
+at its cap, so each miss writes an entry and evicts another), and a test program's symbol names
+and line tables, about half of its bytes.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.

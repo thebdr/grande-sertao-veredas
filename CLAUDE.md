@@ -97,8 +97,8 @@ A Rust workspace; each component is a crate with a version of its own. Read this
   browser tests, which supervisão alone runs before its own pushes:
   `tools/gate.sh --profile no-browser -p leis -p <each package of its reach>`, its reach being
   `cargo tree -i veredas-<nome> --workspace -e normal,build,dev --prefix none` (its crate and what
-  depends on it). Never `--workspace` with a filter: that links all 190 test executables of the
-  suite to run a few.
+  depends on it). Never `--workspace` with a filter: that links every test executable of the
+  suite (179 on 2026-12-10) to run a few.
   The orchestrator runs the whole suite on `main` as pushes land and names the push that turned
   a test red. A test that measures time or drives a browser (its member's plan names it) is in a
   test group of `.config/nextest.toml`, kept by the orchestrator on the member's word (a member
