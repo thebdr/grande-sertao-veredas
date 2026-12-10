@@ -15,15 +15,15 @@
     "trace"
   ],
   "exitCode": 0,
-  "outputSha": "ec58feda6e2c22916f02f10cdaeef16e27b47ae809e669309e1393e6c5d475d5",
-  "outputTail": "        PASS [   0.008s] (39/51) alforge::bundle the_run_together_is_refused_for_every_way_the_plant_is_not_running_each_named\n        PASS [   0.005s] (40/51) alforge::bundle the_staged_qt_loads_the_icu_the_recipe_names\n        PASS [   0.313s] (41/51) alforge::bundle the_suite_runs_only_where_cargos_configuration_changes_nothing_it_builds\n        PASS [   0.005s] (42/51) alforge::bundle the_suite_runs_the_default_profile_whatever_the_shell_holds\n        PASS [   0.032s] (43/51) alforge::bundle the_toolchain_named_is_the_one_the_suite_runs_with\n        PASS [   1.166s] (44/51) alforge::bundle the_cut_refuses_an_untracked_file_and_a_release_already_in_releases\n        PASS [   0.468s] (45/51) alforge::trace a_cargo_a_build_script_runs_is_judged_as_any_program\n        PASS [   0.006s] (46/51) alforge::trace a_childs_lines_printed_before_the_clone_that_starts_it_are_read_as_that_childs\n        PASS [   0.005s] (47/51) alforge::trace a_traced_build_names_what_each_process_but_cargo_opened_to_read\n        PASS [   0.004s] (48/51) alforge::trace the_tracer_follows_every_process_and_shows_each_file_as_the_kernel_opened_it\n        PASS [   2.184s] (49/51) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [   8.996s] (50/51) alforge::bundle portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name\n        PASS [  11.166s] (51/51) alforge::bundle on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it\n────────────\n     Summary [  13.783s] 51 tests run: 51 passed, 0 skipped",
-  "ranAt": "2026-12-09T19:52:30.387Z",
-  "headCommit": "6fa2f035234b4cdf7ce4562dbc48ba292e8aa074",
+  "outputSha": "87625545f16f16656b2b2cbb55ee6df7b98b27b9fcc8296d21164f7925b6bccf",
+  "outputTail": "        PASS [   0.008s] (40/52) alforge::bundle the_run_together_is_refused_for_every_way_the_plant_is_not_running_each_named\n        PASS [   0.004s] (41/52) alforge::bundle the_staged_qt_loads_the_icu_the_recipe_names\n        PASS [   0.286s] (42/52) alforge::bundle the_suite_runs_only_where_cargos_configuration_changes_nothing_it_builds\n        PASS [   0.005s] (43/52) alforge::bundle the_suite_runs_the_default_profile_whatever_the_shell_holds\n        PASS [   0.033s] (44/52) alforge::bundle the_toolchain_named_is_the_one_the_suite_runs_with\n        PASS [   0.963s] (45/52) alforge::bundle the_cut_refuses_an_untracked_file_and_a_release_already_in_releases\n        PASS [   0.450s] (46/52) alforge::trace a_cargo_a_build_script_runs_is_judged_as_any_program\n        PASS [   0.005s] (47/52) alforge::trace a_childs_lines_printed_before_the_clone_that_starts_it_are_read_as_that_childs\n        PASS [   0.005s] (48/52) alforge::trace a_traced_build_names_what_each_process_but_cargo_opened_to_read\n        PASS [   0.004s] (49/52) alforge::trace the_tracer_follows_every_process_and_shows_each_file_as_the_kernel_opened_it\n        PASS [   1.836s] (50/52) alforge::bundle the_tree_is_hers_only_when_git_looks_at_every_file\n        PASS [   8.613s] (51/52) alforge::bundle portal_ships_beside_every_executable_that_joins_its_instance_or_the_cut_is_refused_by_name\n        PASS [  11.123s] (52/52) alforge::bundle on_this_repository_oficina_joins_portals_instance_and_portal_ships_beside_it\n────────────\n     Summary [  13.787s] 52 tests run: 52 passed, 0 skipped",
+  "ranAt": "2026-12-10T01:09:07.168Z",
+  "headCommit": "9539b8f490465dbbe8afb8bd374eac5f4a93649a",
   "tests": [
     {
       "name": "tools/alforge/tests/bundle.rs",
       "file": "tools/alforge/tests/bundle.rs",
-      "fileSha": "7d2bc870bdc237f832519543d9ad02b82e5567865c285c4e049c5caea0c5ce25"
+      "fileSha": "ae82b28caefda6d007a7866f31396c0397652e5816184e62c0fcc3794f679c1d"
     },
     {
       "name": "tools/alforge/tests/trace.rs",
@@ -33,7 +33,7 @@
     {
       "name": "tools/alforge/tests/cut.rs",
       "file": "tools/alforge/tests/cut.rs",
-      "fileSha": "c1c9f2a7074b4d6ee3fb07a7f5cadc481fb0574f2a97010c1d891ef026fbccf4"
+      "fileSha": "c7576d06e7ce5160338605c729246050221f683b5509762ab614f643b7764bce"
     }
   ]
 }
