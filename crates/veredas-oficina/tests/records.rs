@@ -327,7 +327,64 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     let said = shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("the record kept in runs/c/0001 cannot be reached since the list was read: "), "unreachable");
     std::fs::set_permissions(t.dir.path().join("runs/c"), std::fs::Permissions::from_mode(0o755)).expect("readable again");
     assert!(said.contains("ermission denied"), "{said}");
+    // Its test's folder replaced by a file since: said with the system's words too.
+    std::fs::remove_dir_all(t.dir.path().join("runs/c")).expect("removed");
+    std::fs::write(t.dir.path().join("runs/c"), "a file").expect("a file in its place");
+    shell.click(&item("openRecord"));
+    let said = shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.contains("Not a directory"), "not a directory");
+    assert!(said.starts_with("the record kept in runs/c/0001 cannot be reached since the list was read: "), "{said}");
+    std::fs::remove_file(t.dir.path().join("runs/c")).expect("removed");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+/// The reference's worked example (`docs/report-schema.md`), a whole report.
+fn reference() -> String {
+    let doc = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/report-schema.md")).expect("the reference");
+    let section = doc.split("## The worked example").nth(1).expect("its section");
+    section.split("```toml\n").nth(1).and_then(|b| b.split("\n```").next()).expect("its TOML block").to_string() + "\n"
+}
+
+/// Under the styles whose list opens over a transition (Windows 11's FluentWinUI3, Material) and
+/// one whose list opens at once (Fusion, Linux's): a quick listing that ends while the list is
+/// still opening, a record kept since moving the pick by one; the list's highlight follows the
+/// pick, and Return keeps it.
+#[test]
+fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_style() {
+    for style in ["FluentWinUI3", "Material", "Fusion"] {
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
+        let p = dir.path();
+        std::fs::write(p.join("project.toml"), "format = \"veredas-project\"\nversion = 1\nname = \"p\"\n").expect("a project");
+        let kept = reference();
+        for folder in ["runs/b/0001", "runs/c/0001", "runs/d/0001"] {
+            std::fs::create_dir_all(p.join(folder)).expect("a run's folder");
+            std::fs::write(p.join(folder).join("report.toml"), &kept).expect("a report");
+        }
+        let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home");
+        let home_s = home.path().display().to_string();
+        let shell = Shell::start(&[p.to_str().expect("a UTF-8 path")], &[("HOME", &home_s), ("QT_QUICK_CONTROLS_STYLE", style)]);
+        shell.invoke("oficina/area", "showRuns", &[]);
+        let first = listed(&shell, "[]");
+        let at = first.iter().position(|r| r.0 == "runs/c/0001").expect("runs/c/0001");
+        shell.invoke(PANE, "pick", &[X::Int(at as i64)]);
+        shell.wait_for(PANE, "pickedFolder", "runs/c/0001");
+        // A record kept since, sorting first: the quick listing the next opening starts moves C.
+        std::fs::create_dir_all(p.join("runs/a/0001")).expect("a run's folder");
+        std::fs::write(p.join("runs/a/0001/report.toml"), &kept).expect("a report");
+        let before = shell.property(PANE, "recordsJson");
+        reveal(&shell, "recordPick");
+        shell.click(&item("recordPick"));
+        shell.wait_until(PANE, "recordsJson", Duration::from_secs(20), |j| j != before, "the quick listing's end");
+        shell.wait_for(&item("recordPick"), "currentIndex", &(at + 1).to_string());
+        shell.wait_for(&item("recordPick"), "highlighted", &(at + 1).to_string());
+        shell.wait_for(PANE, "recordsOpen", "true");
+        shell.key(&item("recordPick"), KEY_RETURN, 0);
+        shell.wait_for(PANE, "recordsOpen", "false");
+        assert_eq!(shell.property(PANE, "pickedFolder"), "runs/c/0001", "{style}");
+        reveal(&shell, "openRecord");
+        shell.click(&item("openRecord"));
+        shell.wait_for(&item("runKept"), "text", "kept in runs/c/0001");
+        assert!(shell.errors().is_empty(), "{style}: {:?}", shell.errors());
+    }
 }
 
 fn pdftotext(pdf: &Path) -> String {

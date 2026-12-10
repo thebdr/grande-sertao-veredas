@@ -123,14 +123,23 @@ Rectangle {
         recordPick.currentIndex = at;
         // The list open as it was replaced: its highlight still at the old place, where Return
         // would pick another record. Opened again, it highlights the pick (no listing for that).
-        // Fully open only: one closing (a style's closing transition still showing it) stays closed.
-        if (recordPick.popup.opened) {
-            pane.reopening = true;
-            recordPick.popup.close();
-            recordPick.popup.open();
+        // A list closing (its style's closing transition still showing it) stays closed; one still
+        // opening (its style's opening transition) is opened again once fully open.
+        if (recordPick.popup.visible && !pane.listClosing) {
+            if (recordPick.popup.opened)
+                pane.reopenList();
+            else
+                pane.reopenWhenOpen = true;
         }
     }
+    function reopenList() {
+        pane.reopening = true;
+        recordPick.popup.close();
+        recordPick.popup.open();
+    }
     property bool reopening: false
+    property bool reopenWhenOpen: false
+    property bool listClosing: false
     // A person's pick in the list, as `activated` makes it (for a test too).
     function pick(index) {
         recordPick.currentIndex = index;
@@ -201,10 +210,21 @@ Rectangle {
                     Connections {
                         target: recordPick.popup
                         function onAboutToShow() {
+                            pane.listClosing = false;
                             if (pane.reopening)
                                 pane.reopening = false;
                             else
                                 runs.listRecords();
+                        }
+                        function onAboutToHide() {
+                            pane.listClosing = true;
+                            pane.reopenWhenOpen = false;
+                        }
+                        function onOpened() {
+                            if (pane.reopenWhenOpen) {
+                                pane.reopenWhenOpen = false;
+                                pane.reopenList();
+                            }
                         }
                     }
                     contentItem: Text {
