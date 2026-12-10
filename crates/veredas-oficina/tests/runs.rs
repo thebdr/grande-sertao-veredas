@@ -422,15 +422,31 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     reveal(&shell, "stopWaiting");
     shell.click(&item("stopWaiting"));
     phase(&shell, "held", Duration::from_secs(10));
-    assert_eq!(shell.property(&item("runStatus"), "text"), "stopped waiting: the run would hold the switch over an instance running other files than it read");
+    let stopped = "stopped waiting: the run would hold the switch over an instance running other files than it read";
+    assert_eq!(shell.property(&item("runStatus"), "text"), stopped);
+    // Past the wait's next look (one a second), the instance still running: the line stays.
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!((shell.property(PANE, "phase"), shell.property(&item("runStatus"), "text")), ("held".to_string(), stopped.to_string()), "the wait ended");
     let old = other.pid();
     drop(other);
     gone(old);
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(shell.property(PANE, "phase"), "held", "no run once the wait was stopped");
-    // The restart pressed with no instance running: the run at once, on a fresh instance.
+    // A third time, the restart left alone: it waits while the instance runs the earlier files,
+    // and once that instance has ended runs the test, as confirmed, on a fresh one.
+    let other = t.other("supervisao");
+    let mut f = std::fs::OpenOptions::new().append(true).open(t.dir.path().join("project.toml")).expect("the project");
+    std::io::Write::write_all(&mut f, b"# edited a third time\n").expect("an edit");
+    check(&shell, "w.test");
+    phase(&shell, "confirm", Duration::from_secs(30));
+    reveal(&shell, "confirmRun");
+    shell.click(&item("confirmRun"));
+    phase(&shell, "held", Duration::from_secs(60));
     reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
+    shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
+    let old = other.pid();
+    drop(other);
     phase(&shell, "ended", Duration::from_secs(90));
     assert!(shell.property(&item("runVerdict"), "text").starts_with("passed"), "{}", shell.property(&item("runVerdict"), "text"));
     let instance = shell.property(&item("runInstance"), "text");
