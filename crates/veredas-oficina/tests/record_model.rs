@@ -25,7 +25,7 @@ fn outcome_row(i: usize) -> Vec<String> {
         "plc".to_string(),
         String::new(),
         i.to_string(),
-        if i % 2 == 0 { "rerouted, \"4\"".to_string() } else { "line\nfeed".to_string() },
+        if i % 2 == 0 { "rerouted, \"4\"".to_string() } else { "line\r\nfeed".to_string() },
     ]
 }
 
@@ -394,6 +394,11 @@ fn a_record_not_whole_is_refused_with_what_is_missing_or_differs() {
     assert_eq!(outcome("time,arrival,source,key,seq,dest\na,b,c,d\"x,e,f\n"), "evidence/outcome.csv, line 2: a quote inside a cell that is not quoted");
     assert_eq!(outcome("time,arrival,source,key,seq,dest\na,b,c,\"d\"x,e,f\n"), "evidence/outcome.csv, line 2: a quoted cell followed by more than a comma or a line's end");
     assert_eq!(outcome("time,arrival,source,key,seq,dest\na,b,c,\"d,e,f\n"), "evidence/outcome.csv, line 2: a quoted cell never closed");
+    // A carriage return outside a quoted cell, as a file saved with Windows' line ends holds:
+    // not the reference's writing (it quotes one), refused rather than drawn as a line break.
+    assert_eq!(outcome("time,arrival,source,key,seq,dest\r\na,b,c,d,e,f\r\n"), "evidence/outcome.csv, line 1: a carriage return outside a quoted cell");
+    assert_eq!(outcome("time,arrival,source,key,seq,dest\na,b,c,d,e,f\r\n"), "evidence/outcome.csv, line 2: a carriage return outside a quoted cell");
+    assert_eq!(outcome("time,arrival,source,key,seq,dest\na,b,c,d,e,\"f\"\r\n"), "evidence/outcome.csv, line 2: a carriage return outside a quoted cell");
     let d = fresh();
     std::fs::write(d.path().join("evidence/outcome.csv"), [b"time,arrival,source,key,seq,dest\n".as_slice(), b"a,b,\xff,d,e,f\n"].concat()).expect("written");
     assert_eq!(why(&d), "evidence/outcome.csv, line 2: not UTF-8 text");

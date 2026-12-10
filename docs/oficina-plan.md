@@ -495,7 +495,7 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   whole beside it: the test that ran and its function files as UTF-8 text, one over 1 MiB named by
   its size and not drawn; each table's evidence as the reference writes it (a header beginning
   `time,arrival,source,key,seq`, cells quoted when they hold a comma, a quote or a line end, quotes
-  doubled), holding as many rows as the report says. Every file is read only when it is a file of
+  doubled, a carriage return outside a quoted cell refused), holding as many rows as the report says. Every file is read only when it is a file of
   its own (a pipe or a folder in its place refused, never waited on), the report to 16 MiB, the
   evidence as it streams. A record that is not whole is not drawn, the pane saying which file and
   what is missing or differs. C-257's showing of the kept record (its note, signatures and
@@ -507,11 +507,12 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   file is written whole or not at all (a save file renamed over the path once every page is
   drawn: a failure leaves what was there). The record is read away from the window's thread and
   drawn on it, where Qt's fonts live; the pane says `drawn in <path>: <n> page(s)`, or `not drawn:
-  <why>`, and forgets it when another record is shown or a run begins.
-- **The document**: PDF/A-1b on A4 pages, by QtGui's own PDF writer and text layout (nothing the
-  release does not ship already; the dialog's module comes with WebEngine's), in the system's own
-  fonts, embedded, with their ligatures off (a word extracted from the page as written, so a search
-  finds it); its title `Acceptance report: <id>, run <n>`, Oficina and its version its maker. Each
+  <why>`, and forgets it when another record is shown, a run begins or a note or a signature changes
+  the record; a report changed while the record was read is not drawn, the pane asking for it again.
+- **The document**: PDF/A-1b on A4 pages, by QtGui's own PDF writer, each text shaped by QtGui's
+  text layout and the pages cut by Oficina (nothing the release does not ship already; the dialog's
+  module comes with WebEngine's), in the system's own fonts, embedded, with their ligatures off (a
+  word extracted from the page as written, so a search finds it); its title `Acceptance report: <id>, run <n>`, Oficina and its version its maker. Each
   page's head names the test and the run, the verdict and the standing; its foot, the record's
   folder and Oficina's version, and `page <i> of <n>`. Then, in order: the test's id and title; the
   verdict, the step that decided it (`no step`) and why; the standing by the report's rule and who
@@ -524,13 +525,22 @@ linking nothing of comissionador's (L5), and states nothing of the record (C-204
   answer, done), each section saying when it holds none; the evidence's tables (file, rows) and
   each one's first 500 rows (`No row in the run's window.`; past 500, how many its file holds and
   where); the test that ran and each function file, as text. Every text of the record is drawn as
-  its characters, never read as markup (entry 34). A table's head is drawn again on each page it
-  runs onto; a heading stays on the page of what follows it, and a block the layout moves to the
-  next page begins there, drawn on that page alone (Qt's own layout would leave its text, cut out of
-  sight, at the foot of the page before, where a search would still find it).
+  its characters, never read as markup (entry 34). The head and the foot are whole on every page,
+  wrapped where long (a test's id runs to 64 characters). Pages are cut between two lines or two
+  rows of a table, never through one, so each line is drawn once, on one page, between the head and
+  the foot; a heading and a table's head stay on the page of what follows them; a table's head is
+  drawn again on each page it runs onto; an evidence wider than the page takes a smaller type, 5.5
+  points at the least, before its values wrap. Each table is laid out once, so the time grows with
+  the record alone (Qt's paginating text document, tried first, drew a line at a page's edge on
+  both pages, the copy out of sight but found by a search, and laid a table out again for each of
+  its cells: minutes for 500 rows; C-259's first refute round).
 - **Tested** over real runs of comissionador's executable (a test that writes and waits on the
-  bench's answer, so its window holds rows of its table, and a test naming its signers), the PDF
-  read back by poppler's tools (`pdfinfo`, `pdffonts`, `pdftotext`, on the development machine).
+  bench's answer, so its window holds rows of its table, a test naming its signers, a test of a
+  64-character id), the PDF read back by poppler's tools (`pdfinfo`, `pdffonts`, `pdftotext`: the
+  Debian package `poppler-utils`, on the development machine). The record's window tests are
+  `tests/record.rs`, behind the `driver` feature like every window test, so a cut's suite run and
+  GitHub's build, which enable no `driver`, run none of them; the model's (`tests/record_model.rs`)
+  run everywhere.
 - **Not yet:** an earlier run's record opened (the pane draws the record of the run it kept, as
   C-257 shows it): next, since a witness signs later; a replay over a stored window; the document
   opened in the system's viewer from the pane; the evidence's rows past the first 500 drawn.

@@ -383,8 +383,8 @@ fn text(path: &Path, name: &str) -> Result<Text, String> {
 }
 
 /// A table's evidence read as the reference writes it: comma-separated cells, a cell quoted when it
-/// holds a comma, a quote or a line end, its quotes doubled, each row ending in a line feed (the
-/// last one's may be missing); a header beginning with [`EVIDENCE_HEAD`], then rows of as many
+/// holds a comma, a quote or a line end (a carriage return outside one refused), its quotes doubled,
+/// each row ending in a line feed (the last one's may be missing); a header beginning with [`EVIDENCE_HEAD`], then rows of as many
 /// cells, UTF-8 text.
 fn evidence(path: &Path, name: &str) -> Result<Evidence, String> {
     #[derive(Clone, Copy, PartialEq)]
@@ -445,6 +445,9 @@ fn evidence(path: &Path, name: &str) -> Result<Evidence, String> {
                     row_line = line;
                     at = At::Start;
                 }
+                // The reference quotes a cell holding a carriage return: one outside a quoted cell
+                // (a file saved with Windows' line ends among them) is not its writing.
+                (At::Start | At::Plain | At::Closed, b'\r') => return Err(fail(line, "a carriage return outside a quoted cell")),
                 (At::Plain, b'"') => return Err(fail(line, "a quote inside a cell that is not quoted")),
                 (At::Start | At::Plain, x) => {
                     cell.push(x);

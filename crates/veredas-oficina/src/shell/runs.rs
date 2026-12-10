@@ -693,6 +693,9 @@ impl qobject::TestRuns {
     fn changed(mut self: Pin<&mut Self>, answer: Result<Change, String>) {
         match answer {
             Ok(Change::Changed { note, signatures, awaiting, standing, .. }) => {
+                // The record as it now stands: what was drawn of it before is no longer said
+                // (C-259's first refute round: `drawn in …` beside a standing the file lacks).
+                self.as_mut().set_drawn(QString::default());
                 self.as_mut().set_record_error(QString::default());
                 self.as_mut().set_note(qs(&note));
                 self.as_mut().set_signatures_json(qs(&Value::from(signatures.iter().map(|(r, n, at)| json!([r, n, at])).collect::<Vec<_>>()).to_string()));
@@ -758,16 +761,22 @@ impl qobject::TestRuns {
         let thread = self.qt_thread();
         // The record read whole away from the window's thread (its evidence may be long); drawn on
         // the window's own, where Qt's fonts live.
+        let dir = folder.join(&kept);
         std::thread::spawn(move || {
-            let read = record::read(&folder.join(&kept), &kept).map(|r| record::document(&r).to_string());
+            let read = record::read(&dir, &kept).map(|r| (record::document(&r).to_string(), r.sha256));
             let _ = thread.queue(move |mut s| {
                 s.as_mut().set_drawing(false);
                 if s.records != mine {
                     return;
                 }
+                // A report changed while the record was read (a note or a signature, here or by
+                // comissionador's executable elsewhere): its drawing would not be the record as
+                // the pane shows it.
+                let now = record::report(&dir).map(|(_, sha)| sha);
                 let said = match read {
                     Err(why) => format!("not drawn: {why}"),
-                    Ok(document) => {
+                    Ok((_, sha)) if now.as_ref() != Ok(&sha) => "not drawn: the record changed while it was read: draw it again".to_string(),
+                    Ok((document, _)) => {
                         let mut error = QString::default();
                         match qobject::oficina_draw_pdf(&qs(&document), &qs(&path), &mut error) {
                             n if n < 0 => format!("not drawn: {error}"),
