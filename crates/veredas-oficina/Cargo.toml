@@ -41,6 +41,12 @@ toml_edit = { workspace = true }
 veredas-portal = { path = "../veredas-portal", default-features = false, features = ["peer"], optional = true }
 # The runtime portal's client runs on, kept for the window's life.
 tokio = { workspace = true, optional = true }
+# A kept run's report read in full (C-259): every key the reference names, one it does not know
+# refused, as comissionador's own reader does.
+serde = { workspace = true }
+toml = { workspace = true }
+# The SHA-256 of a kept run's report, printed on its document so the two can be matched (C-259).
+sha2 = { workspace = true }
 # The formats' descriptions (C-258), JSON files read into core's form model; and, in the window,
 # the session's health and counters as portal serves them (C-254), until portal's client types them.
 serde_json = { workspace = true }
@@ -60,8 +66,6 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 # cargo's own description of the package, read by the component test.
 serde_json = { workspace = true }
-# The GPL's text beside the manifest compared by its SHA-256 (the component test).
-sha2 = { workspace = true }
 # The suite's laws read as a library: every TOML text the suite holds to the stamp (L7), the corpus
 # the document's model is tried on (tests/document_model.rs). A dev-dependency, free under L5.
 leis = { path = "../../tools/leis" }
