@@ -92,14 +92,15 @@ pub fn ready_line(addr: SocketAddr, sessions: &[(String, String)]) -> String {
         sessions: sessions.iter().map(|(name, title)| ReadySession { name, title, path: format!("/s/{name}/") }).collect(),
     };
     // A struct of strings and a number: serde_json writes it whatever they hold. It escapes `"`, `\`
-    // and U+0000 to U+001F alone; the C1 controls and Unicode's line and paragraph separators, which
-    // a reader splitting at Unicode's line boundaries would cut at, are escaped too (they stand only
-    // inside a string here), so the line is one line however a reader splits it.
+    // and U+0000 to U+001F alone; the other control characters (DEL and the C1 controls, U+007F to
+    // U+009F) and Unicode's line and paragraph separators, which a reader splitting at Unicode's line
+    // boundaries would cut at, are escaped too (they stand only inside a string here), so the line
+    // holds no control character and is one line however a reader splits it.
     let text = serde_json::to_string(&ready).unwrap_or_default();
     let mut line = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
-            '\u{80}'..='\u{9f}' | '\u{2028}' | '\u{2029}' => line.push_str(&format!("\\u{:04x}", c as u32)),
+            '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' => line.push_str(&format!("\\u{:04x}", c as u32)),
             c => line.push(c),
         }
     }

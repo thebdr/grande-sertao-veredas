@@ -60,6 +60,29 @@ fn the_line_is_one_line_whatever_a_title_holds() {
     assert_eq!(v["sessions"][1]["title"], json!(title));
 }
 
+/// Every character a title can hold, U+0000 to U+10FFFF (a char, so no surrogate), in one title:
+/// the line holds no control character (Unicode's own, `char::is_control`: U+0000 to U+001F and
+/// U+007F to U+009F) and neither separator, every other character written as it is, and the title
+/// read back whole.
+#[test]
+fn every_character_of_a_title_is_written_as_it_is_or_escaped() {
+    let title: String = (0..=0x10FFFFu32).filter_map(char::from_u32).collect();
+    let line = ready_line("127.0.0.1:8902".parse().unwrap(), &[("loop".into(), title.clone())]);
+    let escaped = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
+    let mut in_line = vec![false; 0x110000];
+    for c in line.chars() {
+        assert!(!escaped(c), "U+{:04X} written raw", c as u32);
+        in_line[c as usize] = true;
+    }
+    let raw: Vec<String> = title.chars().filter(|&c| !escaped(c) && c != '"' && c != '\\' && !in_line[c as usize]).map(|c| format!("U+{:04X}", c as u32)).collect();
+    assert!(raw.is_empty(), "escaped though no control character: {raw:?}");
+    for c in ['"', '\\'] {
+        assert!(line.contains(&format!("\\{c}")), "{c} as JSON writes it");
+    }
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v["sessions"][0]["title"].as_str(), Some(title.as_str()));
+}
+
 /// The executable started with the flag: one line on standard output, the line the code writes
 /// for its address and sessions, its address answering as it is read, nothing else written there
 /// until standard input closes and the host stops.
@@ -98,17 +121,39 @@ fn the_executable_with_the_flag_writes_the_line_alone_once_it_answers() {
         assert_eq!((status, &listed["sessions"]), (200, &v["sessions"]), "{args:?}");
         let (status, head, _) = http(addr, "GET", "/assets/app.js", None);
         assert!(status == 200 && head.to_ascii_lowercase().contains("content-type: text/javascript"), "{args:?}: {status} {head}");
+        let reads = page_reads();
         for s in v["sessions"].as_array().unwrap() {
             let path = s["path"].as_str().unwrap();
             let (status, head, body) = http(addr, "GET", path, None);
             assert!(status == 200 && head.to_ascii_lowercase().contains("content-type: text/html") && body.contains("<html"), "{args:?} {s}: {status} {head}");
-            for data in ["binding", "objects.json", "dashboard/0", "portal/api/tables", "portal/api/series"] {
-                let (status, _, body) = http(addr, "GET", &format!("{path}{data}"), None);
-                assert_eq!(status, 200, "{args:?}: {path}{data}: {body}");
+            let (_, binding) = get(addr, &format!("{path}binding"));
+            // A series to ask for, once its first sample has come (the cache fills as they come).
+            let mut series = Value::Null;
+            assert!(wait(Duration::from_secs(30), || {
+                series = get(addr, &format!("{path}portal/api/series")).1["series"][0].clone();
+                !series.is_null()
+            }), "{args:?}: {path}: no series listed");
+            let table = get(addr, &format!("{path}portal/api/tables")).1["tables"][0]["name"].clone();
+            for read in &reads {
+                // The page asks its drawing only of a binding with a layout.
+                if read == "layout.svg" && binding["layout"].is_null() {
+                    continue;
+                }
+                let query = match read.as_str() {
+                    "portal/api/series/data" => format!("?source={}&series={}&from=0&to=9999999999999&points=600", enc(series["source"].as_str().unwrap()), enc(series["series"].as_str().unwrap())),
+                    "portal/api/table/data" => format!("?name={}&limit=10&offset=0&to=9999999999999", enc(table.as_str().unwrap())),
+                    _ => String::new(),
+                };
+                if read == "objects" {
+                    let mut feed = Sse::open(addr, &format!("{path}objects"));
+                    assert!(feed.status == 200 && feed.headers.contains("content-type: text/event-stream"), "{args:?}: {path}objects: {} {}", feed.status, feed.headers);
+                    assert_eq!(feed.next(Duration::from_secs(10)).map(|e| e.0), Some("snapshot".to_string()), "{args:?}: {path}objects");
+                    continue;
+                }
+                let (status, _, body) = http(addr, "GET", &format!("{path}{read}{query}"), None);
+                assert_eq!(status, 200, "{args:?}: {path}{read}{query}: {body}");
             }
         }
-        let (status, _, _) = http(addr, "GET", "/s/loop/layout.svg", None);
-        assert_eq!(status, 200, "the layout's drawing");
         // Nothing else on standard output: standard input closed, the host stops, the stream ends.
         drop(child.stdin.take());
         let closed = Instant::now();
@@ -126,18 +171,19 @@ fn the_executable_with_the_flag_writes_the_line_alone_once_it_answers() {
     }
 }
 
-/// Every arrangement of the file, `--ready`, `json` and `--check`, one to four of them, repeats
-/// among them, is a usage error but the five forms the executable takes (a file alone, with
-/// `--check` after it or before it, with `--ready json` after it or before it), an argument that is
-/// no flag being a file's name to it (`json` alone among them): exit 64, the usage line alone on
-/// standard error, nothing on standard output; and so is no argument at all.
+/// Every arrangement of the file, `--ready`, `json`, `--check` and a flag the executable does not
+/// know (`--ready=json`), one to four of them, repeats among them, is a usage error but the five
+/// forms the executable takes (a file alone, with `--check` after it or before it, with `--ready
+/// json` after it or before it), a flag being an argument that starts with `--` and any other a
+/// file's name (`json` alone among them): exit 64, the usage line alone on standard error, nothing
+/// on standard output; and so is no argument at all.
 #[test]
 fn every_other_arrangement_of_the_arguments_is_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();
     // A file the reader refuses: an arrangement taken as a run would answer 2, never 64.
     let file = dir.path().join("supervisao.toml");
     std::fs::write(&file, "not a supervisão file").unwrap();
-    let tokens: [std::ffi::OsString; 4] = [file.as_os_str().to_owned(), "--ready".into(), "json".into(), "--check".into()];
+    let tokens: [std::ffi::OsString; 5] = [file.as_os_str().to_owned(), "--ready".into(), "json".into(), "--check".into(), "--ready=json".into()];
     let file = |i: usize| i == 0 || i == 2;
     let takes = |a: &[usize]| match *a {
         [f] | [f, 3] | [3, f] | [f, 1, 2] | [1, 2, f] => file(f),
@@ -145,11 +191,11 @@ fn every_other_arrangement_of_the_arguments_is_a_usage_error() {
     };
     let mut arrangements: Vec<Vec<usize>> = vec![vec![]];
     for len in 1..=4u32 {
-        for n in 0..4usize.pow(len) {
-            arrangements.push((0..len).map(|i| n / 4usize.pow(i) % 4).collect());
+        for n in 0..5usize.pow(len) {
+            arrangements.push((0..len).map(|i| n / 5usize.pow(i) % 5).collect());
         }
     }
-    assert_eq!(arrangements.len(), 1 + 4 + 16 + 64 + 256);
+    assert_eq!(arrangements.len(), 1 + 5 + 25 + 125 + 625);
     let mut refused = 0;
     for a in &arrangements {
         let args: Vec<&std::ffi::OsString> = a.iter().map(|&i| &tokens[i]).collect();
@@ -243,4 +289,44 @@ fn the_views_the_plan_names_are_the_page_s_routing() {
     page_views.sort();
     assert_eq!(plan_views, page_views);
     assert_eq!(page_views, ["alarms", "dashboards", "layout", "series", "tables"]);
+}
+
+/// Every address the page reads under a session (`web/src`'s requests on `base(...)`: `getJson`,
+/// `EventSource`, the layout's `fetch` of its drawing), its query left off and a number in its
+/// path (a dashboard's) set to 0; the page's one write (`opc/write`, a POST, C-054's) left out.
+fn page_reads() -> Vec<String> {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src");
+    let mut reads = std::collections::BTreeSet::new();
+    let mut writes = Vec::new();
+    for entry in std::fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "ts") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for opener in ["${base(", "${base}/"] {
+            for (at, _) in text.match_indices(opener) {
+                let rest = &text[at..];
+                let Some(slash) = rest.find("}/") else { continue };
+                let tail = &rest[slash + 2..];
+                let end = tail.find(['`', '?']).unwrap();
+                let mut read = tail[..end].to_string();
+                while let Some(open) = read.find("${") {
+                    let close = read[open..].find('}').unwrap() + open;
+                    read.replace_range(open..=close, "0");
+                }
+                let after = &text[at..(at + 200).min(text.len())];
+                if after.contains("method: \"POST\"") {
+                    writes.push(read);
+                } else {
+                    reads.insert(read);
+                }
+            }
+        }
+    }
+    assert_eq!(writes, ["portal/api/opc/write"], "the page's one write, C-054's");
+    for known in ["binding", "layout.svg", "objects", "dashboard/0", "portal/api/tables", "portal/api/table/data", "portal/api/series", "portal/api/series/data"] {
+        assert!(reads.contains(known), "the page's reads as read here: {reads:?}");
+    }
+    reads.into_iter().collect()
 }
