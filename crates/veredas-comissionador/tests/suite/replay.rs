@@ -2,7 +2,7 @@
 //! session fed by the bench, on the rows' own stamps, writes noted and never sent, a live run's own
 //! window replayed to the same verdict and values.
 
-mod common;
+use crate::common;
 
 use std::time::{Duration, Instant};
 

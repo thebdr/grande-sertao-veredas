@@ -6,7 +6,7 @@ conveyor, waits for it to run and for a parcel at the scanner's light barrier wi
 counts the parcels the outfeed log says reached lane S, and stops the conveyor. The plant is the
 tester machine's conveyor (`docs/alforge-plan.md`, "The conveyor plant"), its tags and logs named
 as its contract names them. The test language is `docs/test-schema.md`; what a run keeps is
-`docs/report-schema.md`. `crates/veredas-comissionador/tests/conveyor.rs` writes the four files
+`docs/report-schema.md`. `crates/veredas-comissionador/tests/suite/conveyor.rs` writes the four files
 below into a folder, starts the bench on the first, runs the test with the executable as a tester
 would, and holds what this page says it does; it reads this page, so an edit here is an edit
 there.

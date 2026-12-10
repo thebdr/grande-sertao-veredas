@@ -2,7 +2,7 @@
 //! events one JSON object a line, `veredas-run-events` version 1, a refusal with its kind, held to
 //! `docs/comissionador-output.md`'s blocks.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

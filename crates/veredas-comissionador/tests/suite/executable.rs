@@ -4,7 +4,7 @@
 //! code, every run kept. Each run's home is its test's folder, so the instances it finds or starts
 //! are that folder's, never the user's.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::{Command, Output};

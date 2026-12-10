@@ -4,7 +4,7 @@
 //! their fingerprint, confirmed by it and passed, kept; its window replayed with the executable
 //! refused, as the page says.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::process::{Command, Output};

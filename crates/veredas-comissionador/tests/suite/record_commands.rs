@@ -2,7 +2,7 @@
 //! `sign <folder> --role <role> --name <name>`, for a person or with `--json` for a program, held
 //! to `docs/comissionador-output.md`'s blocks.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

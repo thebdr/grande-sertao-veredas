@@ -107,8 +107,26 @@ seed of 2026-10-24), and the acceptance tests of a plant were run by hand, watch
 - **Typed errors on the public surface**; no `unwrap`/`expect` on an I/O path; tests may unwrap.
 - **A library first, one executable on top**, depending on core and portal alone (`MAP`:
   `veredas-comissionador → [veredas-portal]`).
-- **One test file per capability** under `tests/`, so a clause links one file and a change to one
-  capability re-stales only its own recorded run.
+- **One test file per capability**, so a clause links one file and a change to one capability
+  re-stales only its own recorded run (the recorder hashes the file a clause links, not a program).
+- **The tests are one program** (2026-12-10, the suite's pilot): each file under `tests/suite/` is
+  a module of `tests/suite/main.rs`, named as its program was (`instance::a_run_…`), the helpers
+  once in `tests/suite/common/`. Every heavy program linked portal, the bench and their
+  dependencies again; one program links them once. Measured in a copy of main at b58ec358, its
+  build folder warm: the test programs 1102 MB to 161 MB; a line in the library 1187 MB written to
+  246 MB; a line in core 1373 MB to 432 MB; the same 176 tests in the same time; a line in one
+  test file 121 MB to 146 MB and one to two and a half seconds more, since it compiles every
+  module. The two commands:
+  - **A clause's run**: `cargo nextest run --profile no-browser -p veredas-comissionador --test
+    suite -E 'test(/^<module>::/)'` (C-200's adds `-p leis --test real_tree` and `|
+    binary(real_tree)`), recorded with `zen-record-run.js` as ever.
+  - **A mutant's build and run**: `cargo nextest run --profile no-browser -p veredas-comissionador
+    --test suite --no-run`, then the clause's run with each module of the clause in the filter
+    (`-E 'test(/^a::/) | test(/^b::/)'`). The build is the whole program whatever the clause; the
+    filter keeps the run to its tests.
+  - A critic's probe is a program of its own beside it, built only in the critic's copy:
+    `tests/probe.rs` declares `#[path = "suite/common/mod.rs"] mod common;` and includes a file
+    it needs as `#[path = "suite/<x>.rs"] mod <x>;`.
 
 ## What it absorbs from Veredas 1
 Nothing of code: Veredas 1 has no comissionador crate. Its seed plan (2026-10-24) asked five
@@ -450,10 +468,11 @@ Recorded as the build meets them.
   (`SourceHealth::history_read`, C-096). A history that cannot be whole is never said read, so the
   replay keeps a bound of its own; a log with no stamps holds nothing of a past window and is not
   waited for then.
-- **`--test component` no longer builds across the workspace** (C-200). Oficina has a test of that
-  name that needs its `driver` feature, so `cargo test --workspace --test component` refuses to
-  build. The suite's filter (`binary(component)` in nextest) is unaffected; a critic's copy runs the
-  guard inside its probe binary (`#[path = "component.rs"] mod guard;` in `tests/probe.rs`).
+- **`--test component` did not build across the workspace** (C-200). Oficina has a test of that
+  name that needs its `driver` feature, so `cargo test --workspace --test component` refused to
+  build. Since the tests are one program, comissionador has no `component` program: the guard runs
+  as `--test suite -E 'test(/^component::/)'`, and a critic's copy runs it inside its probe binary
+  (`#[path = "suite/component.rs"] mod guard;` in `tests/probe.rs`).
 - **A session's store is fresh** (C-205). Portal refuses a database already at the store's path,
   so a session started for a replay holds only what its start reads, and the project's start in
   the past is the stamped logs' alone: a file is read from its first line, a family backfills from

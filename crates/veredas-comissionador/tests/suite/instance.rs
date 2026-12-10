@@ -4,7 +4,7 @@
 //! for its confirmed writes and releases it, and leaves at its end. Another member here is the test
 //! itself, through portal's client, as Oficina's window joins (C-254).
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};

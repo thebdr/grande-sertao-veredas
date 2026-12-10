@@ -2,7 +2,7 @@
 //! (its OPC UA server and the controller reference's machine over a real socket) and run step by
 //! step, every action, route, outcome and verdict as `docs/test-schema.md` says.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::Ordering;
 use std::time::Duration;

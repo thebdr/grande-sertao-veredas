@@ -1,7 +1,7 @@
 //! The gated writes listed for a program (contract: C-208): `veredas-comissionador writes <test>
 //! --project <project.toml> [--json]`, nothing run, held to `docs/comissionador-output.md`'s blocks.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

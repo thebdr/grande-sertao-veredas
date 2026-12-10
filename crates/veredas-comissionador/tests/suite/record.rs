@@ -2,7 +2,7 @@
 //! `runs/<id>/<nnnn>/` with the exact text that ran, the rows it read and its report, read back,
 //! listed, noted and signed, as `docs/report-schema.md` says, whose worked example this test loads.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -484,7 +484,7 @@ The report the engine keeps for the worked example of `docs/test-schema.md`, run
 bench's machine through a portal session named `the press hall`: seven steps, one criterion, three
 values reported, two sends, the rows of the two tables the test reads, a tester's note and one
 signature. The times are the plant's clock on the store's axis, to the millisecond.
-`crates/veredas-comissionador/tests/record.rs` loads this block, reads it as a report, holds every
+`crates/veredas-comissionador/tests/suite/record.rs` loads this block, reads it as a report, holds every
 statement below against what the engine writes for a real run of the same test, and keeps a copy
 of this text, so an edit here is an edit there.
 
