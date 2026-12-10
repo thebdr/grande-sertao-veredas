@@ -43,6 +43,15 @@ Rectangle {
         objectName: "supervisaoPages"
     }
 
+    // The application quitting (the window closed): the host stopped, waited for and killed if it
+    // hangs, since nothing deletes this pane at the window's closing.
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() {
+            pages.release();
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 4
@@ -65,6 +74,17 @@ Rectangle {
                     color: "#E8E8EC"
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
+                }
+                // Read again each time the list is opened (a file added, mended or removed since
+                // the project opened), the file picked kept where it still is.
+                Connections {
+                    target: filePick.popup
+                    function onAboutToShow() {
+                        const picked = filePick.currentText;
+                        pages.watch(pane.folder);
+                        const at = pages.files.indexOf(picked);
+                        filePick.currentIndex = at >= 0 ? at : (pages.files.length > 0 ? 0 : -1);
+                    }
                 }
                 delegate: ItemDelegate {
                     required property int index

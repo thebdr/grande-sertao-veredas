@@ -534,6 +534,13 @@ accounts are the last sections of `.zen/evidence/C-255.md`; the critics' mutants
 
 ## C-253, form and text: verified 2026-12-09 after fourteen rounds
 
+- **On Windows' own desktop platform** (the `win11` guest, 2026-12-10): run in parallel, its typing
+  tests lose keys to windows opened beside theirs (focus taken), so the run script runs them one at
+  a time there; one at a time, `a_file_changed_on_disk_is_not_saved_over_until_the_person_overwrites_it`
+  waited for its Overwrite button once in a run of 131 and passed five times in five alone. Not
+  investigated further: a wait that a slow guest's file watcher may outlast (`.zen/evidence/C-256.md`,
+  "The Windows record").
+
 Round 13 found a gap in the tests only, the code right (answered by tests, bf193416), and round 14
 held, finding nothing (its account is the last section of `.zen/evidence/C-253.md`). Nothing is
 left unanswered. The limits its statement names stay the clause's, not residuals: an input method's

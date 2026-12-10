@@ -490,7 +490,9 @@ supervisão's (L5), reads the line and refuses a `format` or `version` it does n
   session by its title and name; a host that does not start shows its reason (its standard error)
   and its exit status, and one whose line is out of the reference's shape or of another version is
   stopped, the reason said. Stop closes the host's standard input, as does the window's closing;
-  a host still running ten seconds after is killed. A start forgets what an earlier host offered.
+  a host still running ten seconds after is killed, the window's closing waiting that long for one
+  that hangs. A start forgets what an earlier host offered; the list of files is read again each
+  time it is opened.
 - **A session's page as a tab**: opened, the session's page (the address and the session's `path`;
   an address the host bound unspecified, `0.0.0.0` or `[::]`, reached at the loopback, as C-057's
   reference asks of a program) shows in a tab of the window's web view named by the session's name,

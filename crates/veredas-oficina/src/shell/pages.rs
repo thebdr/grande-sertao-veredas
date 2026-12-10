@@ -7,7 +7,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -50,6 +50,10 @@ pub mod qobject {
         /// Stop the host: its standard input closed, as when the window closes.
         #[qinvokable]
         fn stop(self: Pin<&mut SupervisaoPages>);
+        /// The window's closing: the host, if one runs, told to stop, waited for and killed if it
+        /// hangs.
+        #[qinvokable]
+        fn release(self: &SupervisaoPages);
         /// The address of the session `name`'s page, at `view` (one of the page's views, or empty
         /// for its own); empty for a session or a view the host does not serve.
         #[qinvokable]
@@ -66,6 +70,8 @@ pub struct SupervisaoPagesRust {
     ready: Option<Ready>,
     /// The host's standard input, while it runs: closed, the host stops.
     stdin: Arc<Mutex<Option<ChildStdin>>>,
+    /// The host's process, while it runs: waited for by its thread, and by the window's closing.
+    child: Arc<Mutex<Option<Child>>>,
     /// Each host's number: what an earlier host's threads report is dropped once another starts.
     hosts: Arc<AtomicU64>,
     phase: QString,
@@ -85,6 +91,7 @@ impl Default for SupervisaoPagesRust {
             folder: None,
             ready: None,
             stdin: Arc::default(),
+            child: Arc::default(),
             hosts: Arc::default(),
             phase: qs("idle"),
             status: qs("no project open"),
@@ -101,8 +108,34 @@ impl Default for SupervisaoPagesRust {
 /// The window's closing closes the host's standard input: the host stops.
 impl Drop for SupervisaoPagesRust {
     fn drop(&mut self) {
+        self.release();
+    }
+}
+
+impl SupervisaoPagesRust {
+    /// The window does not leave a host behind: its standard input closed, its end waited for as
+    /// its thread waits, and a host still running ten seconds on killed (the window's closing
+    /// waits that long for one that hangs, and no longer). Called as the application quits, since
+    /// the docking library does not delete the pane at the window's closing, and again at its drop.
+    fn release(&self) {
         if let Ok(mut s) = self.stdin.lock() {
             s.take();
+        }
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let Ok(mut held) = self.child.lock() else { return };
+            let Some(child) = held.as_mut() else { return };
+            match child.try_wait() {
+                Ok(None) if Instant::now() < until => {}
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+                _ => return,
+            }
+            drop(held);
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -176,6 +209,10 @@ impl qobject::SupervisaoPages {
         self.as_mut().rust_mut().ready = Some(ready);
     }
 
+    fn release(&self) {
+        self.rust().release();
+    }
+
     fn page_address(&self, name: &QString, view: &QString) -> QString {
         let (name, view) = (name.to_string(), view.to_string());
         let Some(ready) = self.ready.as_ref() else { return QString::default() };
@@ -226,11 +263,16 @@ impl qobject::SupervisaoPages {
         if let Some(e) = child.stderr.take() {
             let err = Arc::clone(&err);
             std::thread::spawn(move || {
-                for line in BufReader::new(e).lines().map_while(Result::ok) {
+                // Read to its end, a line that is no UTF-8 text taken with its bytes replaced, so
+                // the pipe is never closed on the host while it writes.
+                let mut e = BufReader::new(e);
+                let mut bytes = Vec::new();
+                while matches!(e.read_until(b'\n', &mut bytes), Ok(n) if n > 0) {
                     if let Ok(mut held) = err.lock() {
-                        held.push_str(&line);
+                        held.push_str(String::from_utf8_lossy(&bytes).trim_end_matches(['\n', '\r']));
                         held.push('\n');
                     }
+                    bytes.clear();
                 }
             });
         }
@@ -273,25 +315,40 @@ impl qobject::SupervisaoPages {
                 }
             });
         }
+        if let Ok(mut held) = self.child.lock() {
+            *held = Some(child);
+        }
+        let held = Arc::clone(&self.child);
         std::thread::spawn(move || {
             // Its end: waited for, killed when it does not end within ten seconds of being told
             // (its standard input closed).
             let mut told: Option<Instant> = None;
             let mut killed = false;
             let code = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status.code().unwrap_or(-1),
-                    Ok(None) => {
-                        if told.is_none() && stdin.lock().map(|s| s.is_none()).unwrap_or(true) {
-                            told = Some(Instant::now());
+                let state = match held.lock() {
+                    Ok(mut c) => match c.as_mut().map(|c| c.try_wait()) {
+                        Some(Ok(Some(status))) => Some(status.code().unwrap_or(-1)),
+                        Some(Ok(None)) => {
+                            if told.is_none() && stdin.lock().map(|s| s.is_none()).unwrap_or(true) {
+                                told = Some(Instant::now());
+                            }
+                            if !killed && told.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
+                                killed = c.as_mut().is_some_and(|c| c.kill().is_ok());
+                            }
+                            None
                         }
-                        if !killed && told.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
-                            killed = child.kill().is_ok();
-                        }
-                        std::thread::sleep(Duration::from_millis(50));
+                        // Gone from the window's hold (its closing waited for it), or not read.
+                        _ => Some(-1),
+                    },
+                    Err(_) => Some(-1),
+                };
+                if let Some(code) = state {
+                    if let Ok(mut c) = held.lock() {
+                        c.take();
                     }
-                    Err(_) => break -1,
+                    break code;
                 }
+                std::thread::sleep(Duration::from_millis(50));
             };
             // What its output and its standard error said, read to their end.
             std::thread::sleep(Duration::from_millis(100));

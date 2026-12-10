@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 
 use common::{Shell, X};
 
+/// Qt's key code for Escape.
+const KEY_ESCAPE: i64 = 0x0100_0000;
+
 fn beside(name: &str) -> PathBuf {
     let exe = Path::new(env!("CARGO_BIN_EXE_veredas-oficina")).with_file_name(name);
     assert!(exe.is_file(), "{name} is not built beside Oficina's ({}): cargo build -p veredas-supervisao -p veredas-maquinar --bins", exe.display());
@@ -30,9 +33,9 @@ fn beside(name: &str) -> PathBuf {
 fn a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped() {
     let line = r#"{"format":"veredas-supervisao-ready","version":1,"address":"http://127.0.0.1:1/","sessions":[{"name":"a","title":"A","path":"/s/a/"}]}"#;
     let cases = format!(
-        "  slow.toml) sleep 2; echo '{line}'; cat > /dev/null; exit 0 ;;\n  hang.toml) echo '{line}'; exec sleep 40 ;;\n  mute.toml) exec sleep 40 ;;\n  bytes.toml) printf '\\377\\376\\n'; cat > /dev/null; exit 0 ;;\n  many.toml) printf 'one\\ntwo\\n\\nthree\\nfour\\n\\n' >&2; exit 2 ;;\n  quiet.toml) exit 2 ;;"
+        "  slow.toml) sleep 2; echo '{line}'; cat > /dev/null; exit 0 ;;\n  hang.toml) echo '{line}'; exec sleep 40 ;;\n  mute.toml) exec sleep 40 ;;\n  bytes.toml) printf '\\377\\376\\n'; cat > /dev/null; exit 0 ;;\n  many.toml) printf 'one\\ntwo\\n\\nthree\\nfour\\n\\n' >&2; exit 2 ;;\n  quiet.toml) exit 2 ;;\n  mixed.toml) printf 'first\\n\\377\\nthe real reason\\n' >&2; exit 2 ;;\n  flood.toml) printf '\\377\\n' >&2; head -c 200000 /dev/zero | tr '\\000' a >&2; echo >&2; echo why >&2; exit 2 ;;"
     );
-    let files: Vec<(&str, &str)> = ["slow.toml", "hang.toml", "mute.toml", "bytes.toml", "many.toml", "quiet.toml"].iter().map(|f| (*f, "127.0.0.1:0")).collect();
+    let files: Vec<(&str, &str)> = ["slow.toml", "hang.toml", "mute.toml", "bytes.toml", "many.toml", "quiet.toml", "mixed.toml", "flood.toml"].iter().map(|f| (*f, "127.0.0.1:0")).collect();
     let t = StandIns::new(&cases, &files);
     let shell = &t.shell;
     // Stopped while it starts: its line, arriving after, is no host serving; it stopped.
@@ -64,12 +67,27 @@ fn a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped() {
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host's ready line is not read: the ready line is no UTF-8 text; the host stopped (exit 0)");
     // Its standard error quoted: its last three lines that hold text, or that it said nothing.
     start_on(shell, "many.toml");
-    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start"), "its refusal");
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("four"), "its refusal");
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): two / three / four");
     start_on(shell, "quiet.toml");
     shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("nothing"), "its silence");
     assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): it said nothing on standard error");
+    // A line of standard error that is no UTF-8 text: shown with its bytes replaced, and what
+    // follows still read, the host never cut off as it writes.
+    start_on(shell, "mixed.toml");
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.contains("first"), "its refusal");
+    assert_eq!(shell.property(&item("hostStatus"), "text"), "the host did not start (exit 2): first / \u{fffd} / the real reason");
+    start_on(shell, "flood.toml");
+    shell.wait_until(&item("hostStatus"), "text", Duration::from_secs(20), |s| s.starts_with("the host did not start") && s.ends_with("why"), "its refusal");
+    let status = shell.property(&item("hostStatus"), "text");
+    assert!(status.starts_with("the host did not start (exit 2): \u{fffd} / aaaa") && status.ends_with("a / why"), "{}", &status[..80.min(status.len())]);
     assert_eq!(shell.errors(), Vec::<String>::new());
+    // Serving and hung as the window closes: the window's closing waits, then kills it.
+    start_on(shell, "hang.toml");
+    phase(shell, "serving", Duration::from_secs(10));
+    let pid: u32 = shell.property(PANE, "pid").parse().expect("its process");
+    shell.invoke("oficina", "close", &[]);
+    ended(pid);
     drop(t.bin);
     drop(t.dir);
 }
@@ -92,6 +110,7 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
         }
     });
     let next = r#"{"format":"veredas-supervisao-ready","version":1,"address":"http://127.0.0.1:1/","sessions":[{"name":"a","title":"A","path":"/s/a/"}]}"#;
+    let next = next.replace(r#"}]}"#, r#"},{"name":"b","title":"B","path":"/s/b/"}]}"#);
     let cases = format!("  found.toml) echo 'address in use' >&2; exit 2 ;;\n  next.toml) sleep 3; echo '{next}'; cat > /dev/null; exit 0 ;;");
     let bind = format!("127.0.0.1:{port}");
     let t = StandIns::new(&cases, &[("found.toml", &bind), ("next.toml", "127.0.0.1:0")]);
@@ -99,6 +118,14 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     // An editor open first: a page opens as a tab beside it.
     shell.invoke("oficina/area", "openEditor", &[X::Str(t.dir.path().join("next.toml").display().to_string())]);
     tab_open(shell, "editor0");
+    // A file written after the project opened: listed once the list is opened again, the file
+    // picked kept.
+    std::fs::write(t.dir.path().join("later.toml"), "format = \"veredas-supervisao\"\nversion = 1\nbind = \"127.0.0.1:0\"\n").expect("a later file");
+    assert_eq!(shell.property(PANE, "filesJson"), r#"["found.toml","next.toml"]"#);
+    shell.click(&item("filePick"));
+    shell.wait_for(PANE, "filesJson", r#"["found.toml","later.toml","next.toml"]"#);
+    shell.key(&item("filePick"), KEY_ESCAPE, 0);
+    shell.wait_for(&item("filePick"), "currentText", "found.toml");
     start_on(shell, "found.toml");
     phase(shell, "found", Duration::from_secs(30));
     assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "X (x)");
@@ -115,6 +142,13 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     assert_eq!(shell.invoke("oficina/area", "describeOpen", &[X::Str("page_x".into())]), X::Bool(false));
     phase(shell, "serving", Duration::from_secs(20));
     assert_eq!(shell.property(&item("session0/sessionTitle"), "text"), "A (a)");
+    // Two sessions' pages, no editor open: the second opens beside the first.
+    assert!(shell.invoke("oficina/area", "closeDock", &[X::Str("editor0".into())]) != X::Bool(false));
+    shell.click(&item("session0/openPage"));
+    tab_open(shell, "page_a");
+    shell.click(&item("session1/openPage"));
+    tab_open(shell, "page_b");
+    assert_eq!(rect("page_b"), rect("page_a"), "the second page tabbed with the first");
     assert_eq!(shell.errors(), Vec::<String>::new());
 }
 
