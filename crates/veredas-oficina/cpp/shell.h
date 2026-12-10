@@ -40,3 +40,12 @@ bool oficina_compose(QObject *edit, const QString &text);
 // engine's): `text` committed at the caret of the QML text edit `edit`, written as typed, over the
 // `length` characters from `start` (from the caret, before it when negative). For a test.
 bool oficina_commit(QObject *edit, const QString &text, int start, int length);
+
+// Draw `document` (a JSON object: what `veredas_oficina::record::document` says a kept run's record
+// holds) as a PDF/A-1b file at `path`, A4, written whole or not at all (C-259): its pages, or -1
+// with why in `error`. On the window's thread, where Qt's fonts live.
+::std::int32_t oficina_draw_pdf(const QString &document, const QString &path, QString &error);
+
+// The folder the person's documents go to (Qt's standard location), or their home folder when it
+// does not exist.
+QString oficina_documents();

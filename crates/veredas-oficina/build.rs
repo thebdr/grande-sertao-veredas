@@ -80,7 +80,9 @@ mod shell {
             // Supervisão's pages, shown as top-level pages (C-256).
             .qt_module("WebEngineQuick")
             .files(["src/shell/glue.rs", "src/shell/tree.rs", "src/shell/document.rs", "src/shell/trail.rs", "src/shell/session.rs", "src/shell/runs.rs", "src/shell/pages.rs"])
-            .cpp_file("cpp/shell.cpp");
+            .cpp_file("cpp/shell.cpp")
+            // A kept run's record drawn as PDF by QtGui's own writer (C-259).
+            .cpp_file("cpp/record.cpp");
         // SAFETY: the closure only adds include folders, definitions and flags to the C++ build.
         let builder = unsafe {
             builder.cc_builder(move |cc| {

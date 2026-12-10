@@ -168,7 +168,12 @@ fn an_event_out_of_the_reference_s_shape_stops_the_reading_there() {
 
 #[test]
 fn a_kept_report_s_standing_is_its_own_by_the_report_s_rule() {
-    let report = |sign: &str, signatures: &str| format!("format = \"veredas-report\"\nversion = 1\nnote = \"n\"\n\n[test]\nid = \"T\"\ntitle = \"t\"\nfile = \"test.test\"\n{sign}\n[run]\nnumber = 1\n{signatures}");
+    // A whole report, as comissionador keeps one: the full reader (C-259) judges every key.
+    let report = |sign: &str, signatures: &str| {
+        format!(
+            "format = \"veredas-report\"\nversion = 1\nnote = \"n\"\n\n[test]\nid = \"T\"\ntitle = \"t\"\nfile = \"test.test\"\n{sign}\n[run]\nnumber = 1\nmode = \"live\"\nsession = \"s\"\nfrom = \"2026-12-09 19:40:00.000\"\nto = \"2026-12-09 19:40:01.000\"\nverdict = \"passed\"\nreason = \"r\"\n{signatures}"
+        )
+    };
     let standing = |sign: &str, signatures: &str| match read_report("runs/T/0001", &report(sign, signatures)).expect("read") {
         Change::Changed { standing, awaiting, .. } => (standing, awaiting),
         other => panic!("{other:?}"),
@@ -196,15 +201,18 @@ fn a_kept_report_s_standing_is_its_own_by_the_report_s_rule() {
         other => panic!("{other:?}"),
     }
     assert!(read_report("f", &report(named, "").replace("version = 1", "version = 2")).is_err());
-    // Written otherwise than comissionador keeps it: refused, never shown.
+    // Written otherwise than comissionador keeps it: refused by the full reader in the reference's
+    // terms (C-259), never shown.
     for (sign, signatures, why) in [
-        ("sign = [\"tester\"]\n", format!("{tester}{witness}"), "a signature as `witness`, a role its test does not name"),
-        (named, format!("{tester}{tester}"), "two signatures as `tester`"),
-        ("", format!("{tester}{witness}"), "a second signature where its test names no role"),
-        ("sign = [\"boss\"]\n", String::new(), "`boss` is no role a report knows (tester, witness)"),
-        ("sign = \"tester\"\n", String::new(), "the report's `test.sign` is no list"),
+        ("sign = [\"tester\"]\n", format!("{tester}{witness}"), "a signature as `witness`: the test names `tester` to sign, each once"),
+        (named, format!("{tester}{tester}"), "a signature as `tester`: the test names `tester` and `witness` to sign, each once"),
+        ("", format!("{tester}{witness}"), "two signatures on a report whose test names no role to sign: the first froze it"),
+        ("sign = [\"boss\"]\n", String::new(), "`test.sign` is `boss`: `tester`, `witness`"),
     ] {
         assert_eq!(read_report("f", &report(sign, &signatures)), Err(why.to_string()));
     }
-    assert_eq!(read_report("f", &report(named, "").replace("note = \"n\"", "note = 3")), Err("the report's `note` is no text".to_string()));
+    for (sign, note, what) in [("sign = \"tester\"\n", "note = \"n\"", "invalid type: string \"tester\", expected a sequence"), (named, "note = 3", "invalid type: integer `3`, expected a string")] {
+        let why = read_report("f", &report(sign, "").replace("note = \"n\"", note)).expect_err(what);
+        assert!(why.contains(what), "{why}");
+    }
 }

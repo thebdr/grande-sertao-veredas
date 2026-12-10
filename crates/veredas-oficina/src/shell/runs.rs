@@ -12,11 +12,12 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QStringList, QVariant};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QStringList, QUrl, QVariant};
 use serde_json::{Value, json};
 
 use super::link;
-use crate::run::{Change, Run, Writes, read_change, read_report, read_writes};
+use crate::record;
+use crate::run::{Change, Run, Writes, read_change, read_writes};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -31,8 +32,16 @@ pub mod qobject {
         type QStringList = cxx_qt_lib::QStringList;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qurl.h");
+        type QUrl = cxx_qt_lib::QUrl;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
+        include!("veredas-oficina/cpp/shell.h");
+        /// Draw the document (what `record::document` says) as a PDF at the path: its pages, or
+        /// -1 with why in `error` (C-259).
+        fn oficina_draw_pdf(document: &QString, path: &QString, error: &mut QString) -> i32;
+        /// The folder the person's documents go to, or their home folder.
+        fn oficina_documents() -> QString;
     }
 
     unsafe extern "RustQt" {
@@ -60,6 +69,8 @@ pub mod qobject {
         #[qproperty(QString, awaiting)]
         #[qproperty(QString, standing)]
         #[qproperty(QString, record_error, cxx_name = "recordError")]
+        #[qproperty(QString, drawn)]
+        #[qproperty(bool, drawing)]
         type TestRuns = super::TestRunsRust;
 
         #[cxx_override]
@@ -118,6 +129,14 @@ pub mod qobject {
         /// Sign the record kept, as `role`, by the name typed.
         #[qinvokable]
         fn sign(self: Pin<&mut TestRuns>, role: &QString, name: &QString);
+        /// Where the record kept is drawn unless the person says otherwise: the documents' folder
+        /// and the test's id with the run's number (C-259).
+        #[qinvokable]
+        #[cxx_name = "drawTarget"]
+        fn draw_target(self: &TestRuns) -> QUrl;
+        /// Draw the record kept as a PDF document at `target` (C-259).
+        #[qinvokable]
+        fn draw(self: Pin<&mut TestRuns>, target: &QUrl);
     }
 
     impl cxx_qt::Threading for TestRuns {}
@@ -166,6 +185,10 @@ pub struct TestRunsRust {
     awaiting: QString,
     standing: QString,
     record_error: QString,
+    drawn: QString,
+    drawing: bool,
+    /// Each record shown's number: a drawing of an earlier one says nothing of the record shown.
+    records: u64,
 }
 
 impl Default for TestRunsRust {
@@ -199,6 +222,9 @@ impl Default for TestRunsRust {
             awaiting: QString::default(),
             standing: QString::default(),
             record_error: QString::default(),
+            drawn: QString::default(),
+            drawing: false,
+            records: 0,
         }
     }
 }
@@ -326,6 +352,7 @@ impl qobject::TestRuns {
         self.as_mut().set_awaiting(QString::default());
         self.as_mut().set_standing(QString::default());
         self.as_mut().set_record_error(QString::default());
+        self.as_mut().forget_drawing();
         self.as_mut().set_refusals_json(qs("[]"));
         self.as_mut().set_signatures_json(qs("[]"));
         self.as_mut().set_exit_code(-1);
@@ -501,9 +528,10 @@ impl qobject::TestRuns {
             && self.kept.to_string() != *k
         {
             self.as_mut().set_kept(qs(k));
-            // The report as it stands: its signers are its test's, its standing the report's own.
-            let report = self.folder.as_ref().map(|f| f.join(k).join("report.toml"));
-            let read = report.ok_or_else(|| "no folder".to_string()).and_then(|p| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))).and_then(|t| read_report(k, &t));
+            self.as_mut().forget_drawing();
+            // The report as it stands, read in full (C-259): its signers are its test's, its
+            // standing the report's own.
+            let read = self.folder.as_ref().ok_or_else(|| "no folder".to_string()).and_then(|f| record::report(&f.join(k))).map(|(r, _)| crate::run::changed(k, &r));
             self.as_mut().changed(read);
         }
         if let Some(n) = &run.not_kept {
@@ -697,5 +725,59 @@ impl qobject::TestRuns {
     fn sign(self: Pin<&mut Self>, role: &QString, name: &QString) {
         let args = vec!["sign".to_string(), self.kept.to_string(), "--role".into(), role.to_string(), "--name".into(), name.to_string(), "--json".into()];
         self.record(args);
+    }
+
+    /// A new record shown (or none): what was drawn of the one before is no longer said.
+    fn forget_drawing(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().records += 1;
+        self.as_mut().set_drawn(QString::default());
+    }
+
+    fn draw_target(&self) -> QUrl {
+        let documents = PathBuf::from(qobject::oficina_documents().to_string());
+        let name = self.folder.as_ref().filter(|_| !self.kept.is_empty()).and_then(|f| record::report(&f.join(self.kept.to_string())).ok()).map(|(r, _)| record::document_name(&r));
+        QUrl::from_local_file(&qs(&documents.join(name.as_deref().unwrap_or("record.pdf")).display().to_string()))
+    }
+
+    fn draw(mut self: Pin<&mut Self>, target: &QUrl) {
+        if self.drawing {
+            return;
+        }
+        let Some(folder) = self.folder.clone().filter(|_| !self.kept.is_empty()) else {
+            self.as_mut().set_drawn(qs("not drawn: no record is kept"));
+            return;
+        };
+        let Some(path) = target.to_local_file().map(|p| p.to_string()).filter(|p| !p.is_empty()) else {
+            self.as_mut().set_drawn(qs(&format!("not drawn: {target} is no file of this machine")));
+            return;
+        };
+        let kept = self.kept.to_string();
+        let mine = self.records;
+        self.as_mut().set_drawing(true);
+        self.as_mut().set_drawn(qs(&format!("drawing {path}")));
+        let thread = self.qt_thread();
+        // The record read whole away from the window's thread (its evidence may be long); drawn on
+        // the window's own, where Qt's fonts live.
+        std::thread::spawn(move || {
+            let read = record::read(&folder.join(&kept), &kept).map(|r| record::document(&r).to_string());
+            let _ = thread.queue(move |mut s| {
+                s.as_mut().set_drawing(false);
+                if s.records != mine {
+                    return;
+                }
+                let said = match read {
+                    Err(why) => format!("not drawn: {why}"),
+                    Ok(document) => {
+                        let mut error = QString::default();
+                        match qobject::oficina_draw_pdf(&qs(&document), &qs(&path), &mut error) {
+                            n if n < 0 => format!("not drawn: {error}"),
+                            1 => format!("drawn in {path}: 1 page"),
+                            n => format!("drawn in {path}: {n} pages"),
+                        }
+                    }
+                };
+                s.as_mut().set_drawn(qs(&said));
+            });
+        });
     }
 }

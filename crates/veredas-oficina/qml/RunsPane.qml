@@ -1,9 +1,11 @@
 // The Runs pane (C-257): a test of the project run live through comissionador's executable, its
 // gated writes confirmed by their fingerprint first, the run followed step by step, its record kept,
-// noted and signed. What the executable prints for a program is read by the model; nothing of
+// noted and signed; the record drawn as a PDF document where the person says (C-259). What the
+// executable prints for a program and the record it keeps are read by the model; nothing of
 // comissionador's is linked.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Oficina
 
@@ -61,6 +63,45 @@ Rectangle {
     TestRuns {
         id: runs
         objectName: "testRuns"
+    }
+
+    // Where the record kept is drawn, asked as a person saves a file (C-259): the documents'
+    // folder and the test's id with the run's number offered.
+    FileDialog {
+        id: drawDialog
+        title: qsTr("Draw the record as PDF")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("PDF documents (*.pdf)")]
+        defaultSuffix: "pdf"
+        onAccepted: runs.draw(selectedFile)
+    }
+    function askDrawing() {
+        const target = runs.drawTarget();
+        const text = target.toString();
+        drawDialog.currentFolder = text.substring(0, text.lastIndexOf("/"));
+        drawDialog.selectedFile = target;
+        drawDialog.open();
+    }
+    // For a test: whether the dialog asks, and the file it offers.
+    readonly property bool drawAsking: drawDialog.visible
+    readonly property string drawOffered: drawDialog.selectedFile.toString()
+    // A test's answer to the dialog, as a person's: the file offered, accepted.
+    function acceptDrawing() {
+        drawDialog.accept();
+    }
+    // A test's answer to the dialog, as a person's: the folder gone to and the file named, then
+    // accepted. The dialog keeps its own selection while it is open: it is asked again on the file.
+    function chooseDrawing(url) {
+        drawDialog.reject();
+        drawDialog.currentFolder = url.substring(0, url.lastIndexOf("/"));
+        drawDialog.selectedFile = url;
+        drawDialog.open();
+        drawDialog.accept();
+    }
+    // For a test: the drawing asked at an address no dialog of this machine gives (a portal's
+    // remote file).
+    function drawAt(url) {
+        runs.draw(url);
     }
 
     ScrollView {
@@ -373,6 +414,24 @@ Rectangle {
                     color: "#FF8F8F"
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
+                }
+                // The record drawn as a document, where the person says (C-259).
+                RowLayout {
+                    Button {
+                        objectName: "drawRecord"
+                        text: qsTr("Draw as PDF…")
+                        enabled: !runs.drawing
+                        onClicked: pane.askDrawing()
+                    }
+                    Text {
+                        objectName: "drawStatus"
+                        text: runs.drawn
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        color: runs.drawn.startsWith("not drawn") ? "#FF8F8F" : "#C8C8CE"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
                 }
             }
         }

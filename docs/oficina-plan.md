@@ -186,7 +186,8 @@ each a clause of Oficina's block proven by a test that drives the real window (t
    top-level pages (supervisão's pages refuse a frame).
 6. **A test run and its report** (C-257): the test's gated writes and the session's replies listed
    and confirmed by their fingerprint (Q314, Q320, Q321), the run followed step by step, its record
-   kept, noted and signed by a typed name; the record drawn as PDF (Q312) is C-259.
+   kept, noted and signed by a typed name; the record drawn as PDF (Q312) is C-259 (below, "A kept
+   run's record drawn as a document").
 Grep over logs at rest, the store's explorer and the rest of the first release follow in point
 releases. The target over SSH waits with controlador: the first plant is read by portal over OPC UA
 and from log files it reaches (a local path or a share), so SSH serves no tester yet; it comes back
@@ -474,8 +475,65 @@ report, showing it and drawing it are Oficina's (C-257, C-259).
   role (`sign … --role … --name … --json`, `veredas-record-change` 1), the pane showing the note,
   the signatures, who is awaited and the standing; a refusal (`signed`, `signature`, `record`)
   with its kind. Drawing the record as a document (Q312's PDF) is C-259's.
-- **Not yet:** a replay over a stored window (`replay … --from --to`), the record as a document
-  (C-259), the record of an earlier run opened from the tree.
+- **Not yet:** a replay over a stored window (`replay … --from --to`), the record of an earlier run
+  opened from the tree. The record drawn as a document is C-259's (below), and the kept report is
+  read through C-259's reader.
+
+**A kept run's record drawn as a document: what the window does** (C-259, 2026-12-10). Q312 left
+the PDF's layout with the screen: Oficina draws it from the record a run keeps (`docs/report-schema.md`),
+linking nothing of comissionador's (L5), and states nothing of the record (C-204's).
+- **The record read in full**, by a reader of Oficina's own (`src/record.rs`): every key of
+  `veredas-report` 1, a key the format does not know, one missing or one of another type refused,
+  and every value the reference gives a set or a form judged as comissionador's reader judges it
+  (the mode, the verdict, an outcome, a role; a moment `YYYY-MM-DD HH:MM:SS.mmm` on the calendar,
+  the year 0 to 9999; the attempts and the run's number from 1, the number within 32 bits; the files
+  where the run's folder keeps them, an evidence's by the reference's plain name; each table's
+  evidence once in any ASCII case; the roles the test names, each once, and the signatures they
+  allow). Its refusals are comissionador's reader's words but for the stamp's, each its own: a test
+  holds the two to each other over the same reports through comissionador's executable (`note …
+  --json`, whose refusal of kind `record` carries its reader's words). The run's folder is read
+  whole beside it: the test that ran and its function files as UTF-8 text, one over 1 MiB named by
+  its size and not drawn; each table's evidence as the reference writes it (a header beginning
+  `time,arrival,source,key,seq`, cells quoted when they hold a comma, a quote or a line end, quotes
+  doubled), holding as many rows as the report says. Every file is read only when it is a file of
+  its own (a pipe or a folder in its place refused, never waited on), the report to 16 MiB, the
+  evidence as it streams. A record that is not whole is not drawn, the pane saying which file and
+  what is missing or differs. C-257's showing of the kept record (its note, signatures and
+  standing) reads the report through the same reader, so the two never disagree on a report.
+- **Drawn where the person says**: under the record kept, "Draw as PDF…" asks for a file as a save
+  dialog does (Qt's `FileDialog`, the system's own where it has one), offering the person's
+  documents folder (their home when it has none) and `<test id>-<nnnn>.pdf`, the run's number as
+  its folder writes it (a character a file name cannot hold on Windows or Linux written `_`). The
+  file is written whole or not at all (a save file renamed over the path once every page is
+  drawn: a failure leaves what was there). The record is read away from the window's thread and
+  drawn on it, where Qt's fonts live; the pane says `drawn in <path>: <n> page(s)`, or `not drawn:
+  <why>`, and forgets it when another record is shown or a run begins.
+- **The document**: PDF/A-1b on A4 pages, by QtGui's own PDF writer and text layout (nothing the
+  release does not ship already; the dialog's module comes with WebEngine's), in the system's own
+  fonts, embedded, with their ligatures off (a word extracted from the page as written, so a search
+  finds it); its title `Acceptance report: <id>, run <n>`, Oficina and its version its maker. Each
+  page's head names the test and the run, the verdict and the standing; its foot, the record's
+  folder and Oficina's version, and `page <i> of <n>`. Then, in order: the test's id and title; the
+  verdict, the step that decided it (`no step`) and why; the standing by the report's rule and who
+  is to sign (`anyone, once: the first signature signs it` when the test names no role); the run's
+  number, mode, session and window on the plant's clock; the record's path and the SHA-256 of its
+  report's bytes, so a printed document is matched to the record it was drawn from; the signatures
+  (role, name, moment; `No signature.`) and the roles awaited; the tester's note (`No note.`); every
+  step (attempt, outcome or `stopped inside`, its two moments, its detail), criterion (its text,
+  what it measured, its result), value reported (a value or a note) and gated write (sent, the
+  answer, done), each section saying when it holds none; the evidence's tables (file, rows) and
+  each one's first 500 rows (`No row in the run's window.`; past 500, how many its file holds and
+  where); the test that ran and each function file, as text. Every text of the record is drawn as
+  its characters, never read as markup (entry 34). A table's head is drawn again on each page it
+  runs onto; a heading stays on the page of what follows it, and a block the layout moves to the
+  next page begins there, drawn on that page alone (Qt's own layout would leave its text, cut out of
+  sight, at the foot of the page before, where a search would still find it).
+- **Tested** over real runs of comissionador's executable (a test that writes and waits on the
+  bench's answer, so its window holds rows of its table, and a test naming its signers), the PDF
+  read back by poppler's tools (`pdfinfo`, `pdffonts`, `pdftotext`, on the development machine).
+- **Not yet:** an earlier run's record opened (the pane draws the record of the run it kept, as
+  C-257 shows it): next, since a witness signs later; a replay over a stored window; the document
+  opened in the system's viewer from the pane; the evidence's rows past the first 500 drawn.
 
 **Supervisão's pages as tabs: what the window does** (C-256, 2026-12-10). Built on supervisão's
 host as a program drives it: `veredas-supervisao <supervisao.toml> --ready json` writes one line,

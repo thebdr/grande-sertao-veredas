@@ -516,12 +516,11 @@ limits the statement names (the accounts are the last sections of `.zen/evidence
 - **A failed look during the restart** (round 9, not a finding): a look that times out, or an
   instance stopping as it is looked at, runs at once; comissionador refuses `edited_hold` again
   and the pane returns to `held`.
-- **A kept report is read for the keys the pane shows** (round 3): a report comissionador refuses
-  for another key may show a standing, the engine refusing at the first change; C-259's reader of
-  the whole report closes it.
+- **A kept report is read for the keys the pane shows** (round 3): closed 2026-12-10 by C-259, whose
+  reader of the whole report the pane now reads it through (held to comissionador's own reader).
 - **No line while a wait waits**: a wait shows `under way` with no value read or time left; asked of
   comissionador when the screen needs them.
-- **Not offered yet:** a replay (C-203's), an earlier run's record opened, the record drawn (C-259).
+- **Not offered yet:** a replay (C-203's), an earlier run's record opened. The record drawn is C-259's.
 - **The members' look that fails** (rounds 4 and 5, not counted): a look timing out says no instance
   runs, beside the general sentence on other members' writes.
 
