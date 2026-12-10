@@ -750,3 +750,9 @@ scratch tree's `mut/C-056/r4/`):
   stand with no test failing. Today's mark: `veredas-abaco-workbook`, awaiting Ábaco's example block.
 - **A row's component** is not checked against its reader's crate (not claimed).
 
+## C-260, an earlier run's record opened (rounds under way)
+- **The refusals while a test's writes are read or a run waits to start** are driven by no test (a
+  wait needs an instance running an earlier version of the project; a check ends in a blink); the
+  same guard as a run under way's, which the test drives.
+- **Windows**: the records' window test is Linux's alone; the model's runs there.
+

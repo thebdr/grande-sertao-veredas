@@ -62,7 +62,8 @@ fn listed(shell: &Shell, before: &str) -> Vec<(String, String, bool)> {
 
 /// Open the record at `index` of the list, as a person picks it and presses Open.
 fn open(shell: &Shell, index: usize, folder: &str) {
-    shell.set_property(&item("recordPick"), "currentIndex", &index.to_string());
+    shell.invoke(PANE, "pick", &[X::Int(index as i64)]);
+    shell.wait_for(PANE, "pickedFolder", folder);
     reveal(shell, "openRecord");
     shell.click(&item("openRecord"));
     shell.wait_for(&item("runKept"), "text", &format!("kept in {folder}"));
@@ -136,8 +137,12 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     shell.wait_for(&item("recordError"), "text", "report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
     assert_eq!(shell.property(&item("recordStanding"), "text"), "");
     // A folder the list does not name a run's: refused, the record shown kept.
-    shell.invoke(PANE, "openRecordAt", &[X::Str("runs/n".into())]);
-    shell.wait_for(&item("recordError"), "text", "runs/n is no run's folder of the project");
+    // Folders the list does not name: refused by their words, the record shown kept.
+    for folder in ["runs/n", "runs/q/runs/z/0001", "runs/n/0003"] {
+        shell.invoke(PANE, "openRecordAt", &[X::Str(folder.into())]);
+        shell.wait_for(&item("recordError"), "text", &format!("{folder} is no record the list names"));
+        assert_eq!(shell.property(&item("runKept"), "text"), "kept in runs/x/0001");
+    }
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
     shell.close_window();
     drop(shell);
@@ -149,6 +154,11 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     let list = listed(&shell, "[]");
     assert_eq!(list[0].1, "N run 2: passed, awaiting tester, witness");
     open(&shell, 0, "runs/n/0002");
+    // Noted while unsigned: the note set, as for a record kept.
+    reveal(&shell, "record");
+    shell.set_property(&item("recordNote"), "text", "witnessed the day after");
+    shell.click(&item("setNote"));
+    shell.wait_for(&item("recordNoteShown"), "text", "witnessed the day after");
     signed_as(&shell, 1, "Rui Costa");
     shell.wait_for(&item("recordStanding"), "text", "awaiting tester");
     signed_as(&shell, 0, "Ana Lima");
@@ -166,10 +176,73 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "running", Duration::from_secs(30));
+    // Neither the list nor Open answers a person meanwhile, and the pane refuses all the same.
+    assert_eq!((shell.property(&item("recordPick"), "enabled"), shell.property(&item("openRecord"), "enabled")), ("false".to_string(), "false".to_string()));
     shell.invoke(PANE, "openRecordAt", &[X::Str("runs/n/0001".into())]);
     shell.wait_for(&item("recordError"), "text", "a run is under way: a record opens once it ends");
     shell.click(&item("stopRun"));
     phase(&shell, "ended", Duration::from_secs(60));
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+#[test]
+fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_another() {
+    let t = Plant::new();
+    let shell = t.start();
+    shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
+    assert_eq!(run(&shell, "none.test"), "runs/n/0001");
+    assert_eq!(run(&shell, "none.test"), "runs/n/0002");
+    // Three thousand records after them (`zz/…` sorts last), so a listing takes a while.
+    let kept = std::fs::read_to_string(t.dir.path().join("runs/n/0001/report.toml")).expect("a report");
+    for i in 0..3000 {
+        let run = t.dir.path().join(format!("zz/runs/t{i:04}/0001"));
+        std::fs::create_dir_all(&run).expect("a run's folder");
+        std::fs::write(run.join("report.toml"), &kept).expect("a report");
+    }
+    let first = listed(&shell, "[]");
+    assert_eq!((first[0].0.as_str(), first[1].0.as_str(), first.len()), ("runs/n/0002", "runs/n/0001", 3002));
+    // A record kept since, sorting first: the next listing moves every place by one. The person
+    // opens the list and picks the second record while the old list still shows.
+    std::fs::create_dir_all(t.dir.path().join("runs/a/0001")).expect("a run's folder");
+    std::fs::write(t.dir.path().join("runs/a/0001/report.toml"), &kept).expect("a report");
+    let before = shell.property(PANE, "recordsJson");
+    reveal(&shell, "recordPick");
+    shell.click(&item("recordPick"));
+    shell.wait_for(PANE, "recordsOpen", "true");
+    shell.invoke(PANE, "pick", &[X::Int(1)]);
+    assert_eq!(shell.property(PANE, "recordsJson"), before, "picked while the old list showed");
+    shell.key(&item("recordPick"), KEY_ESCAPE, 0);
+    shell.wait_until(PANE, "recordsJson", Duration::from_secs(60), |j| j != before, "the listing's end");
+    // The pick is the record picked, at its new place.
+    shell.wait_for(PANE, "pickedFolder", "runs/n/0001");
+    shell.wait_for(&item("recordPick"), "currentIndex", "2");
+    reveal(&shell, "openRecord");
+    shell.click(&item("openRecord"));
+    shell.wait_for(&item("runKept"), "text", "kept in runs/n/0001");
+    // A record whose signing takes a while (40,000 values reported): signed, and before the answer
+    // comes, another opened. The answer is not shown on the record opened after it.
+    let slow = t.dir.path().join("runs/s/0001");
+    std::fs::create_dir_all(&slow).expect("a run's folder");
+    let rows: String = (0..40_000).map(|k| format!("\n[[reported]]\nstep = \"r\"\nattempt = 1\ntext = \"v{k} = 1\"\nnote = false\n")).collect();
+    std::fs::write(slow.join("report.toml"), format!("{kept}{rows}")).expect("a long report");
+    let list = listed(&shell, &shell.property(PANE, "recordsJson"));
+    let at = |folder: &str| list.iter().position(|r| r.0 == folder).unwrap_or_else(|| panic!("{folder}"));
+    open(&shell, at("runs/s/0001"), "runs/s/0001");
+    signed_as(&shell, 0, "Ana Lima");
+    open(&shell, at("runs/n/0002"), "runs/n/0002");
+    // Comissionador's answer for the slow record arrives meanwhile: the record shown keeps its own.
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(slow.join("report.toml")).expect("the report").contains("name = \"Ana Lima\"") {
+        assert!(std::time::Instant::now() < until, "the slow record never signed");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(shell.property(&item("runKept"), "text"), "kept in runs/n/0002");
+    assert_eq!(shell.property(&item("recordStanding"), "text"), "awaiting tester, witness");
+    assert_eq!(shell.property(&item("recordSignatures"), "text"), "");
+    assert_eq!(shell.property(&item("recordError"), "text"), "");
+    let second = veredas_oficina::record::parse(&std::fs::read_to_string(t.dir.path().join("runs/n/0002/report.toml")).expect("the report")).expect("reads");
+    assert!(second.signatures.is_empty());
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 

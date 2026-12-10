@@ -206,6 +206,8 @@ pub struct TestRunsRust {
     drawn: QString,
     drawing: bool,
     records_json: QString,
+    /// The folders the last listing named: the records a person may open.
+    listed: Vec<String>,
     /// Each listing's number: a listing that ends after a later one began says nothing.
     listings: Arc<std::sync::atomic::AtomicU64>,
     /// Each record shown's number: a drawing of an earlier one says nothing of the record shown.
@@ -246,6 +248,7 @@ impl Default for TestRunsRust {
             drawn: QString::default(),
             drawing: false,
             records_json: qs("[]"),
+            listed: Vec::new(),
             listings: Arc::default(),
             records: 0,
         }
@@ -730,16 +733,23 @@ impl qobject::TestRuns {
         }
     }
 
-    /// Run a record command (`note` or `sign`) on the record kept, its answer applied.
+    /// Run a record command (`note` or `sign`) on the record kept, its answer applied, unless the
+    /// pane shows another record by then (C-260's first refute round: an answer for one record
+    /// shown on the record opened after it).
     fn record(self: Pin<&mut Self>, args: Vec<String>) {
         let Some(folder) = self.folder.clone() else { return };
         if self.kept.is_empty() {
             return;
         }
+        let mine = self.records;
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             let answer = output(&folder, &args).and_then(|(code, out, err)| read_change(&out).map_err(|e| if out.trim().is_empty() { format!("exit {code}: {}", err.trim()) } else { e }));
-            let _ = thread.queue(move |s| s.changed(answer));
+            let _ = thread.queue(move |s| {
+                if s.records == mine {
+                    s.changed(answer);
+                }
+            });
         });
     }
 
@@ -781,10 +791,12 @@ impl qobject::TestRuns {
         std::thread::spawn(move || {
             let kept = record::kept_runs(&folder);
             let listed: Vec<Value> = kept.iter().map(|k| json!({"folder": k.folder, "said": k.said(), "read": k.read.is_ok()})).collect();
+            let folders: Vec<String> = kept.into_iter().map(|k| k.folder).collect();
             let text = Value::from(listed).to_string();
-            let _ = thread.queue(move |s| {
+            let _ = thread.queue(move |mut s| {
                 if s.listings.load(std::sync::atomic::Ordering::SeqCst) == mine {
-                    s.set_records_json(qs(&text));
+                    s.as_mut().rust_mut().listed = folders;
+                    s.as_mut().set_records_json(qs(&text));
                 }
             });
         });
@@ -792,24 +804,36 @@ impl qobject::TestRuns {
 
     fn open_record(mut self: Pin<&mut Self>, folder: &QString) {
         let folder = folder.to_string();
-        if self.child.lock().ok().and_then(|c| *c).is_some() {
-            self.as_mut().set_record_error(qs("a run is under way: a record opens once it ends"));
+        // Never while the pane is busy with a test: its run, the reading of its writes, or a wait
+        // for an instance before a run (which would start that run, and clear the record, later).
+        let busy = match self.phase.to_string().as_str() {
+            _ if self.child.lock().ok().and_then(|c| *c).is_some() => Some("a run is under way: a record opens once it ends"),
+            "running" => Some("a run is under way: a record opens once it ends"),
+            "checking" => Some("a test's writes are being read: a record opens once they are"),
+            "waiting" => Some("a run waits to start: a record opens once it starts, or once the wait is stopped"),
+            _ => None,
+        };
+        if let Some(why) = busy {
+            self.as_mut().set_record_error(qs(why));
             return;
         }
         let Some(project) = self.folder.clone() else { return };
-        // A record the list named: a run's folder under a `runs` folder of the project, its report there.
-        let parts: Vec<&str> = folder.split('/').collect();
-        let named = parts.len() >= 3
-            && parts[parts.len() - 3] == "runs"
-            && record::is_run_folder(parts[parts.len() - 1])
-            && parts.iter().all(|p| !p.is_empty() && *p != "." && *p != ".." && !p.starts_with('.'));
-        if !named {
-            self.as_mut().set_record_error(qs(&format!("{folder} is no run's folder of the project")));
+        // A record the last listing named, reached through no link (one made since the listing).
+        let linked = {
+            let mut at = project.clone();
+            folder.split('/').any(|part| {
+                at.push(part);
+                at.symlink_metadata().map_or(true, |m| m.file_type().is_symlink())
+            })
+        };
+        if !self.listed.contains(&folder) || linked {
+            self.as_mut().set_record_error(qs(&format!("{folder} is no record the list names")));
             return;
         }
         // The run shown before cleared, so the two never mix; the record opened shown as a record
         // kept (C-257) and drawn as one (C-259).
         self.as_mut().clear_run();
+        self.as_mut().set_phase(qs("opened"));
         self.as_mut().set_status(qs(&format!("opened the record kept in {folder}")));
         self.as_mut().set_kept(qs(&folder));
         self.as_mut().forget_drawing();

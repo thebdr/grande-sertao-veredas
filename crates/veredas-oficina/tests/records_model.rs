@@ -29,6 +29,9 @@ fn the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_
     report("runs/n/0001", "N", 1);
     report("runs/n/0002", "N", 2);
     report("sub/runs/d/0001", "D", 1);
+    // Past 9999 a run's folder has five digits: newest first all the same.
+    report("runs/m/9999", "M", 9999);
+    report("runs/m/10000", "M", 10000);
     // A run being kept, or cut short: no report, passed over.
     std::fs::create_dir_all(p.join("runs/n/0003")).expect("a run's folder");
     // Folders comissionador names no run so, hidden folders, a `runs` inside a test's folder: not read.
@@ -38,20 +41,28 @@ fn the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_
     // A report of another version: listed, with why.
     std::fs::create_dir_all(p.join("runs/x/0001")).expect("a run's folder");
     std::fs::write(p.join("runs/x/0001/report.toml"), "format = \"veredas-report\"\nversion = 2\n").expect("a report");
+    // Links not followed: a test's folder, a run's folder and a `runs` folder that are links.
     #[cfg(unix)]
-    std::os::unix::fs::symlink(p.join("runs/n"), p.join("runs/link")).expect("a link");
+    {
+        std::os::unix::fs::symlink(p.join("runs/n"), p.join("runs/link")).expect("a link");
+        std::os::unix::fs::symlink(p.join("runs/n/0001"), p.join("runs/n/0005")).expect("a link");
+        std::fs::create_dir_all(p.join("elsewhere")).expect("a folder");
+        std::os::unix::fs::symlink(p.join("runs"), p.join("elsewhere/runs")).expect("a link");
+    }
     let listed = kept_runs(p);
     let said: Vec<String> = listed.iter().map(Kept::said).collect();
     assert_eq!(
         said,
         [
+            "M run 10000: passed, signed",
+            "M run 9999: passed, signed",
             "N run 2: passed, signed",
             "N run 1: passed, signed",
             "runs/x/0001: report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone",
             "D run 1: passed, signed",
         ]
     );
-    assert_eq!(listed.iter().map(|k| k.folder.as_str()).collect::<Vec<_>>(), ["runs/n/0002", "runs/n/0001", "runs/x/0001", "sub/runs/d/0001"]);
+    assert_eq!(listed.iter().map(|k| k.folder.as_str()).collect::<Vec<_>>(), ["runs/m/10000", "runs/m/9999", "runs/n/0002", "runs/n/0001", "runs/x/0001", "sub/runs/d/0001"]);
     // A run's folder as comissionador names one.
     for (name, is) in [("0001", true), ("9999", true), ("10000", true), ("0000", false), ("01", false), ("00001", false), ("010000", false), ("abc", false), ("", false), ("+001", false)] {
         assert_eq!(is_run_folder(name), is, "{name}");

@@ -109,9 +109,26 @@ Rectangle {
         runs.draw(url);
     }
 
-    // The project's kept records, for a test to read, and one opened by its place in the list.
+    // The project's kept records, for a test to read.
     readonly property string recordsJson: runs.recordsJson
     readonly property var records: JSON.parse(runs.recordsJson)
+    // The record picked, by its folder: kept through a new listing (which replaces the list and
+    // would move a pick made by its place), cleared when the record is gone from it.
+    property string pickedFolder: ""
+    onRecordsChanged: Qt.callLater(pane.restorePick)
+    function restorePick() {
+        const at = records.findIndex((r) => r.folder === pickedFolder);
+        if (at < 0)
+            pickedFolder = "";
+        recordPick.currentIndex = at;
+    }
+    // A person's pick in the list, as `activated` makes it (for a test too).
+    function pick(index) {
+        recordPick.currentIndex = index;
+        pickedFolder = index >= 0 && index < records.length ? records[index].folder : "";
+    }
+    // Whether the pane is busy with a test: no record opens then.
+    readonly property bool busy: runs.phase === "running" || runs.phase === "checking" || runs.phase === "waiting"
     // For a test: a record opened by a folder no list gives (the pane's guard against one).
     function openRecordAt(folder) {
         runs.openRecord(folder);
@@ -164,7 +181,8 @@ Rectangle {
                     objectName: "recordPick"
                     model: pane.records
                     textRole: "said"
-                    enabled: runs.phase !== "running"
+                    enabled: !pane.busy
+                    onActivated: (index) => pane.pick(index)
                     displayText: currentIndex >= 0 ? currentText : qsTr("The project's records")
                     Layout.preferredWidth: 280
                     // The list read again each time it is opened, so a record kept or signed since
@@ -197,8 +215,8 @@ Rectangle {
                 Button {
                     objectName: "openRecord"
                     text: qsTr("Open the record")
-                    enabled: recordPick.currentIndex >= 0 && runs.phase !== "running"
-                    onClicked: runs.openRecord(pane.records[recordPick.currentIndex].folder)
+                    enabled: pane.pickedFolder.length > 0 && !pane.busy
+                    onClicked: runs.openRecord(pane.pickedFolder)
                 }
             }
 
