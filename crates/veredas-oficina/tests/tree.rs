@@ -111,7 +111,7 @@ fn the_project_folder_is_drawn_row_for_row_folders_first_each_toml_file_named_by
     let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[]);
     wait_rows(&shell, &root_rows());
     shell.expect("oficina/projectError", "text", &"", "");
-    assert_eq!(reads(&shell), 1, "the root read, and nothing else");
+    shell.expect_value(|| reads(&shell), &1, "the root read, and nothing else");
 }
 
 /// Beyond the planted project: names ordered with case folded past ASCII (an accented capital
@@ -148,11 +148,11 @@ fn a_folder_is_read_when_it_opens_and_again_only_when_refreshed() {
     wait_rows(&shell, &root);
     // Written after the root was read and before alpha opens: alpha is read when it opens, once.
     write(r, "alpha/late.toml", &stamped("veredas-catalog", 1));
-    assert_eq!(reads(&shell), 1, "alpha not read before it opens");
+    shell.expect_value(|| reads(&shell), &1, "alpha not read before it opens");
     shell.click(&row_named(&shell, "alpha"));
     let opened = rows_with(&root, 2, &["inner", MARKUP, "deep.toml | veredas-binding 1 · Supervisão", "late.toml | veredas-catalog 1 · Core"]);
     wait_rows(&shell, &opened);
-    assert_eq!(reads(&shell), 2, "alpha read when it opened, once");
+    shell.expect_value(|| reads(&shell), &2, "alpha read when it opened, once");
     // A name that is markup is drawn as its characters.
     let markup = row_named(&shell, MARKUP);
     shell.expect(&format!("{markup}/name"), "text", &MARKUP, "");
@@ -169,11 +169,11 @@ fn a_folder_is_read_when_it_opens_and_again_only_when_refreshed() {
         std::thread::sleep(Duration::from_millis(50));
     }
     wait_rows(&shell, &opened);
-    assert_eq!(reads(&shell), 2, "nothing read again before Refresh");
+    shell.expect_value(|| reads(&shell), &2, "nothing read again before Refresh");
     shell.click("oficina/refreshProject");
     let refreshed = rows_with(&opened, 6, &["zz.toml | veredas-catalog 1 · Core"]);
     wait_rows(&shell, &refreshed);
-    assert_eq!(reads(&shell), 4, "Refresh read the root and alpha again");
+    shell.expect_value(|| reads(&shell), &4, "Refresh read the root and alpha again");
     // alpha closed: Refresh still reads it (what the model holds of it stays current for when it
     // opens again), and leaves it closed.
     shell.click(&row_named(&shell, "alpha"));
@@ -182,7 +182,7 @@ fn a_folder_is_read_when_it_opens_and_again_only_when_refreshed() {
     shell.click("oficina/refreshProject");
     std::thread::sleep(Duration::from_millis(300));
     wait_rows(&shell, &closed);
-    assert_eq!(reads(&shell), 6, "Refresh read every folder read so far, alpha closed among them");
+    shell.expect_value(|| reads(&shell), &6, "Refresh read every folder read so far, alpha closed among them");
 }
 
 #[test]

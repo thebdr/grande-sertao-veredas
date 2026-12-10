@@ -352,7 +352,8 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.set_property("oficina/filterText", "text", "");
     shell.wait_for("oficina/counts", "text", "9 lines, 0 hidden");
     // The row clicked is the one copied: what the sixth row draws.
-    assert_eq!(wait_full_rows(&shell, 9)[5][9], "temp\u{a0}21.5");
+    let full = wait_full_rows(&shell, 9);
+    assert_eq!(full[5][9], "temp\u{a0}21.5");
     click_row(&shell, 5);
     shell.click("oficina/copyButton");
     shell.wait_for("oficina/trailPane", "lastCopied", "temp\u{a0}21.5\n");
@@ -508,7 +509,7 @@ fn the_project_s_log_lines_are_trailed_matched_or_not_filtered_paused_and_copied
     shell.wait_for("oficina/counts", "text", &format!("{held} lines, {} hidden", held - 2));
     pick(&shell, "matchedBox", 0);
     shell.wait_for("oficina/counts", "text", &format!("{held} lines, 0 hidden"));
-    assert_eq!(shell.call("getErrors", &[]), X::Array(vec![]));
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 
     // The instance ended under the window: said, and trailing again starts another, whose lines,
     // numbered from the start again, are each held beside the first one's.

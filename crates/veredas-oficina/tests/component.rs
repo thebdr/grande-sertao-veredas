@@ -693,51 +693,48 @@ fn the_driver_answers_with_its_sockets_past_fd_setsize() {
 }
 
 /// The window tests assert no value read once: an assertion macro (`assert!`, `assert_eq!`,
-/// `assert_ne!`) in a test of the window judges nothing read of the window itself (`.property(`,
-/// `.visible(` in its condition or the values it compares; its message may read for diagnosis), since the driver answers an action before its effect has landed and a single read
-/// straight after can see the value before it (C-250's evidence, "Read once, the class swept").
-/// They wait instead (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`,
-/// `wait_until`). A reading of the sources, comments set aside, strings and raw strings skipped.
+/// `assert_ne!`, `debug_assert…` among them) in a test of the window judges nothing read of the
+/// window (in its condition, or the values it compares; its message may read for diagnosis): no
+/// `.property(`, `.visible(`, `.rows(`, `.invoke(` (a query is asserted through `expect_answer`; a
+/// function that acts through `act`), `.call(`, `.try_call(`, `Shell::…(`, and no call to a function
+/// or closure of the same file whose body reads the window, itself or through another. The driver
+/// answers an action before its effect has landed, so a single read straight after can see the
+/// value before it (C-250's evidence, "Read once, the class swept"); the tests wait instead
+/// (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`, `expect_value`,
+/// `eventually`, `wait_until`). A reading of the sources, comments, strings and character literals
+/// blanked; a generic's commas held inside its brackets. What it cannot see: a read kept in a
+/// variable and asserted after, a macro of the tests' own, `if … { panic!(…) }`.
 #[test]
 fn the_window_tests_assert_no_value_read_once() {
+    const READS: [&str; 7] = [".property(", ".visible(", ".rows(", ".invoke(", ".call(", ".try_call(", "Shell::"];
     let mut found = Vec::new();
     let mut files = 0;
-    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("tests/") {
-        let path = entry.expect("an entry").path();
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) if path.extension().is_some_and(|x| x == "rs") => t,
-            _ => continue,
-        };
-        if !text.contains("mod common;") {
-            continue;
-        }
+    for (path, text) in window_tests() {
         files += 1;
-        let code = blanked(&text);
-        let mut at = 0;
-        while let Some((rel, len, judged)) = [("assert!(", 1), ("assert_eq!(", 2), ("assert_ne!(", 2)].iter().filter_map(|(m, n)| code[at..].find(m).map(|i| (i, m.len(), *n))).min() {
-            let open = at + rel + len - 1;
-            let mut depth = 0usize;
-            // Where each argument ends at the macro's own level: what is judged is the first
-            // (`assert!`) or the first two (the others); a message after them is not.
-            let mut ends = Vec::new();
-            for (i, c) in code[open..].char_indices() {
-                match c {
-                    '(' | '[' | '{' => depth += 1,
-                    ')' | ']' | '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            ends.push(open + i);
-                            break;
-                        }
-                    }
-                    ',' if depth == 1 => ends.push(open + i),
-                    _ => {}
+        let code = blanked(&text, true);
+        // The file's helpers that read the window: functions and closures, to a fixed point.
+        let helpers = helpers_of(&code);
+        let mut reading: BTreeSet<String> = BTreeSet::new();
+        loop {
+            let before = reading.len();
+            for (name, body) in &helpers {
+                if READS.iter().any(|r| body.contains(r)) || reading.iter().any(|h| calls(body, h)) {
+                    reading.insert(name.clone());
                 }
             }
-            let args = &code[open + 1..*ends.get(judged - 1).or(ends.last()).unwrap_or(&open)];
-            if args.contains(".property(") || args.contains(".visible(") {
+            if reading.len() == before {
+                break;
+            }
+        }
+        let mut at = 0;
+        while let Some((rel, len, judged)) = ["assert!(", "assert_eq!(", "assert_ne!("].iter().filter_map(|m| code[at..].find(m).map(|i| (i, m.len(), if *m == "assert!(" { 1 } else { 2 }))).min() {
+            let open = at + rel + len - 1;
+            let args = judged_args(&code, open, judged);
+            let named = reading.iter().find(|h| calls(&args, h));
+            if READS.iter().any(|r| args.contains(r)) || named.is_some() {
                 let line = code[..open].matches('\n').count() + 1;
-                found.push(format!("{}:{line}: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("?"), args.split_whitespace().collect::<Vec<_>>().join(" ")));
+                let through = named.map(|h| format!(" (through {h})")).unwrap_or_default();
+                found.push(format!("{}:{line}{through}: {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("?"), args.split_whitespace().collect::<Vec<_>>().join(" ")));
             }
             at = open + 1;
         }
@@ -746,40 +743,42 @@ fn the_window_tests_assert_no_value_read_once() {
     assert!(found.is_empty(), "assertions on a value read once from the window (wait for it instead):\n{}", found.join("\n"));
 }
 
-/// The window tests act through the harness alone: no test of the window sends Spix's actions
-/// (a click, a key, typed text, a drag or a drop) by their names through `call` or `try_call`;
-/// they use `Shell::click`, `click_with`, `key` and `type_text`, which wait until the target is
-/// ready (shown, enabled, still, inside the window: `Shell::ready`), since an action sent once to a
-/// target not yet ready is lost and no wait after it brings it back (C-250's evidence, "Sent
-/// before ready, the other half"). A reading of the sources, comments set aside.
+/// The window tests act through the harness alone: no test of the window sends one of Spix's actions
+/// (a click, a key, typed text, a drag or a drop) through `call`, `try_call` or `Shell::…` itself,
+/// nor names a method of Spix's there by anything but a plain string (a constant, a variable or a
+/// computed name refused, since what it names cannot be read); they use `Shell::click`,
+/// `click_with`, `key` and `type_text`, which wait until the target is ready (`Shell::ready`): an
+/// action sent once to a target not yet ready is lost and no wait after it brings it back (C-250's
+/// evidence, "Sent before ready, the other half"). A reading of the sources, comments blanked, a
+/// call read across its lines. What it cannot see: a pane's own QML function called through
+/// `invoke` or `act`, which acts on the model and not through the pointer.
 #[test]
 fn the_window_tests_act_through_the_harness_alone() {
     let actions = ["mouseClick", "mouseClickWithButton", "mouseClickWithOffset", "mouseClickWithProportion", "enterKey", "inputText", "mouseBeginDrag", "mouseEndDrag", "mouseDropUrls"];
     let mut found = Vec::new();
     let mut files = 0;
-    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("tests/") {
-        let path = entry.expect("an entry").path();
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) if path.extension().is_some_and(|x| x == "rs") => t,
-            _ => continue,
-        };
-        if !text.contains("mod common;") {
-            continue;
-        }
+    for (path, text) in window_tests() {
         files += 1;
-        for (n, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            for call in [".call(", ".try_call("] {
-                let mut rest = code;
-                while let Some(at) = rest.find(call) {
-                    let after = rest[at + call.len()..].trim_start();
-                    if let Some(name) = after.strip_prefix('"').and_then(|a| a.split('"').next())
-                        && actions.contains(&name)
-                    {
-                        found.push(format!("{}:{}: {name}", path.file_name().and_then(|f| f.to_str()).unwrap_or("?"), n + 1));
-                    }
-                    rest = &rest[at + call.len()..];
+        // Calls found where no string is, their names read from the same places of the text with its
+        // strings kept.
+        let code = blanked(&text, true);
+        let named = blanked(&text, false);
+        let file = path.file_name().and_then(|f| f.to_str()).unwrap_or("?").to_string();
+        for call in [".call(", ".try_call(", "Shell::call(", "Shell::try_call("] {
+            let mut at = 0;
+            while let Some(rel) = code[at..].find(call) {
+                let open = at + rel + call.len();
+                let line = code[..open].matches('\n').count() + 1;
+                let rest = named[open..].trim_start();
+                // `Shell::call(&shell, "…")`: the name is the second argument.
+                let rest = if call.starts_with("Shell::") { rest.split_once(',').map_or("", |(_, r)| r.trim_start()) } else { rest };
+                let raw = rest.strip_prefix('r').map(|r| r.trim_start_matches('#'));
+                match rest.strip_prefix('"').or(raw.and_then(|r| r.strip_prefix('"'))).and_then(|r| r.split('"').next()) {
+                    Some(name) if actions.contains(&name) => found.push(format!("{file}:{line}: {name}")),
+                    Some(_) => {}
+                    None => found.push(format!("{file}:{line}: a method named by no plain string")),
                 }
+                at = open;
             }
         }
     }
@@ -787,12 +786,130 @@ fn the_window_tests_act_through_the_harness_alone() {
     assert!(found.is_empty(), "actions sent around the harness (use Shell::click, click_with, key, type_text):\n{}", found.join("\n"));
 }
 
-/// `text` with its comments, its strings, raw strings and character literals blanked (each of their
-/// characters a space, line breaks kept), so that what is left is code at the same places.
-fn blanked(text: &str) -> String {
+/// Every test file of the window (those that declare the driver's module), with its text.
+fn window_tests() -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("tests/") {
+        let path = entry.expect("an entry").path();
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && path.extension().is_some_and(|x| x == "rs")
+            && text.contains("mod common;")
+        {
+            out.push((path, text));
+        }
+    }
+    out
+}
+
+/// Whether `code` calls `name` (a function or a closure of that name, not a method of another).
+fn calls(code: &str, name: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices(&format!("{name}(")).any(|(i, _)| !code[..i].chars().next_back().is_some_and(|c| word(c) || c == '.' || c == ':'))
+}
+
+/// The functions (`fn name(…) { … }`) and the closures (`let name = |…| …;`) of `code`, each with
+/// its body.
+fn helpers_of(code: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let ident = |s: &str| s.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect::<String>();
+    for (i, _) in code.match_indices("fn ") {
+        if code[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let name = ident(&code[i + 3..]);
+        if let Some(open) = code[i..].find('{').map(|o| i + o) {
+            out.push((name, balanced(code, open)));
+        }
+    }
+    for (i, _) in code.match_indices("let ") {
+        let name = ident(&code[i + 4..]);
+        let rest = code[i + 4 + name.len()..].trim_start();
+        if let Some(after) = rest.strip_prefix('=').map(str::trim_start).filter(|r| r.starts_with('|') || r.starts_with("move |")) {
+            let start = code.len() - after.len();
+            let end = statement_end(code, start);
+            out.push((name, code[start..end].to_string()));
+        }
+    }
+    out
+}
+
+/// The text from the bracket at `open` to its match, both included.
+fn balanced(code: &str, open: usize) -> String {
+    let mut depth = 0usize;
+    for (i, c) in code[open..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return code[open..=open + i].to_string();
+                }
+            }
+            _ => {}
+        }
+    }
+    code[open..].to_string()
+}
+
+/// Where the statement from `start` ends: its `;` outside every bracket.
+fn statement_end(code: &str, start: usize) -> usize {
+    let mut depth = 0i32;
+    for (i, c) in code[start..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ';' if depth <= 0 => return start + i,
+            _ => {}
+        }
+        if depth < 0 {
+            return start + i;
+        }
+    }
+    code.len()
+}
+
+/// What an assertion macro opened at `open` judges: its first argument (`assert!`) or its first two
+/// (the others), a generic's commas (`::<A, B>`) held inside its brackets.
+fn judged_args(code: &str, open: usize, judged: usize) -> String {
+    let b = code.as_bytes();
+    let (mut depth, mut angles) = (0usize, 0usize);
+    let mut ends = Vec::new();
+    let mut i = open;
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    ends.push(i);
+                    break;
+                }
+            }
+            b'<' if i >= 2 && &b[i - 2..i] == b"::" => angles += 1,
+            b'>' if angles > 0 => angles -= 1,
+            b',' if depth == 1 && angles == 0 => ends.push(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    let end = ends.get(judged - 1).or(ends.last()).copied().unwrap_or(open);
+    code[open + 1..end.max(open + 1)].to_string()
+}
+
+/// `text` with its comments blanked, and its strings, raw strings and character literals too when
+/// `strings` (each of their characters a space, line breaks kept), so that what is left is code at
+/// the same places.
+fn blanked(text: &str, strings: bool) -> String {
     let c: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    let blank = |out: &mut String, ch: char| out.push(if ch == '\n' { '\n' } else { ' ' });
+    // A character blanked as as many spaces as its bytes, so that the text keeps its places.
+    let blank = |out: &mut String, ch: char| {
+        if ch == '\n' {
+            out.push('\n');
+        } else {
+            out.extend(std::iter::repeat_n(' ', ch.len_utf8()));
+        }
+    };
     let mut i = 0;
     while i < c.len() {
         let rest = |k: usize| c.get(i + k).copied();
@@ -820,13 +937,13 @@ fn blanked(text: &str) -> String {
                 j += 1;
             }
             for ch in &c[i..j.min(c.len())] {
-                blank(&mut out, *ch);
+                if strings { blank(&mut out, *ch) } else { out.push(*ch) }
             }
             i = j;
         } else if c[i] == '\'' && (rest(2) == Some('\'') || (rest(1) == Some('\\') && rest(3) == Some('\''))) {
             let j = i + if rest(1) == Some('\\') { 4 } else { 3 };
             for ch in &c[i..j] {
-                blank(&mut out, *ch);
+                if strings { blank(&mut out, *ch) } else { out.push(*ch) }
             }
             i = j;
         } else {
@@ -935,6 +1052,6 @@ fn the_window_opens_as_oficina_with_the_project_pane_docked() {
     shell.wait_for("oficina/area", "docks", r#"[["project",true,false,true,true]]"#);
     // No folder named: the tree is empty and says nothing went wrong.
     shell.expect("oficina/projectError", "text", &"", "");
-    assert_eq!(shell.rows(), Vec::<String>::new());
+    shell.expect_value(|| shell.rows(), &Vec::<String>::new(), "no row");
     assert_eq!(shell.errors(), Vec::<String>::new());
 }

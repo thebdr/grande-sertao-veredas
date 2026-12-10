@@ -43,8 +43,13 @@
 #include <vector>
 
 #include <QByteArray>
+#include <QGuiApplication>
 #include <QLocale>
+#include <QMetaObject>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QString>
+#include <QStringList>
 #include <QXmlStreamReader>
 
 #include <Spix/Data/Geometry.h>
@@ -405,6 +410,45 @@ struct Params {
     }
 };
 
+// The item a left click at `scene` reaches under `item`, as Qt picks it: the topmost visible,
+// enabled item accepting the left button whose bounds hold the point (children before their
+// parent, the higher `z` and the later child first; a child may lie outside its parent's bounds,
+// but nothing an item clips is reached outside it). An item that lets clicks through (a layer drawn
+// over others) is passed over.
+QQuickItem *reached(QQuickItem *item, QPointF scene)
+{
+    const bool inside = item->contains(item->mapFromScene(scene));
+    if (item->clip() && !inside)
+        return nullptr;
+    QList<QQuickItem *> kids = item->childItems();
+    std::stable_sort(kids.begin(), kids.end(), [](QQuickItem *a, QQuickItem *b) { return a->z() < b->z(); });
+    for (auto it = kids.crbegin(); it != kids.crend(); ++it) {
+        if (!(*it)->isVisible() || !(*it)->isEnabled())
+            continue;
+        if (QQuickItem *found = reached(*it, scene))
+            return found;
+    }
+    return inside && (item->acceptedMouseButtons() & Qt::LeftButton) ? item : nullptr;
+}
+
+// The names of the item a left click at `scene` of the window named `window` reaches and of its
+// ancestors, from the outermost, joined by `/`; empty when none.
+QString reachedNames(const QString &window, QPointF scene)
+{
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        auto *quick = qobject_cast<QQuickWindow *>(w);
+        if (!quick || quick->objectName() != window)
+            continue;
+        QStringList names;
+        for (QQuickItem *it = reached(quick->contentItem(), scene); it; it = it->parentItem()) {
+            if (!it->objectName().isEmpty())
+                names.prepend(it->objectName());
+        }
+        return names.join(QLatin1Char('/'));
+    }
+    return {};
+}
+
 class Server final : public spix::TestServer
 {
 public:
@@ -599,6 +643,15 @@ private:
         } else if (m == "takeScreenshotAsBase64") {
             p.count(1, 1);
             return Variant(takeScreenshotAsBase64(p.str(0)));
+        } else if (m == "hitAt") {
+            // Not Spix's: where a click at a point of a window lands (the tests' harness asks it
+            // before a click), read on the window's thread.
+            p.count(3, 3);
+            const QString window = QString::fromStdString(p.str(0));
+            const QPointF at(p.real(1), p.real(2));
+            QString names;
+            QMetaObject::invokeMethod(qApp, [&] { names = reachedNames(window, at); }, Qt::BlockingQueuedConnection);
+            return Variant(names.toStdString());
         } else if (m == "quit") {
             p.count(0, 0);
             quit();

@@ -167,7 +167,7 @@ fn an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_t
     shell.expect(&ed(0, "form"), "visible", &"true", "");
     shell.expect(&ed(0, "save"), "enabled", &"false", "nothing to save yet");
     shell.expect(&ed(0, "fileName"), "text", &dir.path().join("channel.toml").display().to_string(), "");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("channel.toml".into()), "");
 
     // The form: the port typed in decimal comes back in the text in the old value's radix, its
     // comment kept, every other character of the file unmoved.
@@ -178,7 +178,7 @@ fn an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_t
     values[4] = "5029";
     wait_fields(&shell, 0, &values);
     shell.expect(&ed(0, "save"), "enabled", &"true", "the file changed");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml •".into()), "the dock marks it unsaved");
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("channel.toml •".into()), "the dock marks it unsaved");
 
     // The text: a typed change shows in its field.
     select_in_text(&shell, 0, &after_form, "2000");
@@ -197,7 +197,7 @@ fn an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_t
     // Leave nothing unsaved: the window would not close.
     shell.click(&ed(0, "reopen"));
     shell.wait_for(&ed(0, "textView"), "text", SAMPLE);
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("channel.toml".into()), "");
 }
 
 #[test]
@@ -213,12 +213,12 @@ fn a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_st
     shell.expect(&ed(0, "errorMarker"), "line", &"9", "");
     shell.expect(&ed(0, "errorMarker"), "column", &"14", "");
     shell.expect(&ed(0, "form"), "enabled", &"false", "");
-    assert_eq!(fields(&shell, 0), VALUES, "the form shows the last text that parsed");
+    shell.expect_value(|| fields(&shell, 0), &VALUES, "the form shows the last text that parsed");
     shell.expect(&ed(0, "save"), "enabled", &"false", "a text that does not parse is not saved");
     // Yet it is the person's typing, held as typed: its editor counts as unsaved, so neither its
     // dock nor the window closes over it.
     shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(false), "");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("channel.toml •".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("channel.toml •".into()), "");
     shell.expect(&ed(0, "reopen"), "visible", &"true", "");
     shell.invoke("oficina", "close", &[]);
     let file = dir.path().join("channel.toml");
@@ -344,48 +344,42 @@ fn a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_wind
     pick(&shell, "channel.toml");
     std::thread::sleep(Duration::from_millis(300));
     shell.expect("oficina/area", "opened", &"2", "");
-    assert_eq!(
-        docks(&shell),
-        r#"[["project",true,false,true,true],["editor0",true,false,true,true],["editor1",true,false,true,true]]"#
-    );
-    let close_enabled = |name: &str| shell.invoke("oficina/area", "closeButtonEnabled", &[X::Str(name.into())]);
-    assert_eq!(close_enabled("editor0"), X::Bool(true), "a saved editor closes");
+    shell.expect_value(|| docks(&shell), &r#"[["project",true,false,true,true],["editor0",true,false,true,true],["editor1",true,false,true,true]]"#, "");
+    // Whether a dock's close button is on, asked again until it answers `on`.
+    let close_enabled = |name: &str, on: bool, what: &str| shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str(name.into())], X::Bool(on), what);
+    close_enabled("editor0", true, "a saved editor closes");
     // An unsaved editor's dock does not close: its title bar's close button is off, the group's
     // for the editors tabbed with it too, so no press reaches it; and the window does not close
     // either, saying why.
     retype(&shell, &ed(0, "field4"), "5029");
     shell.wait_for(&ed(0, "save"), "enabled", "true");
-    assert_eq!(close_enabled("editor0"), X::Bool(false));
-    assert_eq!(close_enabled("editor1"), X::Bool(false), "the editors share one title bar");
-    assert_eq!(close_enabled("project"), X::Bool(true), "the project's own stays on");
+    close_enabled("editor0", false, "");
+    close_enabled("editor1", false, "the editors share one title bar");
+    close_enabled("project", true, "the project's own stays on");
     shell.invoke("oficina", "close", &[]);
     let file = dir.path().join("channel.toml");
     shell.wait_for("oficina/status", "text", &format!("Not closed: {} unsaved. Save each, or reopen it from the disk.", file.display()));
     shell.expect_shown("oficina/area", true, "the window stays");
-    assert_eq!(
-        docks(&shell),
-        r#"[["project",true,false,true,true],["editor0",true,false,true,true],["editor1",true,false,true,true]]"#,
-        "every dock as it was"
-    );
+    shell.expect_value(|| docks(&shell), &r#"[["project",true,false,true,true],["editor0",true,false,true,true],["editor1",true,false,true,true]]"#, "every dock as it was");
     // Saved, its close button comes back, and pressed it closes the editors' group; picked
     // again, a file opens with what the disk holds now.
     // Pressed once its edit has enabled it, as a person presses it (a press before is none).
     shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(close_enabled("editor0"), X::Bool(true));
+    close_enabled("editor0", true, "");
     shell.invoke("oficina/area", "pressClose", &[X::Str("editor0".into())]);
     let until = Instant::now() + Duration::from_secs(10);
     while !docks(&shell).contains(r#"["editor0",false,"#) {
         assert!(Instant::now() < until, "editor0 never closed: {}", docks(&shell));
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(docks(&shell).contains(r#"["project",true,false,true,true]"#), "{}", docks(&shell));
+    shell.eventually(|| docks(&shell).contains(r#"["project",true,false,true,true]"#), &format!("{}", docks(&shell)));
     let theirs = SAMPLE.replacen("0x13A4", "0x13A5", 1).replacen("ratio = 1.5", "ratio = 2.5", 1);
     fs::write(&file, &theirs).expect("theirs");
     pick(&shell, "channel.toml");
     shell.wait_for(&ed(0, "textView"), "text", &theirs);
-    assert!(docks(&shell).contains(r#"["editor0",true,"#), "{}", docks(&shell));
+    shell.eventually(|| docks(&shell).contains(r#"["editor0",true,"#), &format!("{}", docks(&shell)));
     shell.expect("oficina/area", "opened", &"2", "");
 }
 
@@ -427,7 +421,7 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     // Opened, nothing is unsaved: its lines ended both ways are kept as they are.
     shell.expect(&ed(0, "save"), "enabled", &"false", "");
     shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(true), "");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("kept.toml".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("kept.toml".into()), "");
 
     // The form: each value written in its own place, in its own quoting, nothing else moved.
     retype(&shell, &ed(0, "field2"), "D:\\dir");
@@ -436,7 +430,7 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     let edited = |t: &str| t.replacen("\"C:\\\\dir\"", "\"D:\\\\dir\"", 1).replacen("'x'", "\"it's\"", 1).replacen("first\nsecond", "only", 1);
     let after_form = edited(&shown);
     wait_viewed(&shell, 0, &after_form);
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("kept.toml •".into()), "the dock marks a file unsaved");
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("kept.toml •".into()), "the dock marks a file unsaved");
 
     // The text: a typed edit elsewhere keeps the no-break spaces the view draws as spaces.
     select_in_text(&shell, 0, &after_form, "= 7");
@@ -448,7 +442,7 @@ fn a_file_is_kept_as_written_through_both_views_edits_and_saved_so() {
     shell.wait_for(&ed(0, "save"), "enabled", "false");
     let expected = edited(text).replacen("= 7", "= 8", 1);
     assert_eq!(String::from_utf8(fs::read(&file).expect("read")).expect("UTF-8"), expected, "every line with its own ending, every character kept");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("kept.toml".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("kept.toml".into()), "");
     // The editor sits to the right of the project's tree, above the logs, which keep the window's
     // width.
     let (project, editor, logs) = (pane_rect(&shell, "project"), pane_rect(&shell, "editor0"), pane_rect(&shell, "logs"));
@@ -473,7 +467,7 @@ fn a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails() {
     // Nothing is unsaved: the editor holds what the disk does.
     shell.expect(&ed(0, "save"), "enabled", &"false", "");
     shell.expect_answer("oficina/area", "closeButtonEnabled", &[X::Str("editor0".into())], X::Bool(true), "");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("broken.toml".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("broken.toml".into()), "");
     // Mended in the text, its form appears, and it is saved.
     select_in_text(&shell, 0, text, "= = 7");
     shell.type_text(&ed(0, "textView"), "= 8");
@@ -481,7 +475,7 @@ fn a_toml_file_that_does_not_parse_opens_as_its_text_marked_where_it_fails() {
     shell.wait_for(&ed(0, "form"), "enabled", "true");
     shell.wait_for(&ed(0, "form"), "count", "3");
     shell.wait_for(&ed(0, "field2"), "text", "8");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("broken.toml •".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("broken.toml •".into()), "");
     // Pressed once its edit has enabled it, as a person presses it (a press before is none).
     shell.wait_for(&ed(0, "save"), "enabled", "true");
     shell.click(&ed(0, "save"));
@@ -505,10 +499,10 @@ fn the_error_marker_is_drawn_at_the_character_where_the_text_fails() {
     shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 3, column 14: "), "line 3, column 14");
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
     let failing = text[..text.find(" x").expect("the x") + 1].encode_utf16().count();
-    let marker = format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
-    assert_eq!(marker, rect_at(&shell, 0, failing), "the marker at the failing character");
-    assert_ne!(rect_at(&shell, 0, failing), rect_at(&shell, 0, 0), "a place that is not the text's start");
-    assert_ne!(rect_at(&shell, 0, failing), rect_at(&shell, 0, failing - 1), "nor the character before it");
+    let marker = || format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
+    shell.eventually(|| marker() == rect_at(&shell, 0, failing), "the marker at the failing character");
+    shell.eventually(|| rect_at(&shell, 0, failing) != rect_at(&shell, 0, 0), "a place that is not the text's start");
+    shell.eventually(|| rect_at(&shell, 0, failing) != rect_at(&shell, 0, failing - 1), "nor the character before it");
 }
 
 #[test]
@@ -586,9 +580,9 @@ fn a_click_into_the_text_changes_nothing() {
         // The caret moves after the focus arrives: waited for where the click puts it.
         let units = shown.encode_utf16().count();
         shell.wait_until(&ed(n, "textView"), "cursorPosition", Duration::from_secs(10), |p| p.parse::<usize>().is_ok_and(|at| at > 0 && at < units - 4), &format!("{name}: the click on a line of the text"));
-        assert_eq!(shell.invoke(&format!("oficina/editor{n}"), "compose", &[X::Str("é".into())]), X::Bool(true), "{name}: a composition");
+        assert_eq!(shell.act(&format!("oficina/editor{n}"), "compose", &[X::Str("é".into())]), X::Bool(true), "{name}: a composition");
         shell.expect(&ed(n, "save"), "enabled", &"false", &format!("{name}: nothing to save"));
-        assert_eq!(dock_title(&shell, &format!("editor{n}")), X::Str(name.into()), "{name}: no mark");
+        shell.expect_value(|| dock_title(&shell, &format!("editor{n}")), &X::Str(name.into()), &format!("{name}: no mark"));
         // Typed at its end and saved: every other character as the file has it.
         let end = shown.rfind("end").expect("the last line");
         let start16 = shown[..end].encode_utf16().count() as i64;
@@ -616,8 +610,8 @@ fn a_toml_file_with_a_cr_before_a_line_s_end_is_marked_there() {
     shell.wait_for(&ed(0, "textView"), "text", shown);
     shell.wait_until(&ed(0, "editorError"), "text", Duration::from_secs(10), |e| e.starts_with("line 1, column 27: "), "line 1, column 27");
     shell.wait_for(&ed(0, "errorMarker"), "visible", "true");
-    let marker = format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
-    assert_eq!(marker, rect_at(&shell, 0, 26), "the marker where the line ends");
+    let marker = || format!("[{},{}]", shell.property(&ed(0, "errorMarker"), "x"), shell.property(&ed(0, "errorMarker"), "y"));
+    shell.eventually(|| marker() == rect_at(&shell, 0, 26), "the marker where the line ends");
     shell.expect(&ed(0, "form"), "enabled", &"false", "");
     shell.expect(&ed(0, "form"), "count", &"0", "");
     shell.expect(&ed(0, "save"), "enabled", &"false", "");
@@ -679,7 +673,7 @@ fn line_breaks_typed_beside_a_lone_cr_and_undone_keep_every_line() {
     shell.key(&ed(2, "textView"), KEY_Z, CONTROL);
     shell.wait_for(&ed(2, "textView"), "text", "a\nb\nc\n");
     shell.wait_for(&ed(2, "save"), "enabled", "false");
-    assert_eq!(dock_title(&shell, "editor2"), X::Str("undo.txt".into()));
+    shell.expect_value(|| dock_title(&shell, "editor2"), &X::Str("undo.txt".into()), "");
 }
 
 #[test]
@@ -697,7 +691,7 @@ fn edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save() {
     shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
     shell.wait_for(&ed(0, "textView"), "text", "a\nx\nb\n");
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("between.txt".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("between.txt".into()), "");
     // Two line breaks taken away by two Backspaces, then two Ctrl+Z.
     pick(&shell, "two.txt");
     shell.wait_for(&ed(1, "textView"), "text", "a\n\nb\n");
@@ -744,7 +738,7 @@ fn a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_t
     shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
     shell.wait_for(&ed(0, "textView"), "text", "a\nb\nc\n");
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("over.txt".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("over.txt".into()), "");
     // Backspace at the start of the old Mac TOML file's second line, then Return: the first line's
     // end mended, the error on the second.
     pick(&shell, "mac.toml");
@@ -774,7 +768,7 @@ fn an_undo_gives_back_what_qt_holds_and_a_text_set_anew_leaves_no_step_to_undo()
     shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
     wait_viewed(&shell, 0, "x\u{a0}y\nz\nw\n");
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("nb.txt".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("nb.txt".into()), "");
     // A line separator typed over, then Ctrl+Z: as read.
     pick(&shell, "ls.txt");
     shell.wait_for(&ed(1, "textView"), "text", "p\nq\n");
@@ -852,7 +846,7 @@ fn a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_ke
     shell.key(&ed(0, "textView"), KEY_Z, CONTROL);
     shell.wait_for(&ed(0, "textView"), "text", shown);
     shell.wait_for(&ed(0, "save"), "enabled", "false");
-    assert_eq!(dock_title(&shell, "editor0"), X::Str("f.toml".into()));
+    shell.expect_value(|| dock_title(&shell, "editor0"), &X::Str("f.toml".into()), "");
     // Closed, written by another program (a no-break space again), picked again: the same.
     close_editor(&shell, "editor0");
     fs::write(&file, form).expect("theirs");
@@ -885,7 +879,7 @@ fn a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_ke
     shell.wait_for(&ed(2, "textView"), "text", "ab\ncd\nef\n");
     select_in_text(&shell, 2, "ab\ncd\nef\n", "b");
     shell.invoke(&ed(2, "textView"), "select", &[X::Int(1), X::Int(1)]);
-    assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("é".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor2", "commit", &[X::Str("é".into())]), X::Bool(true));
     shell.wait_for(&ed(2, "textView"), "text", "aéb\ncd\nef\n");
     // Pressed once its edit has enabled it, as a person presses it (a press before is none).
     shell.wait_for(&ed(2, "save"), "enabled", "true");
@@ -944,7 +938,7 @@ fn a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_
     shell.wait_for(&ed(2, "textView"), "text", "a\n\nb\n");
     select_in_text(&shell, 2, "a\n\nb\n", "b");
     select_range(&shell, 2, 2, 3);
-    assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("\n".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor2", "commit", &[X::Str("\n".into())]), X::Bool(true));
     shell.wait_for(&ed(2, "save"), "enabled", "true");
     shell.click(&ed(2, "save"));
     shell.wait_for(&ed(2, "save"), "enabled", "false");
@@ -983,7 +977,7 @@ fn an_input_method_s_change_is_the_one_its_event_makes() {
     shell.wait_for(&ed(0, "textView"), "text", "a\n\nc\n");
     select_in_text(&shell, 0, "a\n\nc\n", "a");
     select_range(&shell, 0, 1, 2);
-    assert_eq!(shell.invoke("oficina/editor0", "compose", &[X::Str("é".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor0", "compose", &[X::Str("é".into())]), X::Bool(true));
     shell.wait_for(&ed(0, "textView"), "text", "a\nc\n");
     assert_eq!(saved(0, "j.txt"), b"a\nc\n");
     // Over a whole line with its CR LF, the next line reading the same: that line and its ending.
@@ -991,7 +985,7 @@ fn an_input_method_s_change_is_the_one_its_event_makes() {
     shell.wait_for(&ed(1, "textView"), "text", "x\nx\nz\n");
     select_in_text(&shell, 1, "x\nx\nz\n", "x");
     select_range(&shell, 1, 0, 2);
-    assert_eq!(shell.invoke("oficina/editor1", "compose", &[X::Str("é".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor1", "compose", &[X::Str("é".into())]), X::Bool(true));
     shell.wait_for(&ed(1, "textView"), "text", "x\nz\n");
     assert_eq!(saved(1, "x.txt"), b"x\nz\n");
     // A line break committed over two empty lines' from the first's start: the one committed.
@@ -999,15 +993,15 @@ fn an_input_method_s_change_is_the_one_its_event_makes() {
     shell.wait_for(&ed(2, "textView"), "text", "a\n\n\nb\n");
     select_in_text(&shell, 2, "a\n\n\nb\n", "b");
     select_range(&shell, 2, 2, 4);
-    assert_eq!(shell.invoke("oficina/editor2", "commit", &[X::Str("\n".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor2", "commit", &[X::Str("\n".into())]), X::Bool(true));
     shell.wait_for(&ed(2, "textView"), "text", "a\n\nb\n");
     assert_eq!(saved(2, "n.txt"), b"a\n\nb\n");
     // A letter committed over the same letter, then another after it: the line's CR LF kept.
     pick(&shell, "b.txt");
     shell.wait_for(&ed(3, "textView"), "text", "ab\ncd\nef\n");
     select_in_text(&shell, 3, "ab\ncd\nef\n", "b");
-    assert_eq!(shell.invoke("oficina/editor3", "commit", &[X::Str("b".into())]), X::Bool(true));
-    assert_eq!(shell.invoke("oficina/editor3", "commit", &[X::Str("Z".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor3", "commit", &[X::Str("b".into())]), X::Bool(true));
+    assert_eq!(shell.act("oficina/editor3", "commit", &[X::Str("Z".into())]), X::Bool(true));
     shell.wait_for(&ed(3, "textView"), "text", "abZ\ncd\nef\n");
     assert_eq!(saved(3, "b.txt"), b"abZ\r\ncd\nef\n");
 }
@@ -1047,7 +1041,7 @@ fn an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own() {
         shell.wait_for(&ed(n, "textView"), "text", read);
         select_in_text(&shell, n, read, &read[..1]);
         select_range(&shell, n, caret, caret);
-        assert_eq!(shell.invoke(&format!("oficina/editor{n}"), "commitOver", &[X::Str(commit.into()), X::Int(start), X::Int(length)]), X::Bool(true), "{name}");
+        assert_eq!(shell.act(&format!("oficina/editor{n}"), "commitOver", &[X::Str(commit.into()), X::Int(start), X::Int(length)]), X::Bool(true), "{name}");
         shell.wait_for(&ed(n, "textView"), "text", shown);
         // Pressed once its edit has enabled it, as a person presses it (a press before is none).
         shell.wait_for(&ed(n, "save"), "enabled", "true");

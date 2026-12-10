@@ -32,7 +32,7 @@ fn item(name: &str) -> String {
 }
 
 fn reveal(shell: &Shell, name: &str) {
-    assert_eq!(shell.invoke(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
+    assert_eq!(shell.act(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
     std::thread::sleep(Duration::from_millis(100));
 }
 
@@ -54,8 +54,8 @@ fn run(shell: &Shell, name: &str) -> String {
     reveal(shell, "startRun");
     shell.click(&item("startRun"));
     phase(shell, "ended", Duration::from_secs(90));
-    let kept = shell.property(&item("runKept"), "text");
-    kept.strip_prefix("kept in ").unwrap_or_else(|| panic!("{kept}")).to_string()
+    let kept = shell.wait_until(&item("runKept"), "text", Duration::from_secs(10), |t| t.starts_with("kept in "), "the record's folder");
+    kept.strip_prefix("kept in ").expect("its words").to_string()
 }
 
 /// The records' list opened as a person opens it (read again then), and closed: what it says.
@@ -100,11 +100,14 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
     // Two runs of the test naming its signers, the first signed by its tester; one of the test in
     // a folder of its own (its runs beside it).
-    assert_eq!(run(&shell, "none.test"), "runs/n/0001");
+    let kept = run(&shell, "none.test");
+    assert_eq!(kept, "runs/n/0001");
     signed_as(&shell, 0, "Ana Lima");
     shell.wait_for(&item("recordStanding"), "text", "awaiting witness");
-    assert_eq!(run(&shell, "none.test"), "runs/n/0002");
-    assert_eq!(run(&shell, "sub/deep.test"), "sub/runs/d/0001");
+    let kept = run(&shell, "none.test");
+    assert_eq!(kept, "runs/n/0002");
+    let kept = run(&shell, "sub/deep.test");
+    assert_eq!(kept, "sub/runs/d/0001");
     let list = listed(&shell, "[]");
     assert_eq!(
         list,
@@ -213,8 +216,10 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     let t = Plant::new();
     let shell = t.start();
     shell.wait_for(&item("runStatus"), "text", "6 test file(s)");
-    assert_eq!(run(&shell, "none.test"), "runs/n/0001");
-    assert_eq!(run(&shell, "none.test"), "runs/n/0002");
+    let kept = run(&shell, "none.test");
+    assert_eq!(kept, "runs/n/0001");
+    let kept = run(&shell, "none.test");
+    assert_eq!(kept, "runs/n/0002");
     // Three thousand records after them (`zz/…` sorts last), so a listing takes a while.
     let kept = std::fs::read_to_string(t.dir.path().join("runs/n/0001/report.toml")).expect("a report");
     for i in 0..3000 {

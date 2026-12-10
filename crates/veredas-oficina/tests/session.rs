@@ -485,7 +485,7 @@ fn a_session_is_started_watched_and_left_and_the_logs_pane_reads_through_the_sam
     wait_gone(pid, Duration::from_secs(40));
     status(&shell, Duration::from_secs(20), &format!("no portal instance of {shown} runs"));
     shell.wait_for("oficina/sessionInstance", "text", "");
-    assert!(page(&shell).members.is_empty());
+    shell.eventually(|| page(&shell).members.is_empty(), "");
     // Trailing again from the logs pane joins anew: the session pane shows the membership, the
     // note of before gone.
     shell.invoke("oficina/area", "showLogs", &[]);
@@ -744,7 +744,7 @@ fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
     shell.expect_shown("oficina/sessionJoin", false, "nothing to join with");
     shell.expect_shown("oficina/joinAsItRuns", false, "nothing to join with");
     shell.wait_until("oficina/sessionInstance", "text", Duration::from_secs(10), |t| t.starts_with(&format!("process {pid}, ")), &format!("{}({})", "starts_with", &format!("process {pid}, ")));
-    assert_eq!(page(&shell).member_names(), ["supervisao"]);
+    shell.expect_value(|| page(&shell).member_names().into_iter().map(String::from).collect::<Vec<String>>(), &["supervisao"], "");
     // Saved whole again: the files the instance runs.
     std::fs::write(t.project(), &whole).expect("saved whole");
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
@@ -753,7 +753,7 @@ fn a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs() {
     std::fs::rename(t.project(), &away).expect("renamed away");
     shell.wait_until("oficina/sessionStatus", "text", Duration::from_secs(20), |s| s.starts_with(&prefix) && s.len() > prefix.len(), "the file's absence beside the instance");
     shell.wait_until("oficina/sessionInstance", "text", Duration::from_secs(10), |t| t.starts_with(&format!("process {pid}, ")), &format!("{}({})", "starts_with", &format!("process {pid}, ")));
-    assert_eq!(page(&shell).member_names(), ["supervisao"]);
+    shell.expect_value(|| page(&shell).member_names().into_iter().map(String::from).collect::<Vec<String>>(), &["supervisao"], "");
     std::fs::rename(&away, t.project()).expect("renamed back");
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs"));
     other.leave();
@@ -897,7 +897,7 @@ fn an_instance_of_another_release_is_said_so_and_offers_no_join() {
     status(&shell, Duration::from_secs(20), &format!("a portal instance of {shown} runs, of portal 1.9.9: this Oficina joins portal {}'s alone", shared::PORTAL_VERSION));
     shell.expect_shown("oficina/sessionJoin", false, "nothing to join");
     shell.expect_shown("oficina/joinAsItRuns", false, "nothing to join");
-    assert_eq!(page(&shell).member_names(), ["supervisao"]);
+    shell.expect_value(|| page(&shell).member_names().into_iter().map(String::from).collect::<Vec<String>>(), &["supervisao"], "");
 }
 
 #[test]

@@ -132,29 +132,29 @@ fn a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lac
     shell.wait_for(&ed("formSchema"), "text", "veredas-channel 1, as its reader describes it");
     // The stamp: required, shown, not the form's to change.
     let format = row(&shell, "format");
-    assert_eq!(prop(&shell, format, "key", "text"), "format *");
-    assert_eq!(prop(&shell, format, &format!("field{format}"), "readOnly"), "true");
+    shell.expect_value(|| prop(&shell, format, "key", "text"), &"format *", "");
+    shell.expect_value(|| prop(&shell, format, &format!("field{format}"), "readOnly"), &"true", "");
     // A value not among its words: offered as a choice, shown as written, marked.
     let order = row(&shell, "framing.byte_order");
     let choice = format!("choice{order}");
-    assert_eq!(prop(&shell, order, &choice, "visible"), "true");
-    assert_eq!(prop(&shell, order, &choice, "displayText"), "middle");
-    assert_eq!(prop(&shell, order, "marks", "text"), "its reader takes one of little, big here");
+    shell.expect_value(|| prop(&shell, order, &choice, "visible"), &"true", "");
+    shell.expect_value(|| prop(&shell, order, &choice, "displayText"), &"middle", "");
+    shell.expect_value(|| prop(&shell, order, "marks", "text"), &"its reader takes one of little, big here", "");
     // A bound broken, and a key the closed table does not name: marked.
     let max = row(&shell, "framing.max_frame");
-    assert_eq!(prop(&shell, max, "marks", "text"), "its reader takes an integer from 1 to 16777216 here");
-    assert_eq!(prop(&shell, row(&shell, "framing.colour"), "marks", "text"), "veredas-channel 1 does not name this key: its reader refuses it");
+    shell.expect_value(|| prop(&shell, max, "marks", "text"), &"its reader takes an integer from 1 to 16777216 here", "");
+    shell.expect_value(|| prop(&shell, row(&shell, "framing.colour"), "marks", "text"), &"veredas-channel 1 does not name this key: its reader refuses it", "");
     // Within bounds: no mark drawn.
-    assert_eq!(prop(&shell, row(&shell, "link.max_peers"), "marks", "visible"), "false");
+    shell.expect_value(|| prop(&shell, row(&shell, "link.max_peers"), "marks", "visible"), &"false", "");
     // A present value's default drawn beside it; its key upright, and pointed at, the
     // description's text and what its reader takes.
-    assert_eq!(prop(&shell, max, "fallback", "text"), "default 65536");
-    assert_eq!(prop(&shell, max, "key", "italic"), "false");
+    shell.expect_value(|| prop(&shell, max, "fallback", "text"), &"default 65536", "");
+    shell.expect_value(|| prop(&shell, max, "key", "italic"), &"false", "");
     let model = form::rows(&Document::toml_from_bytes(CHANNEL.as_bytes()).expect("opens"));
     let described = model.iter().find(|r| r.path.to_string() == "framing.max_frame").expect("described");
     assert!(!described.text.is_empty());
-    assert_eq!(prop(&shell, max, "key", "hint"), format!("{}\n{}", described.text, described.takes));
-    assert_eq!(prop(&shell, max, "key", "tip"), prop(&shell, max, "key", "hint"), "the tooltip holds it");
+    shell.expect_value(|| prop(&shell, max, "key", "hint"), &format!("{}\n{}", described.text, described.takes), "");
+    shell.eventually(|| prop(&shell, max, "key", "tip") == prop(&shell, max, "key", "hint"), "the tooltip holds it");
     // The keys a table lacks, after its rows: their defaults shown, the form's to fill or not.
     let all = keys(&shell);
     let at = |k: &str| all.iter().position(|x| x.trim_end_matches(" *") == k).unwrap_or_else(|| panic!("{k}: {all:?}"));
@@ -162,16 +162,16 @@ fn a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lac
     assert!(at("link.max_peers") < at("link.write_timeout_ms"), "{all:?}");
     let timeout = row(&shell, "link.write_timeout_ms");
     let field = format!("field{timeout}");
-    assert_eq!(prop(&shell, timeout, &field, "text"), "");
-    assert_eq!(prop(&shell, timeout, &field, "placeholderText"), "2000");
-    assert_eq!(prop(&shell, timeout, &field, "readOnly"), "false");
+    shell.expect_value(|| prop(&shell, timeout, &field, "text"), &"", "");
+    shell.expect_value(|| prop(&shell, timeout, &field, "placeholderText"), &"2000", "");
+    shell.expect_value(|| prop(&shell, timeout, &field, "readOnly"), &"false", "");
     // A key the file lacks: in italics, its default in its field, not beside it.
-    assert_eq!(prop(&shell, timeout, "key", "italic"), "true");
-    assert_eq!(prop(&shell, timeout, "fallback", "visible"), "false");
+    shell.expect_value(|| prop(&shell, timeout, "key", "italic"), &"true", "");
+    shell.expect_value(|| prop(&shell, timeout, "fallback", "visible"), &"false", "");
     // A key of a table written inline: shown, not added by the form, saying why.
     let inline = row(&shell, "keepalive.on_connect");
-    assert_eq!(prop(&shell, inline, &format!("field{inline}"), "readOnly"), "true");
-    assert_eq!(prop(&shell, inline, "marks", "text"), "its table is written inline: it is added in the text");
+    shell.expect_value(|| prop(&shell, inline, &format!("field{inline}"), "readOnly"), &"true", "");
+    shell.expect_value(|| prop(&shell, inline, "marks", "text"), &"its table is written inline: it is added in the text", "");
     // A word chosen: written in its place, the mark gone.
     choose(&shell, order, 1);
     shell.wait_until(&ed("textView"), "text", Duration::from_secs(10), |t| t.contains("byte_order = \"big\"\n"), "the word written");
@@ -182,10 +182,10 @@ fn a_described_file_s_form_carries_its_description_and_fills_what_its_tables_lac
     retype(&shell, &ed(&format!("fieldRow{timeout}/field{timeout}")), "500");
     shell.wait_until(&ed("textView"), "text", Duration::from_secs(10), |t| t.ends_with("[link]\nmax_peers = 4\nwrite_timeout_ms = 500\n"), "the key added at its table's end");
     let timeout = row(&shell, "link.write_timeout_ms");
-    assert_eq!(prop(&shell, timeout, &format!("field{timeout}"), "text"), "500");
+    shell.expect_value(|| prop(&shell, timeout, &format!("field{timeout}"), "text"), &"500", "");
     // A missing key of an array of tables' entry, filled with one of its words.
     let role = row(&shell, "framing.envelope[0].role");
-    assert_eq!(prop(&shell, role, &format!("choice{role}"), "displayText"), "\"opaque\"", "its default shown");
+    shell.expect_value(|| prop(&shell, role, &format!("choice{role}"), "displayText"), &"\"opaque\"", "its default shown");
     choose(&shell, role, 2);
     shell.wait_until(&ed("textView"), "text", Duration::from_secs(10), |t| t.contains("size = 1\nrole = \"length\"\n"), "the word added to its entry");
     // Saved: the file whole, its CR LF kept, the additions with it.
@@ -208,7 +208,7 @@ fn a_version_or_a_format_with_no_description_keeps_the_form_of_its_values_and_sa
     shell.wait_for(&ed("formSchema"), "text", "veredas-binding 2: this Oficina knows version 1; the form of the file's values");
     wait_keys(&shell, &["format", "version", "title"], "the values alone, nothing missing, nothing required");
     for i in 0..3 {
-        assert_eq!(prop(&shell, i, "marks", "visible"), "false");
+        shell.expect_value(|| prop(&shell, i, "marks", "visible"), &"false", "");
     }
     pick(&shell, "b-none.toml");
     shell.wait_for("oficina/editor1/formSchema", "text", "no description of veredas-example 1: the form of the file's values");
@@ -225,10 +225,10 @@ fn a_value_of_another_kind_keeps_its_field_and_a_tagged_table_is_the_one_its_tag
     // A word's row holding a number: its field kept (a value keeps its kind), its mark drawn.
     pick(&shell, "a-odd.toml");
     let order = row(&shell, "framing.byte_order");
-    assert_eq!(prop(&shell, order, &format!("field{order}"), "visible"), "true");
-    assert_eq!(prop(&shell, order, &format!("field{order}"), "text"), "1");
-    assert_eq!(prop(&shell, order, &format!("choice{order}"), "visible"), "false");
-    assert_eq!(prop(&shell, order, "marks", "text"), "its reader takes one of little, big here");
+    shell.expect_value(|| prop(&shell, order, &format!("field{order}"), "visible"), &"true", "");
+    shell.expect_value(|| prop(&shell, order, &format!("field{order}"), "text"), &"1", "");
+    shell.expect_value(|| prop(&shell, order, &format!("choice{order}"), "visible"), &"false", "");
+    shell.expect_value(|| prop(&shell, order, "marks", "text"), &"its reader takes one of little, big here", "");
     // A table panel: its tag unmarked, its own missing keys, none of another kind's.
     pick(&shell, "b-panels.toml");
     let ed1 = |item: &str| format!("oficina/editor1/{item}");

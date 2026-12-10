@@ -135,7 +135,7 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     shell.click(&item("session0/openPage"));
     tab_open(shell, "page_x");
     let rect = |name: &str| shell.invoke("oficina/area", "paneRect", &[X::Str(name.into())]);
-    assert_eq!(rect("page_x"), rect("editor0"), "the page tabbed with the editor");
+    shell.eventually(|| rect("page_x") == rect("editor0"), "the page tabbed with the editor");
     // Another start: the found host's sessions and pages left at once, its tab closed.
     start_on(shell, "next.toml");
     phase(shell, "starting", Duration::from_secs(10));
@@ -147,12 +147,12 @@ fn a_found_host_s_sessions_are_left_when_another_start_begins() {
     phase(shell, "serving", Duration::from_secs(20));
     shell.expect(&item("session0/sessionTitle"), "text", &"A (a)", "");
     // Two sessions' pages, no editor open: the second opens beside the first.
-    assert!(shell.invoke("oficina/area", "closeDock", &[X::Str("editor0".into())]) != X::Bool(false));
+    assert!(shell.act("oficina/area", "closeDock", &[X::Str("editor0".into())]) != X::Bool(false));
     shell.click(&item("session0/openPage"));
     tab_open(shell, "page_a");
     shell.click(&item("session1/openPage"));
     tab_open(shell, "page_b");
-    assert_eq!(rect("page_b"), rect("page_a"), "the second page tabbed with the first");
+    shell.eventually(|| rect("page_b") == rect("page_a"), "the second page tabbed with the first");
     assert_eq!(shell.errors(), Vec::<String>::new());
     // The window closed while it serves: the host told to stop and its stop waited for, not cut off.
     let pid: u32 = shell.property(PANE, "pid").parse().expect("its process");

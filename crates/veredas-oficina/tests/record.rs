@@ -28,7 +28,7 @@ fn item(name: &str) -> String {
 
 /// Scroll the pane to the item named `name`, as a person does before pressing in it.
 fn reveal(shell: &Shell, name: &str) {
-    assert_eq!(shell.invoke(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
+    assert_eq!(shell.act(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
     std::thread::sleep(Duration::from_millis(100));
 }
 
@@ -264,7 +264,8 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     let cells = csv.lines().next().expect("its header").split(',').count();
     csv += &(vec!["1"; cells].join(",") + "\n");
     std::fs::write(&evidence, csv).expect("a row added");
-    assert_eq!(draw(&shell, &format!("file://{}", pdf.display())), format!("not drawn: evidence/plc_main.csv: {} rows, where its report says {rows}", rows + 1));
+    let said = draw(&shell, &format!("file://{}", pdf.display()));
+    assert_eq!(said, format!("not drawn: evidence/plc_main.csv: {} rows, where its report says {rows}", rows + 1));
     assert_eq!(std::fs::read(&pdf).expect("the document"), before, "the document drawn before, untouched");
     // Another test checked: what was drawn of the record before is no longer said.
     shell.set_property(&item("testPick"), "currentIndex", "1");

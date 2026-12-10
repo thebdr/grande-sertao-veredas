@@ -165,6 +165,10 @@ pub struct Shell {
     closed: std::cell::Cell<bool>,
 }
 
+/// How long the harness waits for a value, a target's readiness or an answer: the one bound of
+/// its waits (a caller of `wait_until` names its own where a step takes longer, a run or a search).
+pub const WAIT: Duration = Duration::from_secs(10);
+
 /// What the window says on its error output once its test server listens, before the port.
 pub const LISTENS: &str = "Oficina's test server listens on 127.0.0.1:";
 
@@ -328,25 +332,26 @@ impl Shell {
     }
 
     /// Wait until `path` is ready for a person's click: shown, enabled, still (its place on the
-    /// screen the same in two reads, one turn of the window's event loop apart) and its middle
-    /// inside the window, up to ten
-    /// seconds; fails by name with what it last read. Every click of the harness waits for it
-    /// first, and a key or typed text for [`Shell::ready_for_keys`]: an action sent once to a
-    /// target not yet ready (not shown, not yet enabled, not yet laid out where a click goes) is
-    /// lost, and no wait after it brings it back. (An action sent around the harness is refused by
-    /// the component test, C-250.)
+    /// screen the same in two reads, one turn of the window's event loop apart), its middle inside
+    /// the window, and the click there landing on it (the deepest item the window finds at that
+    /// point the target or inside it: a field a clipping list hides, or a box another item covers,
+    /// is not ready), up to [`WAIT`]; fails by name with what it last read. Every click of the
+    /// harness waits for it first, and a key or typed text for [`Shell::ready_for_keys`]: an
+    /// action sent once to a target not yet ready is lost, and no wait after it brings it back.
+    /// (An action sent around the harness is refused by the component test, C-250.)
     pub fn ready(&self, path: &str) {
         self.wait_ready(path, true);
     }
 
-    /// Wait until `path` is ready for a key or typed text: shown and enabled, up to ten seconds.
-    /// Keys go to the target wherever it lies (a text taller than the window takes them).
+    /// Wait until `path` is ready for a key or typed text: shown, enabled and holding the keyboard's
+    /// focus (`activeFocus`), up to [`WAIT`]. The window hands keys to the item that has the
+    /// focus, whatever path an action names: a key sent while another item holds it goes there.
     pub fn ready_for_keys(&self, path: &str) {
         self.wait_ready(path, false);
     }
 
     fn wait_ready(&self, path: &str, placed: bool) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + WAIT;
         let window = path.split('/').next().unwrap_or(path).to_string();
         loop {
             // Shown first: a property read of an item that is not there is one of Spix's errors.
@@ -370,14 +375,33 @@ impl Shell {
                 // loop, a layout between them moving it. A target already ready costs no pause.
                 let again = if placed && enabled_ok && inside { self.try_call("getBoundingBox", &[X::Str(path.into())]).ok() } else { None };
                 let still = place.is_some() && again == place;
-                if enabled_ok && (!placed || (inside && still)) {
+                // Landing: the named items the window finds under the target's middle hold the
+                // target's own name.
+                let hit = match (numbers(&place), numbers(&frame)) {
+                    (Some(p), Some(w)) if placed && enabled_ok && inside && still => {
+                        let (x, y) = (p[0] + p[2] / 2.0 - w[0], p[1] + p[3] / 2.0 - w[1]);
+                        match self.try_call("hitAt", &[X::Str(window.clone()), X::Double(x), X::Double(y)]) {
+                            Ok(X::Str(chain)) => chain,
+                            other => format!("{other:?}"),
+                        }
+                    }
+                    _ => String::new(),
+                };
+                let name = path.rsplit('/').next().unwrap_or(path);
+                let lands = hit.split('/').any(|n| n == name);
+                let focused = !placed && enabled_ok && matches!(self.try_call("getStringProperty", &[X::Str(path.into()), X::Str("activeFocus".into())]), Ok(X::Str(f)) if f == "true");
+                if enabled_ok && if placed { inside && still && lands } else { focused } {
                     return;
                 }
-                format!("enabled {enabled:?}, at {place:?} then {again:?}, its middle inside the window {inside}")
+                if placed {
+                    format!("enabled {enabled:?}, at {place:?} then {again:?}, its middle inside the window {inside}, under it {hit:?}")
+                } else {
+                    format!("enabled {enabled:?}, the keyboard's focus {focused}")
+                }
             } else {
                 "not shown".to_string()
             };
-            let rule = if placed { "shown, enabled, still, inside the window" } else { "shown, enabled" };
+            let rule = if placed { "shown, enabled, still, inside the window, the click landing on it" } else { "shown, enabled, holding the focus" };
             assert!(Instant::now() < until, "{path}: never ready for an action ({rule}): {last}\nthe shell's log:\n{}", self.log_text());
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -410,8 +434,19 @@ impl Shell {
         self.call("setStringProperty", &[X::Str(path.into()), X::Str(name.into()), X::Str(value.into())]);
     }
 
+    /// Call `path`'s QML function `method` with `args`; its answer. A query's answer is asserted
+    /// through [`Shell::expect_answer`] (asked again until it comes); a function that acts is
+    /// called through [`Shell::act`], whose answer is its own.
     pub fn invoke(&self, path: &str, method: &str, args: &[X]) -> X {
         self.call("invokeMethod", &[X::Str(path.into()), X::Str(method.into()), X::Array(args.to_vec())])
+    }
+
+    /// Call `path`'s QML function `method`, one that acts (a composition, a commit, a reveal, an
+    /// export started): its answer is what it did, read once as it returns. Asserting it is no
+    /// read of the window's state; the component test (C-250) refuses `invoke` inside an
+    /// assertion and lets `act` through.
+    pub fn act(&self, path: &str, method: &str, args: &[X]) -> X {
+        self.invoke(path, method, args)
     }
 
     pub fn visible(&self, path: &str) -> bool {
@@ -420,7 +455,7 @@ impl Shell {
 
     /// Wait until the property reads `expected`, and fail with the last value read if it never does.
     pub fn wait_for(&self, path: &str, name: &str, expected: &str) {
-        self.wait_until(path, name, Duration::from_secs(10), |v| v == expected, expected);
+        self.wait_until(path, name, WAIT, |v| v == expected, expected);
     }
 
     /// Assert that `path`'s property `name` reads `expected`, waiting up to ten seconds for it: the
@@ -430,13 +465,38 @@ impl Shell {
     /// by the component test, C-250.)
     pub fn expect(&self, path: &str, name: &str, expected: &str, what: &str) {
         let want = if what.is_empty() { format!("{expected:?}") } else { format!("{expected:?}: {what}") };
-        self.wait_until(path, name, Duration::from_secs(10), |v| v == expected, &want);
+        self.wait_until(path, name, WAIT, |v| v == expected, &want);
+    }
+
+    /// Assert that `read` (a reading of the window through a test's own helper: rows, a grid, a
+    /// form's field) gives `expected`, reading again up to [`WAIT`] until it does; the value last
+    /// read. The way a test asserts on what its helpers read, as `expect` is for a property.
+    pub fn expect_value<T: PartialEq<U> + std::fmt::Debug, U: std::fmt::Debug + ?Sized>(&self, read: impl Fn() -> T, expected: &U, what: &str) -> T {
+        let until = Instant::now() + WAIT;
+        loop {
+            let got = read();
+            if got == *expected {
+                return got;
+            }
+            assert!(Instant::now() < until, "waited for {expected:?}{}{what}, last read {got:?}", if what.is_empty() { "" } else { ": " });
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Assert that `holds` comes true (a condition on what a test's helpers read), asking again up to
+    /// [`WAIT`].
+    pub fn eventually(&self, holds: impl Fn() -> bool, what: &str) {
+        let until = Instant::now() + WAIT;
+        while !holds() {
+            assert!(Instant::now() < until, "waited for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Assert that each `(path, name, value)` reads its value, all of them read in one pass, waiting
     /// up to ten seconds for a pass where all hold together.
     pub fn expect_together(&self, expected: &[(&str, &str, &str)], what: &str) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + WAIT;
         loop {
             let read: Vec<Result<X, String>> = expected.iter().map(|(p, n, _)| self.try_call("getStringProperty", &[X::Str((*p).into()), X::Str((*n).into())])).collect();
             if read.iter().zip(expected).all(|(r, (_, _, v))| matches!(r, Ok(X::Str(s)) if s == v)) {
@@ -450,7 +510,7 @@ impl Shell {
     /// Assert that `path`'s QML function `method`, a query that changes nothing, answers `expected`
     /// for `args`, asking again up to ten seconds until it does.
     pub fn expect_answer(&self, path: &str, method: &str, args: &[X], expected: X, what: &str) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + WAIT;
         loop {
             let got = self.invoke(path, method, args);
             if got == expected {
@@ -463,7 +523,7 @@ impl Shell {
 
     /// Assert that `path` is shown (it exists and is visible) or is not, waiting up to ten seconds.
     pub fn expect_shown(&self, path: &str, shown: bool, what: &str) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + WAIT;
         while self.visible(path) != shown {
             assert!(Instant::now() < until, "{path}: waited to be {}{}{what}", if shown { "shown" } else { "not shown" }, if what.is_empty() { "" } else { ": " });
             std::thread::sleep(Duration::from_millis(20));
@@ -502,7 +562,7 @@ impl Shell {
 
     /// Wait until the tree draws exactly `expected`, and fail with the last rows read.
     pub fn wait_for_rows(&self, expected: &[&str]) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + WAIT;
         loop {
             let rows = self.rows();
             if rows == expected {
@@ -515,7 +575,7 @@ impl Shell {
 
     /// The path of the tree's first row whose label begins with `prefix`, waiting for it.
     pub fn row_of(&self, prefix: &str) -> String {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + WAIT;
         loop {
             if let Some(i) = self.rows().iter().position(|r| r.starts_with(prefix)) {
                 return format!("oficina/row{i}");
@@ -554,7 +614,7 @@ impl Shell {
         let script = format!("JSON.stringify([{n}, (function () {{ try {{ return {expression}; }} catch (e) {{ return 'error: ' + e; }} }})()])");
         self.invoke(pane, hook, &[X::Str(script)]);
         let prefix = format!("[{n},");
-        let got = self.wait_until(pane, "probe", Duration::from_secs(10), |v| v.starts_with(&prefix), "the page's answer");
+        let got = self.wait_until(pane, "probe", WAIT, |v| v.starts_with(&prefix), "the page's answer");
         got[prefix.len()..got.len() - 1].to_string()
     }
 

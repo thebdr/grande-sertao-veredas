@@ -24,7 +24,7 @@ const PANE: &str = "oficina/runsPane";
 
 /// Scroll the pane to the item named `name`, as a person does before pressing in it.
 fn reveal(shell: &Shell, name: &str) {
-    assert_eq!(shell.invoke(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
+    assert_eq!(shell.act(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
     std::thread::sleep(Duration::from_millis(100));
 }
 
@@ -161,7 +161,7 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.click(&item("runAgain"));
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
-    assert_eq!(rows(&shell).iter().filter(|r| r[0] == "write" && r[4] == "done").count(), 2, "{:?}", rows(&shell));
+    shell.expect_value(|| rows(&shell).iter().filter(|r| r[0] == "write" && r[4] == "done").count(), &2, &format!("{:?}", rows(&shell)));
     // A test written for another session and for replay alone: refused with each reason, by kind.
     std::fs::write(t.dir.path().join("elsewhere.test"), test_of("E", "  portal \"another hall\"\n  modes replay\n  step r report plc_main.level\n")).expect("a test of another session");
     check(&shell, "elsewhere.test");
@@ -314,7 +314,7 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
     shell.wait_until(&item("runInstance"), "text", Duration::from_secs(10), |t| t.ends_with(", started by the run") && !t.contains(&old.to_string()), "a fresh instance on the saved files");
-    assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
+    shell.eventually(|| rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), &format!("{:?}", rows(&shell)));
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
     shell.expect(&item("runInstance"), "text", &format!("instance process {second}, joined"), "the instance on the saved files, not restarted");
-    assert!(rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), "{:?}", rows(&shell));
+    shell.eventually(|| rows(&shell).iter().any(|r| r[0] == "write" && r[4] == "done"), &format!("{:?}", rows(&shell)));
 }
 
 /// The TOML blocks of a reference in `docs/`, in order.

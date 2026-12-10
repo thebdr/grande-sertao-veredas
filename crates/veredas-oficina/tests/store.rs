@@ -151,7 +151,7 @@ fn the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text() {
     answered(&shell, || {
         shell.invoke(PANE, "pickTable", &[X::Int(at as i64)]);
     });
-    assert_eq!(columns(&shell), ["source: VARCHAR", "key: VARCHAR", "index_ms: BIGINT", "ts: TIMESTAMP", "arrival_ms: BIGINT", "seq: UBIGINT", "n: BIGINT", "text: VARCHAR"]);
+    shell.expect_value(|| columns(&shell), &["source: VARCHAR", "key: VARCHAR", "index_ms: BIGINT", "ts: TIMESTAMP", "arrival_ms: BIGINT", "seq: UBIGINT", "n: BIGINT", "text: VARCHAR"], "");
     shell.expect(&item("storeColumn6"), "text", "n: BIGINT", "the header drawn");
     shell.expect(&item("pageSaid"), "text", "table notes: rows 1 to 200 of 450", "");
     let rows = grid(&shell);
@@ -166,7 +166,7 @@ fn the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text() {
     shell.expect(&item("previousPage"), "enabled", "false", "");
     answered(&shell, || shell.click(&item("nextPage")));
     shell.expect(&item("pageSaid"), "text", "table notes: rows 201 to 400 of 450", "");
-    assert_eq!(column(&grid(&shell), 6), (51..=250).rev().map(|n| n.to_string()).collect::<Vec<_>>());
+    shell.expect_value(|| column(&grid(&shell), 6), &(51..=250).rev().map(|n| n.to_string()).collect::<Vec<_>>(), "");
     answered(&shell, || shell.click(&item("nextPage")));
     shell.expect(&item("pageSaid"), "text", "table notes: rows 401 to 450 of 450", "");
     shell.expect(&item("nextPage"), "enabled", "false", "the last page");
@@ -184,14 +184,14 @@ fn a_query_runs_through_the_read_only_route_and_a_statement_is_refused() {
     let t = Store::new();
     let (shell, _) = with_notes(&t);
     query(&shell, "SELECT n, text FROM notes WHERE n <= 5 ORDER BY n");
-    assert_eq!(columns(&shell), ["n: BIGINT", "text: VARCHAR"]);
+    shell.expect_value(|| columns(&shell), &["n: BIGINT", "text: VARCHAR"], "");
     shell.expect(&item("pageSaid"), "text", "the query: rows 1 to 5, the last", "");
     let rows = grid(&shell);
     assert_eq!(column(&rows, 0), ["1", "2", "3", "4", "5"]);
     assert_eq!(column(&rows, 1), ["=SUM(A1)", "-12", "a,b \"q\"", "\u{241b}[31mred", "plain"]);
     // A null apart from an empty text.
     query(&shell, "SELECT NULL AS nothing, '' AS empty, -1.5 AS neg, true AS yes");
-    assert_eq!(grid(&shell), [(vec!["null".to_string(), String::new(), "-1.5".to_string(), "true".to_string()], vec![true, false, false, false])]);
+    shell.expect_value(|| grid(&shell), &[(vec!["null".to_string(), String::new(), "-1.5".to_string(), "true".to_string()], vec![true, false, false, false])], "");
     // Paged by offset.
     query(&shell, "SELECT n FROM notes ORDER BY n");
     shell.expect(&item("pageSaid"), "text", "the query: rows 1 to 200, more follow", "");
@@ -199,7 +199,7 @@ fn a_query_runs_through_the_read_only_route_and_a_statement_is_refused() {
     shell.expect(&item("pageSaid"), "text", "the query: rows 201 to 400, more follow", "");
     answered(&shell, || shell.click(&item("nextPage")));
     shell.expect(&item("pageSaid"), "text", "the query: rows 401 to 450, the last", "");
-    assert_eq!(column(&grid(&shell), 0), (401..=450).map(|n| n.to_string()).collect::<Vec<_>>());
+    shell.expect_value(|| column(&grid(&shell), 0), &(401..=450).map(|n| n.to_string()).collect::<Vec<_>>(), "");
     shell.expect(&item("nextPage"), "enabled", "false", "");
     // Anything but one SELECT refused in portal's words, the grid as it was, the table whole.
     query(&shell, "DELETE FROM notes");
@@ -207,7 +207,7 @@ fn a_query_runs_through_the_read_only_route_and_a_statement_is_refused() {
     shell.expect_shown(&item("storeRefusal"), true, "");
     shell.expect(&item("pageSaid"), "text", "the query: rows 401 to 450, the last", "the grid as it was");
     query(&shell, "SELECT count(*) AS c FROM notes");
-    assert_eq!(column(&grid(&shell), 0), ["450"], "nothing deleted ({said})");
+    shell.expect_value(|| column(&grid(&shell), 0), &["450"], &format!("nothing deleted ({said})"));
     shell.expect_shown(&item("storeRefusal"), false, "the refusal gone with the next answer");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
@@ -220,24 +220,27 @@ fn what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised() {
     // The export's end, in its words.
     let export = |file: &Path| -> String {
         let before = shell.property(&item("exportStatus"), "text");
-        assert_eq!(shell.invoke(PANE, "exportAt", &[X::Str(url(file))]), X::Bool(true));
+        assert_eq!(shell.act(PANE, "exportAt", &[X::Str(url(file))]), X::Bool(true));
         shell.wait_until(&item("exportStatus"), "text", Duration::from_secs(60), |s| s != before && !s.starts_with("exporting"), "the export's end")
     };
     // A query's rows: neutralised, quoted, a null empty, numbers and booleans as portal sends them.
     query(&shell, "SELECT n, text FROM notes WHERE n <= 5 ORDER BY n");
     let file = out.path().join("notes.csv");
-    assert_eq!(export(&file), format!("5 rows written to {}", file.display()));
+    let said = export(&file);
+    assert_eq!(said, format!("5 rows written to {}", file.display()));
     assert_eq!(std::fs::read_to_string(&file).expect("the CSV"), "n,text\n1,'=SUM(A1)\n2,'-12\n3,\"a,b \"\"q\"\"\"\n4,\u{1b}[31mred\n5,plain\n");
     query(&shell, "SELECT -12 AS neg, NULL AS nothing, true AS yes, '@x' AS at");
     let file = out.path().join("one.csv");
-    assert_eq!(export(&file), format!("1 row written to {}", file.display()));
+    let said = export(&file);
+    assert_eq!(said, format!("1 row written to {}", file.display()));
     assert_eq!(std::fs::read_to_string(&file).expect("the CSV"), "neg,nothing,yes,at\n-12,,true,'@x\n");
     // A table, every row of it read past the grid's page.
     answered(&shell, || {
         shell.invoke(PANE, "pickTable", &[X::Int(at as i64)]);
     });
     let file = out.path().join("table.csv");
-    assert_eq!(export(&file), format!("450 rows written to {}", file.display()));
+    let said = export(&file);
+    assert_eq!(said, format!("450 rows written to {}", file.display()));
     let text = std::fs::read_to_string(&file).expect("the CSV");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 451);
