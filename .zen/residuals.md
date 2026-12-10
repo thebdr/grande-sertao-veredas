@@ -754,7 +754,7 @@ scratch tree's `mut/C-056/r4/`):
   test holds the document to each text); a text with a byte-order mark would rest on the parser
   passing over it, and the corpus holds none.
 
-## C-260, an earlier run's record opened (rounds under way)
+## C-260, an earlier run's record opened: verified 2026-12-10 after seven rounds
 - **The refusals while a test's writes are read or a run waits to start** are driven by no test (a
   wait needs an instance running an earlier version of the project; a check ends in a blink); the
   same guard as a run under way's, which the test drives.
@@ -766,4 +766,11 @@ scratch tree's `mut/C-056/r4/`):
 - **Arrow keys during the list's opening, and a highlight moved on a stale list** (round 6): the
   pick, not a highlight moved before a listing ends, is what the list shows again once replaced
   (visibly); the critic drove both under three styles; no test drives arrow keys.
+- **Driven by the critic, by no test** (round 7): unreadable test and run folders passed over by the
+  listing; the order by name at each depth where it differs from the paths' string order (`a/`
+  before `a-b/`); an unreadable record drawn in red; an opening from a refusal's phase (`refused`,
+  `again`, `edited`, `held`) clearing the run's refusals.
+- **A record shown does not follow outside changes** (round 7): signed by comissionador's executable
+  or another window meanwhile, it keeps its standing on screen until opened again, the pane's own
+  change refused with why (C-257's showing); its drawing is of the report on the disk then (C-259's).
 
