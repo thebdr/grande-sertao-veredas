@@ -7,7 +7,9 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+#[cfg(not(target_os = "linux"))]
+use std::net::SocketAddr;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -423,7 +425,8 @@ fn the_build_script_reads_its_environment_by_name_and_the_driver_from_the_compil
 /// features with them: the window without the driver), into a build folder of its own and with the
 /// environment set against it (cargo's variable for the driver feature, the driver's port), holds
 /// no name of Spix's or AnyRPC's, where the driver's executable does; started with a port named,
-/// it stays up and nothing answers on that port. The executable a former run left is removed
+/// it stays up and listens on no TCP port (read from `/proc` on Linux; elsewhere the port named
+/// refuses). The executable a former run left is removed
 /// first, so the one read is this build's. The first build of that folder takes minutes.
 #[test]
 fn the_window_that_ships_carries_no_test_server() {
@@ -462,11 +465,17 @@ fn the_window_that_ships_carries_no_test_server() {
         .expect("the window that ships starts");
     std::thread::sleep(Duration::from_secs(3));
     let running = child.try_wait().expect("its state").is_none();
-    let answered = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(1)).is_ok();
+    // On Linux, read from `/proc`: the window listens on no TCP port at all. (A probe of the port
+    // named could meet another process that took it meanwhile, under the suite's load: it did,
+    // 2026-12-10.) Elsewhere, the port named refuses.
+    #[cfg(target_os = "linux")]
+    let listens: Vec<String> = listening(child.id());
+    #[cfg(not(target_os = "linux"))]
+    let listens: Vec<String> = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(1)).map(|_| port.to_string()).into_iter().collect();
     let _ = child.kill();
     let _ = child.wait();
     assert!(running, "the window that ships stayed up");
-    assert!(!answered, "something answered on port {port}");
+    assert!(listens.is_empty(), "the window that ships listens: {listens:?}");
 }
 
 /// The TCP sockets `pid` listens on, read from `/proc` (Linux), each with the descriptor that
