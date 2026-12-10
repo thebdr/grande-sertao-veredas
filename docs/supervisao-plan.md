@@ -320,7 +320,9 @@ the file `bind = "127.0.0.1:8902"` with the worked example's one session:
   read. A reader gone before the line (its end of standard output closed) makes the write fail.
   The host then stops its sessions, says why on standard error and exits 74 (sysexits' I/O error).
   The same holds for the lines a person reads, and for `--check`'s plan, where no host has
-  started. An IPv6 address with a zone (`%`) is written as Rust writes it, and some URL readers refuse
+  started. Every reason goes to standard error through a write whose own failure is dropped, so the
+  exit status (74, 64 or 2) holds even when standard error's reader is gone too, as with `2>&1`
+  into a reader that left; the reason is then lost. An IPv6 address with a zone (`%`) is written as Rust writes it, and some URL readers refuse
   that form.
 - A host that does not start writes nothing on standard output: its reason goes to standard error,
   with exit status 2, as without the flag. A `--ready` with any other word, or beside `--check`, is

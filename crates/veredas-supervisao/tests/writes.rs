@@ -104,12 +104,12 @@ const ALLOWED: &[&str] = &[
     // Of std's and tokio's files, programs, sockets and process: reading files, stdin, its one
     // listener, an address, an error, its own exit (and, reading where a session's database file
     // would be, a folder through its links, a link's own target, and a path's bytes as the system
-    // keeps them); and its own standard output, written through `Write` (the ready line and the lines
-    // a person reads, a failed write ending the host, C-057): the trait writes to nothing it cannot
-    // open, and every opener of a file, a program or a socket stays outside. Nothing else that
-    // writes, runs or dials.
+    // keeps them); and its own standard output and standard error, written through `Write` (the ready
+    // line and the lines a person reads, a failed write ending the host; its reasons, a failed write
+    // dropped: C-057): the trait writes to nothing it cannot open, and every opener of a file, a
+    // program or a socket stays outside. Nothing else that writes, runs or dials.
     "std::fs::read_to_string", "std::fs::read_dir", "std::fs::read", "std::fs::canonicalize", "std::fs::read_link", "std::os::unix::ffi::OsStrExt", "std::io", "std::io::Error", "std::io::ErrorKind::Interrupted", "std::io::Result", "std::io::stdin",
-    "std::io::BufRead", "std::io::Write", "std::io::stdout", "std::net::SocketAddr", "std::process::exit", "tokio::net::TcpListener::bind",
+    "std::io::BufRead", "std::io::Write", "std::io::stdout", "std::io::stderr", "std::net::SocketAddr", "std::process::exit", "tokio::net::TcpListener::bind",
 ];
 
 /// What every named path is judged against `ALLOWED` under: core and portal whole, and the modules

@@ -453,9 +453,20 @@ fn a_misspelt_flag_or_word_is_a_usage_error() {
     assert!(runs > 100, "{runs} misspellings run");
 }
 
+/// The system's own error for a write to a pipe whose reading end is closed: the reason a host says.
+fn broken_pipe() -> std::io::Error {
+    use std::io::Write;
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer.write_all(b"x").unwrap_err()
+}
+
 /// A reader gone before the host writes (the pipe's reading end closed): the write fails, the
 /// sessions are stopped (the first session's store on disk closed, its write-ahead log gone), the
-/// reason on standard error, exit 74; with the flag, without it, and under `--check` (no host).
+/// reason on standard error, word for word, exit 74; with the flag, without it, and under `--check`
+/// (no host). And with standard error's reader gone too (one pipe for both, as `2>&1` into a reader
+/// that left): the same exit and the same stop, the reason lost; a usage error still 64 and a file
+/// missing still 2 with standard error's reader gone.
 #[test]
 fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
     let dir = tempfile::tempdir().unwrap();
@@ -468,19 +479,37 @@ fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
     std::fs::write(&project, text.replace("store = \"ram\"", "store = { disk = \"loop.duckdb\" }")).unwrap();
     let store = dir.path().join("loop/loop.duckdb");
     let p = path.as_os_str().to_owned();
+    let reason = broken_pipe();
     for (args, serves) in [(vec![p.clone(), "--ready".into(), "json".into()], true), (vec![p.clone()], true), (vec![p.clone(), "--check".into()], false)] {
-        let _ = std::fs::remove_file(&store);
+        for both_gone in [false, true] {
+            let _ = std::fs::remove_file(&store);
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            let errors = if both_gone { Stdio::from(writer.try_clone().unwrap()) } else { Stdio::piped() };
+            let out = exe().args(&args).stdin(Stdio::null()).stdout(writer).stderr(errors).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr).to_string();
+            assert_eq!(out.status.code(), Some(74), "{args:?}, standard error's reader gone too: {both_gone}: {err}");
+            if !both_gone {
+                let said = if serves { format!("standard output: {reason}: the host stops\n") } else { format!("standard output: {reason}\n") };
+                assert_eq!(err, said, "{args:?}");
+            }
+            if serves {
+                assert!(store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists(), "{args:?}, {both_gone}: the sessions were not stopped");
+            } else {
+                assert!(!store.exists(), "{args:?}: a check started a session");
+            }
+        }
+    }
+    // Standard error's reader gone alone: a usage error is still 64, a file missing still 2, a host
+    // whose address is taken still 2.
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken_file = dir.path().join("taken.toml");
+    std::fs::write(&taken_file, std::fs::read_to_string(&path).unwrap().replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{}\"", held.local_addr().unwrap()))).unwrap();
+    for (args, code) in [(vec![p.clone(), "--ready".into()], 64), (vec![dir.path().join("none.toml").into_os_string(), "--ready".into(), "json".into()], 2), (vec![taken_file.into_os_string(), "--ready".into(), "json".into()], 2)] {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        let out = exe().args(&args).stdin(Stdio::null()).stdout(writer).stderr(Stdio::piped()).output().unwrap();
-        let err = String::from_utf8_lossy(&out.stderr).to_string();
-        assert_eq!(out.status.code(), Some(74), "{args:?}: {err}");
-        assert!(err.starts_with("standard output: "), "{args:?}: {err}");
-        if serves {
-            assert!(err.trim_end().ends_with(": the host stops"), "{args:?}: {err}");
-            assert!(store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists(), "{args:?}: the sessions were not stopped");
-        } else {
-            assert!(!store.exists(), "{args:?}: a check started a session");
-        }
+        let out = exe().args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(writer).output().unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
     }
 }

@@ -25,12 +25,18 @@ fn say(text: &str) -> std::io::Result<()> {
     out.flush()
 }
 
+/// Writes `text` and a line break on standard error, the write's error dropped: a reason told where
+/// nobody reads is lost, and the exit code still says it (`eprintln!` would panic, exit 101).
+fn tell(text: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{text}");
+}
+
 /// Stops the host, each source that ended in error said on standard error.
 fn stop(host: Host) {
     for (name, ends) in host.stop() {
         for (id, r) in ends {
             if let Err(e) = r {
-                eprintln!("session `{name}`, {id}: {e}");
+                tell(&format!("session `{name}`, {id}: {e}"));
             }
         }
     }
@@ -57,20 +63,20 @@ fn main() {
         [p, r, j] if r == "--ready" && j == "json" && !flag(p) => (PathBuf::from(p), Mode::Ready),
         [r, j, p] if r == "--ready" && j == "json" && !flag(p) => (PathBuf::from(p), Mode::Ready),
         _ => {
-            eprintln!("{USAGE}");
+            tell(USAGE);
             std::process::exit(64);
         }
     };
     let cfg = match config::load_file(&path) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("{}: {e}", path.display());
+            tell(&format!("{}: {e}", path.display()));
             std::process::exit(2);
         }
     };
     if let Mode::Check = mode {
         if let Err(e) = say(&config::plan(&cfg)) {
-            eprintln!("standard output: {e}");
+            tell(&format!("standard output: {e}"));
             std::process::exit(EXIT_OUTPUT);
         }
         return;
@@ -79,7 +85,7 @@ fn main() {
     let host = match Host::start(cfg) {
         Ok(h) => h,
         Err(e) => {
-            eprintln!("{e}");
+            tell(&e.to_string());
             std::process::exit(2);
         }
     };
@@ -96,7 +102,7 @@ fn main() {
         say(&for_a_person)
     };
     if let Err(e) = said {
-        eprintln!("standard output: {e}: the host stops");
+        tell(&format!("standard output: {e}: the host stops"));
         stop(host);
         std::process::exit(EXIT_OUTPUT);
     }
