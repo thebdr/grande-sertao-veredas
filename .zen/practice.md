@@ -116,15 +116,23 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   `runs` test waiting for a phase that no longer came: red in the whole suite at 55ff548b, Oficina
   meeting the new kind at 23:55 (3833df53).
 - **Cargo's reach misses who reads the suite's TOML texts.** Oficina's table of formats
-  (`crates/veredas-oficina/src/formats.rs`) is held equal to the formats of every stamped TOML
+  (`crates/veredas-oficina/src/formats.rs`) is held against the formats of every stamped TOML
   text the laws read (every TOML file that is not a manifest, every TOML block of a reference in
-  `docs/`) by its `document_model` test, so a push of a plan alone reaches that test. Who states
-  a new `veredas-*` format in such a text, a design's example block included, or removes the
-  last text of one, tells the orchestrator before the push; Oficina's row follows in its next
-  push, and the whole-suite run between the two is red by name. On 2026-12-10 supervisão's
-  design for Q373, ordered by the orchestrator (df081f52, 06:26), stated
-  `veredas-supervisao-host` in its plan: Oficina's test was red on `main` until its row
-  (a27941a2, 07:18), and no whole-suite run fell between the two.
+  `docs/`) by its `formats_model` test (C-251), so a push of a plan alone reaches that test. A
+  format is born or removed in three pushes, `main` green at each:
+  - **Born.** Its owner tells the orchestrator before stating a new `veredas-*` format in such a
+    text, a design's example block included. Oficina pushes the format's row with its mark in
+    `formats::AWAITED`; the owner pushes the text; Oficina takes the mark off.
+  - **Removed.** Its owner tells the orchestrator before removing the last text of one. Oficina
+    marks the format; the owner removes the text; Oficina removes the row and the mark.
+  - What the test still fails, each by name: a text with no row, a row with no text and no mark,
+    a mark with no row. A mark left on a format a text states fails nothing.
+
+  Before the mark the table was held equal to the texts, and no order of two pushes kept `main`
+  green: on 2026-12-10 supervisão's design for Q373, ordered by the orchestrator (df081f52,
+  06:26), stated `veredas-supervisao-host` in its plan, and Oficina's test was red on `main`
+  until its row (a27941a2, 07:18), no whole-suite run falling between the two. The mark is
+  6381291b's.
 - Oficina's `record` tests (C-259, behind its `driver` feature) read the document they draw with
   poppler's `pdfinfo`, `pdffonts` and `pdftotext` (the package `poppler-utils`, installed on the
   development machine); without them the tests fail by the tool's name. A cut's suite run and
