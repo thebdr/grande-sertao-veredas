@@ -763,4 +763,7 @@ scratch tree's `mut/C-056/r4/`):
   the two at once.
 - **A note's and a signature's answers crossing on one record** (round 3): the pane matched the disk
   in both orders as the critic drove it; no test drives the crossing.
+- **Arrow keys during the list's opening, and a highlight moved on a stale list** (round 6): the
+  pick, not a highlight moved before a listing ends, is what the list shows again once replaced
+  (visibly); the critic drove both under three styles; no test drives arrow keys.
 
