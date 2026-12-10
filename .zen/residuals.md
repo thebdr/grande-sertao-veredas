@@ -743,7 +743,8 @@ scratch tree's `mut/C-056/r4/`):
   row would stand unflagged. The mark is taken off when the text lands.
 - **A mark waiting on another member's text has no expiry** (round 2): the text comes in a push that
   cannot touch Oficina's table, so nothing tells Oficina to take the mark off but the orchestrator's
-  word (the practice's sequence); were the owner to drop the format meanwhile, the marked row would
+  word (the sequence it writes into `.zen/practice.md`, asked with 6381291b and 1904a0ee; until then
+  that file's entry "Cargo's reach misses who reads the suite's TOML texts" still gives the old order); were the owner to drop the format meanwhile, the marked row would
   stand with no test failing. Today's mark: `veredas-abaco-workbook`, awaiting Ábaco's example block.
 - **A row's component** is not checked against its reader's crate (not claimed).
 
