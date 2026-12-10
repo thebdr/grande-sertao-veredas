@@ -439,7 +439,7 @@ refute round found and what it changed is in the clause's evidence note.
 - **Description:** A page left open on a running host follows its plant, with the reference plant played at a raised rate: through its source stopped and started, and through the host restarted under it. Then, its session settled, it holds its memory over a run of half an hour (hours on demand). The page's JS heap, DOM nodes and event listeners, and the host process's heap in use and resident memory, are each held to a bound on their slope. The host's two figures are taken less the store's own figure, which is portal's and bounded by C-090. It measures over time what C-049 (the host), C-050 (the feed), C-051 (the layout) and C-052 (the dashboards) do. Until the join the host runs its sessions in its own process; the run is made again on the joined host. Every case and every limit, as they stand, are the evidence file's section "The clause in full".
 - **Verification:** automated → crates/veredas-supervisao/tests/long_run.rs
 - **Evidence:** .zen/evidence/C-056.md
-- **Status:** pending verification
+- **Status:** verified
 
 ## C-057: The host tells a program where it serves: one ready line, `--ready json`
 - **Date:** 2026-12-10

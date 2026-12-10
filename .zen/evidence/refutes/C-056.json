@@ -1,15 +1,15 @@
 {
   "clause": "C-056",
   "verdict": "holds",
-  "ranAt": "2026-12-10T02:22:51.956Z",
-  "headCommit": "ca2daaafee4e1c887f013a5510565ffa3ea685c3",
+  "ranAt": "2026-12-10T07:58:00.972Z",
+  "headCommit": "ca26433fc831c3fde00145d120ee5c85a11b1756",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/long_run.rs",
       "file": "crates/veredas-supervisao/tests/long_run.rs",
-      "symbolSha": "834f150bf1fd67fdb8c8ffef00aa92daf520b6cfdddb7ee3ce3e544c7485b11f"
+      "symbolSha": "b082fb5b7f5c32db0e17cdaa0ca129abfb8736cab5948ac90fe3a9ad63b3e67d"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 1 and 2 found the code right and only the test short of the claim; round 1's answered by the test (d78c85fc), round 2's left in .zen/residuals.md, its clause text corrected in place"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): reopened for round 2's residuals (2930f41d), rounds 3 and 4 found gaps in the tests only, the code right; round 3's answered by the test (bef84ea1), round 4's left in .zen/residuals.md, the clause's text corrected in place"
 }

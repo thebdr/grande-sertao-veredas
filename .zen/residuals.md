@@ -703,3 +703,18 @@ of `.zen/evidence/C-057.md`; the critic's edits and logs are in the scratch tree
   standard error exactly both reasons on the exit-0 path; and on the 74 path standard output's pipe
   filled before the start (the address fixed in the file), both sources' failure awaited through
   their health, the reader then dropped, standard error exactly the 74 reason and both stops' (unix).
+
+## C-056, a page left open: verified again 2026-12-10 by the stopping rule
+
+Reopened on 2026-12-10 for round 2's residuals (2930f41d, both answered); rounds 3 and 4 found the
+code right; round 3's gaps were answered by the test (bef84ea1). Left from round 4 (its account is
+the last round's section of `.zen/evidence/C-056.md`; the critic's edit, trial and probe are in the
+scratch tree's `mut/C-056/r4/`):
+
+- **The six before the first event: the open's snapshot.** Nothing reads the layout's six objects
+  between the page's open and the first stop, and a layout's element starts stale, so the stop's
+  check passes for objects the page never drew fresh: drawing an object only once the page knew it
+  (its M4, `if (prev) layout?.update(o);` in `main.ts`'s `note`) passes every event, half the plant
+  stale while it runs. The suggested hold: after the page opens and before the run,
+  `plant_objects_stale(&mut page, false, Duration::from_secs(30))`: the infeed and outlets 2 and 3
+  change no more while the source runs, so they are read fresh through the open's snapshot alone.
