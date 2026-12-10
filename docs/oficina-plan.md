@@ -143,7 +143,12 @@ first, the rest in point releases.
   - an OPC UA address browser that writes the polling rules;
   - a capture-rule tester: sample log lines against a rule, live;
   - a telegram frame designer with a live hex view of real traffic, decoded by field;
-  - certificates (the OPC UA trust list) and the project's sealed secrets file;
+  - the project's sealed secrets file;
+  - certificates (the OPC UA trust list) wait for Q52 (2026-12-10): core's OPC UA client speaks
+    SecurityPolicy None alone and accepts any server's certificate, so there is no trust list to
+    keep; until the ruling the first release reads OPC UA unsecured, its stated limit, and nothing
+    of the surface is built. When the session pane (C-254) is next touched, an OPC UA source says
+    it is read unsecured, its clause amended then;
   - session control and health: start or join, leave (a shared instance stops when its last
     member leaves, C-099), per-source state, lag, reconnects;
   - log trailing, and grep over logs at rest, very large files included;
