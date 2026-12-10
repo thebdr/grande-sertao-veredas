@@ -434,11 +434,12 @@ rounds folder, `~/.cache/veredas/core/rounds/c075-r1` to `-r7`). Left:
   `#[schemars(schema_with = ...)]`, `rename` on a variant beside `rename_all`, and Windows.
 
 
-## C-024, the bench: the vendor check's walk under a changing build folder (refute rounds from 2026-12-10)
+## C-024, the bench: the vendor check's walk under a changing build folder: verified 2026-12-10 by the stopping rule
 
-Round 7 (at 6fa655ea) found the code right and a gap in the test, answered (the real walk's scratch
-pinned); the account is in `.zen/evidence/C-024.md`, the critic's mutants and logs in
-`~/.cache/veredas/maquinar/critic-c024-work/`. Left:
+Verified 2026-12-10 by the stopping rule: rounds 7 (at 6fa655ea) and 8 (at 60f83209) found the
+code right and a gap in the test each, both answered (the real walk's scratch pinned, then the
+check's own walk watched); the accounts are in `.zen/evidence/C-024.md`, the critic's mutants and
+logs in `~/.cache/veredas/maquinar/critic-c024-work/`. Left:
 
 - **The every-target rule counts crate roots, not units.** The library's and the executable's
   roots each have two units a profile (the target and its unit tests), so the rule passes when one
@@ -447,6 +448,8 @@ pinned); the account is in `.zen/evidence/C-024.md`, the critic's mutants and lo
   closing it would key the rule by unit (each root's test and non-test dep-info in each profile).
 - **An entry whose kind cannot be read once it is gone** is passed over by a guard no run here
   drives: Linux's file systems give the kind with the listing.
+- **A build folder without `tmp/`** fails the check (the scratch is not listed) until cargo
+  compiles an integration test again and makes it; it fails closed, and no script here removes it.
 
 ## C-033, the bench file and the executable: verified 2026-12-10 by the stopping rule
 

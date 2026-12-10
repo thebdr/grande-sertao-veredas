@@ -227,8 +227,8 @@ fn target_roots(manifest_dir: &Path) -> Vec<PathBuf> {
 /// only add files) contributes the files of it that still exist, and every target must have
 /// one. What the two saw is what this platform's `cfg` compiles in, in either profile: a file
 /// behind a `cfg` no run of this check compiles (another platform's, `doc`, `doctest`) is not
-/// seen by it.
-fn files_rustc_read(manifest_dir: &Path, target_dir: &Path, package: &str) -> Vec<PathBuf> {
+/// seen by it. `met` sees each entry the walk lists (`dep_infos`).
+fn files_rustc_read(manifest_dir: &Path, target_dir: &Path, package: &str, met: &mut dyn FnMut(&Path)) -> Vec<PathBuf> {
     let root = workspace_root(manifest_dir);
     let roots = target_roots(manifest_dir);
     let mut files: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
@@ -240,7 +240,7 @@ fn files_rustc_read(manifest_dir: &Path, target_dir: &Path, package: &str) -> Ve
         let out = Command::new(env!("CARGO")).args(args).arg(target_dir).current_dir(manifest_dir).output().unwrap();
         assert!(out.status.success(), "cargo {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
         let mut seen_roots: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
-        for listed in dep_info_lists(&build_dirs(manifest_dir, target_dir), profile, &tests_scratch(), &mut |_| {}).into_values() {
+        for listed in dep_info_lists(&build_dirs(manifest_dir, target_dir), profile, &tests_scratch(), met).into_values() {
             let resolve = |p: &str| {
                 let p = Path::new(p);
                 if p.is_absolute() { p.to_path_buf() } else { root.join(p) }
@@ -375,12 +375,13 @@ fn own_target_dir() -> PathBuf {
 }
 
 /// Every file of the crate: those under its folder (fixtures, the manifest and documents a
-/// test reads included), and every file rustc read for it from anywhere, each once.
-fn all_crate_files(manifest_dir: &Path, target_dir: &Path, package: &str) -> Vec<PathBuf> {
+/// test reads included), and every file rustc read for it from anywhere, each once. `met` sees
+/// each entry the walk of the build folder lists.
+fn all_crate_files(manifest_dir: &Path, target_dir: &Path, package: &str, met: &mut dyn FnMut(&Path)) -> Vec<PathBuf> {
     let mut files = Vec::new();
     crate_files(manifest_dir, &mut files);
     let mut seen: std::collections::BTreeSet<PathBuf> = files.iter().map(|f| f.canonicalize().unwrap()).collect();
-    for read in files_rustc_read(manifest_dir, target_dir, package) {
+    for read in files_rustc_read(manifest_dir, target_dir, package, met) {
         if seen.insert(read.clone()) {
             files.push(read);
         }
@@ -436,7 +437,25 @@ fn vendor_mentions(text: &str) -> Vec<String> {
 fn the_bench_names_no_vendor_and_cites_no_vendor_document() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     no_doctests(&root, &own_target_dir(), BINARY);
-    let files = all_crate_files(&root, &own_target_dir(), BINARY);
+    // The check's own walk, watched (C-024's rounds 7 and 8): it lists the tests' scratch once in
+    // each profile and meets nothing below it, where other tests make, lock and remove folders
+    // while the suite runs (Oficina's records test locks one). A folder of this test's own is put
+    // there first, so the scratch is not empty when this file runs alone.
+    let scratch = tests_scratch();
+    let planted_in_scratch = scratch.join(format!("vendor-walk-{}", std::process::id()));
+    std::fs::create_dir_all(planted_in_scratch.join("debug")).unwrap();
+    std::fs::write(planted_in_scratch.join("debug/x.d"), "x: crates/veredas-maquinar/src/lib.rs\n").unwrap();
+    let (mut met, mut inside) = (0, Vec::new());
+    let files = all_crate_files(&root, &own_target_dir(), BINARY, &mut |p| {
+        if p == scratch {
+            met += 1;
+        } else if p.starts_with(&scratch) {
+            inside.push(p.to_path_buf());
+        }
+    });
+    std::fs::remove_dir_all(&planted_in_scratch).unwrap();
+    assert_eq!(met, 2, "the check's walk lists {} once in each profile", scratch.display());
+    assert!(inside.is_empty(), "the check's walk met {} entries in the scratch, the first: {:?}", inside.len(), &inside[..inside.len().min(5)]);
     assert!(files.iter().any(|f| f.ends_with("Cargo.toml")), "{files:?}");
     assert!(files.iter().any(|f| f.ends_with("lib.rs")) && files.iter().any(|f| f.ends_with("component.rs")), "{files:?}");
     assert!(files.len() >= 4, "{files:?}");
@@ -560,7 +579,7 @@ fn every_file_rustc_pulls_in_from_outside_the_crate_folder_is_read_too() {
     }
     let manifest_dir = dir.join("crate");
     let target_dir = dir.join("target");
-    let read = files_rustc_read(&manifest_dir, &target_dir, "x");
+    let read = files_rustc_read(&manifest_dir, &target_dir, "x", &mut |_| {});
     let names: Vec<String> = read.iter().map(|f| f.file_name().unwrap().to_string_lossy().to_string()).collect();
     let (here, elsewhere) = if cfg!(windows) { ("y-windows.txt", "y-unix.txt") } else { ("y-unix.txt", "y-windows.txt") };
     let mut expected: Vec<String> = vec![
@@ -585,7 +604,7 @@ fn every_file_rustc_pulls_in_from_outside_the_crate_folder_is_read_too() {
     assert!(!names.contains(&elsewhere.to_string()), "another platform's file is not read here: {names:?}");
     assert!(!names.contains(&"z-doc.txt".to_string()), "a file behind cfg(doc) is outside the check, as the clause says: {names:?}");
     // And through the whole reader: every term found, each file reported once.
-    let all = all_crate_files(&manifest_dir, &target_dir, "x");
+    let all = all_crate_files(&manifest_dir, &target_dir, "x", &mut |_| {});
     let found: Vec<String> = all
         .iter()
         .flat_map(|f| {
@@ -699,29 +718,6 @@ fn the_dep_info_walk_passes_over_what_is_removed_under_it_and_fails_on_any_other
         let message = outcome.err().map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default()).unwrap_or_default();
         assert!(message.starts_with(&format!("{}: ", path.display())) && message.contains("ermission denied"), "{case}: {message:?}");
     }
-}
-
-#[test]
-fn the_vendor_check_s_walk_meets_the_tests_scratch_and_does_not_enter_it() {
-    // C-024's seventh refute round: the planted walk is handed its scratch, so nothing held that
-    // the real walk's (`tests_scratch`) is the folder it meets in the build folder, spelled as the
-    // walk spells it. Oficina's records test locks a folder in the tests' scratch while the suite
-    // runs: a walk that entered it would fail on it. Walked as the vendor check walks, once a
-    // profile: the scratch listed once in each, nothing below it met.
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let scratch = tests_scratch();
-    let (mut met, mut inside) = (0, Vec::new());
-    for profile in ["debug", "release"] {
-        dep_info_lists(&build_dirs(&root, &own_target_dir()), profile, &scratch, &mut |p| {
-            if p == scratch {
-                met += 1;
-            } else if p.starts_with(&scratch) {
-                inside.push(p.to_path_buf());
-            }
-        });
-    }
-    assert_eq!(met, 2, "the walk lists {} once in each profile", scratch.display());
-    assert_eq!(inside, Vec::<PathBuf>::new());
 }
 
 /// Crates the bench must never carry, by name prefix: a database (test-only and light), a
