@@ -1,0 +1,34 @@
+{
+  "clause": "C-260",
+  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test records --test records_model",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-oficina",
+    "--features",
+    "veredas-oficina/driver",
+    "--test",
+    "records",
+    "--test",
+    "records_model"
+  ],
+  "exitCode": 0,
+  "outputSha": "0c845c5991b55f92cbca9ed0cc60c692c74b70a55c1575a91994491e4b6b0696",
+  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s\n────────────\n Nextest run ID 6057208b-c520-4b8b-a733-53bfb56c0682 with nextest profile: default\n    Starting 2 tests across 2 binaries\n        PASS [   0.022s] (1/2) veredas-oficina::records_model the_project_s_kept_records_are_listed_by_test_newest_first_and_an_unreadable_one_with_why\n        PASS [   7.279s] (2/2) veredas-oficina::records an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later\n────────────\n     Summary [   7.279s] 2 tests run: 2 passed, 0 skipped",
+  "ranAt": "2026-12-10T10:24:35.664Z",
+  "headCommit": "5cf51d4759460307bc01a1eb0f0f2f0cf9083a0d",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/records.rs",
+      "file": "crates/veredas-oficina/tests/records.rs",
+      "fileSha": "bf0fb830b7d54f3318a68c4fc3532fbcbb4e28b0fca30c135e32f47d2287e204"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/records_model.rs",
+      "file": "crates/veredas-oficina/tests/records_model.rs",
+      "fileSha": "e70dec825b5b02f372f859ae34e46c1e6282606c0d7833fdfdc49e37addb981d"
+    }
+  ]
+}
