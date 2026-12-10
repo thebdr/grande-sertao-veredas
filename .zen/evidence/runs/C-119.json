@@ -1,0 +1,25 @@
+{
+  "clause": "C-119",
+  "command": "cargo nextest run -p veredas-maquinar --test status_line",
+  "commandArgv": [
+    "cargo",
+    "nextest",
+    "run",
+    "-p",
+    "veredas-maquinar",
+    "--test",
+    "status_line"
+  ],
+  "exitCode": 0,
+  "outputSha": "8db907dbdec9ad789b657e4275ed0bf972e677cd56f001830d6f797cd0a42bc9",
+  "outputTail": "        PASS [   0.004s] ( 1/13) veredas-maquinar::status_line a_text_s_characters_are_escaped_so_the_line_stays_one\n        PASS [   0.004s] ( 2/13) veredas-maquinar::status_line the_plan_s_example_is_the_line_the_code_writes\n        PASS [   0.004s] ( 3/13) veredas-maquinar::status_line every_kind_s_keys_are_written_in_their_order_and_the_last_line_stops_them_all\n        PASS [   0.010s] ( 4/13) veredas-maquinar::status_line a_bench_that_does_not_start_writes_no_line\n        PASS [   0.014s] ( 5/13) veredas-maquinar::status_line the_conveyor_example_names_its_scene_and_its_models\n        PASS [   0.030s] ( 6/13) veredas-maquinar::status_line every_other_arrangement_of_the_flag_is_a_usage_error\n        PASS [   0.139s] ( 7/13) veredas-maquinar::status_line the_raw_parts_name_their_interfaces_station_and_mac\n        PASS [   0.157s] ( 8/13) veredas-maquinar::status_line a_termination_signal_ends_with_the_last_line\n        PASS [   0.248s] ( 9/13) veredas-maquinar::status_line a_reader_gone_stops_the_bench_with_74\n        PASS [   0.481s] (10/13) veredas-maquinar::status_line every_character_of_a_name_is_written_as_it_is_or_escaped\n        PASS [   1.031s] (11/13) veredas-maquinar::status_line the_flag_may_come_before_the_file_and_a_dial_that_fails_is_retrying\n        PASS [   1.217s] (12/13) veredas-maquinar::status_line the_executable_s_lines_name_every_part_where_it_answers_and_end_stopped\n        PASS [   3.029s] (13/13) veredas-maquinar::status_line an_emitter_s_file_is_absolute_and_a_failed_write_is_failed_till_one_succeeds\n────────────\n     Summary [   3.030s] 13 tests run: 13 passed, 0 skipped",
+  "ranAt": "2026-12-10T14:44:16.813Z",
+  "headCommit": "1becfb23e54ca45e0bf498a0ca629e093203dec4",
+  "tests": [
+    {
+      "name": "crates/veredas-maquinar/tests/status_line.rs",
+      "file": "crates/veredas-maquinar/tests/status_line.rs",
+      "fileSha": "085e96524f535067a3f9f850e8ce1ffc1d05db2e4eea2e51bf6993f13baceca8"
+    }
+  ]
+}

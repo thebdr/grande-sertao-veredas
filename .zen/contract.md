@@ -1171,7 +1171,7 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Description:** With `--ready json`, the bench's executable writes on standard output status lines alone, each one JSON object stamped `"format": "veredas-bench-status"` and `"version": 1`: the first once every part has started, then one a second, the last once every part has stopped; each names every part with its kind, name, state, the addresses it bound and its last error. A reader gone ends the bench with exit 74, a bench that does not start writes no line, and without the flag the lines a person reads are unchanged. It overlaps C-033 (the executable, whose stop, exit codes and person's lines it keeps) and takes supervisão's convention for a program's line (C-057); the plan's section "The bench's status for a program" states it.
 - **Verification:** automated → crates/veredas-maquinar/tests/status_line.rs
 - **Evidence:** .zen/evidence/C-119.md
-- **Status:** pending
+- **Status:** pending verification
 
 ## Pending Contract Deltas
 
