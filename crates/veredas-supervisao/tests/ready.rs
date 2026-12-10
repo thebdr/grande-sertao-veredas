@@ -452,3 +452,35 @@ fn a_misspelt_flag_or_word_is_a_usage_error() {
     }
     assert!(runs > 100, "{runs} misspellings run");
 }
+
+/// A reader gone before the host writes (the pipe's reading end closed): the write fails, the
+/// sessions are stopped (the first session's store on disk closed, its write-ahead log gone), the
+/// reason on standard error, exit 74; with the flag, without it, and under `--check` (no host).
+#[test]
+fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = plant(&dir.path().join("bench-a"));
+    let b = plant(&dir.path().join("bench-b"));
+    let path = two_plants(dir.path(), &a, &b);
+    let project = dir.path().join("loop/project.toml");
+    let text = std::fs::read_to_string(&project).unwrap();
+    assert!(text.contains("store = \"ram\""));
+    std::fs::write(&project, text.replace("store = \"ram\"", "store = { disk = \"loop.duckdb\" }")).unwrap();
+    let store = dir.path().join("loop/loop.duckdb");
+    let p = path.as_os_str().to_owned();
+    for (args, serves) in [(vec![p.clone(), "--ready".into(), "json".into()], true), (vec![p.clone()], true), (vec![p.clone(), "--check".into()], false)] {
+        let _ = std::fs::remove_file(&store);
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = exe().args(&args).stdin(Stdio::null()).stdout(writer).stderr(Stdio::piped()).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        assert_eq!(out.status.code(), Some(74), "{args:?}: {err}");
+        assert!(err.starts_with("standard output: "), "{args:?}: {err}");
+        if serves {
+            assert!(err.trim_end().ends_with(": the host stops"), "{args:?}: {err}");
+            assert!(store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists(), "{args:?}: the sessions were not stopped");
+        } else {
+            assert!(!store.exists(), "{args:?}: a check started a session");
+        }
+    }
+}

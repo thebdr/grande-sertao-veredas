@@ -317,7 +317,10 @@ the file `bind = "127.0.0.1:8902"` with the worked example's one session:
   line break, or one of Unicode's line or paragraph separators in a title is escaped, so the line
   stays one however a reader splits it.
 - A program reads up to the line's one line break, because a long line may arrive in more than one
-  read. An IPv6 address with a zone (`%`) is written as Rust writes it, and some URL readers refuse
+  read. A reader gone before the line (its end of standard output closed) makes the write fail.
+  The host then stops its sessions, says why on standard error and exits 74 (sysexits' I/O error).
+  The same holds for the lines a person reads, and for `--check`'s plan, where no host has
+  started. An IPv6 address with a zone (`%`) is written as Rust writes it, and some URL readers refuse
   that form.
 - A host that does not start writes nothing on standard output: its reason goes to standard error,
   with exit status 2, as without the flag. A `--ready` with any other word, or beside `--check`, is

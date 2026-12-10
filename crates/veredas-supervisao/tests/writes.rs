@@ -104,9 +104,12 @@ const ALLOWED: &[&str] = &[
     // Of std's and tokio's files, programs, sockets and process: reading files, stdin, its one
     // listener, an address, an error, its own exit (and, reading where a session's database file
     // would be, a folder through its links, a link's own target, and a path's bytes as the system
-    // keeps them). Nothing that writes, runs or dials.
+    // keeps them); and its own standard output, written through `Write` (the ready line and the lines
+    // a person reads, a failed write ending the host, C-057): the trait writes to nothing it cannot
+    // open, and every opener of a file, a program or a socket stays outside. Nothing else that
+    // writes, runs or dials.
     "std::fs::read_to_string", "std::fs::read_dir", "std::fs::read", "std::fs::canonicalize", "std::fs::read_link", "std::os::unix::ffi::OsStrExt", "std::io", "std::io::Error", "std::io::ErrorKind::Interrupted", "std::io::Result", "std::io::stdin",
-    "std::io::BufRead", "std::net::SocketAddr", "std::process::exit", "tokio::net::TcpListener::bind",
+    "std::io::BufRead", "std::io::Write", "std::io::stdout", "std::net::SocketAddr", "std::process::exit", "tokio::net::TcpListener::bind",
 ];
 
 /// What every named path is judged against `ALLOWED` under: core and portal whole, and the modules
@@ -691,7 +694,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     let escapes = "let mut f = std::fs::File::options().write(true).open(p)?;\nstd::io::Write::write_all(&mut f, b)?;\nuse std::fs;\nfs::write(p, b);\nlet c = std :: process\n  :: Command::new(\"cmd\");\nstd::r#fs::r#write(p, b);\nlet g = std::/**/fs::rename(a, b);\nif ::std::fs::copy(a, b).is_ok() {}\n<f as std::io::Write>::flush(&mut f);\nuse crate::shared::io;\nio::Write::write_all(&mut f, b);";
     let r = read_sources(&[("probe".to_string(), escapes.to_string()), ("shared".to_string(), "pub(crate) use std::io;".to_string())]);
     assert!(r.refused.is_empty(), "{:?}", r.refused);
-    assert_eq!(judged_of(r), ["std::fs", "std::fs::File::options", "std::fs::copy", "std::fs::rename", "std::fs::write", "std::io::Write", "std::io::Write::write_all", "std::process::Command::new"]);
+    assert_eq!(judged_of(r), ["std::fs", "std::fs::File::options", "std::fs::copy", "std::fs::rename", "std::fs::write", "std::io::Write::write_all", "std::process::Command::new"]);
     // And what the reading cannot follow is refused, not passed over: a root renamed or passed to a
     // macro whole or spliced by one, a judged path renamed in a tree however it opens, a glob; a
     // doc comment naming the runtime is no code.

@@ -6,12 +6,35 @@
 // The compiler refuses any foreign function, so none reaches a file, a program or a socket (C-054).
 #![forbid(unsafe_code)]
 
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use veredas_supervisao::{Host, config};
 
 const USAGE: &str = "usage: veredas-supervisao <supervisao.toml> [--check | --ready json]";
+
+/// The exit status of a host whose standard output cannot be written (its reader gone): sysexits'
+/// I/O error, beside the usage error's 64.
+const EXIT_OUTPUT: i32 = 74;
+
+/// Writes `text` on standard output and flushes it, the error kept for the caller to answer: an
+/// executable's own output is an I/O path like any other.
+fn say(text: &str) -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
+    out.write_all(text.as_bytes())?;
+    out.flush()
+}
+
+/// Stops the host, each source that ended in error said on standard error.
+fn stop(host: Host) {
+    for (name, ends) in host.stop() {
+        for (id, r) in ends {
+            if let Err(e) = r {
+                eprintln!("session `{name}`, {id}: {e}");
+            }
+        }
+    }
+}
 
 /// What the executable was asked for.
 enum Mode {
@@ -46,7 +69,10 @@ fn main() {
         }
     };
     if let Mode::Check = mode {
-        print!("{}", config::plan(&cfg));
+        if let Err(e) = say(&config::plan(&cfg)) {
+            eprintln!("standard output: {e}");
+            std::process::exit(EXIT_OUTPUT);
+        }
         return;
     }
     let names: Vec<String> = cfg.sessions.iter().map(|s| s.name.clone()).collect();
@@ -57,15 +83,22 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if let Mode::Ready = mode {
-        // Standard output writes a line whole: the program reads it at once.
-        println!("{}", host.ready_line());
+    // The ready line alone, or the lines a person reads, written and flushed: a reader gone before
+    // them (its end closed) stops the host, its sessions closed, the reason on standard error.
+    let said = if let Mode::Ready = mode {
+        say(&format!("{}\n", host.ready_line()))
     } else {
-        println!("serving on http://{}/", host.addr());
+        let mut for_a_person = format!("serving on http://{}/\n", host.addr());
         for n in &names {
-            println!("session `{n}` at http://{}/s/{n}/", host.addr());
+            for_a_person.push_str(&format!("session `{n}` at http://{}/s/{n}/\n", host.addr()));
         }
-        println!("running; close stdin to stop");
+        for_a_person.push_str("running; close stdin to stop\n");
+        say(&for_a_person)
+    };
+    if let Err(e) = said {
+        eprintln!("standard output: {e}: the host stops");
+        stop(host);
+        std::process::exit(EXIT_OUTPUT);
     }
     // Read as bytes: a line in any encoding is no close, only the end of stdin is (or a read that
     // fails other than by an interruption, which no later read would mend).
@@ -79,11 +112,5 @@ fn main() {
             Err(_) => break,
         }
     }
-    for (name, ends) in host.stop() {
-        for (id, r) in ends {
-            if let Err(e) = r {
-                eprintln!("session `{name}`, {id}: {e}");
-            }
-        }
-    }
+    stop(host);
 }
