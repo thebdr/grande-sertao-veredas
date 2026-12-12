@@ -684,6 +684,12 @@ impl PeerClient {
             }
             (false, None) => body.framing = Framing::ToEnd,
         }
+        // An answer that has no body whatever its head says (RFC 9112, 6.3): to a HEAD, an
+        // informational one, a 204 and a 304 end at their blank line.
+        if method.eq_ignore_ascii_case("HEAD") || (100..200).contains(&status) || status == 204 || status == 304 {
+            body.framing = Framing::Length;
+            body.left = 0;
+        }
         Ok(Answer { status, content_type, headers: all_headers, body })
     }
 }
@@ -745,7 +751,8 @@ struct Answer {
 const OWN_HEADERS: &[&str] = &["host", "authorization", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade", "expect"];
 
 /// An answer's headers that frame its body on this one connection: not handed back, the body
-/// handed over without its framing.
+/// handed over without its framing. `Content-Length` is the body's own length, the same however the
+/// body is served again, and is handed back.
 const FRAMING_HEADERS: &[&str] = &["transfer-encoding", "connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade"];
 
 /// A header's name or a method: one token of HTTP's.
@@ -754,8 +761,9 @@ fn is_token(t: &str) -> bool {
 }
 
 /// An answer the peer gave to a request passed through (C-105), handed back as it came: its status,
-/// its headers but those that framed the body on the connection, and its body as the peer sends it,
-/// piece by piece, so a stream stays a stream.
+/// its headers but those of the connection's framing (its `Content-Length`, the body's own length,
+/// kept), and its body as the peer sends it, piece by piece, so a stream stays a stream; an answer
+/// with no body whatever its head says (to a `HEAD`; a 1xx, a 204, a 304) ends at its head.
 pub struct PeerForward {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -791,6 +799,11 @@ impl PeerForward {
     pub fn with_silence(mut self, silence: Duration) -> Self {
         self.silence = silence;
         self
+    }
+
+    /// The silence after which the body is taken for dead, [`STREAM_SILENCE`] unless set.
+    pub fn silence(&self) -> Duration {
+        self.silence
     }
 }
 

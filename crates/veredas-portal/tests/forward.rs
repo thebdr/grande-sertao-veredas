@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use common::plant::*;
 use serde_json::{Value, json};
-use veredas_portal::peer::{PeerClient, PeerError, PeerForward};
-use veredas_portal::shared::{self, Joined, OpenOptions};
+use veredas_portal::peer::{ANSWER_LIMIT, PeerClient, PeerError, PeerForward, STREAM_SILENCE};
+use veredas_portal::shared::{self, Joined, OpenOptions, Place};
 
 const EXE: &str = env!("CARGO_BIN_EXE_veredas-portal");
 
@@ -70,6 +70,21 @@ fn a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came() {
     assert!(header(&f, "content-type").is_some_and(|t| t.starts_with("application/json")), "{:?}", f.headers);
     assert!(header(&f, "transfer-encoding").is_none() && header(&f, "connection").is_none(), "{:?}", f.headers);
     assert_eq!(json_of(&body)["session_name"], json!("the passed hall"));
+    // The body's own length kept, and the body that long.
+    assert_eq!(header(&f, "content-length"), Some(body.len().to_string().as_str()), "{:?}", f.headers);
+    assert_eq!(f.silence(), STREAM_SILENCE);
+    assert_eq!(STREAM_SILENCE, Duration::from_secs(15));
+    // A HEAD's answer ends at its head, its length announced.
+    let (status, f, body) = through(&rt, client, "HEAD", "/api/session", &accept, b"");
+    assert_eq!((status, body.as_str()), (200, ""));
+    assert!(header(&f, "content-length").is_some_and(|n| n != "0"), "{:?}", f.headers);
+    // A query posted with its body, the caller's framing headers among it dropped: its rows.
+    let query = json!({ "sql": "SELECT 42 AS x" }).to_string();
+    let (status, _, body) = through(&rt, client, "POST", "/api/sql", &[h("Content-Type", "application/json")], query.as_bytes());
+    assert_eq!((status, json_of(&body)["rows"].clone()), (200, json!([[42]])), "{body}");
+    let framing = [h("Content-Type", "application/json"), h("Transfer-Encoding", "chunked"), h("Content-Length", "1"), h("Connection", "keep-alive"), h("Expect", "100-continue")];
+    let (status, _, body) = through(&rt, client, "POST", "/api/sql", &framing, query.as_bytes());
+    assert_eq!((status, json_of(&body)["rows"].clone()), (200, json!([[42]])), "{body}");
     // A query as it was encoded, read by the instance.
     write_lines(&dir.path().join("plant.log"), 0..10);
     assert!(wait(Duration::from_secs(15), || through(&rt, client, "GET", "/api/log/lines?source=log", &accept, b"").2.contains("\"next_seq\":10")));
@@ -94,10 +109,14 @@ fn a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came() {
     // Every other as given: a page's origin, which the instance refuses, its refusal handed back.
     let (status, _, body) = through(&rt, client, "GET", "/api/session", &[h("Origin", "http://example.com")], b"");
     assert_eq!((status, body.as_str()), (403, "{\"error\":\"a request a page makes is refused: the instance serves no page\"}"));
-    // No token: the instance's 401 is an answer like any other, its scheme named.
+    // No token: the instance's 401 is an answer like any other, its scheme named; the instance's
+    // own token in the caller's headers is the caller's, dropped.
     let stranger = PeerClient::new(client.peer_addr());
     let (status, f, _) = through(&rt, &stranger, "GET", "/api/session", &accept, b"");
     assert_eq!((status, header(&f, "www-authenticate")), (401, Some("Bearer")));
+    let canonical = std::fs::canonicalize(dir.path().join("project.toml")).unwrap();
+    let token = shared::read_rendezvous(&Place::new(&dir.path().join("instances"), &canonical).rendezvous_file()).unwrap().unwrap().token;
+    assert_eq!(through(&rt, &stranger, "GET", "/api/session", &[h("Authorization", &format!("Bearer {token}"))], b"").0, 401);
 
     // What would break the request line or its head is refused before anything is sent.
     for (method, path, headers) in [
@@ -109,6 +128,10 @@ fn a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came() {
         ("GET", "/api/session", vec![h("X Y", "1")]),
         ("GET", "/api/session", vec![h("X-Y", "a\r\nX-Smuggled: 1")]),
         ("GET", "/api/session", vec![h("X-Y", "a\0b")]),
+        ("GET", "/api/session", vec![h("X-A\r\nX-Smuggled", "1")]),
+        ("GET", "/api/session", vec![h("X-A:", "1")]),
+        ("GET\r\nX-Smuggled:", "/api/session", vec![]),
+        ("GET", "/api/session", vec![h("X-Y", "a\rX-Smuggled: 1")]),
     ] {
         match rt.block_on(client.forward(method, path, &headers, b"")) {
             Err(PeerError::Request(_)) => {}
@@ -147,6 +170,8 @@ fn a_stream_passes_through_as_a_stream() {
     let mut events = rt.block_on(client.forward("GET", "/events", &stream, b"")).unwrap();
     assert_eq!(events.status, 200);
     assert!(header(&events, "content-type").is_some_and(|t| t.starts_with("text/event-stream")), "{:?}", events.headers);
+    // Sent in chunks on its connection: that framing is the connection's, not handed back.
+    assert!(header(&events, "transfer-encoding").is_none() && header(&events, "connection").is_none(), "{:?}", events.headers);
     until(&rt, &mut events, "event: hello", Duration::from_secs(10));
     let log = dir.path().join("plant.log");
     write_lines(&log, 0..3);
@@ -167,3 +192,97 @@ fn a_stream_passes_through_as_a_stream() {
     }
     drop(joined);
 }
+
+/// A peer of the test's own on a listener it holds: it reads one request's head and body, hands them
+/// over, answers `answer` and holds the connection `hold` before closing it.
+fn fake_peer(answer: Vec<u8>, hold: Duration) -> (String, std::sync::mpsc::Receiver<(String, Vec<u8>)>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok((mut s, _)) = listener.accept() else { return };
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        let end = loop {
+            if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                break at + 4;
+            }
+            match s.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+            }
+        };
+        let head = String::from_utf8_lossy(&got[..end]).into_owned();
+        let length: usize = head.lines().find_map(|l| l.strip_prefix("Content-Length: ")).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        let mut body = got[end..].to_vec();
+        while body.len() < length {
+            match s.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => body.extend_from_slice(&buf[..n]),
+            }
+        }
+        let _ = tx.send((head, body));
+        let _ = s.write_all(&answer);
+        std::thread::sleep(hold);
+    });
+    (addr, rx)
+}
+
+const EMPTY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+
+#[test]
+fn the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold() {
+    let rt = rt();
+    let deadline = Duration::from_secs(10);
+    // The head exactly: the line as given, the host, the close, the token once, then the caller's
+    // headers in their order with their values; the eleven names the client writes, given by the
+    // caller, dropped.
+    let (addr, rx) = fake_peer(EMPTY.to_vec(), Duration::ZERO);
+    let own = ["Host", "Authorization", "Content-Length", "Transfer-Encoding", "Connection", "Keep-Alive", "Proxy-Connection", "TE", "Trailer", "Upgrade", "Expect"];
+    let mut given: Vec<(String, String)> = vec![h("X-A", "1")];
+    given.extend(own.iter().map(|n| h(n, "the caller's")));
+    given.extend([h("Content-Type", "text/plain"), h("Origin", "o")]);
+    let client = PeerClient::new(addr.clone()).with_token("t");
+    let f = rt.block_on(client.forward("GET", "/p?q=%20a&b=c", &given, b"")).unwrap();
+    assert_eq!(f.status, 200);
+    let (head, body) = rx.recv_timeout(deadline).unwrap();
+    assert_eq!(head, format!("GET /p?q=%20a&b=c HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAuthorization: Bearer t\r\nX-A: 1\r\nContent-Type: text/plain\r\nOrigin: o\r\n\r\n"));
+    assert!(body.is_empty());
+    // The body's length: 0 for a bodyless POST and DELETE, none for a GET and a HEAD, the body's
+    // own with its bytes.
+    for (method, sent, length) in [("POST", &b""[..], Some("0")), ("DELETE", b"", Some("0")), ("GET", b"", None), ("HEAD", b"", None), ("POST", b"abc", Some("3"))] {
+        let (addr, rx) = fake_peer(EMPTY.to_vec(), Duration::ZERO);
+        let client = PeerClient::new(addr);
+        rt.block_on(client.forward(method, "/p", &[], sent)).unwrap();
+        let (head, body) = rx.recv_timeout(deadline).unwrap();
+        let named = head.lines().find_map(|l| l.strip_prefix("Content-Length: ")).map(str::to_string);
+        assert_eq!((named.as_deref(), body.as_slice()), (length, sent), "{method} {sent:?}: {head}");
+    }
+    // An answer with no body whatever its head says ends at its head, though the peer holds the
+    // connection: a HEAD's and a 304's, each announcing a length.
+    for (method, answer) in [("HEAD", &b"HTTP/1.1 200 OK\r\nContent-Length: 621\r\n\r\n"[..]), ("GET", b"HTTP/1.1 304 Not Modified\r\nContent-Length: 10\r\n\r\n")] {
+        let (addr, _rx) = fake_peer(answer.to_vec(), Duration::from_secs(5));
+        let started = Instant::now();
+        let mut f = rt.block_on(PeerClient::new(addr).forward(method, "/p", &[], b"")).unwrap();
+        assert_eq!(rt.block_on(f.whole()).unwrap(), Vec::<u8>::new());
+        assert!(started.elapsed() < Duration::from_secs(2), "{method}: {:?}", started.elapsed());
+    }
+    // A head not come within the client's time is a timeout, at that time.
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held_addr = held.local_addr().unwrap().to_string();
+    let started = Instant::now();
+    let r = rt.block_on(PeerClient::new(held_addr).with_timeout(Duration::from_millis(300)).forward("GET", "/p", &[], b""));
+    assert!(matches!(r, Err(PeerError::Timeout { ms: 300, .. })), "{r:?}");
+    assert!(started.elapsed() >= Duration::from_millis(300) && started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    drop(held);
+    // An answer past 32 MiB is refused whole.
+    let big = ANSWER_LIMIT + 1024 * 1024;
+    let mut answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {big}\r\n\r\n").into_bytes();
+    answer.extend(std::iter::repeat_n(b'x', big));
+    let (addr, _rx) = fake_peer(answer, Duration::ZERO);
+    let mut f = rt.block_on(PeerClient::new(addr).with_timeout(Duration::from_secs(30)).forward("GET", "/p", &[], b"")).unwrap();
+    assert!(matches!(rt.block_on(f.whole()), Err(PeerError::TooLarge { limit: ANSWER_LIMIT })));
+}
+
