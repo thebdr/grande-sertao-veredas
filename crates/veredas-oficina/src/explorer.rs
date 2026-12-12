@@ -135,44 +135,70 @@ pub fn page_said(first: usize, shown: usize, total: Option<u64>, more: bool) -> 
 /// when the export begins ([`Ask::Newest`]), then each page from the time of the last row read,
 /// inclusive (portal's `to`), past the rows of that time already read ([`Ask::Before`]): a row
 /// arriving meanwhile with a later time is outside every page asked, so none shifts a page, where
-/// an offset into the whole table would move with each row that arrives. A query, and a table no
-/// time column orders, are read by offset ([`Ask::From`]).
+/// an offset into the whole table would move with each row that arrives. Its rows of no time (a
+/// view's), which portal's engine sorts after the others and a bound by time leaves out, come last
+/// ([`Ask::Untimed`]), past the rows that have a time, counted at each ask. A query, and a table no
+/// time column orders or whose time column holds no integer, are read by offset ([`Ask::From`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
     Newest,
     Before { to_ms: i64, skip: usize },
+    /// The table's rows of no time, `read` of them read.
+    Untimed { read: usize },
     From(usize),
 }
 
 impl Ask {
-    /// The rows to pass over and the time bound of the page this asks.
-    pub fn page(self) -> (usize, Option<i64>) {
+    /// The rows to pass over and the time bound of the page this asks; `timed`, the table's rows
+    /// that have a time when it is asked, counts for [`Ask::Untimed`] alone, which reads past them.
+    pub fn page(self, timed: usize) -> (usize, Option<i64>) {
         match self {
             Ask::Newest => (0, None),
             Ask::Before { to_ms, skip } => (skip, Some(to_ms)),
+            Ask::Untimed { read } => (timed + read, None),
             Ask::From(offset) => (offset, None),
         }
     }
 
-    /// The ask after a page this asked, whose rows' times (newest first; none where a row has no
-    /// time) are `times`, `written` rows written in all with it. The last row's time bounds the next
-    /// page, past the rows of that time read, counted on from this ask's when the page held that
-    /// time alone. A last row of no time (a table no time column orders, or a view's rows of no
-    /// time, which portal's engine sorts after the others) goes on by offset from what was written.
-    pub fn after(self, times: &[Option<i64>], written: usize) -> Ask {
-        if let Ask::From(offset) = self {
-            return Ask::From(offset + times.len());
+    /// Whether a row of the page this asked, of time `time`, is written: past the rows that have a
+    /// time, one that has one came there by a row arriving between the count and the page, and
+    /// was read already; any row otherwise.
+    pub fn writes(self, time: Option<i64>) -> bool {
+        !matches!(self, Ask::Untimed { .. }) || time.is_none()
+    }
+
+    /// The ask after a page this asked, of `rows` rows, `written` rows written in all with it, which
+    /// portal says more follow. `times` is each row's time, newest first (none where a row has no
+    /// time), or none where no time orders the page (a query; a table no time column orders, or
+    /// whose time column holds no integer). The last row's time bounds the next page, past the rows
+    /// of that time read, counted on from this ask's when the page held that time alone; a last
+    /// row of no time starts the rows of no time, the page's read. Pages no time orders go on by
+    /// offset.
+    pub fn after(self, times: Option<&[Option<i64>]>, rows: usize, written: usize) -> Ask {
+        match (self, times) {
+            (Ask::From(offset), _) => Ask::From(offset + rows),
+            (Ask::Untimed { read }, times) => Ask::Untimed { read: read + times.map_or(rows, |t| t.iter().filter(|t| t.is_none()).count()) },
+            (_, None) => Ask::From(written),
+            (_, Some(times)) => match times.last().copied().flatten() {
+                Some(last) => {
+                    let same = times.iter().rev().take_while(|t| **t == Some(last)).count();
+                    let skip = match self {
+                        Ask::Before { to_ms, skip } if to_ms == last => skip + same,
+                        _ => same,
+                    };
+                    Ask::Before { to_ms: last, skip }
+                }
+                None => Ask::Untimed { read: times.iter().rev().take_while(|t| t.is_none()).count() },
+            },
         }
-        match times.last().copied().flatten() {
-            Some(last) => {
-                let same = times.iter().rev().take_while(|t| **t == Some(last)).count();
-                let skip = match self {
-                    Ask::Before { to_ms, skip } if to_ms == last => skip + same,
-                    _ => same,
-                };
-                Ask::Before { to_ms: last, skip }
-            }
-            None => Ask::From(written),
+    }
+
+    /// The ask after a page that ends this ask's rows (portal says none follow): after a walk by
+    /// time, the rows of no time, which its bound left out; none otherwise, the export done.
+    pub fn at_end(self) -> Option<Ask> {
+        match self {
+            Ask::Before { .. } => Some(Ask::Untimed { read: 0 }),
+            _ => None,
         }
     }
 }
@@ -182,8 +208,16 @@ pub fn time_column<S: AsRef<str>>(names: &[S]) -> Option<usize> {
     names.iter().position(|n| n.as_ref() == "index_ms").or_else(|| names.iter().position(|n| n.as_ref() == "ts"))
 }
 
-/// Each row's time in milliseconds at `column`, as portal sends a time (an integer); none where the
-/// column is absent or the cell holds no integer.
-pub fn times(rows: &[Vec<Value>], column: Option<usize>) -> Vec<Option<i64>> {
-    rows.iter().map(|r| column.and_then(|c| r.get(c)).and_then(Value::as_i64)).collect()
+/// Each row's time in milliseconds at `column`, as portal sends a time (an integer; none where the
+/// cell is a null or the row has none there), or none where no time orders the rows: no time
+/// column, or one holding a value that is no integer (a view's `index_ms` of floating point or of
+/// text, which portal orders by and which no bound of milliseconds reads exactly).
+pub fn times(rows: &[Vec<Value>], column: Option<usize>) -> Option<Vec<Option<i64>>> {
+    let column = column?;
+    rows.iter()
+        .map(|r| match r.get(column) {
+            None | Some(Value::Null) => Some(None),
+            Some(v) => v.as_i64().map(Some),
+        })
+        .collect()
 }

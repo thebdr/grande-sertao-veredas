@@ -480,3 +480,39 @@ fn notes_stamped_behind_the_clock_arriving_while_a_table_is_exported_shift_no_pa
     let (written, last) = export_while_notes_arrive(&t, move |n| format!("{} note {n} row {n}", stamp(base + n)), 30_000);
     written_once_newest_first(&written, 30_000, last);
 }
+
+/// A view whose time is missing on some rows, every third note's, is exported whole: its 3 000 rows
+/// that have a time newest first, read by time past one of portal's pages, then its 1 500 of no
+/// time, which portal's engine sorts after them and a bound by time leaves out. A view whose time
+/// column holds no integer (floating point) is read by offset, whole too.
+#[test]
+fn a_view_s_rows_of_no_time_are_exported_after_the_others() {
+    let views = format!(
+        "{PROJECT}\n[[table]]\nname = \"gaps\"\nsql = \"SELECT CASE WHEN n % 3 = 0 THEN NULL ELSE index_ms END AS index_ms, n, text FROM notes\"\n\n[[table]]\nname = \"floats\"\nsql = \"SELECT CAST(index_ms AS DOUBLE) AS index_ms, n, text FROM notes\"\n"
+    );
+    let t = Store::with(&views);
+    let lines: Vec<String> = (1..=4500).map(|n| format!("note {n} row {n}")).collect();
+    let shell = notes_shown(&t, &lines, 4500);
+    let tables = listed(&shell, |t| t.iter().any(|x| x.starts_with("gaps (")) && t.iter().any(|x| x.starts_with("floats (")), "the views");
+    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder");
+    let timed = (1..=4500).rev().filter(|n| n % 3 != 0);
+    let untimed = (1..=4500).rev().filter(|n| n % 3 == 0);
+    for (view, want) in [("gaps", timed.chain(untimed).collect::<Vec<i64>>()), ("floats", (1..=4500).rev().collect())] {
+        let at = tables.iter().position(|x| x.starts_with(&format!("{view} ("))).expect("the view");
+        answered(&shell, || {
+            shell.invoke(PANE, "pickTable", &[X::Int(i64::try_from(at).expect("a place"))]);
+        });
+        shell.expect(&item("pageSaid"), "text", &format!("table {view}: rows 1 to 200 of 4500"), "the view shown");
+        let file = out.path().join(format!("{view}.csv"));
+        let said = export_to(&shell, &file);
+        assert_eq!(said, format!("4500 rows written to {}", file.display()));
+        let text = std::fs::read_to_string(&file).expect("the CSV");
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("index_ms,n,text"), "{view}");
+        let rows: Vec<(bool, i64)> = lines.map(|l| (l.starts_with(','), l.split(',').nth(1).expect("n").parse().expect("a number"))).collect();
+        assert_eq!(rows.iter().map(|(_, n)| *n).collect::<Vec<_>>(), want, "{view}: every row once, in portal's order");
+        assert!(rows.iter().all(|(untimed, n)| *untimed == (view == "gaps" && n % 3 == 0)), "{view}: a time where the view has one");
+    }
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+

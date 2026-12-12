@@ -78,28 +78,48 @@ fn a_table_and_a_page_are_said_in_words() {
 /// no time column orders and a view's rows of no time by offset from what was written.
 #[test]
 fn an_export_asks_each_page_from_the_time_of_the_last_row_read() {
-    assert_eq!(Ask::Newest.page(), (0, None));
-    assert_eq!(Ask::Before { to_ms: 7, skip: 3 }.page(), (3, Some(7)));
-    assert_eq!(Ask::From(400).page(), (400, None));
+    assert_eq!(Ask::Newest.page(9), (0, None));
+    assert_eq!(Ask::Before { to_ms: 7, skip: 3 }.page(9), (3, Some(7)));
+    assert_eq!(Ask::From(400).page(9), (400, None));
+    // The rows of no time: past those that have one, counted at the ask.
+    assert_eq!(Ask::Untimed { read: 4 }.page(3_000), (3_004, None));
+    assert_eq!(Ask::Untimed { read: 0 }.page(0), (0, None));
+    let after = |ask: Ask, times: &[Option<i64>], written| ask.after(Some(times), times.len(), written);
     // Times apart: one row of the last time read.
-    assert_eq!(Ask::Newest.after(&[Some(9), Some(8), Some(5)], 3), Ask::Before { to_ms: 5, skip: 1 });
+    assert_eq!(after(Ask::Newest, &[Some(9), Some(8), Some(5)], 3), Ask::Before { to_ms: 5, skip: 1 });
     // The last time shared by three rows; a time shared earlier in the page counts for nothing.
-    assert_eq!(Ask::Newest.after(&[Some(9), Some(9), Some(6), Some(5), Some(5), Some(5)], 6), Ask::Before { to_ms: 5, skip: 3 });
+    assert_eq!(after(Ask::Newest, &[Some(9), Some(9), Some(6), Some(5), Some(5), Some(5)], 6), Ask::Before { to_ms: 5, skip: 3 });
     // A page from that time holding it alone: its rows counted on.
-    assert_eq!(Ask::Before { to_ms: 5, skip: 3 }.after(&[Some(5), Some(5)], 8), Ask::Before { to_ms: 5, skip: 5 });
+    assert_eq!(after(Ask::Before { to_ms: 5, skip: 3 }, &[Some(5), Some(5)], 8), Ask::Before { to_ms: 5, skip: 5 });
     // A page from that time reaching an earlier one: counted afresh.
-    assert_eq!(Ask::Before { to_ms: 5, skip: 3 }.after(&[Some(5), Some(4), Some(4)], 9), Ask::Before { to_ms: 4, skip: 2 });
-    assert_eq!(Ask::Before { to_ms: 5, skip: 3 }.after(&[Some(3)], 7), Ask::Before { to_ms: 3, skip: 1 });
+    assert_eq!(after(Ask::Before { to_ms: 5, skip: 3 }, &[Some(5), Some(4), Some(4)], 9), Ask::Before { to_ms: 4, skip: 2 });
+    assert_eq!(after(Ask::Before { to_ms: 5, skip: 3 }, &[Some(3)], 7), Ask::Before { to_ms: 3, skip: 1 });
     // A negative time (before 1970) as any other.
-    assert_eq!(Ask::Newest.after(&[Some(-1), Some(-2)], 2), Ask::Before { to_ms: -2, skip: 1 });
-    // No time on the last row: on by offset from what was written.
-    assert_eq!(Ask::Newest.after(&[None, None], 2), Ask::From(2));
-    assert_eq!(Ask::Newest.after(&[Some(4), None], 2), Ask::From(2));
-    assert_eq!(Ask::Before { to_ms: 5, skip: 1 }.after(&[None], 7), Ask::From(7));
-    // A query's pages, and a table's once by offset: on by the page's rows.
-    assert_eq!(Ask::From(0).after(&[None, None, None], 3), Ask::From(3));
-    assert_eq!(Ask::From(2_000).after(&[Some(5); 4], 2_004), Ask::From(2_004));
-    assert_eq!(Ask::From(0).after(&[], 0), Ask::From(0));
+    assert_eq!(after(Ask::Newest, &[Some(-1), Some(-2)], 2), Ask::Before { to_ms: -2, skip: 1 });
+    // No time on the last row: the rows of no time begun, the page's counted read.
+    assert_eq!(after(Ask::Newest, &[None, None], 2), Ask::Untimed { read: 2 });
+    assert_eq!(after(Ask::Newest, &[Some(4), Some(3), None], 3), Ask::Untimed { read: 1 });
+    // Among them: on past those read, a row that has a time (come there by an arrival) not one.
+    assert_eq!(after(Ask::Untimed { read: 1 }, &[None, None, None], 4), Ask::Untimed { read: 4 });
+    assert_eq!(after(Ask::Untimed { read: 4 }, &[Some(8), None], 5), Ask::Untimed { read: 5 });
+    // A walk by time at its end: the rows of no time, which its bound left out; nothing after a
+    // page that read them, after the newest page whole, or after a page by offset.
+    assert_eq!(Ask::Before { to_ms: 5, skip: 2 }.at_end(), Some(Ask::Untimed { read: 0 }));
+    assert_eq!(Ask::Untimed { read: 3 }.at_end(), None);
+    assert_eq!(Ask::Newest.at_end(), None);
+    assert_eq!(Ask::From(4).at_end(), None);
+    // Written: every row, but among the rows of no time one that has a time.
+    for ask in [Ask::Newest, Ask::Before { to_ms: 5, skip: 0 }, Ask::From(0)] {
+        assert!(ask.writes(Some(5)) && ask.writes(None), "{ask:?}");
+    }
+    assert!(Ask::Untimed { read: 0 }.writes(None) && !Ask::Untimed { read: 0 }.writes(Some(5)));
+    // A page no time orders (a query, a table of no time column or of one holding no integer): on
+    // by offset, from what was written, or past the page's rows.
+    assert_eq!(Ask::Newest.after(None, 3, 3), Ask::From(3));
+    assert_eq!(Ask::Before { to_ms: 5, skip: 1 }.after(None, 2, 7), Ask::From(7));
+    assert_eq!(Ask::From(0).after(None, 3, 3), Ask::From(3));
+    assert_eq!(Ask::From(2_000).after(Some(&[Some(5); 4]), 4, 2_004), Ask::From(2_004));
+    assert_eq!(Ask::From(0).after(None, 0, 0), Ask::From(0));
 }
 
 /// The column a table is ordered by, as portal orders it, and each row's time read from it.
@@ -111,6 +131,13 @@ fn a_table_s_time_is_its_index_else_its_stamp_as_portal_sends_it() {
     assert_eq!(time_column(&["x", "y"]), None);
     assert_eq!(time_column::<&str>(&[]), None);
     let rows = vec![vec![json!("a"), json!(1_797_000_000_123_i64)], vec![json!("b"), json!(null)], vec![json!("c"), json!("12")], vec![json!("d"), json!(-5)], vec![json!("e")]];
-    assert_eq!(times(&rows, Some(1)), [Some(1_797_000_000_123), None, None, Some(-5), None]);
-    assert_eq!(times(&rows, None), [None, None, None, None, None]);
+    // An integer the time, a null or no cell none; a text among them, and no time orders the rows.
+    assert_eq!(times(&rows, Some(1)), None);
+    let ints: Vec<Vec<serde_json::Value>> = rows.iter().filter(|r| !r.get(1).is_some_and(serde_json::Value::is_string)).cloned().collect();
+    assert_eq!(times(&ints, Some(1)), Some(vec![Some(1_797_000_000_123), None, Some(-5), None]));
+    assert_eq!(times(&rows, None), None);
+    // A float, whole or not, is no integer: a time column of floating point orders nothing here.
+    assert_eq!(times(&[vec![json!(1.0)], vec![json!(2)]], Some(0)), None);
+    assert_eq!(times(&[vec![json!(1.5)]], Some(0)), None);
+    assert_eq!(times(&[], Some(0)), Some(vec![]));
 }

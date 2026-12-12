@@ -109,8 +109,9 @@ enum Source {
 struct Answer {
     columns: Vec<PeerColumn>,
     rows: Vec<Vec<Cell>>,
-    /// Each row's time, by the column portal orders a table by (none for a query's rows).
-    times: Vec<Option<i64>>,
+    /// Each row's time, by the column portal orders a table by; none where no time orders the
+    /// rows (a query's, a table's of no time column or of one holding no integer).
+    times: Option<Vec<Option<i64>>>,
     total: Option<u64>,
     more: bool,
 }
@@ -163,17 +164,24 @@ async fn joined(folder: &Path) -> Result<Arc<Link>, String> {
 /// when it names one (an export reads a table from the time of the last row it read on, so rows
 /// arriving meanwhile shift no page); a query's by offset, the time unasked.
 async fn page_of(link: &Link, source: &Source, ask: Ask, limit: usize) -> Result<Answer, String> {
-    let (offset, to_ms) = ask.page();
     match source {
         Source::Table(name) => {
+            // Past the rows that have a time, counted now: those a bound by time holds.
+            let timed = if matches!(ask, Ask::Untimed { .. }) {
+                let p = link.client.table_page(&TablePage { table: name, from_ms: None, to_ms: Some(i64::MAX), limit: Some(1), offset: Some(0) }).await.map_err(|e| e.to_string())?;
+                usize::try_from(p.total).unwrap_or(usize::MAX)
+            } else {
+                0
+            };
+            let (offset, to_ms) = ask.page(timed);
             let p = link.client.table_page(&TablePage { table: name, from_ms: None, to_ms, limit: Some(limit), offset: Some(offset) }).await.map_err(|e| e.to_string())?;
             let times = times(&p.rows, time_column(&p.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()));
             Ok(Answer { columns: p.columns, rows: cells(p.rows), times, total: Some(p.total), more: p.truncated })
         }
         Source::Query(sql) => {
+            let (offset, _) = ask.page(0);
             let r = link.client.sql(&SqlQuery { sql, limit: Some(limit), offset: Some(offset), time_limit_ms: None }).await.map_err(|e| e.to_string())?;
-            let times = vec![None; r.rows.len()];
-            Ok(Answer { columns: r.columns, rows: cells(r.rows), times, total: None, more: r.truncated })
+            Ok(Answer { columns: r.columns, rows: cells(r.rows), times: None, total: None, more: r.truncated })
         }
     }
 }
@@ -356,7 +364,8 @@ impl qobject::StoreExplorer {
 
 /// Every row of `source` written as CSV to `path`, read from portal a page of [`EXPORT_PAGE`] at a
 /// time (a table newest first from its newest row when the export begins, each page from the time
-/// of the last row read on, [`Ask`]; a query by offset, run again page by page); the rows written.
+/// of the last row read on, then its rows of no time, [`Ask`]; a query by offset, run again page by
+/// page); the rows written.
 /// The file is written beside its place and moved over it once whole, so a failed export leaves no
 /// half file where the person asked for one.
 async fn export(folder: &Path, source: &Source, path: &Path) -> Result<usize, String> {
@@ -377,14 +386,21 @@ async fn export(folder: &Path, source: &Source, path: &Path) -> Result<usize, St
                 out.write_all(csv_header(&names).as_bytes()).map_err(|e| e.to_string())?;
                 headed = true;
             }
-            for row in &page.rows {
-                out.write_all(csv_line(row).as_bytes()).map_err(|e| e.to_string())?;
+            let times = page.times.as_deref();
+            for (i, row) in page.rows.iter().enumerate() {
+                if ask.writes(times.and_then(|t| t.get(i).copied().flatten())) {
+                    out.write_all(csv_line(row).as_bytes()).map_err(|e| e.to_string())?;
+                    written += 1;
+                }
             }
-            written += page.rows.len();
             if !page.more || page.rows.is_empty() {
-                return Ok(());
+                match ask.at_end() {
+                    Some(next) => ask = next,
+                    None => return Ok(()),
+                }
+                continue;
             }
-            ask = ask.after(&page.times, written);
+            ask = ask.after(times, page.rows.len(), written);
         }
     }
     .await;
