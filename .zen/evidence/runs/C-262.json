@@ -15,20 +15,20 @@
     "test(/^store::/) | test(/^store_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "109cdc06b9017579bd9d22a7c51ac1056a7803ee431844293b008ebcf9f80d2f",
-  "outputTail": "        PASS [   0.020s] ( 3/15) veredas-oficina::model store_model::a_field_is_quoted_when_it_must_be\n        PASS [   0.020s] ( 4/15) veredas-oficina::model store_model::a_cell_is_what_portal_sent_drawn_as_plain_text\n        PASS [   0.020s] ( 5/15) veredas-oficina::model store_model::a_text_a_spreadsheet_would_read_as_a_formula_is_written_as_text\n        PASS [   0.023s] ( 6/15) veredas-oficina::model store_model::an_export_asks_each_page_from_the_time_of_the_last_row_read\n        PASS [   0.452s] ( 7/15) veredas-oficina::window store::a_failure_to_join_is_said_in_portal_s_words\n        PASS [   0.793s] ( 8/15) veredas-oficina::window store::a_table_stamped_ahead_of_the_clock_is_exported_whole\n        PASS [   1.227s] ( 9/15) veredas-oficina::window store::the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text\n        PASS [   1.828s] (10/15) veredas-oficina::window store::a_view_s_rows_of_no_time_are_exported_after_the_others\n        PASS [   2.048s] (11/15) veredas-oficina::window store::what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised\n        PASS [   2.333s] (12/15) veredas-oficina::window store::notes_arriving_while_a_table_is_exported_shift_no_page\n        PASS [   2.368s] (13/15) veredas-oficina::window store::notes_stamped_behind_the_clock_arriving_while_a_table_is_exported_shift_no_page\n        PASS [   3.991s] (14/15) veredas-oficina::window store::a_query_runs_through_the_read_only_route_and_a_statement_is_refused\n        PASS [   6.190s] (15/15) veredas-oficina::window store::an_answer_to_an_earlier_ask_come_late_is_dropped\n────────────\n     Summary [   6.196s] 15 tests run: 15 passed, 222 skipped",
-  "ranAt": "2026-12-12T22:34:24.461Z",
-  "headCommit": "52e92ad9531778c10d17005308e2d88453c0676f",
+  "outputSha": "91f6855a164cb78e277c6fec451dae3d0f3f9319805bb58ad627d24dc777675b",
+  "outputTail": "        PASS [   0.022s] ( 6/18) veredas-oficina::model store_model::a_text_a_spreadsheet_would_read_as_a_formula_is_written_as_text\n        PASS [   0.025s] ( 7/18) veredas-oficina::model store_model::rows_equal_in_every_cell_are_each_written_as_often_as_held\n        PASS [   0.247s] ( 8/18) veredas-oficina::model store_model::an_export_writes_each_row_once_whatever_arrives_between_its_asks\n        PASS [   0.492s] ( 9/18) veredas-oficina::window store::a_failure_to_join_is_said_in_portal_s_words\n        PASS [   0.737s] (10/18) veredas-oficina::window store::a_table_stamped_ahead_of_the_clock_is_exported_whole\n        PASS [   1.178s] (11/18) veredas-oficina::window store::the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text\n        PASS [   1.751s] (12/18) veredas-oficina::window store::a_view_s_rows_of_no_time_are_exported_after_the_others\n        PASS [   1.980s] (13/18) veredas-oficina::window store::what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised\n        PASS [   2.128s] (14/18) veredas-oficina::window store::a_view_s_rows_of_no_time_exported_while_notes_arrive_are_each_written_once\n        PASS [   2.465s] (15/18) veredas-oficina::window store::notes_arriving_while_a_table_is_exported_shift_no_page\n        PASS [   2.956s] (16/18) veredas-oficina::window store::notes_stamped_behind_the_clock_arriving_while_a_table_is_exported_shift_no_page\n        PASS [   3.953s] (17/18) veredas-oficina::window store::a_query_runs_through_the_read_only_route_and_a_statement_is_refused\n        PASS [   6.373s] (18/18) veredas-oficina::window store::an_answer_to_an_earlier_ask_come_late_is_dropped\n────────────\n     Summary [   6.378s] 18 tests run: 18 passed, 234 skipped",
+  "ranAt": "2026-12-12T23:19:49.671Z",
+  "headCommit": "6927aa37f8f18ee013d69ae58b94fed78f147ff5",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/store.rs",
       "file": "crates/veredas-oficina/tests/store.rs",
-      "fileSha": "233e87ec52e7fb6b3beca33ae3a4f5dc137abff935fb50848bc79f26a9142c2c"
+      "fileSha": "fd0c59596733e2440b6db57ec2e82e9d71a387ae94144b1184e979a6ec0bfd56"
     },
     {
       "name": "crates/veredas-oficina/tests/store_model.rs",
       "file": "crates/veredas-oficina/tests/store_model.rs",
-      "fileSha": "33715d5f6455b90dc09f7ab68c1fa4366ee265cead679d2a52548c51eb71f4db"
+      "fileSha": "9b420cfa764c66ee1bf75a88942ff84f8e4e05ec8ca969fa7932d29b877e1610"
     }
   ]
 }
