@@ -88,8 +88,10 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   its library writes 246 MB where it wrote 1187, and the same 176 tests run in the same time.
   - **The form.** In the crate's manifest, `autotests = false` under `[package]` and one
     `[[test]]` with `name = "suite"` and `path = "tests/suite.rs"`. In `tests/suite.rs`, the one
-    new file, each shared module once and a line for each test file:
-    `#[path = "common/mod.rs"] mod common;` then `#[path = "x.rs"] mod x;`. In each test file,
+    new file, each shared module once and a line for each test file: `mod common;` then
+    `mod x;`. A target's root file reads a module beside itself, so `tests/x.rs` is found where
+    it lies and no `#[path]` is needed (supervisão's form, d648ca26; comissionador wrote a
+    `#[path]` on each line, which names the same file and does the same). In each test file,
     `mod common;` becomes `use crate::common;` (the same for any other shared module it
     declared). No file moves and no test is renamed: its name gains its module (`x::name`), and
     a `test()` filter of the runner's file still matches it.

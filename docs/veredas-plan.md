@@ -566,8 +566,8 @@ became 161, a line in its library writes 246 MB where it wrote 1187, the same 17
 the same time; a test-file edit and a critic's mutant build compile all of the crate's tests, one
 to two and a half seconds more there.
 1. What is decided. A crate's tests are one test program, its test files left in place
-   (`autotests = false`, a `[[test]]` named `suite`, a `tests/suite.rs` naming each file by
-   `#[path]`), with a second only where cargo needs one for a feature or a harness. The laws'
+   (`autotests = false`, a `[[test]]` named `suite`, a `tests/suite.rs` declaring each file as
+   a module), with a second only where cargo needs one for a feature or a harness. The laws'
    tests stay one program a law. The form in place was taken the same evening, in place of
    moving the files as the pilot did: supervisão found that aranha's test reads supervisão's
    and core's test files by path, and a moved file changes every clause's test link, every doc
