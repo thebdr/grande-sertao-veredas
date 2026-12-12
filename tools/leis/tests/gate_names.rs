@@ -405,6 +405,23 @@ fn placed(module: &syn::ItemMod, base: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Whether a module carries a `cfg_attr` that gives it a `path`: which file rustc reads then turns
+/// on the condition, which this check does not judge.
+fn path_by_condition(module: &syn::ItemMod) -> bool {
+    module.attrs.iter().any(|a| {
+        a.path().is_ident("cfg_attr")
+            && matches!(&a.meta, syn::Meta::List(list) if list.tokens.to_string().split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == "path"))
+    })
+}
+
+fn unplaced_by_condition(file: &Path, module: &syn::ItemMod) -> String {
+    format!(
+        "{}: the module `{}` is given its `path` by a `cfg_attr`: this check does not place it; give it a plain `#[path]`",
+        file.display(),
+        module.ident
+    )
+}
+
 /// A module written in place that carries a `#[path]` of its own: rustc reads what it declares
 /// from the folder that `#[path]` names, which this check does not follow.
 fn unplaced_in_place(file: &Path, module: &syn::ItemMod) -> String {
@@ -430,7 +447,9 @@ struct Within<'a, 'b> {
 
 impl<'ast> syn::visit::Visit<'ast> for Within<'_, '_> {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
-        if let Some(called) = &self.macro_called {
+        if path_by_condition(module) {
+            self.sinks.unplaced.push(unplaced_by_condition(self.file, module));
+        } else if let Some(called) = &self.macro_called {
             if module.content.is_none() {
                 self.sinks.unplaced.push(format!(
                     "{}: the module `{}` is declared in the arguments of the macro `{called}`: this check does not place it; declare it outside the macro",
@@ -488,6 +507,8 @@ fn read_items(items: &[syn::Item], file: &Path, beside: &Path, below: &Path, mod
                 let name = module.ident.to_string();
                 modules.push(name.clone());
                 match &module.content {
+                    // Its `path` given by a `cfg_attr`: not placed, said by name.
+                    _ if path_by_condition(module) => sinks.unplaced.push(unplaced_by_condition(file, module)),
                     // Written in place with a `#[path]` of its own: not placed, said by name.
                     Some(_) if module.attrs.iter().any(|a| a.path().is_ident("path")) => sinks.unplaced.push(unplaced_in_place(file, module)),
                     // Written in place: what it declares, by name or by `#[path]`, is read from
@@ -629,8 +650,10 @@ fn planted_program(name: &str, manifest: &str) -> PathBuf {
             "#[path = \"common/mod.rs\"]\nmod common;\n#[path = \"a.rs\"]\nmod a;\nfn helper() {\n    #[path = \"infn.rs\"]\n    mod infn;\n}\n\
              mod m {\n    #[path = \"y.rs\"]\n    mod y;\n}\nfn deeper() {\n    mod n {\n        #[path = \"z.rs\"]\n        mod z;\n    }\n}\n\
              struct S;\nimpl S {\n    fn in_a_method() {\n        #[path = \"inimpl.rs\"]\n        mod inimpl;\n    }\n}\n\
-             const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\nmod plainly;\n",
+             const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\nmod plainly;\n\
+             macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nfn after_a_macro() {\n    k! {\n        fn written() {}\n    }\n    #[path = \"aftermacro.rs\"]\n    mod aftermacro;\n}\n",
         ),
+        ("crates/veredas-tres/tests/aftermacro.rs", "#[test]\nfn after_a_macro_s_call() {}\n"),
         (
             "crates/veredas-tres/tests/plainly.rs",
             "fn body() {\n    #[path = \"w.rs\"]\n    mod w;\n}\nconst K: u8 = {\n    #[path = \"v.rs\"]\n    mod v;\n    0\n};\n",
@@ -702,7 +725,7 @@ fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longe
     assert_eq!(named(&root, "package(veredas-tres) & binary(veredas-tres) & test(in_main)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & binary(a)"), no_binary("a"));
     assert_eq!(named(&root, "package(veredas-tres) & binary(folded)"), no_binary("folded"));
-    for gone in ["lost", "in_a_body", "in_folded", "in_n_z", "not_the_y_read", "not_the_z_read", "in_a_method_s_body", "in_a_constant_s_body", "in_a_body_of_a_file_declared_plainly", "in_a_constant_of_a_file_declared_plainly"] {
+    for gone in ["lost", "in_a_body", "in_folded", "in_n_z", "not_the_y_read", "not_the_z_read", "in_a_method_s_body", "in_a_constant_s_body", "in_a_body_of_a_file_declared_plainly", "in_a_constant_of_a_file_declared_plainly", "after_a_macro_s_call"] {
         assert_eq!(named(&root, &format!("package(veredas-tres) & test({gone})")), [format!("override 0 of `default`: `test({gone})` names no test of `veredas-tres`")], "{gone}");
     }
 }
@@ -754,6 +777,12 @@ fn an_executable_cargo_is_told_not_to_find_is_no_binary_and_a_file_not_read_as_r
     assert_eq!(named(&moved, "package(veredas-tres) & binary(veredas-tres) & test(in_other)"), Vec::<String>::new());
     assert_eq!(named(&moved, "package(veredas-tres) & binary(veredas-tres) & test(in_main)"), ["override 0 of `default`: `test(in_main)` names no test of `veredas-tres` in `binary(veredas-tres)`"]);
     assert_eq!(named(&moved, "package(veredas-tres) & binary(tool) & test(in_tool)"), Vec::<String>::new());
+    // An executable and a test target of one name are two targets: placing one replaces only
+    // the target of its own kind.
+    let twins = planted_program("bins-twins", &format!("{ONE_PROGRAM}\n[[bin]]\nname = \"suite\"\npath = \"src/other.rs\"\n"));
+    assert_eq!(named(&twins, "package(veredas-tres) & binary(suite) & test(a::one)"), Vec::<String>::new());
+    assert_eq!(named(&twins, "package(veredas-tres) & binary(suite) & test(in_other)"), Vec::<String>::new());
+    assert_eq!(test_files_left_out(&twins, GIVEN), [lost("b.rs"), lost("deep/c.rs"), lost("folded/main.rs"), lost("given_more/also.rs"), lost("y.rs"), lost("z.rs")]);
     // A file the program names that is not Rust: said, so what it may hold is never taken as
     // there or as gone in silence.
     fs::write(root.join("crates/veredas-tres/tests/a.rs"), "fn broken( {\n").unwrap();
@@ -776,10 +805,12 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
     text.push_str(
         "macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nk! {\n    #[path = \"inmacro.rs\"]\n    mod inmacro;\n    mod plainmacro;\n}\n\
          #[path = \"other\"]\nmod inl {\n    #[path = \"p.rs\"]\n    mod p;\n}\n\
-         fn body() {\n    #[path = \"elsewhere\"]\n    mod inb {\n        #[path = \"q.rs\"]\n        mod q;\n    }\n}\n",
+         fn body() {\n    #[path = \"elsewhere\"]\n    mod inb {\n        #[path = \"q.rs\"]\n        mod q;\n    }\n}\n\
+         #[cfg_attr(all(), path = \"shared/cond.rs\")]\nmod cond;\n\
+         fn conditioned() {\n    #[cfg_attr(unix, path = \"shared/inbody.rs\")]\n    mod inbody;\n}\n",
     );
     fs::write(&suite, text).unwrap();
-    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs"] {
+    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs", "cond.rs", "shared/cond.rs", "shared/inbody.rs"] {
         let path = root.join("crates/veredas-tres/tests").join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "#[test]\nfn unplaced() {}\n").unwrap();
@@ -789,10 +820,12 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
     let at = suite.display();
     let in_macro = |module: &str| format!("{at}: the module `{module}` is declared in the arguments of the macro `k`: this check does not place it; declare it outside the macro");
     let in_place = |module: &str| format!("{at}: the module `{module}` is written in place and carries a `#[path]`: this check does not place what it declares; give the `#[path]` to each module inside it");
+    let by_condition = |module: &str| format!("{at}: the module `{module}` is given its `path` by a `cfg_attr`: this check does not place it; give it a plain `#[path]`");
     assert_eq!(
         test_files_left_out(&root, GIVEN),
         [
             lost("b.rs"),
+            lost("cond.rs"),
             lost("deep/c.rs"),
             lost("elsewhere/q.rs"),
             lost("folded/main.rs"),
@@ -801,12 +834,16 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
             lost("inmacro.rs"),
             lost("other/p.rs"),
             lost("plainmacro.rs"),
+            lost("shared/cond.rs"),
+            lost("shared/inbody.rs"),
             lost("y.rs"),
             lost("z.rs"),
             in_macro("inmacro"),
             in_macro("plainmacro"),
             in_place("inl"),
             in_place("inb"),
+            by_condition("cond"),
+            by_condition("inbody"),
         ]
     );
     assert_eq!(named(&root, "package(veredas-tres) & test(unplaced)"), ["override 0 of `default`: `test(unplaced)` names no test of `veredas-tres`"]);
