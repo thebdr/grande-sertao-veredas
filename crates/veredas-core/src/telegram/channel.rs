@@ -26,7 +26,9 @@
 //!   wake-up (a send to every peer weighing as many as the peers it reaches), each taken only when
 //!   it will be handled, so a reading peer keeps up with a burst whatever other peers are
 //!   connected; after a full wake-up the channel yields to its runtime and its tick comes first,
-//!   so a backlog never holds up the tick (reads, probes, the write timeout) or an accept.
+//!   and a write pass hands a socket at most a wake-up's frames, so a backlog, or a reader
+//!   draining one after a pause, never holds up the tick (reads, probes, the write timeout) or an
+//!   accept.
 //! - **Nothing in the service tick waits**: reads are non-blocking, and the write timeout is a
 //!   clock checked each tick, so a deaf peer stalls no other peer and no shutdown.
 //! - **`set_nodelay(true)`** on every socket: Nagle plus delayed ACK can add ~200 ms to a small
@@ -406,11 +408,19 @@ impl Peer {
         Ok(())
     }
 
-    /// Write queued bytes as far as the socket accepts them right now, and note since when it
-    /// has taken nothing while bytes wait.
+    /// Write queued bytes as far as the socket accepts them right now, at most `FRAMES_PER_WAKE`
+    /// frames a pass, and note since when it has taken nothing while bytes wait.
     fn push_now(&mut self, status: &Arc<Mutex<ChannelStatus>>) -> Result<(), String> {
         let mut progressed = false;
+        // At most a wake-up's work a pass: a reader that paused and then reads fast would
+        // otherwise take its whole outbox in one tick, and nothing else run meanwhile (up to 235 000
+        // frames, a second; C-012's round 3, 2026-12-10). The rest waits for the next pass, the
+        // next command to this peer or the next tick.
+        let mut taken = 0;
         while let Some(frame) = self.outbox.front() {
+            if taken == FRAMES_PER_WAKE {
+                break;
+            }
             // Written through the socket itself, not tokio's readiness cache: tokio answers
             // WouldBlock without asking the OS until it has seen a writable edge, and Linux
             // signals one only when a third of the send buffer is free, so a slow but reading
@@ -422,6 +432,7 @@ impl Peer {
                     self.queued_bytes -= n;
                     if self.front_sent == frame.bytes.len() {
                         let done = self.outbox.pop_front();
+                        taken += 1;
                         self.front_sent = 0;
                         self.last_tx = tokio::time::Instant::now();
                         bump(status, |s| s.sent += 1);

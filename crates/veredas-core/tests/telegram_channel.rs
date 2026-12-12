@@ -11,6 +11,11 @@ use veredas_core::telegram::schema::{ChannelSpec, load};
 
 /// The channel file every test runs with; `idle_ms` 0 never probes.
 fn spec(idle_ms: u64) -> ChannelSpec {
+    spec_link(idle_ms, "")
+}
+
+/// The same, with a `[link]` table of the test's own.
+fn spec_link(idle_ms: u64, link: &str) -> ChannelSpec {
     load(&format!(
         r#"
 format = "veredas-channel"
@@ -39,6 +44,7 @@ last = 255
 [keepalive]
 on_connect = true
 idle_ms = {idle_ms}
+{link}
 "#
     ))
     .unwrap()
@@ -859,8 +865,168 @@ fn a_flood_of_sends_never_stops_the_channel_reading() {
     // It measures time, so it is in the runner's `timed` group.
     let one = flood(200_000, 20_000, 1, false);
     assert!(one < Duration::from_millis(300), "to one peer, the talker's frame was read {one:?} after it was written");
-    let every = flood(50_000, 5_000, 7, true);
-    assert!(every < Duration::from_millis(300), "to every peer, the talker's frame was read {every:?} after it was written");
+    // To every peer of eight, of three and of seven: a send to every peer weighs as many as the
+    // peers it reaches, and three and seven divide no wake-up's 4096 (round 3: a bound reached
+    // only by equality held the tick for the whole backlog at three and seven peers, 1.6 to 3.2 s,
+    // and passed the shapes of one and eight).
+    for readers in [7, 2, 6] {
+        let every = flood(50_000, 5_000, readers, true);
+        assert!(
+            every < Duration::from_millis(300),
+            "to every peer of {}, the talker's frame was read {every:?} after it was written",
+            readers + 1
+        );
+    }
+    // A peer that dials during a backlog is accepted within 300 ms (round 3: the accept put after
+    // the commands waited for the backlog to drain, 1.2 s).
+    let accepted = dial_during_a_flood();
+    assert!(accepted < Duration::from_millis(300), "a peer dialling during the flood was accepted {accepted:?} after it dialled");
+}
+
+/// 200 000 sends to a reading peer, and a newcomer dialling after the first 20 000: how long after
+/// its dial its `Connected` comes.
+fn dial_during_a_flood() -> Duration {
+    use std::io::Read;
+    let (server, port) = listening(600_000);
+    let reader = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let to = wait_connected(&server);
+    let stop_reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = stop_reading.clone();
+    let reading = std::thread::spawn(move || {
+        let mut r = reader;
+        r.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut chunk = vec![0u8; 1 << 16];
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(0) = r.read(&mut chunk) {
+                break;
+            }
+        }
+    });
+    let (mut dialled, mut accepted, mut newcomer) = (None, None, None);
+    for i in 0..200_000u32 {
+        server.send(to, payload(1, &i.to_le_bytes()));
+        if i == 20_000 {
+            newcomer = Some(std::net::TcpStream::connect(("127.0.0.1", port)).unwrap());
+            dialled = Some(Instant::now());
+        }
+        if i % 256 == 0
+            && dialled.is_some()
+            && accepted.is_none()
+            && server.poll().iter().any(|e| matches!(e, ChannelEvent::Connected { .. }))
+        {
+            accepted = Some(Instant::now());
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while accepted.is_none() {
+        assert!(Instant::now() < deadline, "the newcomer was never accepted: {:?}", server.status());
+        if server.poll().iter().any(|e| matches!(e, ChannelEvent::Connected { .. })) {
+            accepted = Some(Instant::now());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    stop_reading.store(true, std::sync::atomic::Ordering::Relaxed);
+    reading.join().unwrap();
+    drop(newcomer);
+    accepted.unwrap() - dialled.unwrap()
+}
+
+#[test]
+fn a_reader_resuming_from_a_pause_never_stops_the_channel_reading() {
+    use std::io::{Read, Write};
+    // A reader that pauses while 400 000 frames are queued for it (a write timeout of 10 s, so the
+    // pause is legal), then reads flat out. 30 ms after it resumes, another peer writes a frame and
+    // the owner sends that peer one: each within 300 ms, not once the backlog has drained (C-012's
+    // round 3, 2026-12-10: a write pass handed the socket the whole outbox, a tick of 0.5 to 1 s,
+    // nothing else run meanwhile; a pass now hands at most a wake-up's frames). It measures time,
+    // so it is in the runner's `timed` group.
+    let (server, port) = listening_with("listener", spec_link(600_000, "[link]\nwrite_timeout_ms = 10000\n"));
+    let reader = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let to_reader = wait_connected(&server);
+    let mut talker = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let to_talker = wait_connected(&server);
+    // The talker's side: when the marker (segment 99) and the late frame (segment 98) arrive.
+    let arrived = std::sync::Arc::new(std::sync::Mutex::new((None::<Instant>, None::<Instant>)));
+    let stop_all = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (arrivals, stop, mut talker_in) = (arrived.clone(), stop_all.clone(), talker.try_clone().unwrap());
+    let talking = std::thread::spawn(move || {
+        talker_in.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        let mut got = Vec::new();
+        let mut chunk = vec![0u8; 1 << 16];
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(k) = talker_in.read(&mut chunk) {
+                if k == 0 {
+                    break;
+                }
+                got.extend_from_slice(&chunk[..k]);
+            }
+            while let Ok((frame, used)) = layout().decode(&got) {
+                got.drain(..used);
+                if let Some(segment) = frame.segments.first() {
+                    let mut a = arrivals.lock().unwrap();
+                    match segment.fields["id"] {
+                        99 if a.0.is_none() => a.0 = Some(Instant::now()),
+                        98 if a.1.is_none() => a.1 = Some(Instant::now()),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    });
+    // The paused reader: reads nothing until told, then flat out.
+    let go = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (resume, stop) = (go.clone(), stop_all.clone());
+    let reading = std::thread::spawn(move || {
+        let mut r = reader;
+        while !resume.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        r.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut chunk = vec![0u8; 1 << 16];
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(0) = r.read(&mut chunk) {
+                break;
+            }
+        }
+    });
+    for i in 0..400_000u32 {
+        server.send(to_reader, payload(1, &i.to_le_bytes()));
+    }
+    // Every send handled before the reader resumes: the talker's marker comes after them.
+    server.send(to_talker, payload(99, b"MARK"));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while arrived.lock().unwrap().0.is_none() {
+        assert!(Instant::now() < deadline, "the marker never came: {:?}", server.status());
+        let _ = server.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let _ = server.poll();
+    go.store(true, std::sync::atomic::Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    talker.write_all(&raw_frame(1, b"PING")).unwrap();
+    let written = Instant::now();
+    server.send(to_talker, payload(98, b"LATE"));
+    let mut read_at = None;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while read_at.is_none() {
+        assert!(Instant::now() < deadline, "the talker's frame was never read: {:?}", server.status());
+        if server.poll().iter().any(|e| matches!(e, ChannelEvent::Received { .. })) {
+            read_at = Some(Instant::now());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while arrived.lock().unwrap().1.is_none() {
+        assert!(Instant::now() < deadline, "the frame sent to the talker never came");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let late = arrived.lock().unwrap().1.unwrap() - written;
+    stop_all.store(true, std::sync::atomic::Ordering::Relaxed);
+    reading.join().unwrap();
+    talking.join().unwrap();
+    let read = read_at.unwrap() - written;
+    assert!(read < Duration::from_millis(300), "the talker's frame was read {read:?} after it was written");
+    assert!(late < Duration::from_millis(300), "a frame sent to the talker arrived {late:?} after it was sent");
 }
 
 #[test]

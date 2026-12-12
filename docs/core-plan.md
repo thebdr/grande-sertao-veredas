@@ -398,7 +398,9 @@ in core alone.
   1.4 s late under 200 000 sends): the channel now yields to its runtime after a full wake-up.
   Its round 2 found a wake-up of sends to every peer eight times as long at eight peers, and the
   tick's turn after a yield a coin flip: a wake-up now counts frames' work (`FRAMES_PER_WAKE`),
-  and the `select!` is biased, the tick first. All held by C-012's own test.
+  and the `select!` is biased, the tick first. Its round 3 found a write pass handing a socket a
+  peer's whole outbox, so a reader resuming after a pause took its backlog in one tick of up to
+  a second: a pass now hands at most a wake-up's frames. All held by C-012's own test.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);
