@@ -394,11 +394,15 @@ fn read_file(file: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec
     }
 }
 
-/// Whether `written` is the one word `word`, as rustc reads an attribute's name: in its plain
-/// spelling or its raw one (`r#path` is `path`).
+/// An identifier as rustc names the thing: its raw spelling is its plain one (`r#x` is `x`), for
+/// a module's file and folder, a test's name and an attribute's.
+fn plain(written: &syn::Ident) -> String {
+    syn::ext::IdentExt::unraw(written).to_string()
+}
+
+/// Whether `written` is the one word `word`, as rustc reads an attribute's name.
 fn is_word(written: &syn::Path, word: &str) -> bool {
-    use syn::ext::IdentExt;
-    written.get_ident().is_some_and(|name| name.unraw() == word)
+    written.get_ident().is_some_and(|name| plain(name) == word)
 }
 
 /// Where a module's `#[path]` puts its file, read from `base`.
@@ -436,7 +440,7 @@ fn unplaced_by_condition(file: &Path, module: &syn::ItemMod) -> String {
     format!(
         "{}: the module `{}` is given its `path` by a `cfg_attr`: this check does not place it; give it a plain `#[path]`",
         file.display(),
-        module.ident
+        plain(&module.ident)
     )
 }
 
@@ -446,7 +450,7 @@ fn unplaced_in_place(file: &Path, module: &syn::ItemMod) -> String {
     format!(
         "{}: the module `{}` is written in place and carries a `#[path]`: this check does not place what it declares; give the `#[path]` to each module inside it",
         file.display(),
-        module.ident
+        plain(&module.ident)
     )
 }
 
@@ -472,7 +476,7 @@ impl<'ast> syn::visit::Visit<'ast> for Within<'_, '_> {
                 self.sinks.unplaced.push(format!(
                     "{}: the module `{}` is declared in the arguments of the macro `{called}`: this check does not place it; declare it outside the macro",
                     self.file.display(),
-                    module.ident
+                    plain(&module.ident)
                 ));
             } else {
                 syn::visit::visit_item_mod(self, module);
@@ -481,7 +485,7 @@ impl<'ast> syn::visit::Visit<'ast> for Within<'_, '_> {
             if module.attrs.iter().any(|a| is_word(a.path(), "path")) {
                 self.sinks.unplaced.push(unplaced_in_place(self.file, module));
             } else {
-                self.base.push(module.ident.to_string());
+                self.base.push(plain(&module.ident));
                 syn::visit::visit_item_mod(self, module);
                 self.base.pop();
             }
@@ -495,7 +499,7 @@ impl<'ast> syn::visit::Visit<'ast> for Within<'_, '_> {
     /// said by name and not followed. Arguments that are no items are not read.
     fn visit_macro(&mut self, called: &'ast syn::Macro) {
         if let Ok(written) = syn::parse2::<syn::File>(called.tokens.clone()) {
-            let name = called.path.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>().join("::");
+            let name = called.path.segments.iter().map(|s| plain(&s.ident)).collect::<Vec<_>>().join("::");
             let outer = self.macro_called.replace(name);
             for item in &written.items {
                 self.visit_item(item);
@@ -514,15 +518,15 @@ fn read_items(items: &[syn::Item], file: &Path, beside: &Path, below: &Path, mod
             syn::Item::Fn(function) => {
                 // `#[test]`, and a runtime's own (`#[tokio::test(...)]`): an attribute whose last
                 // word is `test`.
-                if function.attrs.iter().any(|a| a.path().segments.last().is_some_and(|s| syn::ext::IdentExt::unraw(&s.ident) == "test")) {
+                if function.attrs.iter().any(|a| a.path().segments.last().is_some_and(|s| plain(&s.ident) == "test")) {
                     let mut name = modules.clone();
-                    name.push(function.sig.ident.to_string());
+                    name.push(plain(&function.sig.ident));
                     out.push(name.join("::"));
                 }
                 Within { file, base: beside.to_path_buf(), macro_called: None, sinks: &mut *sinks }.visit_block(&function.block);
             }
             syn::Item::Mod(module) => {
-                let name = module.ident.to_string();
+                let name = plain(&module.ident);
                 modules.push(name.clone());
                 match &module.content {
                     // Its `path` given by a `cfg_attr`: not placed, said by name.
@@ -671,8 +675,13 @@ fn planted_program(name: &str, manifest: &str) -> PathBuf {
              const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\nmod plainly;\n\
              macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nfn after_a_macro() {\n    k! {\n        fn written() {}\n    }\n    #[path = \"aftermacro.rs\"]\n    mod aftermacro;\n}\n\
              #[doc(alias = \"path\")]\nmod documented;\n#[cfg_attr(all(), allow(pathological))]\nmod allowed;\n#[cfg_attr(feature = \"path\", allow(dead_code))]\nmod featured;\n#[custom(first, path = \"nowhere.rs\")]\nmod custom;\n\
-             #[r#path = \"rawly/placed.rs\"]\nmod rawly;\n#[cfg_attr(path = \"x\", allow(dead_code))]\nmod conditioned;\n#[cfg_attr(all(), custom(first, path = \"nowhere.rs\"))]\nmod given_a_list;\n",
+             #[r#path = \"rawly/placed.rs\"]\nmod rawly;\n#[cfg_attr(path = \"x\", allow(dead_code))]\nmod conditioned;\n#[cfg_attr(all(), custom(first, path = \"nowhere.rs\"))]\nmod given_a_list;\n\
+             mod r#rawmod;\nmod r#rawplace {\n    #[path = \"p.rs\"]\n    mod p;\n    mod q;\n    #[test]\n    fn r#rawtest() {}\n    #[r#test]\n    fn spelled_raw() {}\n}\nfn raw_in_a_body() {\n    mod r#rawbody {\n        #[path = \"z.rs\"]\n        mod z;\n    }\n}\n",
         ),
+        ("crates/veredas-tres/tests/rawmod.rs", "#[test]\nfn in_rawmod() {}\n"),
+        ("crates/veredas-tres/tests/rawplace/p.rs", "#[test]\nfn in_rawplace_p() {}\n"),
+        ("crates/veredas-tres/tests/rawplace/q.rs", "#[test]\nfn in_rawplace_q() {}\n"),
+        ("crates/veredas-tres/tests/rawbody/z.rs", "#[test]\nfn in_rawbody_z() {}\n"),
         ("crates/veredas-tres/tests/rawly/placed.rs", "#[test]\nfn in_rawly() {}\n"),
         ("crates/veredas-tres/tests/rawly.rs", "#[test]\nfn not_the_rawly_read() {}\n"),
         ("crates/veredas-tres/tests/conditioned.rs", "#[test]\nfn in_conditioned() {}\n"),
@@ -753,8 +762,10 @@ fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longe
     // a feature's name in a `cfg_attr`'s condition, a condition that is itself `path = …`, a list
     // a `cfg_attr` gives that is no `cfg_attr`; nor does an attribute that is no `cfg_attr`,
     // whatever it holds. Each module is followed as any other. A `#[path]` in its raw spelling
-    // (`r#path`) is a `#[path]`: the file it names is the one held.
-    for held in ["documented::in_documented", "allowed::in_allowed", "featured::in_featured", "custom::in_custom", "rawly::in_rawly", "conditioned::in_conditioned", "given_a_list::in_given_a_list"] {
+    // (`r#path`) is a `#[path]`: the file it names is the one held. A module, a test and the
+    // `test` attribute written raw are named plainly, as rustc names them: `mod r#rawmod;` is
+    // `rawmod.rs`, a module written in place keeps its files under its plain name.
+    for held in ["documented::in_documented", "allowed::in_allowed", "featured::in_featured", "custom::in_custom", "rawly::in_rawly", "conditioned::in_conditioned", "given_a_list::in_given_a_list", "rawmod::in_rawmod", "rawplace::p::in_rawplace_p", "rawplace::q::in_rawplace_q", "rawplace::rawtest", "rawplace::spelled_raw"] {
         assert_eq!(named(&root, &format!("package(veredas-tres) & binary(suite) & test({held})")), none, "{held}");
     }
     assert_eq!(named(&root, "package(veredas-tres) & binary(tool) & test(in_tool)"), none);
