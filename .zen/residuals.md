@@ -937,3 +937,14 @@ sections). Left:
 - `round_7::a_failed_send_first_leaves_the_other_connection_s_frames` reads B's `produced` 0 after
   100 ms of A's silence: an adapter thread held past that between a pass and its failed send's
   correction would read B's frame still counted (as before the re-base).
+
+## C-105, a request passed through: refute round 4 (2026-12-12)
+
+- The request's half of the connection is held open until the answer is read. A peer that refuses
+  a body, drains it, and answers with a body running to the connection's end (no length, no
+  chunks) waits on a close the client never makes: its status comes, its body not until the
+  silence. RFC 9112, 9.5 has a client that stopped sending close its side; closing it here ends the
+  instance's streams (hyper reads a half close as the client gone).
+- An answer of success that comes before the body is read has the body written to its end before
+  it is read: a peer that then writes an answer larger than the sockets' buffers before reading the
+  body holds both until the client's time.

@@ -306,6 +306,20 @@ fn the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold() {
         assert!(matches!(rt.block_on(client.forward(method, path, &headers, b"")), Err(PeerError::Request(_))), "{method:?} {path:?} {headers:?}");
     }
     assert!(matches!(held.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "a refused request reached the peer");
+    // A peer that answers an interim answer on the head, then reads the whole body and answers
+    // with the count it read: the write goes on past a 100 and a 103 with a line of its own, and
+    // the final answer comes with every byte read.
+    let big = vec![b'z'; 64 * 1024 * 1024];
+    for interim in [&b"HTTP/1.1 100 Continue\r\n\r\n"[..], b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\n"] {
+        let addr = reading_peer(interim, false);
+        let mut f = rt.block_on(PeerClient::new(addr).with_timeout(Duration::from_secs(5)).forward("POST", "/p", &[], &big)).unwrap();
+        assert_eq!((f.status, rt.block_on(f.whole()).unwrap()), (200, format!("{:010}", big.len()).into_bytes()), "{}", String::from_utf8_lossy(interim));
+    }
+    // A peer that answers 200 on the head, then reads the whole body and gives its count as the
+    // answer's body: the body is written to its end, every byte read.
+    let addr = reading_peer(b"", true);
+    let mut f = rt.block_on(PeerClient::new(addr).with_timeout(Duration::from_secs(5)).forward("POST", "/p", &[], &big)).unwrap();
+    assert_eq!((f.status, rt.block_on(f.whole()).unwrap()), (200, format!("{:010}", big.len()).into_bytes()));
     // A 204, with a length announced or without, on a held connection: ends at its head.
     for answer in [&b"HTTP/1.1 204 No Content\r\nContent-Length: 10\r\n\r\n"[..], b"HTTP/1.1 204 No Content\r\n\r\n"] {
         let (addr, _rx) = fake_peer(answer.to_vec(), Duration::from_secs(5));
@@ -493,3 +507,40 @@ fn a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte() {
     assert!(silent_after >= Duration::from_millis(700) && silent_after < Duration::from_millis(1600), "{silent_after:?}");
 }
 
+/// A peer that reads a request's head, writes `prelude` (an interim answer, or none), then, when
+/// `success_first`, a 200's head; reads the whole body its length names; and answers its count,
+/// ten digits, under a 200's head when it has not written one.
+fn reading_peer(prelude: &'static [u8], success_first: bool) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let Ok((mut s, _)) = listener.accept() else { return };
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            match s.read(&mut byte) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => head.push(byte[0]),
+            }
+        }
+        let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+        let length: usize = head.lines().find_map(|l| l.strip_prefix("content-length: ")).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n";
+        if s.write_all(prelude).is_err() || (success_first && s.write_all(ok).is_err()) {
+            return;
+        }
+        let (mut read, mut buf) = (0, vec![0u8; 1 << 16]);
+        while read < length {
+            match s.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => read += n,
+            }
+        }
+        let count = format!("{read:010}");
+        let _ = if success_first { s.write_all(count.as_bytes()) } else { s.write_all(&[&ok[..], count.as_bytes()].concat()) };
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    addr
+}

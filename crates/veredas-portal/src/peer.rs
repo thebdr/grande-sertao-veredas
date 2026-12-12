@@ -654,16 +654,43 @@ impl PeerClient {
         write_half.write_all(request.as_bytes()).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
         let payload = body.unwrap_or_default();
         let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(read_half), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
-        // The body written while the answer is watched for (RFC 9112, 9.5): a peer that answers
-        // before it has read the body (a refusal of a token, of a size) is heard, the rest of the
-        // body left unsent; a write the peer cut short still leaves its answer to read.
+        // The body written while the answer is watched for (RFC 9112, 9.5), piece by piece, each
+        // write cancel-safe so no byte is lost to a line that comes meanwhile: an interim answer
+        // (a 1xx but a 101) is read past and the write goes on, its peer waiting for the body
+        // (RFC 9110, 15.2); a refusal (a 4xx, a 5xx: a token, a size) stops it, the rest left
+        // unsent; an answer of success that comes first has the body written to its end before
+        // it is read, its peer reading it after; a write the peer cut short leaves its answer to
+        // read.
         let mut early = None;
-        if !payload.is_empty() {
-            early = tokio::select! {
+        let (mut sent, mut interim) = (0, None::<usize>);
+        while sent < payload.len() {
+            tokio::select! {
                 biased;
-                line = body.line() => Some(line),
-                _written = write_half.write_all(payload) => None,
-            };
+                line = body.line() => match line {
+                    Err(e) => {
+                        early = Some(Err(e));
+                        break;
+                    }
+                    // Inside an interim head, its lines to its blank line, bounded as a head is.
+                    Ok(line) if interim.is_some() => interim = interim_line(interim, &line)?,
+                    Ok(line) if status_of(&line).is_some_and(is_interim) => interim = Some(line.len()),
+                    Ok(line) => {
+                        if status_of(&line).is_some_and(|s| s < 400) {
+                            let _ = write_half.write_all(&payload[sent..]).await;
+                        }
+                        early = Some(Ok(line));
+                        break;
+                    }
+                },
+                written = write_half.write(&payload[sent..]) => match written {
+                    Ok(n) if n > 0 => sent += n,
+                    _ => break,
+                },
+            }
+        }
+        // An interim head the write's end came inside of: read to its blank line.
+        while early.is_none() && interim.is_some() {
+            interim = interim_line(interim, &body.line().await?)?;
         }
         body._writer = Some(write_half);
         // An interim answer (a 1xx but a 101's switch) comes before the answer: its head is read
@@ -673,14 +700,11 @@ impl PeerClient {
                 Some(line) => line?,
                 None => body.line().await?,
             };
-            let mut parts = status_line.splitn(3, ' ');
-            let version = parts.next().unwrap_or_default();
-            let status = parts.next().and_then(|c| c.parse::<u16>().ok()).filter(|c| (100..600).contains(c));
-            let Some(status) = status.filter(|_| version.starts_with("HTTP/1.")) else {
+            let Some(status) = status_of(&status_line) else {
                 return Err(PeerError::Shape(format!("the status line `{status_line}`")));
             };
             let head = self.read_head(&mut body, status_line.len()).await?;
-            if (100..200).contains(&status) && status != 101 {
+            if is_interim(status) {
                 continue;
             }
             break (status, head.0, head.1, head.2, head.3);
@@ -704,6 +728,28 @@ impl PeerClient {
         }
         Ok(Answer { status, content_type, headers: all_headers, body })
     }
+}
+
+/// The code of an HTTP/1 status line, none for a line that is no status line.
+fn status_of(line: &str) -> Option<u16> {
+    let mut parts = line.splitn(3, ' ');
+    let version = parts.next().unwrap_or_default();
+    parts.next().and_then(|c| c.parse::<u16>().ok()).filter(|c| (100..600).contains(c) && version.starts_with("HTTP/1."))
+}
+
+/// An interim answer's code: a 1xx but a 101's switch, which ends the exchange's HTTP.
+fn is_interim(status: u16) -> bool {
+    (100..200).contains(&status) && status != 101
+}
+
+/// An interim head's next line read while the body is written: the head's bytes so far, none
+/// once its blank line ends it, refused past the head's limit.
+fn interim_line(so_far: Option<usize>, line: &str) -> Result<Option<usize>, PeerError> {
+    let total = so_far.unwrap_or(0) + line.len() + 2;
+    if total > HEAD_LIMIT {
+        return Err(PeerError::TooLarge { limit: HEAD_LIMIT });
+    }
+    Ok((!line.is_empty()).then_some(total))
 }
 
 impl PeerClient {
