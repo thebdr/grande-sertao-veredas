@@ -619,8 +619,18 @@ impl PeerClient {
         // A body's length is written whenever there is a body, or a method that carries one.
         let body = (!body.is_empty() || !matches!(method, "GET" | "HEAD")).then_some(body);
         let answer = self.bounded(self.send_request(method, path_and_query, &given, body)).await?;
-        let headers = answer.headers.into_iter().filter(|(n, _)| !FRAMING_HEADERS.contains(&n.to_ascii_lowercase().as_str())).collect();
-        Ok(PeerForward { status: answer.status, headers, body: answer.body, silence: STREAM_SILENCE })
+        // The length is handed back where it framed the body; a body in chunks has none of its own
+        // (a length beside the chunks is no length of the body's).
+        let chunked = answer.body.framing == Framing::Chunked;
+        let headers = answer
+            .headers
+            .into_iter()
+            .filter(|(n, _)| {
+                let n = n.to_ascii_lowercase();
+                !FRAMING_HEADERS.contains(&n.as_str()) && !(chunked && n == "content-length")
+            })
+            .collect();
+        Ok(PeerForward { status: answer.status, headers, body: answer.body, silence: STREAM_SILENCE, heard: tokio::time::Instant::now() })
     }
 
     /// A request on a connection of its own: the host, the connection's close, the token when the
@@ -644,15 +654,48 @@ impl PeerClient {
         bytes.extend_from_slice(body.unwrap_or_default());
         stream.write_all(&bytes).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
         let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(stream), framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
-        let status_line = body.line().await?;
-        let mut parts = status_line.splitn(3, ' ');
-        let version = parts.next().unwrap_or_default();
-        let status = parts.next().and_then(|c| c.parse::<u16>().ok()).filter(|c| (100..600).contains(c));
-        let Some(status) = status.filter(|_| version.starts_with("HTTP/1.")) else {
-            return Err(PeerError::Shape(format!("the status line `{status_line}`")));
+        // An interim answer (a 1xx but a 101's switch) comes before the answer: its head is read
+        // past, and the next is the answer's (RFC 9110, 15.2).
+        let (status, content_type, length, chunked, all_headers) = loop {
+            let status_line = body.line().await?;
+            let mut parts = status_line.splitn(3, ' ');
+            let version = parts.next().unwrap_or_default();
+            let status = parts.next().and_then(|c| c.parse::<u16>().ok()).filter(|c| (100..600).contains(c));
+            let Some(status) = status.filter(|_| version.starts_with("HTTP/1.")) else {
+                return Err(PeerError::Shape(format!("the status line `{status_line}`")));
+            };
+            let head = self.read_head(&mut body, status_line.len()).await?;
+            if (100..200).contains(&status) && status != 101 {
+                continue;
+            }
+            break (status, head.0, head.1, head.2, head.3);
         };
-        let (mut content_type, mut length, mut chunked, mut head) = (None, None, false, status_line.len());
-        let mut all_headers = Vec::new();
+        // Chunks over a length, as HTTP/1.1 reads a message carrying both; else the length; else
+        // the connection's end.
+        match (chunked, length) {
+            (true, _) => body.framing = Framing::Chunked,
+            (false, Some(n)) => {
+                body.framing = Framing::Length;
+                body.left = n;
+            }
+            (false, None) => body.framing = Framing::ToEnd,
+        }
+        // An answer that has no body whatever its head says (RFC 9112, 6.3): to a HEAD, a 101's
+        // switch (the only 1xx handed back), a 204 and a 304 end at their blank line.
+        if method.eq_ignore_ascii_case("HEAD") || (100..200).contains(&status) || status == 204 || status == 304 {
+            body.framing = Framing::Length;
+            body.left = 0;
+        }
+        Ok(Answer { status, content_type, headers: all_headers, body })
+    }
+}
+
+impl PeerClient {
+    /// One head's header lines after its status line (`head` bytes so far), to its blank line:
+    /// its type, its length, whether its body comes in chunks, and every line as written.
+    #[allow(clippy::type_complexity)]
+    async fn read_head(&self, body: &mut Body, mut head: usize) -> Result<(Option<String>, Option<u64>, bool, Vec<(String, String)>), PeerError> {
+        let (mut content_type, mut length, mut chunked, mut all_headers) = (None, None, false, Vec::new());
         loop {
             let line = body.line().await?;
             head += line.len() + 2;
@@ -674,23 +717,7 @@ impl PeerClient {
                 _ => {}
             }
         }
-        // Chunks over a length, as HTTP/1.1 reads a message carrying both; else the length; else
-        // the connection's end.
-        match (chunked, length) {
-            (true, _) => body.framing = Framing::Chunked,
-            (false, Some(n)) => {
-                body.framing = Framing::Length;
-                body.left = n;
-            }
-            (false, None) => body.framing = Framing::ToEnd,
-        }
-        // An answer that has no body whatever its head says (RFC 9112, 6.3): to a HEAD, an
-        // informational one, a 204 and a 304 end at their blank line.
-        if method.eq_ignore_ascii_case("HEAD") || (100..200).contains(&status) || status == 204 || status == 304 {
-            body.framing = Framing::Length;
-            body.left = 0;
-        }
-        Ok(Answer { status, content_type, headers: all_headers, body })
+        Ok((content_type, length, chunked, all_headers))
     }
 }
 
@@ -769,16 +796,30 @@ pub struct PeerForward {
     pub headers: Vec<(String, String)>,
     body: Body,
     silence: Duration,
+    /// When the body last gave a byte (or its head came): the silence runs from here across
+    /// every call, so a caller dropping its calls more often than the silence still hears it.
+    heard: tokio::time::Instant,
 }
 
 impl PeerForward {
     /// The body's next piece as it arrives, none at its end. Cancel-safe: a call dropped while it
-    /// waits loses no byte. A body silent past the silence ([`STREAM_SILENCE`] unless set) is
-    /// `Silent`; an event stream comments every five seconds.
+    /// waits loses no byte. A body silent past the silence ([`STREAM_SILENCE`] unless set),
+    /// counted from its last byte across every call, is `Silent`; an event stream comments every
+    /// five seconds.
     pub async fn next_piece(&mut self) -> Result<Option<Vec<u8>>, PeerError> {
         let silence = self.silence;
-        match tokio::time::timeout(silence, self.body.piece()).await {
-            Ok(piece) => piece,
+        let piece = self.body.piece();
+        let read = match self.heard.checked_add(silence) {
+            Some(deadline) => tokio::time::timeout_at(deadline, piece).await,
+            // A silence too long to add to the clock is none.
+            None => Ok(piece.await),
+        };
+        match read {
+            Ok(Ok(Some(piece))) => {
+                self.heard = tokio::time::Instant::now();
+                Ok(Some(piece))
+            }
+            Ok(other) => other,
             Err(_) => Err(PeerError::Silent { ms: silence.as_millis() }),
         }
     }
