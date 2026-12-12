@@ -1,6 +1,6 @@
 {
   "clause": "C-048",
-  "command": "cargo nextest run -p veredas-supervisao --test files",
+  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^files::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -8,18 +8,20 @@
     "-p",
     "veredas-supervisao",
     "--test",
-    "files"
+    "suite",
+    "-E",
+    "test(/^files::/)"
   ],
   "exitCode": 0,
-  "outputSha": "aa0a70ba423cf38713a85cac8aaa796b7bf84f7773cca0d8d78254da2d552953",
-  "outputTail": "        PASS [   0.221s] (13/25) veredas-supervisao::files every_key_reads_back_as_written_and_every_default_fills\n        PASS [   0.242s] (14/25) veredas-supervisao::files the_edges_the_types_and_every_kind_of_source_and_column\n        PASS [   0.265s] (15/25) veredas-supervisao::files every_element_refusal_holds_at_every_place_and_through_no_entity\n        PASS [   0.289s] (16/25) veredas-supervisao::files a_binding_refuses_what_it_cannot_light_up_by_its_place\n        PASS [   0.282s] (17/25) veredas-supervisao::files the_refusals_of_a_kind_of_series_a_panel_and_a_number_name_their_place\n        PASS [   0.328s] (18/25) veredas-supervisao::files every_pair_of_types_merges_and_every_base_table_carries_portal_s_reserved_columns\n        PASS [   0.353s] (19/25) veredas-supervisao::files every_range_is_held_at_both_ends_and_every_refusal_on_every_key_it_covers\n        PASS [   0.923s] (20/25) veredas-supervisao::files every_way_of_showing_every_kind_of_series_and_every_marker_element_as_the_reader_owns_them\n        PASS [   0.973s] (21/25) veredas-supervisao::files a_drawing_saved_as_inkscape_saves_it_loads_its_editor_dropped\n        PASS [   1.248s] (22/25) veredas-supervisao::files every_refusal_over_a_set_runs_on_every_member_of_it\n        PASS [   1.867s] (23/25) veredas-supervisao::files every_series_type_under_every_way_of_showing_and_in_every_kind_naming_objects\n        PASS [   3.068s] (24/25) veredas-supervisao::files two_sessions_never_open_one_database_file\n        PASS [  15.215s] (25/25) veredas-supervisao::files the_reader_refuses_a_drawing_the_page_does_not_draw_by_its_own_lists\n────────────\n     Summary [  15.216s] 25 tests run: 25 passed, 0 skipped",
-  "ranAt": "2026-12-10T00:06:06.230Z",
-  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
+  "outputSha": "386c5cab037931174ffb172988e8ebcdc62a0f775bbc713c265ead5da2a447bb",
+  "outputTail": "        PASS [   0.334s] (13/25) veredas-supervisao::suite files::every_key_reads_back_as_written_and_every_default_fills\n        PASS [   0.345s] (14/25) veredas-supervisao::suite files::every_element_refusal_holds_at_every_place_and_through_no_entity\n        PASS [   0.403s] (15/25) veredas-supervisao::suite files::the_edges_the_types_and_every_kind_of_source_and_column\n        PASS [   0.411s] (16/25) veredas-supervisao::suite files::a_binding_refuses_what_it_cannot_light_up_by_its_place\n        PASS [   0.419s] (17/25) veredas-supervisao::suite files::the_refusals_of_a_kind_of_series_a_panel_and_a_number_name_their_place\n        PASS [   0.585s] (18/25) veredas-supervisao::suite files::every_pair_of_types_merges_and_every_base_table_carries_portal_s_reserved_columns\n        PASS [   0.601s] (19/25) veredas-supervisao::suite files::every_range_is_held_at_both_ends_and_every_refusal_on_every_key_it_covers\n        PASS [   1.111s] (20/25) veredas-supervisao::suite files::a_drawing_saved_as_inkscape_saves_it_loads_its_editor_dropped\n        PASS [   1.519s] (21/25) veredas-supervisao::suite files::every_refusal_over_a_set_runs_on_every_member_of_it\n        PASS [   1.612s] (22/25) veredas-supervisao::suite files::every_way_of_showing_every_kind_of_series_and_every_marker_element_as_the_reader_owns_them\n        PASS [   2.842s] (23/25) veredas-supervisao::suite files::every_series_type_under_every_way_of_showing_and_in_every_kind_naming_objects\n        PASS [   3.449s] (24/25) veredas-supervisao::suite files::two_sessions_never_open_one_database_file\n        PASS [  19.789s] (25/25) veredas-supervisao::suite files::the_reader_refuses_a_drawing_the_page_does_not_draw_by_its_own_lists\n────────────\n     Summary [  19.798s] 25 tests run: 25 passed, 64 skipped",
+  "ranAt": "2026-12-12T19:37:13.202Z",
+  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/files.rs",
       "file": "crates/veredas-supervisao/tests/files.rs",
-      "fileSha": "157cc5fa25ad1bfb1a6f78de5c513aed1c7a260bfeb89847f13655cff84d1ef5"
+      "fileSha": "0245c9a179bca94395343141e5485789b7e621e0f08975df71761206cf8f4bbc"
     }
   ]
 }

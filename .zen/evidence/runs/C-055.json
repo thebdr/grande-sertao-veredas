@@ -1,6 +1,6 @@
 {
   "clause": "C-055",
-  "command": "cargo nextest run -p veredas-supervisao --test description",
+  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^description::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -8,18 +8,20 @@
     "-p",
     "veredas-supervisao",
     "--test",
-    "description"
+    "suite",
+    "-E",
+    "test(/^description::/)"
   ],
   "exitCode": 0,
-  "outputSha": "6a82076fd09508f0efe50b7003cf76f3a7b6485701c4df02bdbce1c369abea9a",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n────────────\n Nextest run ID 3de828cc-3dae-4f7a-bc55-593b758c3095 with nextest profile: default\n    Starting 4 tests across 1 binary\n        PASS [   0.005s] (1/4) veredas-supervisao::description the_supervisao_description_is_kept_as_its_reader_gives_it\n        PASS [   0.008s] (2/4) veredas-supervisao::description the_binding_description_is_kept_as_its_reader_gives_it\n        PASS [   0.035s] (3/4) veredas-supervisao::description the_panels_kinds_the_form_states_are_the_readers\n        PASS [   0.785s] (4/4) veredas-supervisao::description every_default_bound_and_word_the_descriptions_state_is_the_readers\n────────────\n     Summary [   0.786s] 4 tests run: 4 passed, 0 skipped",
-  "ranAt": "2026-12-10T00:06:07.552Z",
-  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
+  "outputSha": "4709ee52b05b9a2976d0f62b7294d9ba80e004e927d399260e1a4dac74856a0a",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s\n────────────\n Nextest run ID 03edab30-e550-4b6f-9a55-2b5df25d2b52 with nextest profile: default\n    Starting 4 tests across 1 binary (85 tests skipped)\n        PASS [   0.052s] (1/4) veredas-supervisao::suite description::the_supervisao_description_is_kept_as_its_reader_gives_it\n        PASS [   0.060s] (2/4) veredas-supervisao::suite description::the_binding_description_is_kept_as_its_reader_gives_it\n        PASS [   0.188s] (3/4) veredas-supervisao::suite description::the_panels_kinds_the_form_states_are_the_readers\n        PASS [   2.345s] (4/4) veredas-supervisao::suite description::every_default_bound_and_word_the_descriptions_state_is_the_readers\n────────────\n     Summary [   2.349s] 4 tests run: 4 passed, 85 skipped",
+  "ranAt": "2026-12-12T19:37:41.365Z",
+  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/description.rs",
       "file": "crates/veredas-supervisao/tests/description.rs",
-      "fileSha": "29f8f5d18c250b18dbe8ef80a806c39e8525c30393babcb34e498e23a960c5b1"
+      "fileSha": "a822d8bb71b4a583d88a241be27759ad3f9915294bc85590d52802c9f9562a81"
     }
   ]
 }

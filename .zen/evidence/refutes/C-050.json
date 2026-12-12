@@ -1,15 +1,15 @@
 {
   "clause": "C-050",
   "verdict": "holds",
-  "ranAt": "2026-12-09T23:41:32.005Z",
-  "headCommit": "3d34e9e4a710c224ef3b438cc6c3a4a399a71d2d",
+  "ranAt": "2026-12-12T19:37:37.664Z",
+  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/feed.rs",
       "file": "crates/veredas-supervisao/tests/feed.rs",
-      "symbolSha": "6dad0d2019454fa4d841e864f943cd52a54cbb85deaeba81687fc72c67e8efda"
+      "symbolSha": "b59a8af9b2afe5ef362d94c55cf4618fa88a89d22fc76e5d4be4ba46a099f1d3"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 11 and 12 found gaps in the tests only, the code right; round 11's answered by tests (1716e095), round 12's left in .zen/residuals.md"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 11 and 12 found gaps in the tests only, the code right; round 11's answered by tests (1716e095), round 12's left in .zen/residuals.md; carried at d197be85 across the one-program change (tests/suite.rs), which moved no file and changed no assertion of this clause (its evidence, \"One program\")"
 }

@@ -1,6 +1,6 @@
 {
   "clause": "C-049",
-  "command": "cargo nextest run -p veredas-supervisao --test host",
+  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^host::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -8,18 +8,20 @@
     "-p",
     "veredas-supervisao",
     "--test",
-    "host"
+    "suite",
+    "-E",
+    "test(/^host::/)"
   ],
   "exitCode": 0,
-  "outputSha": "5f3d0d2cc818b7b1725642cccfa53f5a05897178233fbc35884640d5b4ca6866",
-  "outputTail": " Nextest run ID 66a09b14-8687-464d-b3ca-655d42a5ac30 with nextest profile: default\n    Starting 10 tests across 1 binary\n        PASS [   0.562s] ( 1/10) veredas-supervisao::host a_session_that_does_not_start_is_named_and_a_bind_taken_is_refused_first\n        PASS [   7.267s] ( 2/10) veredas-supervisao::host a_stop_waits_for_a_dashboard_still_computed\n        PASS [   0.011s] ( 3/10) veredas-supervisao::host a_stream_sends_a_snapshot_on_connect_and_again_once_it_falls_behind\n        PASS [   0.483s] ( 4/10) veredas-supervisao::host every_answer_is_marked_nosniff_whatever_its_status\n        PASS [   0.238s] ( 5/10) veredas-supervisao::host nothing_starts_before_the_address_is_held_nor_under_check\n        PASS [   1.675s] ( 6/10) veredas-supervisao::host every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with\n        PASS [   1.564s] ( 7/10) veredas-supervisao::host one_session_at_the_root_hands_over_to_its_page_refusing_nothing\n        PASS [   2.006s] ( 8/10) veredas-supervisao::host the_executable_serves_a_file_until_stdin_closes\n        PASS [  49.325s] ( 9/10) veredas-supervisao::host two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal\n        SLOW [>120.000s] (─────) veredas-supervisao::host the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n        PASS [ 202.242s] (10/10) veredas-supervisao::host the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n────────────\n     Summary [ 212.357s] 10 tests run: 10 passed (1 slow), 0 skipped",
-  "ranAt": "2026-12-10T00:10:44.737Z",
-  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
+  "outputSha": "4ceacf330245c9ebd03bded1897c3586de0fc2f9f2d29af994f1df0aff9fc7c8",
+  "outputTail": " Nextest run ID afe50156-7fb1-48e0-b516-94e590699de2 with nextest profile: default\n    Starting 10 tests across 1 binary (79 tests skipped)\n        PASS [   0.714s] ( 1/10) veredas-supervisao::suite host::a_session_that_does_not_start_is_named_and_a_bind_taken_is_refused_first\n        PASS [  11.989s] ( 2/10) veredas-supervisao::suite host::a_stop_waits_for_a_dashboard_still_computed\n        PASS [   0.018s] ( 3/10) veredas-supervisao::suite host::a_stream_sends_a_snapshot_on_connect_and_again_once_it_falls_behind\n        PASS [   0.612s] ( 4/10) veredas-supervisao::suite host::every_answer_is_marked_nosniff_whatever_its_status\n        PASS [   0.265s] ( 5/10) veredas-supervisao::suite host::nothing_starts_before_the_address_is_held_nor_under_check\n        PASS [   2.112s] ( 6/10) veredas-supervisao::suite host::every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with\n        PASS [   3.507s] ( 7/10) veredas-supervisao::suite host::one_session_at_the_root_hands_over_to_its_page_refusing_nothing\n        PASS [   2.282s] ( 8/10) veredas-supervisao::suite host::the_executable_serves_a_file_until_stdin_closes\n        PASS [  53.559s] ( 9/10) veredas-supervisao::suite host::two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal\n        SLOW [>120.000s] (─────) veredas-supervisao::suite host::the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n        PASS [ 224.944s] (10/10) veredas-supervisao::suite host::the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n────────────\n     Summary [ 242.035s] 10 tests run: 10 passed (1 slow), 79 skipped",
+  "ranAt": "2026-12-12T19:41:59.378Z",
+  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/host.rs",
       "file": "crates/veredas-supervisao/tests/host.rs",
-      "fileSha": "09f90fefeccf6bc47400758cd50f83793a464f34404aa32c56ac387272db11d0"
+      "fileSha": "50ba62e9240b950630aefcdba5cc72a18d97331b4317d54d5e8fd9e68a716ed4"
     }
   ]
 }

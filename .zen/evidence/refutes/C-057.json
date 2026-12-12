@@ -1,15 +1,15 @@
 {
   "clause": "C-057",
   "verdict": "holds",
-  "ranAt": "2026-12-10T06:10:56.715Z",
-  "headCommit": "fa5129b0c5d0fb81fa81bec22502f44161ea62da",
+  "ranAt": "2026-12-12T19:37:56.289Z",
+  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/ready.rs",
       "file": "crates/veredas-supervisao/tests/ready.rs",
-      "symbolSha": "f83bb8b988931229f333ae41bdeafbc2f5566330dd415973cd3507ae46984414"
+      "symbolSha": "658f43705ccfbc1f7c81bf67cf55f204e96b1685f2a924ec49de08dba5f5341b"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): after the handled write (108f3410) and round 6's defect, rounds 7 and 8 found gaps in the tests only, the code right; round 7's answered by the test (3fc1167e), round 8's left in .zen/residuals.md, the clause's text corrected in place"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): after the handled write (108f3410) and round 6's defect, rounds 7 and 8 found gaps in the tests only, the code right; round 7's answered by the test (3fc1167e), round 8's left in .zen/residuals.md, the clause's text corrected in place; carried at d197be85 across the one-program change (tests/suite.rs), which moved no file and changed no assertion of this clause (its evidence, \"One program\")"
 }

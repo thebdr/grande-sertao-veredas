@@ -1,15 +1,15 @@
 {
   "clause": "C-052",
   "verdict": "holds",
-  "ranAt": "2026-12-10T00:46:52.619Z",
-  "headCommit": "6d72c790ae03fde7b58578ca92539d598e4f6de4",
+  "ranAt": "2026-12-12T19:50:57.170Z",
+  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/dashboards.rs",
       "file": "crates/veredas-supervisao/tests/dashboards.rs",
-      "symbolSha": "03d676db44d2f7eb44253d69e407c8de29ab7f2e45ea51390df8ef9547b5b4cb"
+      "symbolSha": "8be81e176ea8e585312aa10e56c14c53a68e5a79333399afd4079b05dd909562"
     }
   ],
   "criticVerdict": "refuted",
-  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right; both were answered by tests (21d29bcd, a208d289) before the rule, nothing left in .zen/residuals.md; recorded again after the linter's remaining warnings were cleared (6d72c790): types named, the linter's own rewrites, no assertion changed"
+  "clearedBy": "the stopping rule of 2026-12-09 (docs/veredas-plan.md, decisions log; CLAUDE.md f74ebc5b): rounds 25 and 26 found gaps in the tests only, the code right; both were answered by tests (21d29bcd, a208d289) before the rule, nothing left in .zen/residuals.md; recorded again after the linter's remaining warnings were cleared (6d72c790): types named, the linter's own rewrites, no assertion changed; carried at d197be85 across the one-program change (tests/suite.rs), which moved no file and changed no assertion of this clause (its evidence, \"One program\")"
 }
