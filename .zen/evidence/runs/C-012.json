@@ -35,15 +35,15 @@
     "package(veredas-core) & binary(telegram_channel)"
   ],
   "exitCode": 0,
-  "outputSha": "ad6a3140479d959e652e02e7107085fb801f409d571ef67963173dc25b73a24e",
-  "outputTail": "        PASS [   3.091s] (19/31) veredas-core::telegram_channel the_progressive_number_wraps_from_255_to_1\n        PASS [   3.547s] (20/31) veredas-core::telegram_channel an_idle_link_is_probed_once_per_window_and_never_while_the_peer_talks\n        PASS [   4.059s] (21/31) veredas-core::telegram_channel a_burst_ending_at_a_wake_ups_edge_arrives_whole\n        PASS [   4.056s] (22/31) veredas-core::telegram_channel two_channels_exchange_telegrams_in_both_directions\n        PASS [   5.061s] (23/31) veredas-core::telegram_channel a_reading_peer_takes_a_burst_past_the_outbox_limit\n        PASS [   5.062s] (24/31) veredas-core::telegram_channel a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading\n        PASS [   5.161s] (25/31) veredas-core::telegram_channel a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped\n        PASS [   5.511s] (26/31) veredas-core::telegram_channel a_dialer_retries_until_the_listener_appears\n        PASS [   6.034s] (27/31) veredas-core::telegram_channel a_slow_but_reading_peer_is_never_judged_deaf\n        PASS [   6.174s] (28/31) veredas-core::telegram_channel uncounted_probes_never_bring_a_data_frame_back_round_to_the_last\n        PASS [   8.670s] (29/31) veredas-core::telegram_channel a_peer_that_stops_reading_is_dropped_without_wedging_the_channel\n        PASS [  21.887s] (30/31) veredas-core::telegram_channel a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out\n        PASS [  42.809s] (31/31) veredas-core::telegram_channel a_deaf_peer_is_dropped_by_the_write_timeout\n────────────\n     Summary [  42.810s] 31 tests run: 31 passed, 0 skipped",
-  "ranAt": "2026-12-10T18:25:55.657Z",
-  "headCommit": "c0cd369c9d2b46d66b2becb327f67ad8a15f996e",
+  "outputSha": "4071e19cabdd550face8126f1855787bf0f8dddf395e41fe8bb34d8da0fa8a03",
+  "outputTail": "        PASS [   3.040s] (20/32) veredas-core::telegram_channel a_repeated_progressive_number_is_skipped\n        PASS [   3.055s] (21/32) veredas-core::telegram_channel garbage_between_frames_is_resynced_and_counted\n        PASS [   3.056s] (22/32) veredas-core::telegram_channel the_progressive_number_starts_at_zero_then_counts_from_one\n        PASS [   3.182s] (23/32) veredas-core::telegram_channel the_progressive_number_wraps_from_255_to_1\n        PASS [   3.555s] (24/32) veredas-core::telegram_channel an_idle_link_is_probed_once_per_window_and_never_while_the_peer_talks\n        PASS [   4.068s] (25/32) veredas-core::telegram_channel two_channels_exchange_telegrams_in_both_directions\n        PASS [   4.550s] (26/32) veredas-core::telegram_channel sends_and_sends_to_every_peer_mixed_past_a_wake_up_reach_each_peer_whole\n        PASS [   5.040s] (27/32) veredas-core::telegram_channel a_reading_peer_takes_a_burst_past_the_outbox_limit\n        PASS [   5.043s] (28/32) veredas-core::telegram_channel a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading\n        PASS [   5.129s] (29/32) veredas-core::telegram_channel a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped\n        PASS [   6.022s] (30/32) veredas-core::telegram_channel a_slow_but_reading_peer_is_never_judged_deaf\n        PASS [   6.183s] (31/32) veredas-core::telegram_channel uncounted_probes_never_bring_a_data_frame_back_round_to_the_last\n        PASS [   8.677s] (32/32) veredas-core::telegram_channel a_peer_that_stops_reading_is_dropped_without_wedging_the_channel\n────────────\n     Summary [  52.981s] 32 tests run: 32 passed, 0 skipped",
+  "ranAt": "2026-12-12T21:47:11.617Z",
+  "headCommit": "bf1d3261fe2f764ea6e24d5dae903f30862029fe",
   "tests": [
     {
       "name": "crates/veredas-core/tests/telegram_channel.rs",
       "file": "crates/veredas-core/tests/telegram_channel.rs",
-      "fileSha": "b4e1a014c0d6a9094d66eb83188b18837ce7c186ae241da8b1e43d253cd34777"
+      "fileSha": "72f832c227ced4d6bc842ee21c7665cfb773cf91cc61d4622966ff9e334c312e"
     }
   ]
 }
