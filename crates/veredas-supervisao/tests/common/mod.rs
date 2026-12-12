@@ -137,7 +137,178 @@ pub fn two_plants(dir: &Path, a: &Bench, b: &Bench) -> std::path::PathBuf {
 
 /// The store's axis now: the plant's local clock read as UTC.
 pub fn store_now() -> i64 {
-    veredas_portal::serve::store_now_ms()
+    veredas_supervisao::feed::store_now_ms()
+}
+
+/// Portal's executable, built beside supervisão's as a release ships them (a gate by package builds
+/// it only when portal is in the selection: `cargo build -p veredas-portal --bin veredas-portal`).
+pub fn portal_exe() -> PathBuf {
+    let portal = Path::new(env!("CARGO_BIN_EXE_veredas-supervisao")).with_file_name("veredas-portal");
+    assert!(portal.is_file(), "portal's executable is not built beside supervisão's ({}): cargo build -p veredas-portal --bin veredas-portal", portal.display());
+    portal
+}
+
+/// A supervisão file loaded for a test's host: portal's executable beside supervisão's, and the
+/// instances kept in a folder beside the file (`instances`), so a test meets no other test's
+/// instance and none of the user's.
+pub fn joined(path: &Path) -> veredas_supervisao::HostConfig {
+    let mut cfg = veredas_supervisao::config::load_file(path).unwrap();
+    cfg.portal = veredas_supervisao::PortalPlace { exe: portal_exe(), instances: Some(path.parent().unwrap().join("instances")) };
+    cfg
+}
+
+/// Supervisão's executable run with `home` as its home: the instances it finds or starts are that
+/// home's (`<home>/.local/state/veredas/portal`), never the user's.
+pub fn supervisao(home: &Path) -> std::process::Command {
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_veredas-supervisao"));
+    c.env("HOME", home);
+    c
+}
+
+/// Whether a project's shared instance answers in the folder of instances `dir`: its rendezvous
+/// read and its state asked with its token, as a member finds it.
+pub fn instance_answers(dir: &Path, project: &Path) -> bool {
+    use veredas_portal::shared;
+    let Ok(canonical) = std::fs::canonicalize(project) else { return false };
+    let place = shared::Place::new(dir, &canonical);
+    let Ok(Some(r)) = shared::read_rendezvous(&place.rendezvous_file()) else { return false };
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let client = veredas_portal::peer::PeerClient::new(r.address.clone()).with_token(r.token.clone()).with_timeout(Duration::from_secs(2));
+    rt.block_on(client.instance()).is_ok()
+}
+
+/// The folder of instances supervisão's executable keeps under `home` (`supervisao(home)`).
+pub fn home_instances(home: &Path) -> PathBuf {
+    home.join(".local").join("state").join("veredas").join("portal")
+}
+
+/// A session's instance read from a test: its client (the host's, with its token) and a runtime of
+/// the test's own to wait on its calls.
+pub struct Inst {
+    rt: tokio::runtime::Runtime,
+    pub client: veredas_portal::peer::PeerClient,
+}
+
+impl Inst {
+    pub fn of(host: &veredas_supervisao::Host, session: &str) -> Inst {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        Inst { rt, client: host.client(session).unwrap().clone() }
+    }
+
+    pub fn wait<F: std::future::Future>(&self, f: F) -> F::Output {
+        self.rt.block_on(f)
+    }
+
+    /// A page of a table, newest first, `limit` rows.
+    pub fn rows(&self, table: &str, limit: usize) -> veredas_portal::peer::PeerPage {
+        let q = veredas_portal::peer::TablePage { table, from_ms: None, to_ms: None, limit: Some(limit), offset: None };
+        self.wait(self.client.table_page(&q)).unwrap()
+    }
+
+    /// How many rows a table holds, none when it cannot be read.
+    pub fn total(&self, table: &str) -> u64 {
+        let q = veredas_portal::peer::TablePage { table, from_ms: None, to_ms: None, limit: Some(1), offset: None };
+        self.wait(self.client.table_page(&q)).map(|p| p.total).unwrap_or(0)
+    }
+
+    pub fn snapshot(&self) -> veredas_portal::peer::PeerSnapshot {
+        self.wait(self.client.snapshot()).unwrap()
+    }
+
+    /// A hold of the test's own on the instance's switch (portal's C-099): a member `test`, holding
+    /// the switch armed while the hold lives; dropped, the member leaves and the hold with it.
+    pub fn arm(&self) -> Armed {
+        // The membership's task runs on a runtime the hold keeps, whatever becomes of this reader.
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let membership = rt.block_on(self.client.join_as("test")).unwrap();
+        let arming = rt.block_on(self.client.arm(membership.id(), true)).unwrap();
+        assert!(arming.armed, "the test's hold arms the switch: {arming:?}");
+        Armed { client: self.client.clone(), membership: Some(membership), rt: Some(rt) }
+    }
+}
+
+/// A session's write switch as a test moves it: armed by a hold of the test's own on its instance
+/// (`Inst::arm`), let go by releasing that hold (the switch then the project's own position, or
+/// another member's hold).
+#[allow(dead_code)]
+pub struct Switch {
+    inst: Inst,
+    hold: Option<Armed>,
+}
+
+#[allow(dead_code)]
+impl Switch {
+    pub fn of(host: &veredas_supervisao::Host, session: &str) -> Switch {
+        Switch { inst: Inst::of(host, session), hold: None }
+    }
+
+    pub fn set(&mut self, armed: bool) {
+        if !armed {
+            self.hold = None;
+        } else if self.hold.is_none() {
+            self.hold = Some(self.inst.arm());
+        }
+    }
+}
+
+/// A test's hold on an instance's switch, released when dropped (`Inst::arm`).
+pub struct Armed {
+    client: veredas_portal::peer::PeerClient,
+    membership: Option<veredas_portal::peer::Membership>,
+    rt: Option<tokio::runtime::Runtime>,
+}
+
+impl Drop for Armed {
+    fn drop(&mut self) {
+        if let (Some(m), Some(rt)) = (self.membership.take(), self.rt.take()) {
+            let _ = rt.block_on(self.client.arm(m.id(), false));
+            drop(m);
+        }
+    }
+}
+
+/// A stand-in for a session's instance, for a feed under test: every request passed through to the
+/// instance as it came (portal's pass-through, with the real client's token), but the event stream,
+/// which is the test's own: each `(kind, data)` sent on the returned channel is one event, the
+/// channel dropped ends it. The first `/events` opened takes the test's stream; any later one is
+/// refused (503). Spawned on the current runtime.
+#[allow(dead_code)]
+pub async fn relay(client: veredas_portal::peer::PeerClient) -> (SocketAddr, tokio::sync::mpsc::UnboundedSender<(String, String)>) {
+    use axum::response::IntoResponse;
+    use tokio_stream::StreamExt;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    let rx = std::sync::Arc::new(std::sync::Mutex::new(Some(rx)));
+    let app = axum::Router::new()
+        .route(
+            "/events",
+            axum::routing::get(move || {
+                let taken = rx.lock().unwrap().take();
+                async move {
+                    match taken {
+                        Some(r) => axum::response::sse::Sse::new(tokio_stream::wrappers::UnboundedReceiverStream::new(r).map(|(k, d)| Ok::<_, std::convert::Infallible>(axum::response::sse::Event::default().event(k).data(d)))).into_response(),
+                        None => axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                    }
+                }
+            }),
+        )
+        .fallback(move |method: axum::http::Method, uri: axum::http::Uri, body: axum::body::Bytes| {
+            let client = client.clone();
+            async move {
+                let at = uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
+                match client.forward(method.as_str(), &at, &[], &body).await {
+                    Ok(mut answer) => {
+                        let status = axum::http::StatusCode::from_u16(answer.status).unwrap();
+                        let body = answer.whole().await.unwrap_or_default();
+                        (status, [(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response()
+                    }
+                    Err(e) => (axum::http::StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+                }
+            }
+        });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (addr, tx)
 }
 
 /// A line stamped at `ms` on the store's axis, as the example's log reads it.

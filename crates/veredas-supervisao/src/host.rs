@@ -1,6 +1,9 @@
-//! The host: the sessions of a supervisão file started through portal's library and served side
-//! by side on one address, each under `/s/<name>/` with its own portal router nested unchanged at
-//! `/s/<name>/portal/` (Q19). Supervisão holds no write path: the page posts to portal's routes.
+//! The host: each session of a supervisão file is its project's shared portal instance, joined as
+//! the member `supervisao` (C-049, portal's C-099), and the sessions are served side by side on one
+//! address, each under `/s/<name>/` with the instance's session interface passed through at
+//! `/s/<name>/portal/` (portal's C-105). No session, store or engine runs in the host's process.
+//! Supervisão holds no write path: the page posts to the instance's routes, through its one switch,
+//! which the host never arms.
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -8,17 +11,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path as UrlPath, Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use serde::Deserialize;
 use serde_json::json;
 use thiserror::Error;
 use tokio_stream::{Stream, StreamExt};
-use veredas_core::{SourceError, SourceId, now_unix_ms};
-use veredas_portal::session::{Live, Session};
+use veredas_core::now_unix_ms;
+use veredas_portal::peer::{PeerClient, PeerError, PeerForward, PeerInstance};
+use veredas_portal::shared::{self, Joined};
 
 use crate::binding::Binding;
 use crate::config::HostConfig;
@@ -31,17 +36,18 @@ pub enum HostError {
     Runtime(std::io::Error),
     #[error("cannot bind {addr}: {source}")]
     Bind { addr: SocketAddr, source: std::io::Error },
-    #[error("session `{name}` did not start: {reason}")]
+    #[error("session `{name}`: its project's instance: {reason}")]
     Session { name: String, reason: String },
 }
 
-/// What each source of a stopped session ended with.
-pub type SourceEnds = Vec<(SourceId, Result<(), SourceError>)>;
+/// The name the host joins every instance as (portal's C-099): how the instance lists it among its
+/// members and records its writes.
+pub const MEMBER: &str = "supervisao";
 
-/// One session as the host serves it.
+/// One session as the host serves it: its instance's client, its binding and its feed.
 pub struct SessionApp {
     pub name: String,
-    pub live: Arc<Live>,
+    pub client: PeerClient,
     pub binding: Arc<Binding>,
     pub feed: Feed,
 }
@@ -52,7 +58,8 @@ pub struct Host {
     runtime: Option<tokio::runtime::Runtime>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     server: Option<tokio::task::JoinHandle<()>>,
-    sessions: Vec<(String, Session)>,
+    /// Each session's instance as joined, its membership held for the host's life.
+    joined: Vec<(String, Joined)>,
     /// Each session's feed snapshot, by name, as the routes read it.
     snapshots: Vec<(String, Arc<std::sync::RwLock<crate::feed::Snapshot>>)>,
     /// Each session's name and title, in the file's order, as the ready line lists them.
@@ -108,21 +115,24 @@ pub fn ready_line(addr: SocketAddr, sessions: &[(String, String)]) -> String {
 }
 
 impl Host {
-    /// Bind the address, start every session in the file's order, their feeds, and serve. A
-    /// session that does not start stops the ones started before it, and nothing is served.
+    /// Bind the address, join every session's instance in the file's order (the one running for
+    /// its project, or one started with portal's executable), start their feeds, and serve. An
+    /// instance that cannot be joined (another release's, one running the project as it was before
+    /// an edit, one that could not start) leaves those joined before it, and nothing is served.
     pub fn start(cfg: HostConfig) -> Result<Host, HostError> {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(HostError::Runtime)?;
         let listener = runtime.block_on(tokio::net::TcpListener::bind(cfg.bind)).map_err(|source| HostError::Bind { addr: cfg.bind, source })?;
         let addr = listener.local_addr().map_err(|source| HostError::Bind { addr: cfg.bind, source })?;
-        let now = chrono::Local::now().naive_local();
-        let mut sessions: Vec<(String, Session)> = Vec::new();
+        let mut joined: Vec<(String, Joined)> = Vec::new();
         for s in &cfg.sessions {
-            match Session::start(s.project.session_config(now)) {
-                Ok(session) => sessions.push((s.name.clone(), session)),
+            let mut opts = shared::OpenOptions::new(MEMBER);
+            opts.dir = cfg.portal.instances.clone();
+            match runtime.block_on(shared::open(&s.project_path, &cfg.portal.exe, &opts)) {
+                Ok(j) => joined.push((s.name.clone(), j)),
                 Err(e) => {
-                    for (_, started) in sessions {
-                        started.stop();
-                    }
+                    // Leaving: each membership closed as the runtime ends under it.
+                    drop(joined);
+                    drop(runtime);
                     return Err(HostError::Session { name: s.name.clone(), reason: e.to_string() });
                 }
             }
@@ -130,23 +140,22 @@ impl Host {
         let mut apps = Vec::new();
         let mut tasks = Vec::new();
         let mut snapshots = Vec::new();
-        {
-            let _enter = runtime.enter();
-            for ((name, session), spec) in sessions.iter().zip(&cfg.sessions) {
-                let live = session.live();
-                let binding = Arc::new(spec.binding.clone());
-                let (feed, task) = Feed::spawn(Arc::clone(&live), Arc::clone(&binding));
-                tasks.push(task);
-                snapshots.push((name.clone(), Arc::clone(&feed.snapshot)));
-                apps.push(Arc::new(SessionApp { name: name.clone(), live, binding, feed }));
-            }
+        for ((name, j), spec) in joined.iter().zip(&cfg.sessions) {
+            let binding = Arc::new(spec.binding.clone());
+            let (feed, task) = {
+                let _enter = runtime.enter();
+                runtime.block_on(Feed::start(j.client.clone(), Arc::clone(&binding)))
+            };
+            tasks.push(task);
+            snapshots.push((name.clone(), Arc::clone(&feed.snapshot)));
+            apps.push(Arc::new(SessionApp { name: name.clone(), client: j.client.clone(), binding, feed }));
         }
         let app = router(apps);
         let server = runtime.spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
         let listed = cfg.sessions.iter().map(|s| (s.name.clone(), s.binding.title.clone())).collect();
-        Ok(Host { addr, runtime: Some(runtime), tasks, server: Some(server), sessions, snapshots, listed })
+        Ok(Host { addr, runtime: Some(runtime), tasks, server: Some(server), joined, snapshots, listed })
     }
 
     /// The address bound (a port of 0 resolved).
@@ -159,21 +168,57 @@ impl Host {
         ready_line(self.addr, &self.listed)
     }
 
-    /// A running session by name, for a shell (and a test) acting in process.
-    pub fn session(&self, name: &str) -> Option<&Session> {
-        self.sessions.iter().find(|(n, _)| n == name).map(|(_, s)| s)
+    /// A session's instance's client, with the host's token, for a shell (and a test) reading it.
+    pub fn client(&self, name: &str) -> Option<&PeerClient> {
+        self.joined.iter().find(|(n, _)| n == name).map(|(_, j)| &j.client)
+    }
+
+    /// A session's instance as it answered when the host joined it, and whether the host started it.
+    pub fn instance(&self, name: &str) -> Option<(&PeerInstance, bool)> {
+        self.joined.iter().find(|(n, _)| n == name).map(|(_, j)| (&j.instance, j.started_here))
     }
 
     /// What a session's feed holds now (its objects and status, as its routes read them), for a
-    /// shell (and a test) acting in process.
+    /// program (and a test) holding the host.
     pub fn snapshot(&self, name: &str) -> Option<crate::feed::Snapshot> {
         self.snapshots.iter().find(|(n, _)| n == name).and_then(|(_, s)| s.read().ok().map(|s| s.clone()))
     }
 
-    /// Stop serving, then stop every session; what each source ended with, by session.
-    pub fn stop(mut self) -> Vec<(String, SourceEnds)> {
+    /// Stop serving and leave every instance: an instance whose last member the host was stops on
+    /// its own after its grace (portal's C-099). Returns, by session in the file's order, each
+    /// source its instance reads as ended in error (its health `failed`, with its reason), as the
+    /// instance answers one last read of its state, each within [`STOP_READ`]; an instance that
+    /// does not answer says none.
+    pub fn stop(mut self) -> Vec<(String, Vec<(String, String)>)> {
+        let failed = match &self.runtime {
+            Some(rt) => {
+                let reads = self.joined.iter().map(|(name, j)| {
+                    let client = j.client.clone().with_timeout(STOP_READ);
+                    let name = name.clone();
+                    async move {
+                        let failed = match client.snapshot().await {
+                            Ok(s) => crate::feed::health_of(&s).into_iter().filter(|(_, h)| h.state == "failed").map(|(id, h)| (id, h.detail.unwrap_or_default())).collect(),
+                            Err(_) => Vec::new(),
+                        };
+                        (name, failed)
+                    }
+                });
+                // All at once, each on the runtime, read in the file's order.
+                let handles: Vec<_> = reads.map(|f| rt.spawn(f)).collect();
+                rt.block_on(async {
+                    let mut out = Vec::new();
+                    for h in handles {
+                        if let Ok(v) = h.await {
+                            out.push(v);
+                        }
+                    }
+                    out
+                })
+            }
+            None => Vec::new(),
+        };
         self.halt();
-        std::mem::take(&mut self.sessions).into_iter().map(|(name, s)| (name, s.stop())).collect()
+        failed
     }
 
     fn halt(&mut self) {
@@ -183,20 +228,20 @@ impl Host {
         if let Some(s) = self.server.take() {
             s.abort();
         }
-        // Open streams never end on their own: the runtime is shut down under them, its tasks
-        // dropped where they wait. What is still computed on its blocking threads (a dashboard, a
-        // page of a table, a channel's send, each finite) is waited for: it holds the session's
-        // store, which closes only once it ends.
+        // Open streams (the page's feed, a stream passed through) never end on their own: the
+        // runtime is shut down under them, its tasks dropped where they wait, and each membership's
+        // connection with them, which is leaving.
+        self.joined.clear();
         drop(self.runtime.take());
     }
 }
 
+/// How long the stop waits for an instance's last read of its state.
+pub const STOP_READ: Duration = Duration::from_secs(2);
+
 impl Drop for Host {
     fn drop(&mut self) {
         self.halt();
-        for (_, s) in std::mem::take(&mut self.sessions) {
-            s.stop();
-        }
     }
 }
 
@@ -236,8 +281,97 @@ pub async fn nosniff(mut r: Response) -> Response {
     r
 }
 
+/// The instance's session interface passed through under `/s/<name>/portal/`, by method and path
+/// (C-049): what the page reads and writes. Everything else there, the instance's own routes among
+/// them (its SQL, its state, its members, its arming), is answered 404 by the host and never passed.
+pub const PASSED: [(&str, &str); 11] = [
+    ("GET", "/events"),
+    ("GET", "/api/session"),
+    ("GET", "/api/series"),
+    ("GET", "/api/series/data"),
+    ("GET", "/api/tables"),
+    ("GET", "/api/table/data"),
+    ("GET", "/api/opc/read"),
+    ("GET", "/api/log/lines"),
+    ("GET", "/api/log/events"),
+    ("POST", "/api/opc/write"),
+    ("POST", "/api/channels/send"),
+];
+
+/// The request's headers passed with it, those a reader needs: every other is the host's own (an
+/// `Origin`, which the instance refuses, portal's C-101; a cookie; the host's address), and the
+/// token is the client's.
+pub const PASSED_HEADERS: [&str; 4] = ["accept", "content-type", "cache-control", "last-event-id"];
+
+/// How long the pass-through waits for the instance's answer to begin (its head): past what a
+/// passed route may take, a write's above all, which the instance answers once the plant confirms
+/// it or core's OPC client gives its call up (core's `CALL_TIMEOUT`, 10 s), queued behind one
+/// call of the same link at most; so the instance's own answer (a write not confirmed, 504) comes
+/// through as it gave it, never the host's 502 in its place. A stream's body is the client's to
+/// bound piece by piece, not this.
+pub const PASS_WAIT: Duration = Duration::from_secs(30);
+
+/// Pass one request through to the session's instance as it came (portal's C-105): its method, its
+/// path and query under `/portal`, the headers a reader needs, its body; the answer handed back as
+/// it came, a stream as a stream. An instance whose answer has not begun within [`PASS_WAIT`], or
+/// does not answer, is a 502 naming the session.
+async fn pass(State(app): State<Arc<SessionApp>>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let path = uri.path().strip_prefix("/portal").unwrap_or_default();
+    if !PASSED.iter().any(|(m, p)| *m == method.as_str() && *p == path) {
+        // A path passed with another method: the methods it takes, as a router answers.
+        let allowed: Vec<&str> = PASSED.iter().filter(|(_, p)| *p == path).map(|(m, _)| *m).collect();
+        if !allowed.is_empty() {
+            let allow = HeaderValue::from_str(&allowed.join(",")).unwrap_or(HeaderValue::from_static("GET"));
+            return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, allow)]).into_response();
+        }
+        return not_found(format!("nothing is served at /s/{}{}", app.name, uri.path()));
+    }
+    let path_and_query = match uri.query() {
+        Some(q) => format!("{path}?{q}"),
+        None => path.to_string(),
+    };
+    let passed: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(n, _)| PASSED_HEADERS.contains(&n.as_str()))
+        .filter_map(|(n, v)| v.to_str().ok().map(|v| (n.as_str().to_string(), v.to_string())))
+        .collect();
+    match app.client.clone().with_timeout(PASS_WAIT).forward(method.as_str(), &path_and_query, &passed, &body).await {
+        Ok(answer) => streamed(answer),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("session `{}`: its instance did not answer: {e}", app.name) }))).into_response(),
+    }
+}
+
+/// An instance's answer as the host's: its status and headers, its body piece by piece as it comes,
+/// read by a task that ends when the body ends, fails, or the reader leaves.
+fn streamed(mut answer: PeerForward) -> Response {
+    let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut out = HeaderMap::new();
+    for (n, v) in &answer.headers {
+        if let (Ok(n), Ok(v)) = (HeaderName::from_bytes(n.as_bytes()), HeaderValue::from_str(v)) {
+            out.append(n, v);
+        }
+    }
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, PeerError>>(16);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                piece = answer.next_piece() => match piece {
+                    Ok(Some(p)) => if tx.send(Ok(p)).await.is_err() { return },
+                    Ok(None) => return,
+                    Err(e) => { let _ = tx.send(Err(e)).await; return }
+                },
+                _ = tx.closed() => return,
+            }
+        }
+    });
+    let mut r = Response::new(Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx)));
+    *r.status_mut() = status;
+    *r.headers_mut() = out;
+    r
+}
+
 /// Everything the host serves: the page and its bundle, the sessions' list, and per session its
-/// binding, layout, object feed, dashboards and its portal router.
+/// binding, layout, object feed, dashboards and the pass-through to its instance.
 pub fn router(apps: Vec<Arc<SessionApp>>) -> Router {
     let list: Arc<Vec<serde_json::Value>> = Arc::new(
         apps.iter().map(|a| json!({ "name": a.name, "title": a.binding.title, "path": format!("/s/{}/", a.name) })).collect(),
@@ -258,8 +392,8 @@ pub fn router(apps: Vec<Arc<SessionApp>>) -> Router {
             .route("/objects", get(objects))
             .route("/objects.json", get(objects_json))
             .route("/dashboard/{index}", get(dashboard))
-            .with_state(Arc::clone(&app))
-            .nest("/portal", veredas_portal::serve::router(Arc::clone(&app.live)));
+            .route("/portal/{*rest}", any(pass))
+            .with_state(Arc::clone(&app));
         r = r.route(&base, get(index)).route(&format!("{base}/"), get(index)).nest(&base, session);
     }
     r.fallback(|uri: axum::http::Uri| async move { not_found(format!("nothing is served at {}", uri.path())) }).layer(axum::middleware::map_response(nosniff))
@@ -303,13 +437,17 @@ async fn dashboard(State(app): State<Arc<SessionApp>>, UrlPath(index): UrlPath<S
     if i >= app.binding.dashboards.len() {
         return not_found(format!("session `{}` has no dashboard {i}", app.name));
     }
-    let to = p.to.unwrap_or_else(veredas_portal::serve::store_now_ms);
+    // The window ends at the instance's store's now unless the caller names it.
+    let to = match p.to {
+        Some(to) => to,
+        None => match app.client.snapshot().await {
+            Ok(s) => s.store_now_ms,
+            Err(e) => return (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("session `{}`: its instance did not answer: {e}", app.name) }))).into_response(),
+        },
+    };
     let snap = app.feed.snapshot.read().map(|s| s.clone()).unwrap_or_default();
-    let app2 = Arc::clone(&app);
-    let out = tokio::task::spawn_blocking(move || panel::dashboard(&app2.live, &app2.binding, &snap, i, to, now_unix_ms())).await;
-    match out {
-        Ok(Some(v)) => Json(v).into_response(),
-        Ok(None) => not_found(format!("session `{}` has no dashboard {i}", app.name)),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "the dashboard was not computed" }))).into_response(),
+    match panel::dashboard(&app.client, &app.binding, &snap, i, to, now_unix_ms()).await {
+        Some(v) => Json(v).into_response(),
+        None => not_found(format!("session `{}` has no dashboard {i}", app.name)),
     }
 }

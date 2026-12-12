@@ -16,9 +16,11 @@ autotests = false
 [dependencies]
 # The header reader every file of the suite shares.
 veredas-core = { path = "../veredas-core" }
-# The sessions, their store and their server: every value and every write is portal's.
-veredas-portal = { path = "../veredas-portal" }
-# The host: the page, the object feed and each session's portal router on one address.
+# Portal's client alone (C-047): each session is the project's shared instance, joined (C-099), and
+# every value and every write is the instance's, read and passed through over its interface. No
+# store and no engine in the host's process.
+veredas-portal = { path = "../veredas-portal", default-features = false, features = ["peer"] }
+# The host: the page, the object feed and each session's pass-through to its instance on one address.
 axum = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }

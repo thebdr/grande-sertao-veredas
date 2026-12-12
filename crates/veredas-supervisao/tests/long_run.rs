@@ -7,10 +7,10 @@
 //! again; then the plant's source stopped once more, its objects read stale and fresh through the
 //! restarted host. Then the host's new session settles (a quarter of an hour) and the run measures: every
 //! minute, the garbage collected first, the page's JS heap, DOM nodes and event listeners (the
-//! browser's own metrics) and the host's process (this one, the host running in it): its heap in use
-//! and its resident memory, each less the store's own figure (portal's, bounded by portal's C-090,
-//! printed beside them); each held to a bound on its slope over the samples measured, so a leak fails
-//! the run.
+//! browser's own metrics) and the host's process (this one, the host running in it; its session is
+//! the project's shared instance, another process, whose store is portal's, bounded by portal's
+//! C-090, its figure printed beside them): its heap in use and its resident memory; each held to a
+//! bound on its slope over the samples measured, so a leak fails the run.
 //!
 //! Ignored by default, run on demand when the machine is quiet, the suite's lock held for its whole
 //! length: `flock /tmp/veredas-suite.lock cargo test -p veredas-supervisao --test suite --
@@ -24,9 +24,8 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use common::browser::Browser;
-use common::{append, get, live_example, plant_on, stamp, store_now, write_example};
+use common::{append, get, joined, live_example, plant_on, stamp, store_now, write_example};
 use serde_json::json;
-use veredas_supervisao::config;
 use veredas_supervisao::host::Host;
 
 /// The run's length in minutes.
@@ -76,8 +75,8 @@ fn heap_in_use() -> f64 {
 }
 
 /// One sample: the minute it was taken at, the page's JS heap used, DOM nodes and event listeners,
-/// and the host's process: its heap in use, its resident memory and, within both, the store's own
-/// figure (the engine's memory, as the session's snapshot gives it).
+/// the host's process (its heap in use, its resident memory), and the instance's store's own figure
+/// (the engine's memory in the instance's process, as the session's snapshot gives it), printed.
 #[derive(Clone, Copy, Debug)]
 struct Sample {
     at_min: f64,
@@ -151,8 +150,8 @@ const PLANT_STOP_AGAIN_AT: Duration = Duration::from_secs(7 * 60);
 /// The shortest run: its events end by its tenth minute, and a trial measures its last three
 /// minutes (four samples), read for its events alone, its slopes being its session's warm-up's.
 const SHORTEST: Duration = Duration::from_secs(13 * 60);
-/// How long the host's new session settles before the run measures: its heap in use, less the
-/// store's figure, grows over its first quarter hour and then holds (a run of 2026-12-09, 18 MB at
+/// How long the host's new session settles before the run measures: its heap in use (in process
+/// then, less the store's figure) grew over its first quarter hour and then held (a run of 2026-12-09, 18 MB at
 /// its start, 26 MB at 14 minutes, 26 to 27 MB from then to 30), so a slope over it would be a
 /// warm-up's.
 const SETTLE: Duration = Duration::from_secs(15 * 60);
@@ -178,7 +177,7 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     ex.binding = ex.binding.replacen("\n[[dashboard]]", "\n[[object]]\nid = \"tracked\"\nlabel = \"Tracked\"\nvalue = { source = \"sorter\", series = \"at\" }\nshow = \"move\"\npath = \"loop\"\nstale_after_ms = 6000\n\n[[dashboard]]", 1);
     ex.svg = ex.svg.replacen("</svg>", "  <circle id=\"tracked\" r=\"4\" />\n</svg>", 1);
     let path = write_example(dir.path(), &ex);
-    let mut host = Some(Host::start(config::load_file(&path).unwrap()).unwrap());
+    let mut host = Some(Host::start(joined(&path)).unwrap());
     let addr: SocketAddr = host.as_ref().unwrap().addr();
     // The host's address kept, so it starts again where the page looks for it.
     ex.host = ex.host.replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{addr}\""));
@@ -251,7 +250,7 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
             host.take().unwrap().stop();
             live_mark(&mut page, false, Duration::from_secs(30));
             bench.take().unwrap().stop();
-            host = Some(Host::start(config::load_file(&path).unwrap()).unwrap());
+            host = Some(Host::start(joined(&path)).unwrap());
             assert_eq!(host.as_ref().unwrap().addr(), addr, "the host again on its address");
             live_mark(&mut page, true, Duration::from_secs(60));
             plant_objects_stale(&mut page, true, Duration::from_secs(60));
@@ -285,12 +284,12 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     let measured: Vec<Sample> = samples.iter().copied().filter(|s| s.at_min >= measure_from.as_secs_f64() / 60.0).collect();
     assert!(measured.len() >= 3, "samples measured: {samples:?}");
     let slope = |y: fn(&Sample) -> f64| slope_per_hour(&measured, y);
-    let (heap, nodes, listeners, in_use, rss, store) = (slope(|s| s.heap), slope(|s| s.nodes), slope(|s| s.listeners), slope(|s| s.in_use - s.store), slope(|s| s.rss - s.store), slope(|s| s.store));
+    let (heap, nodes, listeners, in_use, rss, store) = (slope(|s| s.heap), slope(|s| s.nodes), slope(|s| s.listeners), slope(|s| s.in_use), slope(|s| s.rss), slope(|s| s.store));
     // The series on one line and the slopes on the next, the last lines a record keeps.
     let series: Vec<String> = samples.iter().map(|s| format!("{:.2}: {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}", s.at_min, s.heap, s.nodes, s.listeners, s.in_use, s.rss, s.store)).collect();
     eprintln!("long run series (minute: JS heap B/nodes/listeners/heap in use B/resident B/the store B): {}", series.join("; "));
     eprintln!(
-        "long run, {} minutes, {} samples measured from minute {}: slopes an hour: JS heap {heap:.0} B, nodes {nodes:.1}, listeners {listeners:.1}, heap in use less the store {in_use:.0} B, resident less the store {rss:.0} B; the store's own {store:.0} B",
+        "long run, {} minutes, {} samples measured from minute {}: slopes an hour: JS heap {heap:.0} B, nodes {nodes:.1}, listeners {listeners:.1}, heap in use {in_use:.0} B, resident {rss:.0} B; the instance's store {store:.0} B",
         minutes(),
         measured.len(),
         measure_from.as_secs() / 60
@@ -309,8 +308,8 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
     assert!(heap <= HEAP_PER_HOUR, "the page's JS heap grows {heap:.0} B an hour, past {HEAP_PER_HOUR}");
     assert!(nodes <= NODES_PER_HOUR, "the page's DOM nodes grow {nodes:.1} an hour, past {NODES_PER_HOUR}");
     assert!(listeners <= LISTENERS_PER_HOUR, "the page's event listeners grow {listeners:.1} an hour, past {LISTENERS_PER_HOUR}");
-    assert!(in_use <= IN_USE_PER_HOUR, "the host's heap in use, less the store, grows {in_use:.0} B an hour, past {IN_USE_PER_HOUR}");
-    assert!(rss <= RSS_PER_HOUR, "the host's resident memory, less the store, grows {rss:.0} B an hour, past {RSS_PER_HOUR}");
+    assert!(in_use <= IN_USE_PER_HOUR, "the host's heap in use grows {in_use:.0} B an hour, past {IN_USE_PER_HOUR}");
+    assert!(rss <= RSS_PER_HOUR, "the host's resident memory grows {rss:.0} B an hour, past {RSS_PER_HOUR}");
     drop(page);
     host.take().unwrap().stop();
     if let Some(b) = bench {
@@ -321,11 +320,12 @@ fn a_page_left_open_holds_its_memory_and_follows_its_plant() {
 /// The bounds on the slopes, an hour, each with room over a measured run (the clause's evidence):
 /// the page's JS heap 1 MiB, its DOM nodes 240 and its listeners 120 (a node left behind at each of
 /// the feed's changes goes far past them; up to twenty left at each dashboard visit, twelve an hour,
-/// do not); the host's heap in use, less the store's figure, 8 MiB, the leak's measure; its resident
-/// memory, less the store's figure, 64 MiB: over the session's first hour it grows while glibc's
-/// arenas fill, then holds (a two-hour run of 2026-12-09: 139 MB at 10 minutes, 152 MB at 60, 150
-/// to 153 MB from then to 120), so a half hour's window reads the filling, which this bound allows
-/// and a leak of the resident memory past it does not pass.
+/// do not); the host's heap in use 8 MiB, the leak's measure; its resident memory 64 MiB: over the
+/// session's first hour it grew while glibc's arenas filled, then held (a two-hour run of
+/// 2026-12-09, the session then in the host's process, less the store's figure: 139 MB at 10
+/// minutes, 152 MB at 60, 150 to 153 MB from then to 120), so a half hour's window reads the
+/// filling, which this bound allows and a leak of the resident memory past it does not pass. Both
+/// measured on the host that ran its session in process; the joined host's run is C-056's to make.
 const HEAP_PER_HOUR: f64 = 1_048_576.0;
 const NODES_PER_HOUR: f64 = 240.0;
 const LISTENERS_PER_HOUR: f64 = 120.0;

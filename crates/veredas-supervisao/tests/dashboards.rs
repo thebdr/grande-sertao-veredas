@@ -377,10 +377,10 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     let path = write_example(dir.path(), &ex);
     let log = dir.path().join("loop/sorts.log");
     std::fs::write(&log, "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
-    let live = host.session("loop").unwrap().live();
-    assert!(wait(Duration::from_secs(20), || live.health.read().unwrap().get("sorter").is_some_and(|h| h.count == 0)), "the log is attached");
+    let inst = Inst::of(&host, "loop");
+    assert!(wait(Duration::from_secs(20), || inst.snapshot().as_served["health"]["sorter"]["count"] == json!(0)), "the log is attached");
 
     // The base: five minutes aligned, half an hour back; the window ends 31 minutes past it.
     let base = (store_now() / (5 * MIN)) * (5 * MIN) - 30 * MIN;
@@ -394,7 +394,7 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     // The notes, their words out of order.
     append(&log, &[format!("{} NOTE c n=3", stamp(at(1.0))), format!("{} NOTE a n=1", stamp(at(3.0))), format!("{} NOTE b n=2", stamp(at(5.0))), format!("{} NOTE a n=1.5", stamp(at(7.0)))]);
     let to = at(31.0);
-    let rows = |t: &str| live.store.query_rows(t, &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).map(|p| p.total).unwrap_or(0);
+    let rows = |t: &str| inst.total(t);
     assert!(wait(Duration::from_secs(20), || rows("sorts") == 9 && rows("states") == 5 && rows("dense") == 400 && rows("notes") == 4), "the lines are stored");
     let get_d = || get(addr, &format!("/s/loop/dashboard/0?to={to}")).1;
     // The feed's view of the latest values, and the fills, before the tiles are read.
@@ -422,10 +422,15 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     let dn = panel(&d, 14);
     assert_eq!((dn["total"].clone(), dn["points"].as_array().unwrap().len()), (json!(400), veredas_supervisao::panel::TREND_POINTS));
     assert_eq!(dn["breaches"], json!((200..205).map(|i| json!([dense_at(i), 60.0])).collect::<Vec<_>>()), "every breach, the neighbours too");
-    // Which points: the window's own, downsampled as portal downsamples (its ends and its peak kept).
+    // Which points: the window's own, downsampled as portal downsamples (its ends and its peak
+    // kept): the instance's own window of the same samples to the same points.
     let raw: Vec<(i64, f64)> = (0..400).map(|i| (dense_at(i), dense_v(i))).collect();
-    let line = veredas_portal::serve::lttb::downsample(&raw, veredas_supervisao::panel::TREND_POINTS);
-    assert_eq!(dn["points"], json!(line.iter().map(|(t, v)| json!([t, v])).collect::<Vec<_>>()));
+    let portal_window = |from: i64, points: usize| -> Value {
+        let w = veredas_portal::peer::SeriesWindow { source: "sorter", series: "dv", key: None, from_ms: Some(from), to_ms: Some(to), points: Some(points) };
+        let got = inst.wait(inst.client.series_window(&w)).unwrap();
+        json!(got.points.iter().map(|(t, v)| json!([t, v])).collect::<Vec<_>>())
+    };
+    assert_eq!(dn["points"], portal_window(dense_at(0), veredas_supervisao::panel::TREND_POINTS));
     assert_eq!((dn["points"][0].clone(), dn["points"][299].clone()), (json!([dense_at(0), 10.0]), json!([dense_at(399), 10.0])));
     assert!(dn["points"].as_array().unwrap().iter().any(|p| p[1] == json!(60.0)), "the peak kept");
     // A value tile over it: its last half hour (the samples from a minute past the base on) in
@@ -433,8 +438,7 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     let dt = panel(&d, 15);
     let half: Vec<(i64, f64)> = raw.iter().copied().filter(|(t, _)| *t >= to - 30 * MIN).collect();
     assert_eq!(half.len(), 340);
-    let spark = veredas_portal::serve::lttb::downsample(&half, veredas_supervisao::panel::SPARK_POINTS);
-    assert_eq!(dt["spark"], json!(spark.iter().map(|(t, v)| json!([t, v])).collect::<Vec<_>>()));
+    assert_eq!(dt["spark"], portal_window(to - 30 * MIN, veredas_supervisao::panel::SPARK_POINTS));
     assert_eq!((dt["spark"].as_array().unwrap().len(), dt["spark"][0].clone(), dt["spark"][59].clone()), (60, json!([dense_at(60), 10.0]), json!([dense_at(399), 10.0])));
     assert!(dt["spark"].as_array().unwrap().iter().any(|p| p[1] == json!(60.0)), "the peak kept");
 
@@ -575,7 +579,7 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     assert_eq!(lv, [(json!("outlet-1"), json!([])), (json!("outlet-2"), json!([])), (json!("outlet-3"), json!([]))]);
     // A table naming no columns: every column of the table, each labelled by its name and drawn
     // without a bar, its rows the store's own page of the default fifty, newest first, unsorted.
-    let page = live.store.query_rows("dense", &veredas_portal::store::RowsQuery { limit: 50, ..Default::default() }).unwrap();
+    let page = inst.rows("dense", 50);
     let every = panel(&k, 14);
     assert_eq!(every["columns"], json!(page.columns.iter().map(|c| json!({ "name": c.name, "label": c.name, "bar": false })).collect::<Vec<_>>()));
     assert_eq!((every["total"].clone(), every["rows"].as_array().unwrap().len()), (json!(400), 50));
@@ -608,7 +612,7 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     let notes = panel(&k, 19);
     let heads: Vec<&str> = notes["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
     assert!(every_type.iter().all(|ty| heads.contains(&column_of(*ty))), "{heads:?}");
-    let store_notes = live.store.query_rows("notes", &veredas_portal::store::RowsQuery { limit: 10, ..Default::default() }).unwrap();
+    let store_notes = inst.rows("notes", 10);
     let col = |name: &str| store_notes.columns.iter().position(|c| c.name == name).unwrap();
     let ts_of = |ms: i64| store_notes.rows.iter().find(|r| r[col("index_ms")] == json!(ms)).map(|r| r[col("ts")].clone()).unwrap();
     let texts: Vec<Vec<Value>> = notes["rows"].as_array().unwrap().iter().map(|r| r.as_array().unwrap().iter().map(|c| c["text"].clone()).collect()).collect();
@@ -736,15 +740,15 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     assert_eq!((panel(&d25, 6)["rows"][0]["segments"].clone(), panel(&d25, 6)["rows"][1]["segments"].clone()), (json!([]), json!([])), "past the day before, nothing");
 
     // The cells' cap: the newest rows kept, read in pages, said when it bit.
-    let live = host.session("loop").unwrap().live();
-    let capped = veredas_supervisao::panel::cells(&live, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 5).unwrap();
+    let inst = Inst::of(&host, "loop");
+    let capped = inst.wait(veredas_supervisao::panel::cells(&inst.client, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 5)).unwrap();
     assert_eq!((capped["read"].clone(), capped["total"].clone(), capped["capped"].clone()), (json!(5), json!(9), json!(true)));
     let kept: Vec<(Value, Value)> = capped["rows"].as_array().unwrap().iter().map(|r| (r["key"].clone(), r["n"].clone())).collect();
     assert_eq!(kept, [(json!("1"), json!(2)), (json!("2"), json!(1)), (json!("3"), json!(2))], "the newest five: 30.5, 29, 20, 14, 10");
-    let whole = veredas_supervisao::panel::cells(&live, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 50_000).unwrap();
+    let whole = inst.wait(veredas_supervisao::panel::cells(&inst.client, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 50_000)).unwrap();
     assert_eq!((whole["read"].clone(), whole["capped"].clone()), (json!(9), json!(false)), "five pages of two, the last short");
     // Buckets of fifteen minutes on the clock for the sparkline: outlet 1's medians per bucket.
-    let quarter = veredas_supervisao::panel::cells(&live, "sorts", "outlet", "travel", 60, 15, 5.0, to, 50, 50_000).unwrap();
+    let quarter = inst.wait(veredas_supervisao::panel::cells(&inst.client, "sorts", "outlet", "travel", 60, 15, 5.0, to, 50, 50_000)).unwrap();
     let q = 15 * MIN;
     let mut per: std::collections::BTreeMap<i64, Vec<f64>> = std::collections::BTreeMap::new();
     for (m, v) in [(0.0, 10.0), (4.0, 11.0), (14.0, 13.0), (29.0, 12.0)] {
@@ -774,7 +778,7 @@ fn every_panel_kind_is_computed_exactly_from_the_store() {
     if into > 5 * MIN - 60_000 {
         std::thread::sleep(Duration::from_millis((5 * MIN - into + 500) as u64));
     }
-    let sorts = || live.store.query_rows("sorts", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).map(|p| p.total).unwrap_or(0);
+    let sorts = || inst.total("sorts");
     let had = sorts();
     append(&log, &[format!("{} SORT outlet=2 travel=12.0 rate=99.2", stamp(store_now()))]);
     assert!(wait(Duration::from_secs(20), || sorts() == had + 1), "{}", sorts());
@@ -2628,12 +2632,12 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     let path = write_example(dir.path(), &ex);
     let log = dir.path().join("loop/sorts.log");
     std::fs::write(&log, "").unwrap();
-    let cfg = config::load_file(&path).unwrap();
+    let cfg = joined(&path);
     let binding = cfg.sessions[0].binding.clone();
     let host = Host::start(cfg).unwrap();
     let addr = host.addr();
-    let live = host.session("loop").unwrap().live();
-    assert!(wait(Duration::from_secs(20), || live.health.read().unwrap().get("sorter").is_some_and(|h| h.count == 0)), "the log is attached");
+    let inst = Inst::of(&host, "loop");
+    assert!(wait(Duration::from_secs(20), || inst.snapshot().as_served["health"]["sorter"]["count"] == json!(0)), "the log is attached");
     // Ten minutes apart, within the tiles' half hour: travel 0, 20, 25 (a run normal, then slow);
     // A1 at 10 and 20 with B2 at 50 between; two float keys apart in their fourth place.
     let base = (store_now() / MIN) * MIN - 25 * MIN;
@@ -2655,7 +2659,7 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
         format!("{} ODD v=inf", stamp(at(24.0))),
         format!("{} ODD v=98", stamp(at(25.0))),
     ]);
-    let rows = |t: &str| live.store.query_rows(t, &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).map(|p| p.total).unwrap_or(0);
+    let rows = |t: &str| inst.total(t);
     assert!(wait(Duration::from_secs(20), || rows("sorts") == 3 && rows("positions") == 4 && rows("keyed") == 2 && rows("modes") == 1 && rows("odds") == 5), "the lines are stored");
     let to = at(26.0);
     let get_d = || get(addr, &format!("/s/loop/dashboard/0?to={to}")).1;
@@ -2781,10 +2785,10 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     // portal writes as text), each written as the store's clock reads its value: a type the engine
     // adds fails here until the view holds it. The engine's time of day in nanoseconds is the
     // limit: its driver cannot read it, and its panel says so in its own place.
-    let listed = live.store.query_rows("datetimes", &veredas_portal::store::RowsQuery { limit: 100, ..Default::default() }).unwrap();
+    let listed = inst.rows("datetimes", 100);
     let engine: BTreeSet<String> = listed.rows.iter().map(|r| r[0].as_str().unwrap().to_string()).filter(|t| t != "INTERVAL").collect();
-    let held = live.store.query_rows("clocks", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).unwrap();
-    let types: Vec<String> = held.columns.iter().skip(1).map(|c| c.data_type.clone()).collect();
+    let held = inst.rows("clocks", 1);
+    let types: Vec<String> = held.columns.iter().skip(1).map(|c| c.ty.clone()).collect();
     assert!(engine.contains("TIME_NS"), "the limit is the engine's own type: {engine:?}");
     assert_eq!(types.iter().cloned().chain(["TIME_NS".to_string()]).collect::<BTreeSet<_>>(), engine, "the views hold every date and time type the engine lists");
     let read_as = |t: &str| match t {
@@ -2801,12 +2805,16 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
         }
     }
     // Q130 (ruled 2026-11-25, "Read it as microseconds"): portal is to read a time of day in
-    // nanoseconds as a TIME, its last three digits dropped. Until its change lands the panel says it
-    // could not be computed (its text held to that prefix alone); after it, the panel reads each
-    // time of day as the store's clock reads a TIME. Either is taken for the push between.
-    // DECISION PENDING: the error's branch goes once portal's cast is on main.
+    // nanoseconds as a TIME, its last three digits dropped. Until its change lands the instance's
+    // query of it fails (its driver cannot read the type) and the panel says the instance's refusal
+    // in its place, word for word as portal writes it (`query_failed` in its `serve.rs`); after it,
+    // the panel reads each time of day as the store's clock reads a TIME. Either is taken for the
+    // push between. DECISION PENDING: the error's branch goes once portal's cast is on main.
+    let portal_serve = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/serve.rs")).unwrap();
+    let failed = &portal_serve[portal_serve.find("fn query_failed()").expect("portal's refusal of a query that did not complete")..];
+    let failed = failed[failed.find('"').unwrap() + 1..].split('"').next().unwrap().to_string();
     match d["panels"][22]["error"].as_str() {
-        Some(panicked) => assert!(panicked.starts_with("the panel could not be computed: "), "{panicked}"),
+        Some(refused) => assert_eq!(refused, failed, "the instance's refusal, in the panel's place"),
         None => {
             let nanos = panel(&d, 22);
             assert!(!nanos["rows"].as_array().unwrap().is_empty(), "{nanos}");
@@ -2830,7 +2838,7 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     // view's six rows are three, read whole under a cap of three or four and not capped, capped
     // under two; the sorts' three alike.
     for (table, cap, read, capped) in [("doubled", 2, 2, true), ("doubled", 3, 3, false), ("doubled", 4, 3, false), ("sorts", 2, 2, true), ("sorts", 3, 3, false)] {
-        let c = veredas_supervisao::panel::cells(&live, table, "outlet", "travel", 60, 5, 5.0, to, 2, cap).unwrap();
+        let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, table, "outlet", "travel", 60, 5, 5.0, to, 2, cap)).unwrap();
         assert_eq!((c["read"].clone(), c["capped"].clone()), (json!(read), json!(capped)), "{table} under {cap}");
     }
     // The rules' order where the panels apply rules themselves: the first that holds names the state
@@ -2868,21 +2876,21 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     // itself writes it (its own cast to text); the rest of its NUMERIC types the stated limits (a
     // FLOAT and a DOUBLE to three places, a DECIMAL through the double nearest it, a UHUGEINT the
     // driver hands over as a double).
-    let listed = live.store.query_rows("numerics", &veredas_portal::store::RowsQuery { limit: 100, ..Default::default() }).unwrap();
+    let listed = inst.rows("numerics", 100);
     let numeric: BTreeSet<String> = listed.rows.iter().map(|r| r[0].as_str().unwrap().to_string()).collect();
     let whole_types: BTreeSet<String> = ["TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT"].iter().map(|s| s.to_string()).collect();
     let limits: BTreeSet<String> = ["UHUGEINT", "FLOAT", "DOUBLE", "DECIMAL"].iter().map(|s| s.to_string()).collect();
     assert_eq!(numeric, whole_types.union(&limits).cloned().collect::<BTreeSet<_>>(), "the engine's NUMERIC types, each driven or a stated limit");
-    let mut said = live.store.query_rows("ends_text", &veredas_portal::store::RowsQuery { limit: 10, ..Default::default() }).unwrap().rows;
+    let mut said = inst.rows("ends_text", 10).rows;
     said.sort_by_key(|r| r[0].as_i64().unwrap());
-    let ends_types: BTreeSet<String> = live.store.query_rows("ends", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).unwrap().columns.iter().skip(1).filter(|c| !c.data_type.starts_with("DECIMAL")).map(|c| c.data_type.clone()).collect();
+    let ends_types: BTreeSet<String> = inst.rows("ends", 1).columns.iter().skip(1).filter(|c| !c.ty.starts_with("DECIMAL")).map(|c| c.ty.clone()).collect();
     assert_eq!(ends_types, whole_types, "every whole-number type at its ends");
     let want: Vec<Vec<Value>> = said.iter().map(|r| r.iter().map(|c| json!(c.as_str().map(String::from).unwrap_or_else(|| c.to_string()))).collect::<Vec<Value>>()).collect();
     assert_eq!(texts(31), want, "each written as the engine writes it");
     // A column read by its engine type, every type the engine lists: each NUMERIC one holds numbers
     // (a decimal of any precision and scale among them), each of every other category does not.
     use veredas_supervisao::panel::numeric as holds_numbers;
-    let others: BTreeSet<String> = live.store.query_rows("others", &veredas_portal::store::RowsQuery { limit: 1000, ..Default::default() }).unwrap().rows.iter().map(|r| r[0].as_str().unwrap().to_string()).collect();
+    let others: BTreeSet<String> = inst.rows("others", 1000).rows.iter().map(|r| r[0].as_str().unwrap().to_string()).collect();
     assert!(others.contains("VARCHAR") && others.contains("BOOLEAN") && others.contains("DATE"), "{others:?}");
     assert!(numeric.iter().all(|t| holds_numbers(t)) && holds_numbers("DECIMAL(38,0)") && holds_numbers("DECIMAL(4,1)"), "{numeric:?}");
     let not: Vec<&String> = others.iter().filter(|t| holds_numbers(t)).collect();
@@ -2909,11 +2917,11 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     assert_eq!((panel(&d, 40)["target"].clone(), panel(&d, 40)["target_text"].clone()), (json!(0.0005), json!("0.0005")));
     // A cells key of every date and time type the engine lists (the driver's TIME_NS apart, the
     // limit), each written as the store's clock reads it, never its milliseconds.
-    let kc = live.store.query_rows("keyclocks", &veredas_portal::store::RowsQuery { limit: 100, ..Default::default() }).unwrap();
-    let key_types: Vec<(String, String)> = kc.columns.iter().skip(4).map(|c| (c.name.clone(), c.data_type.clone())).collect();
+    let kc = inst.rows("keyclocks", 100);
+    let key_types: Vec<(String, String)> = kc.columns.iter().skip(4).map(|c| (c.name.clone(), c.ty.clone())).collect();
     assert_eq!(key_types.iter().map(|(_, t)| t.clone()).chain(["TIME_NS".to_string()]).collect::<BTreeSet<_>>(), engine, "a key of every date and time type");
     for (i, (name, t)) in key_types.iter().enumerate() {
-        let c = veredas_supervisao::panel::cells(&live, "keyclocks", name, "travel", 60, 5, 5.0, to, 50, 1000).unwrap();
+        let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, "keyclocks", name, "travel", 60, 5, 5.0, to, 50, 1000)).unwrap();
         let got: BTreeMap<String, u64> = c["rows"].as_array().unwrap().iter().map(|r| (r["key"].as_str().unwrap().to_string(), r["n"].as_u64().unwrap())).collect();
         let mut want: BTreeMap<String, u64> = BTreeMap::new();
         for r in &kc.rows {
@@ -2969,8 +2977,8 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     // order is not the column's (a sign, a count of digits, a value past 64 bits either way), the
     // boolean's false before its true. A NUMERIC type the engine adds fails here until a column
     // holds it.
-    let kn = live.store.query_rows("keynums", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).unwrap();
-    let kn_types: Vec<(String, String)> = kn.columns.iter().skip(4).map(|c| (c.name.clone(), c.data_type.clone())).collect();
+    let kn = inst.rows("keynums", 1);
+    let kn_types: Vec<(String, String)> = kn.columns.iter().skip(4).map(|c| (c.name.clone(), c.ty.clone())).collect();
     let held: BTreeSet<String> = kn_types.iter().map(|(_, t)| t.split('(').next().unwrap().to_string()).filter(|t| t != "BOOLEAN").collect();
     assert_eq!(held, numeric, "a key column of every NUMERIC type the engine lists");
     assert!(kn_types.iter().any(|(_, t)| t == "BOOLEAN"), "{kn_types:?}");
@@ -2986,7 +2994,7 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     .collect();
     assert_eq!(kn_types.iter().map(|(n, _)| n.as_str()).collect::<BTreeSet<_>>(), want_keys.keys().cloned().collect::<BTreeSet<_>>(), "every key column read");
     for (name, t) in &kn_types {
-        let c = veredas_supervisao::panel::cells(&live, "keynums", name, "travel", 60, 5, 5.0, to, 50, 1000).unwrap();
+        let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, "keynums", name, "travel", 60, 5, 5.0, to, 50, 1000)).unwrap();
         let got: Vec<(String, u64)> = c["rows"].as_array().unwrap().iter().map(|r| (r["key"].as_str().unwrap().to_string(), r["n"].as_u64().unwrap())).collect();
         let want: Vec<(String, u64)> = want_keys[name.as_str()].iter().map(|k| (k.to_string(), if *k == "true" { 2 } else { 1 })).collect();
         assert_eq!((got, c["left_out"].clone()), (want.clone(), json!(0)), "keyed by {name}, a {t}");
@@ -3030,44 +3038,44 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     // Cells keys of a time kind in the clock's order, never their text's: a date and a timestamp past
     // the year 9999 (written with a sign) and the engine's infinities (written as their milliseconds)
     // beside dates of this century.
-    let kt = live.store.query_rows("keytimes", &veredas_portal::store::RowsQuery { limit: 10, ..Default::default() }).unwrap();
+    let kt = inst.rows("keytimes", 10);
     for (i, col) in kt.columns.iter().enumerate().skip(4) {
-        let fmt = if col.data_type == "DATE" { "%Y-%m-%d" } else { "%Y-%m-%d %H:%M:%S" };
+        let fmt = if col.ty == "DATE" { "%Y-%m-%d" } else { "%Y-%m-%d %H:%M:%S" };
         let mut raw: Vec<i64> = kt.rows.iter().map(|r| r[i].as_i64().unwrap_or_else(|| panic!("{}: {}", col.name, r[i]))).collect();
         raw.sort();
         raw.dedup();
         let want: Vec<String> = raw.iter().map(|ms| chrono::DateTime::from_timestamp_millis(*ms).map(|t| t.format(fmt).to_string()).unwrap_or(ms.to_string())).collect();
-        let c = veredas_supervisao::panel::cells(&live, "keytimes", &col.name, "travel", 60, 5, 5.0, to, 50, 1000).unwrap();
+        let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, "keytimes", &col.name, "travel", 60, 5, 5.0, to, 50, 1000)).unwrap();
         let got: Vec<String> = c["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect();
-        assert_eq!(got, want, "keyed by {}, a {}, in the clock's order", col.name, col.data_type);
+        assert_eq!(got, want, "keyed by {}, a {}, in the clock's order", col.name, col.ty);
         let mut as_text = want.clone();
         as_text.sort();
         assert_ne!(as_text, want, "{}: values whose order text's would keep tell nothing", col.name);
     }
     // An ENUM key in text's order, as any type but a number, a time or a boolean (its labels' own
     // order is not read: the stated rule).
-    let en = veredas_supervisao::panel::cells(&live, "enums", "lv", "travel", 60, 5, 5.0, to, 50, 1000).unwrap();
+    let en = inst.wait(veredas_supervisao::panel::cells(&inst.client, "enums", "lv", "travel", 60, 5, 5.0, to, 50, 1000)).unwrap();
     let keys: Vec<&str> = en["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["high", "low", "mid"], "an ENUM's keys as text");
     // A key of negative zero is the key 0, a double's and a single's alike (one value; the crate's
     // number writers write no "-0"), its rows one row of the cells.
     for k in ["k", "kf"] {
-        let z = veredas_supervisao::panel::cells(&live, "zeros", k, "travel", 60, 5, 5.0, to, 50, 1000).unwrap();
+        let z = inst.wait(veredas_supervisao::panel::cells(&inst.client, "zeros", k, "travel", 60, 5, 5.0, to, 50, 1000)).unwrap();
         let keys: Vec<(Value, Value)> = z["rows"].as_array().unwrap().iter().map(|r| (r["key"].clone(), r["n"].clone())).collect();
         assert_eq!(keys, vec![(json!("0"), json!(3))], "{k}: -0 and 0 one key");
     }
     // A key of the engine's single-precision FLOAT by that float's own text, never the double portal
     // hands over (0.1 as 0.10000000149011612).
-    let si = veredas_supervisao::panel::cells(&live, "singles", "f", "travel", 60, 5, 5.0, to, 50, 1000).unwrap();
+    let si = inst.wait(veredas_supervisao::panel::cells(&inst.client, "singles", "f", "travel", 60, 5, 5.0, to, 50, 1000)).unwrap();
     let keys: Vec<&str> = si["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["0.1", "0.2", "0.3"], "a FLOAT's keys as written");
     // Finite samples whose sum or squares pass a double's reach: their mean, median and σ all the same
     // (the largest double twice, a "no reading" some controllers write; ±1e155, whose squares pass
     // it), through the route's cells and in a mean's bucket.
     let m = f64::MAX;
-    let top = veredas_supervisao::panel::cells(&live, "extremes", "key", "top", 60, 5, 5.0, to, 50, 1000).unwrap();
+    let top = inst.wait(veredas_supervisao::panel::cells(&inst.client, "extremes", "key", "top", 60, 5, 5.0, to, 50, 1000)).unwrap();
     assert_eq!((top["rows"][0]["median"].clone(), top["rows"][0]["sigma"].clone(), top["rows"][0]["n"].clone()), (json!(m), json!(0.0), json!(3)), "{top}");
-    let wide = veredas_supervisao::panel::cells(&live, "extremes", "key", "wide", 60, 5, 5.0, to, 50, 1000).unwrap();
+    let wide = inst.wait(veredas_supervisao::panel::cells(&inst.client, "extremes", "key", "wide", 60, 5, 5.0, to, 50, 1000)).unwrap();
     let s = wide["rows"][0]["sigma"].as_f64().unwrap_or_else(|| panic!("{wide}"));
     assert!((s / 9.428090415820634e154 - 1.0).abs() < 1e-12, "σ of 1e155 once and -1e155 twice: {s}");
     use veredas_supervisao::panel::{buckets, mean, median, sigma};
@@ -3101,23 +3109,23 @@ fn the_cells_read_each_row_once_while_rows_arrive() {
     let second = dir.path().join("loop/second.log");
     std::fs::write(&log, "").unwrap();
     std::fs::write(&second, "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
-    let live = host.session("loop").unwrap().live();
+    let host = Host::start(joined(&path)).unwrap();
+    let inst = Inst::of(&host, "loop");
     assert!(
         wait(Duration::from_secs(20), || {
-            let h = live.health.read().unwrap();
-            h.get("sorter").is_some_and(|h| h.count == 0) && h.get("second").is_some_and(|h| h.count == 0)
+            let h = inst.snapshot().as_served["health"].clone();
+            h["sorter"]["count"] == json!(0) && h["second"]["count"] == json!(0)
         }),
         "the logs are attached"
     );
-    let rows = || live.store.query_rows("sorts", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).map(|p| p.total).unwrap_or(0);
+    let rows = || inst.total("sorts");
     // Three hundred sorts over the last half hour, a hundred per outlet; and ninety from the second
     // log, outlet 10, between them.
     let now = store_now();
     append(&log, &(0..300).map(|i| format!("{} SORT outlet={} travel={} rate=99.0", stamp(now - 30 * MIN + i * 5_000), 1 + i % 3, 10.0 + (i % 7) as f64)).collect::<Vec<_>>());
     append(&second, &(0..90).map(|i| format!("{} SORT outlet=10 travel=12.0 rate=99.0", stamp(now - 30 * MIN + i * 20_000 + 1_250))).collect::<Vec<_>>());
     assert!(wait(Duration::from_secs(20), || rows() == 390), "{}", rows());
-    let sources = live.store.query_rows("whole", &veredas_portal::store::RowsQuery { limit: 1000, ..Default::default() }).unwrap();
+    let sources = inst.rows("whole", 1000);
     let si = sources.columns.iter().position(|c| c.name == "source").unwrap();
     let mut by: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for r in &sources.rows {
@@ -3125,7 +3133,7 @@ fn the_cells_read_each_row_once_while_rows_arrive() {
     }
     assert_eq!(by, [("second".to_string(), 90), ("sorter".to_string(), 300)].into_iter().collect(), "both logs in the one table");
     // A view without them is refused, naming what it lacks.
-    let refused = |t: &str| veredas_supervisao::panel::cells(&live, t, "outlet", "travel", 60, 5, 5.0, now, 2, 50_000).unwrap_err();
+    let refused = |t: &str| inst.wait(veredas_supervisao::panel::cells(&inst.client, t, "outlet", "travel", 60, 5, 5.0, now, 2, 50_000)).unwrap_err();
     assert_eq!(refused("unsourced"), "`unsourced` has no `source`, `seq` (cells read each row once by `index_ms`, `source` and `seq`; its columns: index_ms, outlet, travel)");
     assert_eq!(refused("unstamped"), "`unstamped` has no `index_ms` (cells read each row once by `index_ms`, `source` and `seq`; its columns: ts, source, seq, outlet, travel)");
     // Then a hundred and fifty sorts arriving at the newest end, ten milliseconds apart, while the
@@ -3147,7 +3155,7 @@ fn the_cells_read_each_row_once_while_rows_arrive() {
         // The base table and the view that carries its three columns, read alike.
         for table in ["sorts", "whole"] {
             let before = rows();
-            let c = veredas_supervisao::panel::cells(&live, table, "outlet", "travel", 60, 5, 5.0, to, 2, 50_000).unwrap();
+            let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, table, "outlet", "travel", 60, 5, 5.0, to, 2, 50_000)).unwrap();
             grew += rows() - before;
             reads += 1;
             let ns: Vec<(Value, Value)> = c["rows"].as_array().unwrap().iter().filter(|r| r["key"] != "9").map(|r| (r["key"].clone(), r["n"].clone())).collect();
@@ -3162,7 +3170,7 @@ fn the_cells_read_each_row_once_while_rows_arrive() {
     let sort = |ms: i64, outlet: u32| format!("{} SORT outlet={outlet} travel=10.0 rate=99.0", stamp(ms));
     append(&log, &[sort(tie - 500, 4), sort(tie, 4), sort(tie, 4), sort(tie, 5), sort(tie, 6), sort(tie + 500, 6)]);
     assert!(wait(Duration::from_secs(20), || rows() == 546), "{}", rows());
-    let c = veredas_supervisao::panel::cells(&live, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 50_000).unwrap();
+    let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 50_000)).unwrap();
     let ns: Vec<(Value, Value)> = c["rows"].as_array().unwrap().iter().map(|r| (r["key"].clone(), r["n"].clone())).collect();
     let want: Vec<(Value, Value)> = [("1", 100), ("2", 100), ("3", 100), ("4", 3), ("5", 1), ("6", 2), ("9", 150), ("10", 90)].into_iter().map(|(k, n)| (json!(k), json!(n))).collect();
     assert_eq!(ns, want, "each row once across tied stamps: {c}");
@@ -3191,7 +3199,7 @@ fn the_cells_read_each_row_once_while_rows_arrive() {
     let (mut reads, mut grew) = (0, 0);
     while !stop.load(Ordering::Relaxed) || reads < 2 {
         let before = rows();
-        let c = veredas_supervisao::panel::cells(&live, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 50_000).unwrap();
+        let c = inst.wait(veredas_supervisao::panel::cells(&inst.client, "sorts", "outlet", "travel", 60, 5, 5.0, to, 2, 50_000)).unwrap();
         grew += rows() - before;
         reads += 1;
         for r in c["rows"].as_array().unwrap() {

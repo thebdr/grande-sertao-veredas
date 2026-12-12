@@ -1,11 +1,13 @@
 //! C-054: writes, gated. The binding offers a write; the page posts it to the session's portal
-//! write route through supervisão's address, where portal's switch answers: refused 403 while
-//! the switch is off with nothing reaching the plant, landing at the bench once the project arms
-//! it (or a shell arms it in process). What the page sends is the binding's action, the one
-//! pressed: its value and its source, asked and posted as the binding says, every offered button
-//! off while the switch is off. Supervisão has no write path of its own: no route of its own takes
-//! a POST, and its sources name of core and portal only what it reads with (an allow-list), no
-//! socket but its own listener, no file written.
+//! write route through supervisão's address, passed as it came to the project's instance, where
+//! portal's switch answers: refused 403 while the switch is off with nothing reaching the plant,
+//! landing at the bench once the project arms it (or another member of the instance holds it
+//! armed). What the page sends is the binding's action, the one pressed: its value and its source,
+//! asked and posted as the binding says, every offered button off while the switch is off.
+//! Supervisão has no write path of its own: no route of its own takes a POST but the
+//! pass-through's list, its sources name of core and portal only what it reads and joins with (an
+//! allow-list), never arm, never write a tag nor send, no socket but its own listener and its
+//! instances' client, no file written.
 
 use crate::common;
 
@@ -79,28 +81,35 @@ fn with_aux(mut ex: Example, bench: &Bench) -> Example {
 
 /// What supervisão's sources may name of core and of portal: the reading and serving it does,
 /// nothing that writes, dials or parses a project from text. A path is written whole, as from the
-/// crate's root.
+/// crate's root. Of portal, since the join: its project's reading, and its peer client and shared
+/// instance (`peer`, `shared`), the one way the host reaches a session; what the client's values
+/// answer to is judged by name below (`PORTAL_MEMBERS`).
 const ALLOWED: &[&str] = &[
-    "veredas_core::SeriesType", "veredas_core::SeriesRef", "veredas_core::SourceError", "veredas_core::SourceId", "veredas_core::now_unix_ms",
+    "veredas_core::SeriesType", "veredas_core::now_unix_ms",
     "veredas_core::schema::check", "veredas_core::schema::HeaderError",
     // The two files' descriptions (C-055): core's reading of a reader's own types into a form's
     // description, which writes nothing (the description test writes the files).
     "veredas_core::describe::of", "veredas_core::describe::Error", "veredas_core::form::Description",
     "veredas_portal::CaptureRule", "veredas_portal::project", "veredas_portal::project::Project", "veredas_portal::project::load_file",
     "veredas_portal::opc::parse_type", "veredas_portal::opc::compile", "veredas_portal::opc::table_of", "veredas_portal::channel::check",
-    "veredas_portal::session::HealthState", "veredas_portal::session::Live", "veredas_portal::session::Session",
-    "veredas_portal::serve::store_now_ms", "veredas_portal::serve::router", "veredas_portal::serve::lttb",
-    "veredas_portal::store::MAX_PAGE", "veredas_portal::store::RowsQuery",
+    // The session reached through its instance (C-049): the instance opened or started and joined,
+    // and the peer client's reads, its stream, its errors and the pass-through's answer.
+    "veredas_portal::shared", "veredas_portal::shared::open", "veredas_portal::shared::Joined", "veredas_portal::shared::OpenOptions::new",
+    "veredas_portal::peer::PeerClient", "veredas_portal::peer::PeerError", "veredas_portal::peer::PeerForward", "veredas_portal::peer::PeerInstance", "veredas_portal::peer::PeerEvent",
+    "veredas_portal::peer::PeerEvents", "veredas_portal::peer::PeerSample", "veredas_portal::peer::PeerSeries", "veredas_portal::peer::PeerSnapshot", "veredas_portal::peer::TablePage",
+    "veredas_portal::peer::SeriesWindow",
+    // Portal's downsampling of a window and its page's cap, in every build (its C-034).
+    "veredas_portal::lttb::downsample", "veredas_portal::MAX_PAGE",
     // The files a session opens, read to compare two sessions' (C-048): a project's kind of store and
-    // the residency portal gives it.
-    "veredas_portal::project::Store", "veredas_portal::project::Store::PerSession", "veredas_portal::store::Residency", "veredas_portal::store::Residency::Disk",
+    // the names portal gives a session's store and record files.
+    "veredas_portal::project::Store", "veredas_portal::project::Store::Ram", "veredas_portal::project::Store::Window", "veredas_portal::project::Store::PerSession", "veredas_portal::project::Store::Disk",
+    "veredas_portal::project::session_store_file", "veredas_portal::project::record_file",
     // An enum's variants and a type's functions, each by name: data read, a value built, a
     // session started, a series thinned.
     "veredas_core::SeriesType::Int", "veredas_core::SeriesType::Float", "veredas_core::SeriesType::Text", "veredas_core::SeriesType::Time",
-    "veredas_core::SeriesRef::new", "veredas_core::schema::HeaderError::NotToml", "veredas_portal::CaptureRule::new",
-    "veredas_portal::session::HealthState::Waiting", "veredas_portal::session::HealthState::Live", "veredas_portal::session::HealthState::Idle",
-    "veredas_portal::session::HealthState::Retrying", "veredas_portal::session::HealthState::Ended", "veredas_portal::session::HealthState::Failed",
-    "veredas_portal::session::Session::start", "veredas_portal::serve::lttb::downsample",
+    "veredas_core::schema::HeaderError::NotToml", "veredas_portal::CaptureRule::new",
+    "veredas_portal::peer::PeerEvent::Hello", "veredas_portal::peer::PeerEvent::Data", "veredas_portal::peer::PeerEvent::Lag",
+    "veredas_portal::peer::PeerError::Status", "veredas_portal::peer::PeerError::Shape",
     // Of std's and tokio's files, programs, sockets and process: reading files, stdin, its one
     // listener, an address, an error, its own exit (and, reading where a session's database file
     // would be, a folder through its links, a link's own target, and a path's bytes as the system
@@ -435,23 +444,38 @@ fn holds(toks: &[Tok], word: &str) -> bool {
 }
 
 /// Every Rust file under `dir`, however deep.
-/// The names of portal's members any of supervisão's tokens holds, reviewed: each a read (a query,
-/// a field, a listing, a window's bounds), the session's own start, stop, live state and
-/// subscription, a path already judged by the reading above (`load_file`, `compile`, `router`,
-/// `downsample`, ...), or a name portal shares with std, tokio, a crate or supervisão's own code
-/// (`send`, `spawn`, `new`, `format`, `list`, `of`, `width`, ...), which this reading cannot tell apart:
-/// portal's search over logs at rest (C-094) named its fields `end`, `errors`, `events` and `matches`,
-/// which supervisão holds as a span's end of its own, tokio's `errors` module, its feed's own
-/// `events` and std's `matches!`, and calls nothing of that search; the supervisão file's reader reads
-/// the files a session would open (C-048), a session config's `residency` and a project's or a
-/// session config's `recording`, and calls std's `path::absolute`, a name portal declares too.
+/// The names of portal's members any of supervisão's tokens holds, reviewed: each a read of the
+/// peer client (`snapshot`, `series`, `series_window`, `table_page`, `event_stream`, `next_event`,
+/// `instance`, a field of their answers: `as_served`, `is_running`, `last_ms`, `downsampled`, ...),
+/// the instance opened and joined (`open`, a joined instance's `client`, `instance` and
+/// `started_here`, `with_timeout`), the pass-through (`forward`, its answer's `headers` and
+/// `next_piece`: the page's own request passed as it came, the one way a write reaches the
+/// instance, whose switch alone decides it), a path already judged by the reading above
+/// (`load_file`, `compile`, `record_file`, `session_store_file`, ...), or a name portal shares with
+/// std, tokio, a crate or supervisão's own code (`send`, `spawn`, `new`, `format`, `list`, `of`,
+/// `width`, `start`, `stop`, `live`, `subscribe`, `handles`, `row`, `whole`, ...), which
+/// this reading cannot tell apart (the peer client's channel `send` among them: the broadcast
+/// channel's `send` is the feed's own, a limit the clause states): portal's search over logs at
+/// rest (C-094) named its fields `end`, `errors`, `events` and `matches`, which supervisão holds as a
+/// span's end of its own, tokio's `errors` module, its feed's own `events` and std's `matches!`,
+/// and calls nothing of that search; the supervisão file's reader reads the files a session would
+/// open (C-048), a project's `recording`, and calls std's `path::absolute`, a name portal declares
+/// too. The peer client's writers and its switch (`tag_write`, `arm`, `join_as`, its `sql`) are
+/// refused by name above.
 const PORTAL_MEMBERS: &[&str] = &[
-    "as_str", "bytes", "channels", "check", "columns", "compile", "count", "data_type", "dir", "absolute", "address", "downsample", "end", "error", "errors", "events", "extract", "feed", "file", "file_name", "files", "format", "fresh", "from",
-    "from_ms", "get", "health", "id", "idx", "index_ms", "key", "keyed", "keys", "kind", "last_index_ms", "last_value", "len", "limit", "line", "list", "live", "load", "load_file",
-    "logs", "matches", "message", "mode", "name", "names", "new", "of", "offset", "opc", "parse_type", "path", "pattern", "points", "query_numeric", "query_rows", "recording", "remove", "residency", "router", "rows", "rules",
-    "samples", "scope", "send", "series", "serve", "server", "session_config", "snapshot", "source", "source_id", "sources", "spawn", "spec", "start", "state", "status", "stop",
-    "stopped", "store", "store_now_ms", "subscribe", "table", "table_of", "tables", "tag", "tags", "text", "to", "to_ms", "toml", "total", "ty", "types", "value", "values",
-    "width", "writable", "writes_armed", "y",
+    "absolute", "address", "as_served", "as_str", "bytes", "channels", "check", "client",
+    "columns", "compile", "count", "data_type", "dir", "downsample", "downsampled", "end", "error",
+    "errors", "event_stream", "events", "extract", "feed", "file", "file_name", "files", "format",
+    "forward", "fresh", "from", "from_ms", "get", "handles", "headers", "health", "id", "idx",
+    "index_ms", "instance", "is_running", "key", "keyed", "keys", "kind", "last_index_ms", "last_ms",
+    "last_value", "len", "limit", "line", "list", "live", "load", "load_file", "logs", "matches",
+    "message", "mode", "name", "names", "new", "next_event", "next_piece", "of", "offset", "opc",
+    "open", "parse_type", "path", "pattern", "points", "record_file", "recording", "remove", "router",
+    "row", "rows", "rules", "samples", "scope", "send", "series", "series_window", "serve", "server",
+    "session_store_file", "snapshot", "source", "source_id", "sources", "spawn", "spec", "start",
+    "started_here", "state", "status", "stop", "store", "store_now_ms", "subscribe", "table",
+    "table_of", "table_page", "tables", "tag", "tags", "text", "to", "to_ms", "toml", "total", "ty",
+    "types", "value", "values", "whole", "width", "with_timeout", "writable", "writes_armed", "y",
 ];
 
 /// Every public function and public field portal declares, by name, read from its own sources as
@@ -542,7 +566,8 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     assert_eq!(tags_of(&loaded.sessions[0].project.opc), tags_of(&file_project.opc), "the project as supervisão loads it");
     let unwritable: Vec<(String, String)> = tags_of(&file_project.opc).into_iter().filter(|(_, _, w)| !w).map(|(s, n, _)| (s, n)).collect();
     assert!(unwritable.len() >= 4 && unwritable.iter().all(|(s, _)| s == "plc"), "{unwritable:?}");
-    let host = Host::start(loaded).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
+    let mut loop_switch = Switch::of(&host, "loop");
     let addr = host.addr();
 
     // The writes the binding offers, as the page reads them, and the switch the feed shows.
@@ -566,9 +591,9 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(release(&bench), "0", "nothing reached the plant");
 
-    // Armed in process by the shell that runs the session: the same post lands, seen by the
-    // plant; the feed shows the switch.
-    host.session("loop").unwrap().set_writes_armed(true);
+    // Armed by another member of the instance holding the switch: the same post lands, seen by
+    // the plant; the feed shows the switch.
+    loop_switch.set(true);
     assert!(wait(Duration::from_secs(10), || get(addr, "/s/loop/objects.json").1["session"]["writes_armed"] == json!(true)));
     let (status, v) = post(addr, "/s/loop/portal/api/opc/write", &body);
     assert_eq!((status, v["ok"].clone()), (200, json!(true)), "{v}");
@@ -580,7 +605,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
         assert_eq!(post(addr, "/s/loop/portal/api/opc/write", &json!({ "source": source, "tag": tag, "value": "9" })), (403, json!({ "error": format!("`{source}` / `{tag}` is not a writable tag in this session") })), "{source} {tag}");
     }
     // Disarmed again: refused again, the plant keeps what it had.
-    host.session("loop").unwrap().set_writes_armed(false);
+    loop_switch.set(false);
     bench.server("plc").unwrap().set("release3", 0);
     assert!(wait(Duration::from_secs(10), || release(&bench) == "0"));
     assert_eq!(post(addr, "/s/loop/portal/api/opc/write", &body).0, 403);
@@ -612,19 +637,39 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
             "write_tags", "opc_handle", "channel_handle", "set_writes_armed", "WriteGate", ". gate", "live . opc", "live . channels",
             "writes_armed =", "writes_armed | =", "writes_armed :", "channel :: spawn", "worker :: spawn", "include !", "# [ path",
             // No socket but its own listener, no file written, no program run.
-            "TcpStream", "TcpSocket", "UdpSocket", "UnixStream", "UnixListener", "UnixDatagram", "fs :: write", "File :: create", "OpenOptions", "fs :: copy", "fs :: rename", "Command :: new",
+            "TcpStream", "TcpSocket", "UdpSocket", "UnixStream", "UnixListener", "UnixDatagram", "fs :: write", "File :: create", "fs :: OpenOptions", "File :: options", "fs :: copy", "fs :: rename", "Command :: new",
             // No crate brought in by `extern`, no macro of its own (it could splice a path), no
             // foreign function and no unsafe code.
             "extern", "macro_rules !", "unsafe",
             // None of the methods of portal's store that write a file (reached as methods of the
             // session's `store`, they name no path this reading judges).
             "save_to", "export_table_csv", "export_all_csv", "append_wide", "append_samples",
+            // None of the peer client's writers, its switch, a membership of its own or its SQL:
+            // the host joins once, through `shared::open`, and never arms.
+            "tag_write", "join_as", ". arm", ". sql",
         ] {
             assert!(!holds(&toks, word), "{file} names `{word}`");
         }
-        for route in ["/api/opc/write", "/api/channels/send"] {
-            assert!(!toks.iter().any(|t| t.kind == Kind::Lit && t.text.contains(route)), "{file} names `{route}`");
+        // An `OpenOptions` named only as portal's (`shared::OpenOptions`, the instance's opening),
+        // never std's however it is reached.
+        for (i, t) in toks.iter().enumerate() {
+            if t.kind != Kind::Lit && t.text == "OpenOptions" {
+                assert!(i >= 2 && toks[i - 1].is("::") && toks[i - 2].text == "shared", "{file} names an `OpenOptions` not portal's `shared::OpenOptions`");
+            }
         }
+        // The write routes named once each, in the pass-through's list (`host::PASSED`): the host
+        // names them to pass the page's own requests, never to post one of its own.
+        for route in ["/api/opc/write", "/api/channels/send"] {
+            let named = toks.iter().filter(|t| t.kind == Kind::Lit && t.text.contains(route)).count();
+            assert_eq!(named, usize::from(file == "host.rs"), "{file} names `{route}`");
+        }
+        if file == "host.rs" {
+            let passed = &text[text.find("pub const PASSED").expect("the pass-through's list")..];
+            let passed = &passed[..passed.find("];").unwrap()];
+            assert!(passed.contains("(\"POST\", \"/api/opc/write\")") && passed.contains("(\"POST\", \"/api/channels/send\")"), "the write routes in the pass-through's list");
+        }
+        // One request passed to the instance, the pass-through's own: `forward` called once.
+        assert_eq!(toks.windows(2).filter(|w| w[0].is(".") && w[1].text == "forward").count(), usize::from(file == "host.rs"), "{file}: a request forwarded other than the pass-through's");
         listeners += toks.iter().filter(|t| t.segment() && t.text == "TcpListener").count();
     }
     assert_eq!(listeners, 1, "one listener, the host's own");
@@ -733,6 +778,14 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
         }
     }
     assert_eq!(written, 2, "the session's page, by its name with and without its slash");
+    // The pass-through's one route, apart: under a session, every method handed to `pass`, which
+    // passes the requests of its list alone (`PASSED`, swept below).
+    let at = own_routes.iter().position(|r| r == "/s/loop/portal/{*rest}").expect("the pass-through's route");
+    own_routes.remove(at);
+    let texts: Vec<&str> = host_toks.iter().map(|t| t.text.as_str()).collect();
+    let pass_route = [".", "route", "(", "\"/portal/{*rest}\"", ",", "any", "(", "pass", ")", ")"];
+    assert_eq!(texts.windows(pass_route.len()).filter(|w| *w == pass_route).count(), 1, "the pass-through's route, every method to `pass`");
+    assert_eq!(texts.windows(3).filter(|w| *w == ["any", "(", "pass"]).count(), 1, "`pass` handed to one route");
     own_routes.extend(["/s/loop".to_string(), "/s/loop/".to_string()]);
     own_routes.sort();
     let swept = ["/", "/assets/app.js", "/assets/app.css", "/api/sessions", "/s/loop", "/s/loop/", "/s/loop/binding", "/s/loop/objects", "/s/loop/objects.json", "/s/loop/dashboard/0", "/s/loop/layout.svg"];
@@ -741,8 +794,8 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     assert_eq!(own_routes, sorted, "every route of supervisão's own swept");
     // Nor is a route declared any other way: every method axum's `Router` has (its own source, the
     // version cargo resolves) called anywhere in supervisão's sources, counted, against the calls
-    // reviewed here (the routes swept above, the two nests: portal's router under `/portal` and a
-    // session's own under its name, the one 404, the state); a `route_service`, a `merge`, a
+    // reviewed here (the routes swept above and the pass-through's, the one nest: a session's own
+    // routes under its name, the one 404, the state); a `route_service`, a `merge`, a
     // `nest_service` or a fallback service added is refused until it is reviewed and swept; and the one
     // layer (every answer marked `nosniff`, Q23), its argument and the function it maps answers with
     // held token for token.
@@ -787,9 +840,9 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
             }
         }
     }
-    let reviewed: BTreeMap<String, usize> = [("fallback", 1), ("layer", 1), ("nest", 2), ("route", own_routes.len() - 2 + written), ("with_state", 1)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    let reviewed: BTreeMap<String, usize> = [("fallback", 1), ("layer", 1), ("nest", 1), ("route", own_routes.len() - 2 + written + 1), ("with_state", 1)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     assert_eq!(calls, reviewed, "every call of axum's Router methods in supervisão's sources, reviewed");
-    assert_eq!(nests, ["\"/portal\" , veredas_portal :: serve", "& base , session )"], "portal's router under `/portal`, a session's own under its name");
+    assert_eq!(nests, ["& base , session )"], "a session's own routes under its name");
     // The one fallback as reviewed, whole: it takes the path alone and answers that nothing is
     // served there, whatever the method (no write, no other answer).
     let reviewed_fallback = lex(r#"|uri: axum::http::Uri| async move { not_found(format!("nothing is served at {}", uri.path())) }"#).iter().map(|t| t.text.clone()).collect::<Vec<_>>().join(" ");
@@ -820,6 +873,24 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
         for method in ["POST", "PUT", "DELETE", "PATCH"] {
             let (status, _, _) = http(addr, method, p, Some(&body.to_string()));
             assert_eq!(status, 404, "{method} {p}");
+        }
+    }
+    // Under the pass-through, what its list does not hold is never passed: the instance's own
+    // routes (its members, its switch, its SQL) and any other path, 404 to every method; a read it
+    // passes, 405 to every write method, `GET` its one method; a write it passes, 405 to every
+    // other, `POST` its one (the instance's switch answers the post itself, above and below).
+    for p in ["/s/loop/portal/api/arming", "/s/loop/portal/api/members", "/s/loop/portal/api/instance", "/s/loop/portal/api/sql", "/s/loop/portal/api/nothing", "/s/loop/portal/", "/s/loop/portal/api/opc/write/x"] {
+        for method in ["GET", "POST", "PUT", "DELETE", "PATCH"] {
+            let (status, _, _) = http(addr, method, p, Some(&body.to_string()));
+            assert_eq!(status, 404, "{method} {p}");
+        }
+    }
+    for (passed_method, passed) in veredas_supervisao::host::PASSED {
+        let p = format!("/s/loop/portal{passed}");
+        for method in ["GET", "POST", "PUT", "DELETE", "PATCH"].into_iter().filter(|m| *m != passed_method) {
+            let (status, head, _) = http(addr, method, &p, Some(&body.to_string()));
+            assert_eq!(status, 405, "{method} {p}");
+            assert!(head.to_ascii_lowercase().contains(&format!("\r\nallow: {}\r\n", passed_method.to_ascii_lowercase())), "{method} {p}: {head}");
         }
     }
     std::thread::sleep(Duration::from_millis(600));
@@ -859,7 +930,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     assert!(freed.as_array().is_some_and(|f| f.len() >= 2 && f.iter().all(|r| r == &json!([true, true]))), "the button freed while the switch is off, as it stood at each change: {freed}");
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(release(&bench), "0", "nothing reached the plant");
-    host.session("loop").unwrap().set_writes_armed(true);
+    loop_switch.set(true);
     let b = page.wait_for(&format!("(() => {{ const b = {BUTTON}; return b && !b.disabled ? b : null; }})()"), Duration::from_secs(10));
     assert_eq!(b["gate"], json!("Writes go through portal. Its write switch is on."));
     assert_eq!(page.eval(BUTTONS), json!([["Release", false, true], ["Hold", false, true]]), "both on while it is on, shown gated");
@@ -887,7 +958,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     let to = format!("http://{addr}/s/loop/portal/api/opc/write");
     let (release_body, hold_body) = (json!({ "source": "plc", "tag": format!("ns={ns};s=release3"), "value": "7" }), json!({ "source": "aux", "tag": format!("ns={aux_ns};s=hold3"), "value": "3" }));
     assert_eq!(sent, vec![(to.clone(), release_body.clone()), (to.clone(), release_body), (to, hold_body)], "the refused post, the release, the hold: each the binding's action");
-    host.session("loop").unwrap().set_writes_armed(false);
+    loop_switch.set(false);
     page.wait_for(&format!("(() => {{ const b = {BUTTON}; return b && b.disabled && b.gate.endsWith('is off.') ? b : null; }})()"), Duration::from_secs(10));
     assert_eq!(page.eval(BUTTONS), json!([["Release", true, true], ["Hold", true, true]]), "both off again, shown gated");
     // Every object the layout draws, selected in turn while the switch is off: every button it
@@ -920,7 +991,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     // order (none for an object with none); each pressed and confirmed, the question its own, the
     // body posted its own, its value landing at its own tag (outlet 2's "Release" at the aux
     // controller's hold, outlet 3's at the release).
-    host.session("loop").unwrap().set_writes_armed(true);
+    loop_switch.set(true);
     page.wait_for(&format!("(() => {{ const b = {BUTTON}; return b && !b.disabled ? true : null; }})()"), Duration::from_secs(10));
     let (_, b) = get(addr, "/s/loop/binding");
     let drawn: Vec<serde_json::Value> = b["objects"].as_array().unwrap().iter().filter(|o| page.eval(&format!("document.getElementById({})?.classList.contains('sv-obj') ?? false", serde_json::to_string(o["id"].as_str().unwrap()).unwrap())) == json!(true)).cloned().collect();
@@ -1179,12 +1250,12 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
             page.eval(&format!("(() => {{ {select}; return true; }})()"));
             page.wait_for(&chosen(id, &key), Duration::from_secs(10));
             page.wait_for(r#"(() => { const b = [...document.querySelectorAll('.side .actions button')]; return b.length && b.every((x) => !x.disabled) ? true : null; })()"#, Duration::from_secs(10));
-            host.session("loop").unwrap().set_writes_armed(false);
+            loop_switch.set(false);
             page.wait_for(r#"(document.querySelector('.side .gate-note')?.textContent ?? "").endsWith("is off.") || null"#, Duration::from_secs(10));
             let by = format!("{way}{}", key.as_ref().map(|k| format!(" {k}")).unwrap_or_default());
             assert_eq!(page.eval(r#"[...document.querySelectorAll('.side .actions button')].map((b) => [Number(b.dataset.index), b.disabled])"#), json!((0..count).map(|n| json!([n, true])).collect::<Vec<_>>()), "{id} shown by {by}: every button off once the switch is off, each by its place");
             off_by.insert(way);
-            host.session("loop").unwrap().set_writes_armed(true);
+            loop_switch.set(true);
             assert!(wait(Duration::from_secs(10), || get(addr, "/s/loop/objects.json").1["session"]["writes_armed"] == json!(true)));
             page.wait_for(r#"(document.querySelector('.side .gate-note')?.textContent ?? "").endsWith("is on.") || null"#, Duration::from_secs(10));
         }
@@ -1222,7 +1293,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
         (false, Some("outlet-2"), true, "Release: refused, 403: writes are turned off for this project"),
         (false, None, false, "Release: written"),
     ] {
-        host.session("loop").unwrap().set_writes_armed(true);
+        loop_switch.set(true);
         assert!(wait(Duration::from_secs(10), || get(addr, "/s/loop/objects.json").1["session"]["writes_armed"] == json!(true)));
         bench.server("plc").unwrap().set("release3", 0);
         assert!(wait(Duration::from_secs(10), || release(&bench) == "0"));
@@ -1240,7 +1311,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
             }
         }
         if disarm {
-            host.session("loop").unwrap().set_writes_armed(false);
+            loop_switch.set(false);
         }
         let before = page.eval(LINES);
         let own = other.and_then(|o| last_said.get(o)).cloned().unwrap_or_default();
@@ -1258,7 +1329,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     // answer lost, the hold written later. While both are out, outlet 3 selected again shows both
     // buttons busy (never pressed twice at once), the switch on; selected again once both have come,
     // it says both answers, one line each: the hold's never overtakes the release's.
-    host.session("loop").unwrap().set_writes_armed(true);
+    loop_switch.set(true);
     assert!(wait(Duration::from_secs(10), || get(addr, "/s/loop/objects.json").1["session"]["writes_armed"] == json!(true)));
     bench.server("plc").unwrap().set("release3", 0);
     bench.server("aux").unwrap().set("hold3", 0);
@@ -1315,7 +1386,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     assert!(wait(Duration::from_secs(10), || hold(&bench) == "5"), "outlet 2's release landed: hold {}", hold(&bench));
     page.wait_for(r#"(() => { const b = document.querySelector('.side .actions button[data-action="Release"]'); return b && !b.disabled && b.dataset.busy === undefined ? true : null; })()"#, Duration::from_secs(10));
     page.eval("window.fetch = window.__plainFetch; true");
-    host.session("loop").unwrap().set_writes_armed(false);
+    loop_switch.set(false);
     drop(page);
     host.stop();
 
@@ -1323,7 +1394,7 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     let dir = tempfile::tempdir().unwrap();
     let bench = plant(&dir.path().join("bench"));
     let path = write_example(dir.path(), &live_example(&bench, true));
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     // Written once the source is connected: before that, the plant never saw it (503).
     assert!(wait(Duration::from_secs(20), || { let s = get(addr, "/s/loop/objects.json").1; s["session"]["writes_armed"] == json!(true) && s["session"]["health"]["plc"]["state"] == json!("live") }));
@@ -1347,9 +1418,10 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     assert!(text.contains(";s=release3\", value = \"1\" }"));
     std::fs::write(&hall_binding, text.replacen("title = \"The hall\"\n", "title = \"The hall\"\nlayout = \"layout.svg\"\n", 1).replacen(";s=release3\", value = \"1\" }", ";s=release3\", value = \"4\" }", 1)).unwrap();
     std::fs::copy(dir.path().join("loop/layout.svg"), dir.path().join("hall/layout.svg")).unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
+    let mut hall_switch = Switch::of(&host, "hall");
     let addr = host.addr();
-    host.session("hall").unwrap().set_writes_armed(true);
+    hall_switch.set(true);
     assert!(wait(Duration::from_secs(20), || ["loop", "hall"].iter().all(|s| get(addr, &format!("/s/{s}/objects.json")).1["session"]["health"]["plc"]["state"] == json!("live")) && get(addr, "/s/hall/objects.json").1["session"]["writes_armed"] == json!(true)));
     for (name, plant_of, armed) in [("loop", &loop_bench, false), ("hall", &hall_bench, true)] {
         let mut page = Browser::watched(&format!("http://{addr}/s/{name}/"));
@@ -1424,7 +1496,21 @@ fn every_answer_portal_gives_a_write_is_said_as_it_means() {
         WriteError::Unconfirmed(_) => "not confirmed",
     };
     let (not_sent, unconfirmed) = (WriteError::NotSent(OpcError::NotConnected), WriteError::Unconfirmed(OpcError::NotConnected));
-    let code = veredas_portal::serve::refused_code;
+    // The code portal answers each with, read off its own mapping (`refused_code` in its serve.rs,
+    // which the instance runs): the instance is another process, its function out of reach here.
+    let code = |e: &WriteError| -> u16 {
+        let name = match e {
+            WriteError::Disarmed => "Disarmed",
+            WriteError::NotWritable { .. } => "NotWritable",
+            WriteError::NotSent(_) => "NotSent",
+            WriteError::Unconfirmed(_) => "Unconfirmed",
+        };
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/serve.rs")).unwrap();
+        let f = text.find("pub fn refused_code").expect("portal's mapping of a write's refusals");
+        let body = &text[f..f + text[f..].find("\n}\n").unwrap()];
+        let line = body.lines().find(|l| l.contains(&format!("WriteError::{name}"))).unwrap_or_else(|| panic!("{name} in portal's mapping: {body}"));
+        line[line.find("=> ").unwrap() + 3..].trim_end_matches(',').trim().parse().unwrap()
+    };
     let dir = tempfile::tempdir().unwrap();
     let bench = plant_with(&dir.path().join("bench"), FAR);
     let far = bench.server("far").unwrap();
@@ -1452,12 +1538,13 @@ fn every_answer_portal_gives_a_write_is_said_as_it_means() {
     ex.binding = ex.binding.replacen("id = \"outlet-1\"\n", &format!("id = \"outlet-1\"\n{actions}"), 1);
     let path = write_example(dir.path(), &ex);
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     let at = |t: &str| render_value(&far.get(t));
     // The far controller reached through its link before anything is pressed.
-    let live = host.session("loop").unwrap().live();
-    assert!(wait(Duration::from_secs(30), || matches!(live.health.read().unwrap().get("far").map(|h| &h.state), Some(veredas_portal::session::HealthState::Live))), "far reached through its link");
+    let inst = Inst::of(&host, "loop");
+    let far_state = || inst.snapshot().as_served["health"]["far"]["state"].clone();
+    assert!(wait(Duration::from_secs(30), || far_state() == json!("live")), "far reached through its link");
     let mut page = Browser::watched(&format!("http://{addr}/s/loop/"));
     page.wait_for(r#"document.getElementById("outlet-1")?.classList.contains("sv-obj") ? true : null"#, Duration::from_secs(20));
     page.eval(r#"(() => { window.confirm = () => true; document.getElementById("outlet-1").dispatchEvent(new MouseEvent("click", { bubbles: true })); return true; })()"#);
@@ -1517,7 +1604,10 @@ fn every_answer_portal_gives_a_write_is_said_as_it_means() {
     let page_codes: BTreeSet<u16> = list.split(',').map(|c| c.trim().parse().unwrap()).collect();
     let portal_codes: BTreeSet<u16> = [400, 413].into_iter().chain([&WriteError::Disarmed, &not_sent, &unconfirmed].into_iter().map(code)).collect();
     assert_eq!(page_codes, portal_codes, "the page's list of portal's refusal codes, portal's own");
-    // Not confirmed: the link frozen, no answer comes; the write lands once it thaws.
+    // Not confirmed: the link frozen, no answer comes; the write lands once it thaws. The instance
+    // answers once core's OPC client gives the call up, so the pass-through waits for that answer
+    // past it twice over (one call of the link ahead of it), and the page says the instance's own.
+    assert!(veredas_supervisao::host::PASS_WAIT > 2 * veredas_core::opc::worker::CALL_TIMEOUT, "the pass-through waits past a write's call");
     relay.freeze();
     let note = press(&mut page, "Go");
     assert!(note.starts_with(&format!("Go: {}, {}: the write may have reached the plant", said(&unconfirmed), code(&unconfirmed))), "{note}");
@@ -1528,7 +1618,7 @@ fn every_answer_portal_gives_a_write_is_said_as_it_means() {
     assert!(wait(Duration::from_secs(10), || at("go") == "0"));
     // Not sent: the link closed, the source retrying; nothing reaches the plant.
     drop(relay);
-    assert!(wait(Duration::from_secs(30), || matches!(live.health.read().unwrap().get("far").map(|h| &h.state), Some(veredas_portal::session::HealthState::Retrying(_)))), "far retrying once its link closed");
+    assert!(wait(Duration::from_secs(30), || far_state() == json!("retrying")), "far retrying once its link closed");
     let note = press(&mut page, "Go");
     assert!(note.starts_with(&format!("Go: {}, {}: ", said(&not_sent), code(&not_sent))), "{note}");
     std::thread::sleep(Duration::from_millis(300));
@@ -1555,7 +1645,7 @@ fn before_any_status_every_action_is_off_and_posts_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let bench = plant_with(&dir.path().join("bench"), AUX);
     let path = write_example(dir.path(), &with_aux(live_example(&bench, true), &bench));
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     assert!(wait(Duration::from_secs(20), || { let s = get(addr, "/s/loop/objects.json").1; s["session"]["writes_armed"] == json!(true) && s["session"]["health"]["plc"]["state"] == json!("live") && s["session"]["health"]["aux"]["state"] == json!("live") }));
     let (_, view) = get(addr, "/s/loop/binding");
@@ -1600,7 +1690,7 @@ fn a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are() {
     let dir = tempfile::tempdir().unwrap();
     let bench = plant(&dir.path().join("bench"));
     let path = write_example(dir.path(), &live_example(&bench, true));
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     assert!(wait(Duration::from_secs(20), || { let s = get(addr, "/s/loop/objects.json").1; s["session"]["writes_armed"] == json!(true) && s["session"]["health"]["plc"]["state"] == json!("live") }));
     const PICK: &str = r#"(() => { window.confirm = () => true; document.getElementById("outlet-3").dispatchEvent(new MouseEvent("click", { bubbles: true })); return true; })()"#;

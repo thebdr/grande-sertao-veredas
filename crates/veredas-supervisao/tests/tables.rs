@@ -1,6 +1,6 @@
-//! C-053: tables and series over portal's nested REST. The page's Tables and Series views read a
-//! session's catalog, rows, listing and windows only through the session's portal router at
-//! `/s/<name>/portal/`; this test reads them the same way, against a session fed by the bench and
+//! C-053: tables and series over portal's REST, passed through. The page's Tables and Series
+//! views read a session's catalog, rows, listing and windows only through the pass-through to the
+//! session's instance at `/s/<name>/portal/`; this test reads them the same way, against a session fed by the bench and
 //! a log the test writes, then runs the page in a headless browser and reads its two views back
 //! against portal's answers (every button's count, a table's pages whichever table was paged
 //! before, the axes' labels where they sit, a window of one point), with the paths of every
@@ -13,7 +13,7 @@ use std::time::Duration;
 use common::browser::Browser;
 use common::*;
 use serde_json::{Value, json};
-use veredas_supervisao::{Host, config, web};
+use veredas_supervisao::{Host, web};
 
 /// A view with no time column (portal keeps no order for it) and a boolean column.
 const VIEW: &str = "slows";
@@ -655,10 +655,10 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
     // And a rule of every other type portal lists a series as: a count, a time and a word (`NOTE`),
     // the word untyped, a text.
     std::fs::write(&hall_project, format!("{text}\n[[rule]]\nname = \"odd\"\npattern = \"ODD v=(?P<ov>[^ ]+)\"\nscope = \"sorter\"\ntypes = {{ ov = \"float\" }}\n\n[[rule]]\nname = \"notes\"\npattern = 'NOTE n=(?P<n>\\d+) at=(?P<at>\\S+ \\S+) word=(?P<word>.*)$'\nscope = \"sorter\"\ntypes = {{ n = \"int\", at = \"time\" }}\n")).unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
-    let live = host.session("loop").unwrap().live();
-    assert!(wait(Duration::from_secs(20), || live.health.read().unwrap().contains_key("sorter")));
+    let inst = Inst::of(&host, "loop");
+    assert!(wait(Duration::from_secs(20), || inst.snapshot().as_served["health"].get("sorter").is_some()));
     let base = store_now() - 10 * 60_000;
     append(&log, &[
         format!("{} SORT outlet=1 travel=10.5 rate=99.0", stamp(base)),
@@ -710,7 +710,7 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
         assert!(web::APP_JS.contains(route), "{route}");
     }
     // Every route of portal's the page names is one of those, or the write it posts (C-054):
-    // nothing else of portal's surface, and nothing of it outside the session's nested router.
+    // nothing else of portal's surface, and nothing of it outside the session's pass-through.
     let mut named: Vec<String> = web::APP_JS
         .match_indices("/api/")
         .map(|(i, _)| {
@@ -724,7 +724,7 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
     named.dedup();
     assert_eq!(named, ["/api/sessions", "/portal/api/opc/write", "/portal/api/series", "/portal/api/series/data", "/portal/api/table/data", "/portal/api/tables"]);
 
-    // Every route of portal's the bundle names sits under the session's nested router and is one
+    // Every route of portal's the bundle names sits under the session's pass-through and is one
     // of the four or the write: no other `/portal/` path (portal's event stream among them).
     let portal: Vec<&str> = web::APP_JS
         .match_indices("/portal")

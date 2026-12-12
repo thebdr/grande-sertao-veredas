@@ -89,7 +89,7 @@ futures-executor futures-io futures-macro futures-sink futures-task futures-util
 gethostname getrandom hashbrown hmac http http-body http-body-util httparse httpdate hyper
 hyper-util iana-time-zone iana-time-zone-haiku icu_collections icu_locale_core icu_normalizer
 icu_normalizer_data icu_properties icu_properties_data icu_provider idna idna_adapter indexmap
-inout itoa jobserver js-sys lazy_static libc libm linux-raw-sys litemap lock_api log matchit
+inout itoa js-sys lazy_static libc libm linux-raw-sys litemap lock_api log matchit
 memchr mime mio num-bigint-dig num-integer num-iter num-traits once_cell parking_lot
 parking_lot_core pem-rfc7468 percent-encoding percent-encoding-rfc3986 pin-project-lite pkcs1
 pkcs8 potential_utf ppv-lite86 proc-macro2 quote r-efi rand rand_chacha rand_core redox_syscall ref-cast ref-cast-impl
@@ -155,9 +155,12 @@ fn the_plant_s_stack_reaches_supervisao_through_portal_alone() {
     let mine = graph("veredas-supervisao");
     let portal = graph("veredas-portal");
     assert!(mine.contains("veredas-portal") && mine.contains("veredas-core") && mine.contains("axum"), "{mine:?}");
-    // The engine and the OPC client are there, and portal brings them.
-    for c in ["duckdb", "libduckdb-sys", "async-opcua-client"] {
-        assert!(mine.contains(c) && portal.contains(c), "{c}");
+    // The OPC client is there, core and portal bringing it; the engine is not: supervisão takes
+    // portal by its `peer` feature alone (the join, C-049), the store and its engine the
+    // instance's, in another process.
+    assert!(mine.contains("async-opcua-client") && portal.contains("async-opcua-client"), "the OPC client");
+    for c in ["duckdb", "libduckdb-sys"] {
+        assert!(!mine.contains(c) && portal.contains(c), "{c}: the engine in supervisão's graph");
     }
     // Nothing beyond portal's graph but the layout's XML reader and supervisão itself: the whole
     // difference cargo reports, so no crate of any stack (a socket, a database, an HTTP client),

@@ -24,10 +24,12 @@ the gateway, the desktop, the supervision app) each did.
   exports and control-software project files is **not carried, at all**. The plant model comes only
   from plain-text TOML a person (or anything else) writes: the binding file, and the SVG layout it
   points to. No export reader is planned in the suite or beside it.
-- **Q19, decided** (the architect, 2026-11-09): **supervisão starts the sessions.** It runs each
+- **Q19, decided** (the architect, 2026-11-09): **supervisão starts the sessions.** It ran each
   plant's portal session in its own process from the plant's project file, through portal's library
   (`project::load_file`, `Session::start`), so one executable serves everything; it owns no plant
   connection of its own (the map, L5: supervisão uses portal; every value arrives through portal).
+  Amended by Q31 entry 22 (below, "One portal instance for a host that runs both"): each session is
+  now the project's shared instance, started by the host or found running and joined.
 - **Q20, decided** (the architect, 2026-11-09): **local, no accounts.** The host binds the loopback
   by default; everyone who reaches it sees the same; a write rests on portal's switch and on the
   actions the binding file declares. A page never arms the switch and the host never passes the
@@ -64,9 +66,10 @@ the gateway, the desktop, the supervision app) each did.
   marked, state over time per object, a state grid, levels against ticks, a table with inline bars
   and state words, and charts in cells (per key a median, its sparkline, a distribution on one
   scale for every row, σ and n).
-- **Portal's surface, per session**: each session's own portal router (`veredas_portal::serve`)
-  nested at `/s/<name>/portal/`, unchanged: the live stream, the windowed REST, the tables, and
-  the gated writes. The Tables and Series views read it; the page's write buttons post to it.
+- **Portal's surface, per session**: each session's instance's surface passed through at
+  `/s/<name>/portal/` (portal's C-105), its routes by method and path as the host lists them: the
+  live stream, the windowed REST, the tables, and the gated writes. The Tables and Series views
+  read it; the page's write buttons post to it.
 - **The web interface** (`web/`, embedded): TypeScript built by vite into `web/dist/`, committed,
   and compiled into the crate, so `cargo build` and CI never need Node. The top bar (wordmark,
   session, view tabs, headline figures, live clock), the layout view (the SVG bound by object ID,
@@ -83,9 +86,11 @@ the gateway, the desktop, the supervision app) each did.
 
 ## Rules
 - **Every value arrives through portal; every write rides portal's gated surface.** Supervisão
-  holds no plant socket, no OPC client and no store of its own: it reads a session's frames, caches
-  and store through portal's library, and its page writes by posting to portal's own write routes
-  under `/s/<name>/portal/`, where the switch and the whitelist answer. There is no write path in
+  holds no plant socket, no OPC client and no store of its own: it reads a session's stream,
+  listing and store through its instance's peer client (portal's `peer`, the one feature it takes
+  of portal), and its page writes by posting to portal's own write routes under
+  `/s/<name>/portal/`, passed to the instance as they came, where the switch and the whitelist
+  answer. There is no write path in
   supervisão's code; a page never arms the switch, the host never passes the arming route through,
   and a session the host starts for itself is armed by its project alone (a shared instance's by its
   project or a member's hold, behind its token: Q314 (b), Q320 2 (a)).
@@ -194,7 +199,7 @@ dashboard), and its `docs/supervisao-plan.md`.
 | Veredas 1 | Veredas 2 | Why |
 |---|---|---|
 | the server's shape (axum, the embedded `dist/`, the model route) | `host`, `web` | one executable serving the page and its data |
-| `proxy.rs` (a hand-rolled HTTP pass-through to the gateway, one whitelisted POST) | not carried (Q19) | the sessions run in the process; portal's router is nested as it is, so its writes are portal's own routes |
+| `proxy.rs` (a hand-rolled HTTP pass-through to the gateway, one whitelisted POST) | not carried (Q19), then answered by portal's own pass-through (Q31 entry 22, C-105) | each session is its project's shared instance; the host passes the instance's routes it lists as they came, so its writes are portal's own routes |
 | `project.rs` (seven JSON files under `supervisao/`), `prefs.rs`, the launcher-file registration | `config` (the supervisão file), `binding` | one TOML host file and one TOML binding file per session; no per-user preferences file, no registry entries |
 | `model/*` export readers, `genrules.rs`, `origins.rs`, `registry::type_dir_for`, the vendor half of `compile.rs`, the drawing correlation | not carried (Q18) | parsing one company's exports is not suite code, nor beside it |
 | the model's ideas: stable object IDs, provenance shown, unknown shown as absence, a report with stable codes | `binding`'s checks | a refused binding names its place; an object never bound shows no value, never a guess |
@@ -272,7 +277,7 @@ Routes (all under one address; `<name>` a session):
 | `GET /s/<name>/objects` | the object feed: an SSE stream, a snapshot then changes, the session's switch and health |
 | `GET /s/<name>/objects.json` | the object feed's snapshot |
 | `GET /s/<name>/dashboard/<index>` | a dashboard's panels, computed (`to` optional: the window's right edge on the store's axis) |
-| `/s/<name>/portal/...` | the session's portal router, nested unchanged (C-044) |
+| `/s/<name>/portal/...` | the session's instance's routes the host lists (`host::PASSED`), passed through as they came (portal's C-105); another path 404, a listed path asked with another method 405 |
 
 ## Phases
 1. **The plan and the files.** This plan, `docs/binding-schema.md` (the supervisão file and the
@@ -280,7 +285,8 @@ Routes (all under one address; `<name>` a session):
 2. **The crate and the host.** `crates/veredas-supervisao` at `2.0.0-alpha.1`, listed; the
    component clause (a library and one executable, content-agnostic over every file git holds or
    could hold under it, `dist/` matching its sources, core and portal alone); the host starting
-   sessions from the supervisão file and serving each under its name, portal's surface nested;
+   sessions from the supervisão file and serving each under its name, portal's surface nested
+   (since the join, each session its project's shared instance, its surface passed through);
    several side by side.
 3. **The bench's motion.** The OPC server's `ramp` (C-026 grows): a value stepping through a range
    on an interval and wrapping, for markers that move and levels that fill.
@@ -290,7 +296,8 @@ Routes (all under one address; `<name>` a session):
    markers moving, the side panel, the attention list, the alarm strip; verified in the browser.
 6. **The dashboards.** Every panel kind computed exactly in Rust and drawn by the page; verified
    in the browser.
-7. **Tables and series.** The views over portal's nested REST.
+7. **Tables and series.** The views over portal's REST (nested, then passed through since the
+   join).
 8. **Writes, gated.** Actions declared in the binding, shown gated and disabled while the switch
    is off, refused 403 through portal's surface on the wire with nothing reaching the plant; armed
    by the project, landing at the bench.
@@ -458,15 +465,16 @@ run:
   open again, the plant's value drawn anew).
 - The host's new session then settles for a quarter of an hour. Then, every minute, the garbage is
   collected and the run samples the page's JS heap, DOM nodes and event listeners, and the host
-  process's heap in use (glibc's count) and resident memory. The host's two figures are each taken
-  less the store's own figure, which is portal's and printed beside them. Every fifth minute the
-  dashboards are drawn, then the layout again.
+  process's heap in use (glibc's count) and resident memory, the instance's store's own figure
+  (portal's, in the instance's process) printed beside them. Every fifth minute the dashboards are
+  drawn, then the layout again.
 - Each measure is held to a bound on its slope an hour. The bounds and the run they come from are
   in the clause's evidence.
 
-Until the join the host runs its sessions in its own process, portal's store and ingest beside
-supervisão's code, so the process's figures are both components'. The run is made again on the
-joined host, where the page and its harness are the same and the store is out of the process.
+Until the join the host ran its sessions in its own process, portal's store and ingest beside
+supervisão's code, so the process's figures were both components' (each taken less the store's
+figure). The run is made again on the joined host, where the page and its harness are the same and
+the store is out of the process.
 
 ## The join: the host reaches a plant through portal's shared instance (2026-12-09)
 The plan's decisions log of 2026-12-09 ("who joins the shared instance, and its write switch",
@@ -479,12 +487,18 @@ store, no engine). The design:
   own in the tests); an instance running another project's digest is refused by name (no
   `join_edited`). The membership is held for the host's life; its stop is leaving, every session's,
   and an instance the host started stops on its own when its last member leaves.
-- **Portal's surface under `/s/<name>/portal/`** (C-049, C-053, C-054): every request passed to the
-  instance as it came (method, path and query, body, the headers a reader needs), the token added,
-  the answer passed back as it came, a stream as a stream; the instance's own routes (its SQL,
-  about, members' and arming routes) never passed, answered 404. The page's reads (tables, series)
-  and its writes (posted to the instance's write route, through its one switch) go through it; the
-  host never arms.
+- **Portal's surface under `/s/<name>/portal/`** (C-049, C-053, C-054): the session's interface,
+  the routes of portal's `serve::router` by method and path (`host::PASSED`, held to portal's
+  source by C-049's test), each request passed to the instance as it came (method, path and query,
+  body, and of its headers those a reader needs: `accept`, `content-type`, `cache-control`,
+  `last-event-id`; never an `Origin`, which the instance refuses, nor a cookie), the token added
+  by the client, the answer passed back as it came (status, headers, the body piece by piece, a
+  stream as a stream); a path passed with another method a 405 naming the methods it takes, and
+  every other path a 404 from the host, the instance's own routes (its SQL, about, members' and
+  arming routes) among them, never passed. A list of what passes, not of what does not: a route
+  portal adds to its instance is not reached until it is listed here. The page's reads (tables,
+  series) and its writes (posted to the instance's write route, through its one switch) go
+  through it; the host never arms.
 - **The object feed** (C-050): the instance's event stream (numeric samples, keyed) and its
   snapshot (each source's health, polled); the latest value of a series the stream does not carry
   (text, time) read from the instance's listing, polled; a keyed series' keys seen within their
@@ -532,11 +546,10 @@ The architect's decisions of 13 to 15 November 2026 that touch supervisão
   instance", then "Whichever comes first"): the first of Oficina and supervisão to need a project
   starts its instance, the other finds it running and joins, and it stops when the last one
   leaves; Oficina's SQL reaches a running store through a read-only route in portal. This amends
-  Q19 for such a host. Portal's side is on main (C-099); supervisão's host joins it after the forms,
-  as its only path, clause by clause (C-049, C-050, C-052, C-053, C-054, C-048, C-047; the plan's
-  decisions log, 2026-12-09, "who joins the shared instance, and its write switch"). Until then a
-  host's session is a second session on the same plant, with a switch of its own, unseen by the
-  instance's users.
+  Q19 for such a host. Portal's side is on main (C-099); supervisão's host joins it as its only
+  path (built 2026-12-12; its clauses back through their rounds in the order C-049, C-050, C-052,
+  C-053, C-054, C-048, C-047; the plan's decisions log, 2026-12-09, "who joins the shared instance,
+  and its write switch"): the host's sessions are the instance's, its switch the instance's one.
 - **A token for the web** (Q31 entry 33, ruled 2026-11-25, "(c) Both; token alone for the web",
   answering Q29 and P-014's two items): a random token per session, handed over SSH and required
   on every request, with Host and Origin checks, for portal and supervisão. Not built before

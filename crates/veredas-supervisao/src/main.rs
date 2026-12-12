@@ -1,7 +1,8 @@
-//! `veredas-supervisao <supervisao.toml> [--check | --ready json]`: run a supervisão file's sessions
-//! and serve them until stdin closes, or read and check it and print the plan without starting
-//! anything. With `--ready json`, standard output holds one line a program reads, once the host
-//! answers: where it serves (C-057).
+//! `veredas-supervisao <supervisao.toml> [--check | --ready json]`: join a supervisão file's
+//! sessions (each its project's shared portal instance, the `veredas-portal` beside this executable
+//! starting it when none runs) and serve them until stdin closes, or read and check it and print
+//! the plan without starting anything. With `--ready json`, standard output holds one line a
+//! program reads, once the host answers: where it serves (C-057).
 
 // The compiler refuses any foreign function, so none reaches a file, a program or a socket (C-054).
 #![forbid(unsafe_code)]
@@ -31,13 +32,13 @@ fn tell(text: &str) {
     let _ = writeln!(std::io::stderr().lock(), "{text}");
 }
 
-/// Stops the host, each source that ended in error said on standard error.
+/// Stops the host: it stops serving and leaves every session's instance (an instance whose last
+/// member it was stops on its own, portal's C-099), each source its instance reads as ended in
+/// error said on standard error.
 fn stop(host: Host) {
-    for (name, ends) in host.stop() {
-        for (id, r) in ends {
-            if let Err(e) = r {
-                tell(&format!("session `{name}`, {id}: {e}"));
-            }
+    for (name, failed) in host.stop() {
+        for (id, reason) in failed {
+            tell(&format!("session `{name}`, {id}: {reason}"));
         }
     }
 }

@@ -779,6 +779,49 @@ fn two_sessions_never_open_one_database_file() {
     }
 }
 
+/// Sessions naming one project file are one instance (C-049: each session is its project's shared
+/// instance, portal's C-099), which opens its store and its record once, so they are compared as
+/// one and load, however the path is written; a session of another project whose files are that
+/// instance's is refused, as two instances would open them.
+#[test]
+fn sessions_naming_one_project_are_one_instance_and_compared_once() {
+    let lay = |root: &std::path::Path, store: &str, hall_project: &str, third: Option<&str>| -> Result<config::HostConfig, ConfigError> {
+        let mut ex = example();
+        ex.host.push_str(&format!("\n[[session]]\nname = \"hall\"\nproject = \"{hall_project}\"\nbinding = \"hall/binding.toml\"\n"));
+        if third.is_some() {
+            ex.host.push_str("\n[[session]]\nname = \"yard\"\nproject = \"yard/project.toml\"\nbinding = \"hall/binding.toml\"\n");
+        }
+        let path = write_example(root, &ex);
+        assert!(ex.project.contains("\nstore = \"ram\"\n"));
+        std::fs::write(root.join("loop/project.toml"), ex.project.replace("\nstore = \"ram\"\n", &format!("\n{store}\n"))).unwrap();
+        std::fs::create_dir_all(root.join("hall")).unwrap();
+        for f in ["binding.toml", "layout.svg"] {
+            std::fs::copy(root.join("loop").join(f), root.join("hall").join(f)).unwrap();
+        }
+        if let Some(yard) = third {
+            std::fs::create_dir_all(root.join("yard")).unwrap();
+            std::fs::write(root.join("yard/project.toml"), ex.project.replace("\nstore = \"ram\"\n", &format!("\n{yard}\n"))).unwrap();
+            std::fs::copy(root.join("loop/layout.svg"), root.join("yard/layout.svg")).unwrap();
+        }
+        config::load_file(&path)
+    };
+    // One project, a file pinned, a store of each run's own in a folder, a record beside a store in
+    // memory: each opened once by the one instance, so the two sessions load, the project's path
+    // written as the first session's or another way to the same file.
+    for store in ["store = { disk = \"../one.duckdb\" }", "store = { dir = \"../stores\" }", "store = \"ram\"\nrecord = { dir = \"../records\", max_mb = 5 }"] {
+        for hall_project in ["loop/project.toml", "./loop/../loop/project.toml", "hall/../loop/project.toml"] {
+            let dir = tempfile::tempdir().unwrap();
+            let got = lay(dir.path(), store, hall_project, None).unwrap_or_else(|e| panic!("{store}, {hall_project}: {e}"));
+            assert_eq!(got.sessions.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["loop", "hall"], "{store}, {hall_project}");
+        }
+    }
+    // A third session, of another project whose store is the one instance's file: refused, naming
+    // it and the first session.
+    let dir = tempfile::tempdir().unwrap();
+    let got = lay(dir.path(), "store = { disk = \"../one.duckdb\" }", "loop/project.toml", Some("store = { disk = \"../one.duckdb\" }")).err().map(|e| e.to_string()).unwrap_or_else(|| "loaded".into());
+    assert!(got.starts_with("session `yard`: its store (") && got.contains("one.duckdb)") && got.contains("session `loop` opens for its store"), "{got}");
+}
+
 /// The keys a reader takes in a table, from its refusal of a misspelled key there.
 fn reader_keys(err: &str) -> std::collections::BTreeSet<String> {
     let at = err.find("expected ").unwrap_or_else(|| panic!("{err}"));
@@ -3120,8 +3163,14 @@ fn every_pair_of_types_merges_and_every_base_table_carries_portal_s_reserved_col
     }
     // Every kind of base table the universe compiles (a capture rule's, an OPC rule's, a channel
     // message's) carries portal's reserved columns, by portal's own list (the reference's too),
-    // typed as the store keeps them, beside the value columns its source carries.
-    let reserved: std::collections::BTreeMap<&str, SeriesType> = veredas_portal::store::RESERVED_COLUMNS
+    // typed as the store keeps them, beside the value columns its source carries. Portal's list is
+    // read off its own source (`RESERVED_COLUMNS` in its store.rs): the store is the instance's,
+    // outside the `peer` build supervisão links.
+    let portal_store = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/store.rs")).unwrap();
+    let decl = portal_store.lines().find(|l| l.starts_with("pub const RESERVED_COLUMNS")).expect("portal's reserved columns");
+    let portal_reserved: Vec<&str> = decl[decl.find('=').unwrap()..].split('"').skip(1).step_by(2).collect();
+    assert!(portal_reserved.len() >= 6, "{decl}");
+    let reserved: std::collections::BTreeMap<&str, SeriesType> = portal_reserved
         .iter()
         .map(|c| {
             let t = match *c {

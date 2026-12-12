@@ -102,7 +102,7 @@ fn the_executable_with_the_flag_writes_the_line_alone_once_it_answers() {
     std::fs::write(&hall, text.replace("title = \"The hall\"", "title = \"The \\\"hall\\\"\\nwest, ação\"")).unwrap();
     let hall_title = "The \"hall\"\nwest, ação";
     for args in [vec![path.as_os_str().to_owned(), "--ready".into(), "json".into()], vec!["--ready".into(), "json".into(), path.as_os_str().to_owned()]] {
-        let mut child = exe().args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut child = supervisao(dir.path()).args(&args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
@@ -199,7 +199,7 @@ fn every_other_arrangement_of_the_arguments_is_a_usage_error() {
     let mut refused = 0;
     for a in &arrangements {
         let args: Vec<&std::ffi::OsString> = a.iter().map(|&i| &tokens[i]).collect();
-        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).output().unwrap();
         if takes(a) {
             assert_eq!(out.status.code(), Some(2), "{args:?}: taken, the file refused or missing");
             assert!(out.stdout.is_empty(), "{args:?}");
@@ -228,7 +228,7 @@ fn no_line_for_a_host_that_does_not_start_nor_for_another_word() {
     let text = std::fs::read_to_string(&path).unwrap().replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{taken}\""));
     std::fs::write(&path, text).unwrap();
     let no_line = |args: Vec<std::ffi::OsString>, reason: &dyn Fn(&str) -> bool| {
-        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr).to_string();
         assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
         assert!(out.stdout.is_empty(), "{args:?}: no line: {}", String::from_utf8_lossy(&out.stdout));
@@ -251,7 +251,7 @@ fn no_line_for_a_host_that_does_not_start_nor_for_another_word() {
     assert!(project.contains("store = \"ram\""));
     std::fs::write(&hall, project.replace("store = \"ram\"", "store = { disk = \"taken.duckdb\" }")).unwrap();
     std::fs::write(dir.path().join("hall/taken.duckdb"), b"not a database").unwrap();
-    no_line(ready(&path), &|e| e.starts_with("session `hall` did not start: ") && e.contains("taken.duckdb"));
+    no_line(ready(&path), &|e| e.starts_with("session `hall`: its project's instance: ") && e.contains("could not start") && e.contains("taken.duckdb"));
     let p = path.as_os_str().to_owned();
     for args in [
         vec![p.clone(), "--ready".into()],
@@ -263,7 +263,7 @@ fn no_line_for_a_host_that_does_not_start_nor_for_another_word() {
         vec!["--check".into(), p.clone(), "--ready".into(), "json".into()],
         vec![p.clone(), "json".into(), "--ready".into()],
     ] {
-        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(64), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{USAGE}\n"), "{args:?}");
@@ -387,7 +387,7 @@ fn without_the_flag_standard_output_holds_the_lines_a_person_reads_alone() {
     let a = plant(&dir.path().join("bench-a"));
     let b = plant(&dir.path().join("bench-b"));
     let path = two_plants(dir.path(), &a, &b);
-    let mut child = exe().arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = supervisao(dir.path()).arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut first = String::new();
     out.read_line(&mut first).unwrap();
@@ -432,7 +432,7 @@ fn a_misspelt_flag_or_word_is_a_usage_error() {
     };
     let mut runs = 0;
     let mut check = |args: Vec<std::ffi::OsString>| {
-        let out = exe().args(&args).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(64), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         assert!(out.stdout.is_empty(), "{args:?}");
         assert_eq!(String::from_utf8_lossy(&out.stderr), format!("{USAGE}\n"), "{args:?}");
@@ -486,7 +486,7 @@ fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
             let (reader, writer) = std::io::pipe().unwrap();
             drop(reader);
             let errors = if both_gone { Stdio::from(writer.try_clone().unwrap()) } else { Stdio::piped() };
-            let out = exe().args(&args).stdin(Stdio::null()).stdout(writer).stderr(errors).output().unwrap();
+            let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).stdout(writer).stderr(errors).output().unwrap();
             let err = String::from_utf8_lossy(&out.stderr).to_string();
             assert_eq!(out.status.code(), Some(74), "{args:?}, standard error's reader gone too: {both_gone}: {err}");
             if !both_gone {
@@ -494,7 +494,9 @@ fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
                 assert_eq!(err, said, "{args:?}");
             }
             if serves {
-                assert!(store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists(), "{args:?}, {both_gone}: the sessions were not stopped");
+                // Its instances left, each stops after its grace, its store closed.
+                assert!(wait(Duration::from_secs(20), || !instance_answers(&home_instances(dir.path()), &dir.path().join("loop/project.toml"))), "{args:?}, {both_gone}: the instance, left, still answers");
+                assert!(wait(Duration::from_secs(10), || store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists()), "{args:?}, {both_gone}: the sessions were not stopped");
             } else {
                 assert!(!store.exists(), "{args:?}: a check started a session");
             }
@@ -508,7 +510,7 @@ fn a_reader_gone_before_the_line_stops_the_host_with_exit_74() {
     for (args, code) in [(vec![p.clone(), "--ready".into()], 64), (vec![dir.path().join("none.toml").into_os_string(), "--ready".into(), "json".into()], 2), (vec![taken_file.into_os_string(), "--ready".into(), "json".into()], 2)] {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
-        let out = exe().args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(writer).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(writer).output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}");
     }
@@ -541,7 +543,7 @@ fn the_stop_says_a_source_s_end_in_error_on_standard_error_alone() {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
         let errors = if errors_gone { Stdio::from(writer) } else { Stdio::piped() };
-        let mut child = exe().arg(&path).args(["--ready", "json"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(errors).spawn().unwrap();
+        let mut child = supervisao(dir.path()).arg(&path).args(["--ready", "json"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(errors).spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
@@ -562,7 +564,7 @@ fn the_stop_says_a_source_s_end_in_error_on_standard_error_alone() {
     // Standard output's reader gone: 74, the 74 reason first, the stop's after it if it came.
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
-    let out = exe().arg(&path).args(["--ready", "json"]).stdin(Stdio::null()).stdout(writer).stderr(Stdio::piped()).output().unwrap();
+    let out = supervisao(dir.path()).arg(&path).args(["--ready", "json"]).stdin(Stdio::null()).stdout(writer).stderr(Stdio::piped()).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr).to_string();
     let first = format!("standard output: {}: the host stops\n", broken_pipe());
     assert_eq!(out.status.code(), Some(74), "{err}");

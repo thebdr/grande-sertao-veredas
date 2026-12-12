@@ -60,7 +60,7 @@ test-group = 'timed'
 # a stop meets a computation still running: C-049) runs alone too, so its load lands on no other
 # test's timing (a dashboard asked between two equal computations, a page waited for).
 [[profile.default.overrides]]
-filter = 'package(veredas-supervisao) & test(a_stop_waits_for_a_dashboard_still_computed)'
+filter = 'package(veredas-supervisao) & test(a_stop_returns_at_once_while_a_dashboard_is_computed)'
 threads-required = 'num-cpus'
 test-group = 'timed'
 

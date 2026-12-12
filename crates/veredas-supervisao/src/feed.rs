@@ -1,11 +1,15 @@
-//! The object feed: a session's objects live, evaluated in Rust from portal's frames and caches,
-//! so the page decides nothing and every state is tested exactly.
+//! The object feed: a session's objects live, evaluated in Rust from what its project's shared
+//! instance serves (C-050), so the page decides nothing and every state is tested exactly.
 //!
-//! Numbers arrive in the session's data frames, one sample at a time with its key; text arrives
-//! only through the series cache the ingest refreshes (portal broadcasts numeric samples alone),
-//! which also seeds a series the feed has not seen in a frame. Staleness is judged on the arrival
-//! clock: an object is stale while its source is not live, or when it names a freshness bound and
-//! no sample of its series arrived within it. A quiet plant storing on change is not stale.
+//! Numbers arrive in the instance's event stream, one sample at a time with its key; text arrives
+//! only through the instance's series listing, polled (portal streams numeric samples alone), which
+//! also seeds a series the feed has not seen in the stream and heals what a lag dropped. A keyed
+//! series' keys seen within their markers' bound are read from the instance's samples table at
+//! join and after a lag. Each source's health is the instance's snapshot, polled. Staleness is
+//! judged on the arrival clock, each sample stamped by the host on receipt: an object is stale
+//! while its source is not live, or when it names a freshness bound and no sample of its series
+//! arrived within it. A quiet plant storing on change is not stale. The instance not answering is
+//! every object stale, as a source away is.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, RwLock};
@@ -14,7 +18,7 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use tokio::sync::broadcast;
 use veredas_core::{SeriesType, now_unix_ms};
-use veredas_portal::session::{HealthState, Live};
+use veredas_portal::peer::{PeerClient, PeerError, PeerEvent, PeerEvents, PeerSample, PeerSeries, PeerSnapshot, TablePage};
 
 use crate::binding::{Binding, KEY_FORGET_MS, Object, SeriesBind, Show};
 use crate::state::{Reading, StateClass, format_number};
@@ -143,18 +147,6 @@ impl ObjectView {
     }
 }
 
-/// A source's health as the page reads it: a label and, where it has one, its detail.
-pub fn health_label(state: &HealthState) -> (&'static str, Option<String>) {
-    match state {
-        HealthState::Waiting => ("waiting", None),
-        HealthState::Live => ("live", None),
-        HealthState::Idle { silence_ms } => ("idle", Some(format!("silent for {} s", silence_ms / 1000))),
-        HealthState::Retrying(why) => ("retrying", Some(why.clone())),
-        HealthState::Ended => ("ended", None),
-        HealthState::Failed(why) => ("failed", Some(why.clone())),
-    }
-}
-
 /// The feed's knowledge of a session, folded from frames and caches; pure, so a test can drive
 /// it with samples and a clock.
 #[derive(Clone, Debug, Default)]
@@ -217,11 +209,18 @@ impl Fold {
     /// sample read again (a cache polled before its frame) is no new arrival.
     #[allow(clippy::too_many_arguments)]
     pub fn sample(&mut self, source: &str, series: &str, key: Option<&str>, index_ms: i64, value: f64, n: u64, now_ms: i64) {
+        self.sample_arrived(source, series, key, index_ms, value, n, now_ms, now_ms);
+    }
+
+    /// A numeric sample that arrived at `arrived_ms` (`sample`'s, one read later from the store: a
+    /// key read at join), `now_ms` the clock its keys are weighed by.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sample_arrived(&mut self, source: &str, series: &str, key: Option<&str>, index_ms: i64, value: f64, n: u64, arrived_ms: i64, now_ms: i64) {
         let k = (source.to_string(), series.to_string());
         if !self.watched.contains(&k) || self.types.get(&k).is_some_and(|t| !matches!(t, SeriesType::Int | SeriesType::Float)) {
             return;
         }
-        let seen = Seen { reading: Reading::Num(value), index_ms, arrived_ms: now_ms, n };
+        let seen = Seen { reading: Reading::Num(value), index_ms, arrived_ms, n };
         let hold = self.holds.get(&k);
         let s = self.series.entry(k).or_default();
         if s.any.as_ref().is_none_or(|a| after(a, index_ms, n)) {
@@ -235,17 +234,6 @@ impl Fold {
             // Keys that come and go leave nothing behind, weighed as they come and on every tick
             // (`weigh_keys`), so a series gone silent keeps none either.
             weigh(s, hold, now_ms);
-        }
-    }
-
-    /// A data frame of the session's stream: `{"type":"data","samples":[{src,ser,k,ms,v,n}]}`;
-    /// a sample missing any of them but its key is no sample.
-    pub fn frame(&mut self, text: &str, now_ms: i64) {
-        let Ok(v) = serde_json::from_str::<Json>(text) else { return };
-        let Some(samples) = v.get("samples").and_then(Json::as_array) else { return };
-        for s in samples {
-            let (Some(src), Some(ser), Some(ms), Some(val), Some(n)) = (s["src"].as_str(), s["ser"].as_str(), s["ms"].as_i64(), s["v"].as_f64(), s["n"].as_u64()) else { continue };
-            self.sample(src, ser, s["k"].as_str(), ms, val, n, now_ms);
         }
     }
 
@@ -344,65 +332,161 @@ impl Fold {
     }
 }
 
-/// The session's status as the feed publishes it: running, the switch, every source's health,
-/// the store's now (the plant's clock, for the page's clock and windows).
-pub fn status(live: &Live) -> Json {
-    let mut health = serde_json::Map::new();
-    if let Ok(h) = live.health.read() {
-        for (id, s) in h.iter() {
-            let (label, detail) = health_label(&s.state);
-            health.insert(id.clone(), json!({ "state": label, "detail": detail }));
+/// A source's health as the instance's snapshot serves it: portal's label (waiting, live, idle,
+/// retrying, ended, failed), its detail where it has one, and how much it has delivered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Health {
+    pub state: String,
+    pub detail: Option<String>,
+    pub count: u64,
+}
+
+/// Each source's health, by source, as the instance's snapshot served it (`health`).
+pub fn health_of(snapshot: &PeerSnapshot) -> BTreeMap<String, Health> {
+    let mut out = BTreeMap::new();
+    if let Some(h) = snapshot.as_served.get("health").and_then(Json::as_object) {
+        for (id, s) in h {
+            let state = s.get("state").and_then(Json::as_str).unwrap_or_default().to_string();
+            let detail = s.get("detail").and_then(Json::as_str).map(str::to_string);
+            out.insert(id.clone(), Health { state, detail, count: s.get("count").and_then(Json::as_u64).unwrap_or(0) });
         }
     }
-    json!({
-        "running": !live.stopped.load(std::sync::atomic::Ordering::Relaxed),
-        "writes_armed": live.writes_armed(),
-        "health": health,
-        "now_ms": veredas_portal::serve::store_now_ms(),
-    })
+    out
 }
 
-/// Whether a source is away, by its health and how much it has delivered: idle past the
+/// Whether a source is away, by its health's label and how much it has delivered: idle past the
 /// project's window, retrying, ended or failed; or waiting again once it has delivered (portal
 /// reads an OPC source reconnecting and a channel whose peer left as waiting). A source waiting
-/// before its first delivery is not away: it has given an object nothing to show, and the
-/// health is the pump's last refresh, so a first value can arrive before the health reads live.
-pub fn away(state: &HealthState, count: u64) -> bool {
+/// before its first delivery is not away: it has given an object nothing to show, and the health
+/// is the pump's last refresh, so a first value can arrive before the health reads live. A label
+/// this reader does not know is away.
+pub fn away(state: &str, count: u64) -> bool {
     match state {
-        HealthState::Live => false,
-        HealthState::Waiting => count > 0,
-        HealthState::Idle { .. } | HealthState::Retrying(_) | HealthState::Ended | HealthState::Failed(_) => true,
+        "live" => false,
+        "waiting" => count > 0,
+        _ => true,
     }
 }
 
-/// Which sources are away right now.
-fn away_sources(live: &Live) -> BTreeSet<String> {
-    live.health
-        .read()
-        .map(|h| h.iter().filter(|(_, s)| away(&s.state, s.count)).map(|(id, _)| id.clone()).collect())
-        .unwrap_or_default()
+/// The store's axis now, as portal reads it: this machine's local clock read as UTC (the instance
+/// runs on this machine).
+pub fn store_now_ms() -> i64 {
+    chrono::Local::now().naive_local().and_utc().timestamp_millis()
+}
+
+/// The session's status as the feed publishes it, from the instance's snapshot: running, the
+/// switch, every source's health, the store's now (the plant's clock, for the page's clock and
+/// windows). An instance that did not answer is a session not running, its switch read as off, no
+/// source's health known.
+pub fn status(snapshot: Option<&PeerSnapshot>) -> Json {
+    match snapshot {
+        Some(s) => {
+            let health: serde_json::Map<String, Json> = health_of(s).into_iter().map(|(id, h)| (id, json!({ "state": h.state, "detail": h.detail }))).collect();
+            json!({ "running": s.is_running, "writes_armed": s.writes_armed, "health": health, "now_ms": s.store_now_ms })
+        }
+        None => json!({ "running": false, "writes_armed": false, "health": {}, "now_ms": store_now_ms() }),
+    }
 }
 
 impl Fold {
-    /// The session's series cache folded in, every series through `cached` with the cache's
-    /// count, then every series' keys weighed (`weigh_keys`): what the feed does each tick.
-    pub fn poll(&mut self, live: &Live, now_ms: i64) {
-        if let Ok(cache) = live.series.read() {
-            for s in cache.values() {
-                self.cached(s.series.source.as_str(), s.series.series.as_ref(), s.last_index_ms, &s.last_value, s.keys, s.count, now_ms);
+    /// A data event of the instance's stream folded in, sample by sample: a sample with no finite
+    /// value (the peer reads NaN and the infinities as none) changes nothing.
+    pub fn data(&mut self, samples: &[PeerSample], now_ms: i64) {
+        for s in samples {
+            if let Some(v) = s.value {
+                self.sample(&s.source, &s.series, s.key.as_deref(), s.index_ms, v, s.count, now_ms);
+            }
+        }
+    }
+
+    /// The instance's series listing folded in, every series through `cached` with its count, and
+    /// every series' keys weighed (at most once a second, `weigh_keys`): what each poll does.
+    pub fn listing(&mut self, series: &[PeerSeries], now_ms: i64) {
+        for s in series {
+            if let Some(last) = s.last_ms {
+                self.cached(&s.source, &s.series, last, &s.last_value, s.keys as usize, s.count, now_ms);
+            } else {
+                self.cached(&s.source, &s.series, 0, &s.last_value, s.keys as usize, 0, now_ms);
             }
         }
         self.weigh_keys(now_ms);
     }
+
+    /// The series whose keys a marker shows, each with the longest of its markers' bounds.
+    fn shown(&self) -> Vec<((String, String), i64)> {
+        self.holds.iter().filter_map(|(k, h)| h.shown_ms.map(|w| (k.clone(), w))).collect()
+    }
 }
 
-/// One evaluation: the cache folded in, every object read, the session's status.
-fn evaluate(fold: &mut Fold, live: &Live, binding: &Binding) -> (Vec<ObjectView>, Json) {
+/// The most pages of the samples table read for the keys a marker shows: past them, the keys
+/// of the newest rows read are held and the rest come with their next sample.
+const KEY_PAGES: usize = 50;
+
+/// The keys of every series a marker shows, seen within its markers' bound, read from the
+/// instance's samples table (newest first): at join, and after the stream lagged or was opened
+/// again (the samples it dropped carried them). Each is taken as having arrived as long ago as it
+/// was stored, so a key keeps what is left of its bound and no more.
+async fn read_keys(client: &PeerClient, fold: &mut Fold, store_now: i64, now_ms: i64) -> Result<(), PeerError> {
+    let shown = fold.shown();
+    let Some(widest) = shown.iter().map(|(_, w)| *w).max() else { return Ok(()) };
+    let mut offset = 0usize;
+    for _ in 0..KEY_PAGES {
+        let page = client.table_page(&TablePage { table: "samples", from_ms: Some(store_now - widest), to_ms: None, limit: Some(veredas_portal::MAX_PAGE), offset: Some(offset) }).await?;
+        let at = |name: &str| page.columns.iter().position(|c| c.name == name);
+        let (Some(src), Some(ser), Some(key), Some(idx), Some(num)) = (at("source"), at("series"), at("key"), at("index_ms"), at("v_num")) else {
+            return Err(PeerError::Shape("the samples table lacks a column the feed reads".into()));
+        };
+        for row in &page.rows {
+            let (Some(source), Some(series), Some(k), Some(index_ms), Some(v)) =
+                (row.get(src).and_then(Json::as_str), row.get(ser).and_then(Json::as_str), row.get(key).and_then(Json::as_str), row.get(idx).and_then(Json::as_i64), row.get(num).and_then(Json::as_f64))
+            else {
+                continue;
+            };
+            if let Some((_, w)) = shown.iter().find(|((a, b), _)| a == source && b == series)
+                && store_now - index_ms <= *w
+            {
+                fold.sample_arrived(source, series, Some(k), index_ms, v, 0, now_ms - (store_now - index_ms).max(0), now_ms);
+            }
+        }
+        offset += page.rows.len();
+        if page.rows.is_empty() || offset as u64 >= page.total {
+            break;
+        }
+    }
+    fold.weigh_keys(now_ms);
+    Ok(())
+}
+
+/// How long one poll of the instance waits before the instance is read as away.
+pub const POLL_WAIT: Duration = Duration::from_secs(2);
+/// How long after the instance's event stream ended the feed opens it again.
+pub const REOPEN_AFTER: Duration = Duration::from_secs(1);
+
+/// One poll of the instance: its snapshot and its series listing, each none when it did not answer.
+async fn poll(client: &PeerClient) -> (Option<PeerSnapshot>, Option<Vec<PeerSeries>>) {
+    let (snapshot, series) = tokio::join!(client.snapshot(), client.series());
+    (snapshot.ok(), series.ok())
+}
+
+/// One evaluation: the listing folded in, every series' keys weighed, every object read against
+/// its source's health, the session's status.
+fn evaluate(fold: &mut Fold, binding: &Binding, snapshot: Option<&PeerSnapshot>, series: Option<&[PeerSeries]>) -> (Vec<ObjectView>, Json) {
     let now = now_unix_ms();
-    fold.poll(live, now);
-    let away = away_sources(live);
-    let objects = binding.objects.iter().map(|o| fold.view(o, !away.contains(&o.value.source), now)).collect();
-    (objects, status(live))
+    match series {
+        Some(l) => fold.listing(l, now),
+        None => fold.weigh_keys(now),
+    }
+    let away: Option<BTreeSet<String>> = snapshot.map(|s| health_of(s).into_iter().filter(|(_, h)| away(&h.state, h.count)).map(|(id, _)| id).collect());
+    let objects = binding.objects.iter().map(|o| fold.view(o, away.as_ref().is_some_and(|a| !a.contains(&o.value.source)), now)).collect();
+    (objects, status(snapshot))
+}
+
+/// The next event of the instance's stream, or never while none is open.
+async fn next_event(events: &mut Option<PeerEvents>) -> Result<PeerEvent, PeerError> {
+    match events {
+        Some(e) => e.next_event().await,
+        None => std::future::pending().await,
+    }
 }
 
 /// The stream a client of the feed reads, as `(event, data)`: a `snapshot` first, then each
@@ -442,72 +526,76 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// Start the feed of a session on the current tokio runtime; it runs until aborted.
-    pub fn spawn(live: Arc<Live>, binding: Arc<Binding>) -> (Feed, tokio::task::JoinHandle<()>) {
-        // Subscribed before the first evaluation, so no frame falls between the seed and the stream.
-        let rx = live.subscribe();
-        Feed::spawn_with(live, binding, rx)
-    }
-
-    /// The feed over a receiver of the session's frames the caller subscribed (`spawn` takes
-    /// the session's own; a test hands it one it lagged). A receiver that lags loses frames and
-    /// the loop reads on: the next frame lands, and each tick's cache poll heals the series'
-    /// values the lost frames carried. Evaluated once before anything is served, so neither route
-    /// ever serves an empty snapshot. A status goes out when it changes and at least every
-    /// second, counted from the tick that sent the last one, so five ticks make the second. The
-    /// ticks keep their 200 ms grid on a busy runtime: a late tick costs its own lateness, and one
-    /// later than a period is skipped (delaying instead moved the grid and added up each tick's
-    /// lateness inside the second).
-    pub fn spawn_with(live: Arc<Live>, binding: Arc<Binding>, mut rx: broadcast::Receiver<Arc<str>>) -> (Feed, tokio::task::JoinHandle<()>) {
+    /// Start the feed of a session over its instance's client, on the current tokio runtime; it
+    /// runs until aborted. The event stream is opened before the first poll, so no sample falls
+    /// between the seed and the stream, and the feed is evaluated once before it is returned, so
+    /// neither route ever serves an empty snapshot. Each tick polls the instance and publishes
+    /// what changed; a status goes out when it changes and at least every second, counted from the
+    /// tick that sent the last one, so five ticks make the second. The ticks keep their 200 ms grid
+    /// on a busy runtime: a late tick costs its own lateness, and one later than a period is
+    /// skipped. A stream that ends (the instance away, a silence) is opened again after
+    /// [`REOPEN_AFTER`], and the keys a marker shows are read again from the store.
+    pub async fn start(client: PeerClient, binding: Arc<Binding>) -> (Feed, tokio::task::JoinHandle<()>) {
+        let client = client.with_timeout(POLL_WAIT);
         let mut fold = Fold::new(&binding);
-        let (objects, first_status) = evaluate(&mut fold, &live, &binding);
+        let mut events = client.event_stream().await.ok();
+        let (snap, series) = poll(&client).await;
+        let mut reread = events.is_none() || snap.is_none();
+        if let Some(s) = &snap {
+            reread |= read_keys(&client, &mut fold, s.store_now_ms, now_unix_ms()).await.is_err();
+        }
+        let (objects, first_status) = evaluate(&mut fold, &binding, snap.as_ref(), series.as_deref());
         let snapshot = Arc::new(RwLock::new(Snapshot { objects, status: first_status.clone() }));
-        let (events, _) = broadcast::channel(256);
-        let feed = Feed { snapshot: Arc::clone(&snapshot), events: events.clone() };
+        let (tx, _) = broadcast::channel(256);
+        let feed = Feed { snapshot: Arc::clone(&snapshot), events: tx.clone() };
         let task = tokio::spawn(async move {
             let mut tick = tokio::time::interval(TICK);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut last_status_at = tokio::time::Instant::now() - STATUS_EVERY;
             let mut last_status = first_status;
+            let mut reopen_at = tokio::time::Instant::now() + REOPEN_AFTER;
             loop {
                 tokio::select! {
-                    msg = rx.recv() => match msg {
-                        Ok(frame) => fold.frame(&frame, now_unix_ms()),
-                        // Frames dropped: the cache poll below heals the last values.
-                        Err(broadcast::error::RecvError::Lagged(_)) => {}
-                        Err(broadcast::error::RecvError::Closed) => {
-                            // The session's stream ended: keep publishing the status (not
-                            // running) on the tick alone.
-                            rx = live.subscribe();
-                            tick.tick().await;
+                    ev = next_event(&mut events) => match ev {
+                        Ok(PeerEvent::Data(samples)) => fold.data(&samples, now_unix_ms()),
+                        // Samples dropped: the listing heals the last values, the store the keys.
+                        Ok(PeerEvent::Lag(_)) => reread = true,
+                        Ok(PeerEvent::Hello(_)) => {}
+                        Err(_) => {
+                            events = None;
+                            reopen_at = tokio::time::Instant::now() + REOPEN_AFTER;
                         }
                     },
                     at = tick.tick() => {
-                        let (objects, status_now) = evaluate(&mut fold, &live, &binding);
+                        if events.is_none() && at >= reopen_at {
+                            events = client.event_stream().await.ok();
+                            reread = true;
+                            reopen_at = tokio::time::Instant::now() + REOPEN_AFTER;
+                        }
+                        let (snap, series) = poll(&client).await;
+                        if reread && events.is_some() && let Some(s) = &snap {
+                            reread = read_keys(&client, &mut fold, s.store_now_ms, now_unix_ms()).await.is_err();
+                        }
+                        let (objects, status_now) = evaluate(&mut fold, &binding, snap.as_ref(), series.as_deref());
                         let changed: Vec<Json> = {
                             let prev = snapshot.read().map(|s| s.objects.clone()).unwrap_or_default();
                             objects.iter().enumerate().filter(|(i, o)| prev.get(*i).is_none_or(|p| !p.same(o))).map(|(_, o)| o.to_json()).collect()
                         };
-                        let mut status_changed = false;
-                        {
-                            let strip = |s: &Json| { let mut s = s.clone(); if let Some(m) = s.as_object_mut() { m.remove("now_ms"); } s };
-                            if strip(&status_now) != strip(&last_status) {
-                                status_changed = true;
-                            }
-                        }
+                        let strip = |s: &Json| { let mut s = s.clone(); if let Some(m) = s.as_object_mut() { m.remove("now_ms"); } s };
+                        let status_changed = strip(&status_now) != strip(&last_status);
                         if let Ok(mut s) = snapshot.write() {
                             s.objects = objects;
                             s.status = status_now.clone();
                         }
                         if !changed.is_empty() {
-                            let _ = events.send(("objects", Arc::from(json!({ "objects": changed }).to_string())));
+                            let _ = tx.send(("objects", Arc::from(json!({ "objects": changed }).to_string())));
                         }
                         // Counted on the ticks' own schedule: an instant read after the evaluation
                         // fell a hair short on the fifth tick about half the time (1.2 s).
                         if status_changed || at.duration_since(last_status_at) >= STATUS_EVERY {
                             last_status_at = at;
                             last_status = status_now.clone();
-                            let _ = events.send(("session", Arc::from(status_now.to_string())));
+                            let _ = tx.send(("session", Arc::from(status_now.to_string())));
                         }
                     }
                 }

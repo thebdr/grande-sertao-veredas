@@ -4806,3 +4806,34 @@ session runs.
 
 **Reversible?** Yes: (b) and (c) add a policy and a folder beside what (a) keeps; a project file
 written under (a) names no policy and reads as None.
+
+## Q193 - On Windows, where portal's shared instance does not run yet, how does supervisão's host start a session?
+
+**Raised** 2026-12-12, by supervisão, from the join (C-049).
+
+Since the join the host joins each session as its project's shared portal instance
+(`veredas_portal::shared::open`, portal's C-099) and takes portal by its `peer` feature alone: one
+path, as Q31 entry 22 ruled, so the engine left supervisão's graph (C-047). Portal's shared instance
+runs on Linux alone for now (P-024): on Windows `shared::open` answers "the shared instance runs on
+Linux alone for now (P-024)". So on Windows the joined host refuses every session at its start,
+naming it with that reason, exit 2; `--check` still reads and checks the file. Before the join the
+host ran its sessions in its own process on every platform. The tests that start a session (the
+host's, the feed's live ones, the dashboards', the tables', the writes', the layout's, the ready
+line's runs of the executable, the long run) fail on Windows for the same reason; the tests of the
+files (C-048) and of the crate (C-047) do not start one.
+
+Options:
+- (a) **As ruled: one path.** On Windows the host refuses until P-024 brings the instance there; the
+  tests that start a session are Linux's until then, and the Windows run holds the files' and the
+  crate's. Nothing else built. supervisão's pick.
+- (b) **A fallback where the instance does not run.** The host runs the session in its own process
+  there (portal's `session` feature back in supervisão's graph on Windows, the engine with it, as
+  before the join): two paths to build and test, C-047's graph split by platform.
+- (c) **Portal brings the shared instance to Windows (P-024) before the first release**, (a) until
+  then.
+
+**Taken meanwhile**: (a). C-049 states the limit. The tests are not yet gated on Windows: which of
+them the Windows run skips, and how (by module in `tests/suite.rs`, or by test), waits on this
+answer.
+
+**Reversible?** Yes: (b) adds a path beside the joined one; (c) changes nothing supervisão builds.

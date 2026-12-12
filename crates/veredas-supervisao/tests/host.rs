@@ -1,14 +1,15 @@
-//! C-049: the host. The sessions of a supervisão file started through portal and served side by
-//! side on one address, each under its name with its own portal router nested unchanged; their
-//! data kept apart; the page and its bundle served; the executable running a file until stdin
-//! closes. Against two benches, over real sockets.
+//! C-049: the host. Each session of a supervisão file its project's shared portal instance, joined,
+//! and the sessions served side by side on one address, each under its name with its instance's
+//! session interface passed through as it came; their data kept apart; the page and its bundle
+//! served; the executable running a file until stdin closes. Against two benches and two instances,
+//! over real sockets.
 
 use crate::common;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use common::browser::Browser;
@@ -90,10 +91,10 @@ fn without_clocks(v: &mut Value) {
 }
 
 /// A route's whole answer, to be compared with another's: its status and its body read as JSON
-/// (as text when it is none), a stream by its head and its first event (its name and data read
-/// as JSON), the clocks taken out.
+/// (as text when it is none), a stream (an answer typed as one) by its head and its first event
+/// (its name and data read as JSON), the clocks taken out.
 fn whole_answer(addr: SocketAddr, method: &str, path: &str) -> (u16, Value) {
-    if method == "GET" && path.ends_with("/events") {
+    if method == "GET" && path.ends_with("/events") && Sse::open(addr, path).headers.contains("content-type: text/event-stream") {
         let mut sse = Sse::open(addr, path);
         let first = sse.next(Duration::from_secs(10)).map(|(n, d)| json!([n, serde_json::from_str::<Value>(&d).unwrap_or(Value::String(d))]));
         let mut v = json!({ "type": sse.headers.contains("content-type: text/event-stream"), "first": first });
@@ -106,6 +107,48 @@ fn whole_answer(addr: SocketAddr, method: &str, path: &str) -> (u16, Value) {
     (status, v)
 }
 
+/// The head's fields a comparison of two answers leaves out: the date, and the framing each
+/// connection gives its body (the host streams what the instance sent with a length).
+const FRAMING: [&str; 4] = ["date", "content-length", "transfer-encoding", "connection"];
+
+/// The instance's own answer to one of its routes, asked through the host's client (its token):
+/// read as `whole_answer` reads the host's (its status and its body as JSON, a stream by its type
+/// and its first event, the clocks taken out), with its head's fields but the framing and the date.
+fn instance_answer(inst: &Inst, method: &str, path: &str) -> ((u16, Value), BTreeMap<String, String>) {
+    let (headers, body): (Vec<(String, String)>, &[u8]) = if method == "POST" { (vec![("content-type".into(), "application/json".into())], b"{}") } else { (vec![], b"") };
+    let mut answer = inst.wait(inst.client.forward(method, path, &headers, body)).unwrap();
+    let fields: BTreeMap<String, String> = answer.headers.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string())).filter(|(k, _)| !FRAMING.contains(&k.as_str())).collect();
+    if method == "GET" && fields.get("content-type").is_some_and(|t| t.contains("text/event-stream")) {
+        let mut text = String::new();
+        let first = loop {
+            // The first event: the lines before its blank line, comments aside.
+            if let Some(end) = text.find("\n\n") {
+                let block: Vec<&str> = text[..end].lines().filter(|l| !l.starts_with(':')).collect();
+                if !block.is_empty() {
+                    let name = block.iter().find_map(|l| l.strip_prefix("event:")).map(|n| n.trim().to_string()).unwrap_or_else(|| "message".into());
+                    let data: Vec<&str> = block.iter().filter_map(|l| l.strip_prefix("data:")).map(|d| d.strip_prefix(' ').unwrap_or(d)).collect();
+                    let data = data.join("\n");
+                    break json!([name, serde_json::from_str::<Value>(&data).unwrap_or(Value::String(data))]);
+                }
+                text.drain(..end + 2);
+                continue;
+            }
+            match inst.wait(answer.next_piece()).unwrap() {
+                Some(p) => text.push_str(&String::from_utf8_lossy(&p).replace("\r\n", "\n")),
+                None => panic!("{path}: the instance's stream ended before its first event"),
+            }
+        };
+        let mut v = json!({ "type": fields.get("content-type").is_some_and(|t| t.contains("text/event-stream")), "first": first });
+        without_clocks(&mut v);
+        return ((answer.status, v), fields);
+    }
+    let raw = inst.wait(answer.whole()).unwrap();
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let mut v = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    without_clocks(&mut v);
+    ((answer.status, v), fields)
+}
+
 /// The routes a source declares, `(method, path)` in order, a path parameter read as `0`.
 fn routes_in(text: &str, file: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -114,7 +157,7 @@ fn routes_in(text: &str, file: &str) -> Vec<(String, String)> {
         let after = &rest[i + ".route(\"".len()..];
         let end = after.find('"').unwrap();
         let tail = after[end + 1..].trim_start_matches(|c: char| c == ',' || c.is_whitespace());
-        let method = ["get", "post", "put", "delete", "patch"].into_iter().find(|m| tail.starts_with(&format!("{m}("))).unwrap_or_else(|| panic!("{file}: a route's method: {}", &tail[..tail.len().min(40)]));
+        let method = ["get", "post", "put", "delete", "patch", "any"].into_iter().find(|m| tail.starts_with(&format!("{m}("))).unwrap_or_else(|| panic!("{file}: a route's method: {}", &tail[..tail.len().min(40)]));
         let mut path = String::new();
         let mut inside = false;
         for c in after[..end].chars() {
@@ -153,7 +196,10 @@ fn answered(addr: SocketAddr, method: &str, path: &str) -> (u16, Option<Value>) 
 /// An answer's head as the host gives it (a stream's by its head alone), in lower case.
 fn head_of(addr: SocketAddr, method: &str, path: &str) -> String {
     if method == "GET" && path.ends_with("/events") {
-        return Sse::open(addr, path).headers;
+        let head = Sse::open(addr, path).headers;
+        if head.contains("content-type: text/event-stream") {
+            return head;
+        }
     }
     http(addr, method, path, (method == "POST").then_some("{}")).1
 }
@@ -218,14 +264,25 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     let text = std::fs::read_to_string(&project).unwrap();
     std::fs::write(&project, format!("{text}\n[[rule]]\nname = \"notes\"\npattern = 'NOTE (?P<word>\\w+)'\nscope = \"sorter\"\ntypes = {{ word = \"text\" }}\n")).unwrap();
     let want = config::load_file(&path).unwrap();
-    let cfg = config::load_file(&path).unwrap();
+    let cfg = joined(&path);
     // Loop's log there from the start (hall's stays absent), so its sorts are read as they come.
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
     let host = Host::start(cfg).unwrap();
     let addr = host.addr();
     assert_ne!(addr.port(), 0);
-    // Hall's switch armed, loop's not: every status either session serves tells them apart.
-    host.session("hall").unwrap().set_writes_armed(true);
+    // Each session its own instance, started by the host, the host one of its members.
+    let (loop_inst, hall_inst) = (Inst::of(&host, "loop"), Inst::of(&host, "hall"));
+    for (name, inst) in [("loop", &loop_inst), ("hall", &hall_inst)] {
+        let (joined, started) = host.instance(name).unwrap();
+        assert!(started, "{name}'s instance started by the host");
+        let now = inst.wait(inst.client.instance()).unwrap();
+        assert_eq!((now.pid, now.project_file.clone()), (joined.pid, std::fs::canonicalize(dir.path().join(format!("{name}/project.toml"))).unwrap()), "{name}");
+        assert_eq!(now.members.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["supervisao"], "{name}'s members");
+    }
+    assert_ne!(host.instance("loop").unwrap().0.pid, host.instance("hall").unwrap().0.pid, "two projects, two instances");
+    // Hall's switch armed by a hold of the test's own, loop's not: every status either session
+    // serves tells them apart.
+    let hall_hold = hall_inst.arm();
 
     // The page and its bundle, compiled in.
     let (status, headers, body) = http(addr, "GET", "/", None);
@@ -259,7 +316,7 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     // Read as literal `.route("…")` declarations: every other way a router takes a route is absent
     // from both sources, and every `.route(` but the host's two per-session page routes (checked by
     // their paths above) names its path as a literal.
-    for (file, computed, nests) in [("src/host.rs", vec![".route(&base, get(index))", ".route(&format!(\"{base}/\"), get(index))"], vec![".nest(\"/portal\", ", ".nest(&base, session)"]), ("../veredas-portal/src/serve.rs", vec![], vec![])] {
+    for (file, computed, nests) in [("src/host.rs", vec![".route(&base, get(index))", ".route(&format!(\"{base}/\"), get(index))"], vec![".nest(&base, session)"]), ("../veredas-portal/src/serve.rs", vec![], vec![])] {
         let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
         for other in ["route_service(", "nest_service(", ".merge(", "fallback_service("] {
             assert!(!text.contains(other), "{file} takes a route by `{other}`, which the lists here do not read");
@@ -271,11 +328,15 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
         assert!(nests.iter().all(|n| text.contains(n)), "{file}");
     }
     let (portal, instance_only) = portal_routes();
-    // The host nests portal's `router` alone, never another of its routers.
-    let host_text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host.rs")).unwrap();
-    assert!(host_text.contains("veredas_portal::serve::router(") && !host_text.contains("sql_router") && !host_text.contains("serve::guarded"), "the host nests portal's router alone");
+    // The host passes portal's session interface through, its `router`'s routes exactly, by method
+    // and path, and nothing else of the instance's.
+    let passed: std::collections::BTreeSet<(String, String)> = veredas_supervisao::host::PASSED.iter().map(|(m, p)| (m.to_string(), p.to_string())).collect();
+    assert_eq!(passed, portal.iter().cloned().collect::<std::collections::BTreeSet<_>>(), "the routes passed through, portal's router's");
     assert!(["/events", "/api/session", "/api/opc/write"].iter().all(|p| portal.iter().any(|(_, q)| q == p)) && portal.iter().any(|(m, _)| m == "POST"), "{portal:?}");
     let (root, own) = host_routes();
+    // The pass-through its one route of any method under `/portal`; the session's own routes the rest.
+    assert_eq!(own.iter().filter(|(m, _)| m == "ANY").cloned().collect::<Vec<_>>(), [("ANY".to_string(), "/portal/0".to_string())]);
+    let own: Vec<(String, String)> = own.into_iter().filter(|(m, _)| m != "ANY").collect();
     assert_eq!(root.iter().map(|(_, p)| p.as_str()).collect::<Vec<_>>(), ["/", "/assets/app.js", "/assets/app.css", "/api/sessions"]);
     assert!(["/binding", "/objects", "/dashboard/0"].iter().all(|p| own.iter().any(|(_, q)| q == p)), "{own:?}");
     // The root's own routes (its page at `/` aside, which every session serves as its page too)
@@ -485,24 +546,21 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
         let hello: Value = serde_json::from_str(&data).unwrap();
         assert_eq!((event.as_str(), hello["session_name"].clone(), hello["running"].clone()), ("hello", json!(title), json!(true)));
     }
-    // Portal's router nested unchanged: portal's own router over each session's live state, served
-    // on a listener of this test, answers every route portal declares as the session's nested one
-    // does (status and body, a stream's head and first event, the clocks' now aside; asked again
-    // while a value moves between the two answers), its posts among them.
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    for name in ["loop", "hall"] {
-        let live = host.session(name).unwrap().live();
-        let own_portal = rt.block_on(async {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let at = l.local_addr().unwrap();
-            tokio::spawn(async move { axum::serve(l, veredas_portal::serve::router(live)).await.unwrap() });
-            at
-        });
+    // The instance's session interface passed through as it came: every route of portal's router
+    // answered under each session's `/portal` as the session's instance itself answers it through
+    // the host's client (status and body, a stream's head and first event, the clocks' now aside;
+    // asked again while a value moves between the two answers), its posts among them; its head the
+    // instance's, header for header (the date and the framing aside), `nosniff` the one header the
+    // host adds (the instance's own answer has none).
+    let fields = |head: String| -> BTreeMap<String, String> {
+        head.lines().skip(1).filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).filter(|(k, _)| !FRAMING.contains(&k.as_str())).collect()
+    };
+    for (name, inst) in [("loop", &loop_inst), ("hall", &hall_inst)] {
         for (m, p) in &portal {
             let nested = format!("/s/{name}/portal{p}");
             let mut last = None;
             let same = (0..20).any(|_| {
-                let pair = (whole_answer(addr, m, &nested), whole_answer(own_portal, m, p));
+                let pair = (whole_answer(addr, m, &nested), instance_answer(inst, m, p).0);
                 if pair.0 == pair.1 {
                     return true;
                 }
@@ -510,20 +568,13 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
                 std::thread::sleep(Duration::from_millis(150));
                 false
             });
-            assert!(same, "{m} {nested} answers otherwise than portal's own: {last:?}");
-            // Its head portal's own, header for header (a stream's too; the date and a length the
-            // clocks move aside), `nosniff` the one header the host adds (portal's own answer has none).
-            let fields = |head: String| -> BTreeMap<String, String> {
-                head.lines().skip(1).filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).filter(|(k, _)| k != "date" && k != "content-length").collect()
-            };
-            let (mut theirs, own) = (fields(head_of(addr, m, &nested)), fields(head_of(own_portal, m, p)));
+            assert!(same, "{m} {nested} answers otherwise than its instance: {last:?}");
+            let (mut theirs, own) = (fields(head_of(addr, m, &nested)), instance_answer(inst, m, p).1);
             assert_eq!(theirs.remove("x-content-type-options").as_deref(), Some("nosniff"), "{m} {nested}");
-            assert!(!own.contains_key("x-content-type-options"), "{m} {p}: portal's own answer marked");
-            assert_eq!(theirs, own, "{m} {nested}: portal's own head, `nosniff` the one header added");
+            assert!(!own.contains_key("x-content-type-options"), "{m} {p}: the instance's own answer marked");
+            assert_eq!(theirs, own, "{m} {nested}: the instance's own head, `nosniff` the one header added");
         }
     }
-    // Portal's own routers let go of the sessions' state before the sessions stop.
-    drop(rt);
 
     // The plants' values stay in their own sessions, on the snapshot routes and on each session's
     // own stream: each stream opens with its session's snapshot and then carries its own plant's
@@ -597,8 +648,7 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     b.server("plc").unwrap().set("infeed", 2);
     let sorts_log = dir.path().join("loop/sorts.log");
     append(&sorts_log, &[1, 2, 3].map(|o| format!("{} SORT outlet={o} travel={}.0 rate=9{o}.5", stamp(store_now()), 10 + o)));
-    let loop_live = host.session("loop").unwrap().live();
-    let stored = || loop_live.store.query_rows("sorts", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).map(|p| p.total).unwrap_or(0);
+    let stored = || loop_inst.total("sorts");
     assert!(wait(Duration::from_secs(20), || stored() == 3), "loop's sorts stored: {}", stored());
     assert!(wait(Duration::from_secs(20), || { let h = objects(addr, "hall"); object(&h, "speed")["value"].as_f64() == Some(2.5) && object(&h, "infeed")["value"].as_f64() == Some(2.0) }), "hall's plant moved: speed {} infeed {}", object(&objects(addr, "hall"), "speed"), object(&objects(addr, "hall"), "infeed"));
     let known: std::collections::BTreeSet<String> = {
@@ -623,14 +673,14 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     }
     let level_of = |d: &Value| d["panels"][5]["data"]["rows"].as_array().and_then(|rs| rs.iter().find(|r| r["id"] == "outlet-1")).map(|r| r["fraction"].clone());
     assert_eq!((level_of(&ld), level_of(&hd)), (Some(json!(0.4)), Some(json!(0.7))));
-    // Each session's dashboard is the one computed in process over its own store, its own binding
-    // and its own feed's snapshot, whole: a panel read from the other session's store (whose every
+    // Each session's dashboard is the one computed here over its own instance, its own binding and
+    // its own feed's snapshot, whole: a panel read from the other session's instance (whose every
     // panel differs, above) is told apart. Asked between two equal computations, so the store, the
     // snapshot and the clock's now held still across the request.
     let unix_ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
-    for (session, at) in [("loop", 0), ("hall", 1)] {
-        let live = host.session(session).unwrap().live();
-        let compute = || panel::dashboard(&live, &want.sessions[at].binding, &host.snapshot(session).unwrap(), 0, to, unix_ms()).unwrap();
+    for (session, at, inst) in [("loop", 0, &loop_inst), ("hall", 1, &hall_inst)] {
+        let binding = std::sync::Arc::new(want.sessions[at].binding.clone());
+        let compute = || inst.wait(panel::dashboard(&inst.client, &binding, &host.snapshot(session).unwrap(), 0, to, unix_ms())).unwrap();
         let mut quiet = None;
         for _ in 0..100 {
             let before = compute();
@@ -649,9 +699,9 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     assert_eq!(get(addr, "/s/loop/dashboard/1"), (404, json!({ "error": "session `loop` has no dashboard 1" })));
     assert_eq!(get(addr, "/s/loop/dashboard/x"), (404, json!({ "error": "`x` is no dashboard of session `loop`" })));
 
-    // A write carrying its content through the nested router lands in its own session alone:
-    // posted to armed hall, its plant reads it back; loop's switch, off, refuses the same post and
-    // loop's plant keeps its value. (Portal's routes are compared above on one request each; the
+    // A write carrying its content through the pass-through lands in its own session alone: posted
+    // to armed hall, its plant reads it back; loop's switch, off, refuses the same post and loop's
+    // plant keeps its value. (The instance's routes are compared above on one request each; the
     // writes' whole class is C-054's.)
     let release = |session: &str, bench: &Bench| {
         let tag = format!("ns={};s=release3", bench.server("plc").unwrap().namespace);
@@ -666,18 +716,24 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(release("loop", &a), json!("0"), "loop's plant kept its value");
 
-    // Stopped with streams open (an object stream, portal's own), every session ends, the stop
-    // returns at once, both streams end and the address is let go.
+    // Stopped with streams open (an object stream, the instance's own passed through), the host
+    // leaves both instances, the stop returns at once, both streams end and the address is let go.
+    // Hall's instance keeps the test's hold as its member; loop's, its last member gone, stops on
+    // its own after its grace (portal's C-099), and hall's once the hold goes too.
     let mut events = Sse::open(addr, "/s/hall/portal/events");
     assert!(events.next(Duration::from_secs(10)).is_some());
     let stopping = std::time::Instant::now();
-    let ends = host.stop();
-    // At once: under 3 s (a stop with nothing open takes a quarter of one; blocking tasks get 2 s).
+    // No source of either instance ended in error: the stop says none.
+    assert_eq!(host.stop(), [("loop".to_string(), vec![]), ("hall".to_string(), vec![])]);
+    // At once: under 3 s (a stop with nothing open takes a quarter of one).
     assert!(stopping.elapsed() < Duration::from_secs(3), "the stop waited on open streams: {:?}", stopping.elapsed());
     assert!(streams[0].ends_within(Duration::from_secs(5)) && events.ends_within(Duration::from_secs(5)), "the open streams end with the stop");
-    assert_eq!(ends.iter().map(|(n, e)| (n.as_str(), e.len())).collect::<Vec<_>>(), [("loop", 2), ("hall", 2)]);
-    assert!(ends.iter().all(|(_, e)| e.iter().all(|(_, r)| r.is_ok())), "{:?}", ends.iter().map(|(n, e)| (n, e.iter().map(|(i, r)| (i.to_string(), r.is_ok())).collect::<Vec<_>>())).collect::<Vec<_>>());
     assert!(wait(Duration::from_secs(5), || TcpStream::connect(addr).is_err()), "the address is free again");
+    let members = |inst: &Inst| inst.wait(inst.client.instance()).map(|i| i.members.iter().map(|m| m.name.clone()).collect::<Vec<_>>());
+    assert!(wait(Duration::from_secs(5), || members(&hall_inst).is_ok_and(|m| m == ["test"])), "hall's instance kept the test's hold alone: {:?}", members(&hall_inst).ok());
+    assert!(wait(Duration::from_secs(20), || members(&loop_inst).is_err()), "loop's instance, its last member gone, stopped");
+    drop(hall_hold);
+    assert!(wait(Duration::from_secs(20), || members(&hall_inst).is_err()), "hall's instance, its last member gone, stopped");
 }
 
 #[test]
@@ -686,43 +742,47 @@ fn a_session_that_does_not_start_is_named_and_a_bind_taken_is_refused_first() {
     let a = plant(&dir.path().join("bench-a"));
     let b = plant(&dir.path().join("bench-b"));
     let path = two_plants(dir.path(), &a, &b);
-    // The second session's store is pinned to a file that already stands: its session refuses
-    // to open it, so the host does not start.
+    // The second session's store is pinned to a file that already stands: its instance refuses to
+    // open it and does not start, so the host does not start, and leaves the first's instance, which
+    // it started and was the one member of: that one stops on its own after its grace.
     let hall = dir.path().join("hall/project.toml");
     let text = std::fs::read_to_string(&hall).unwrap().replace("store = \"ram\"", "store = { disk = \"taken.duckdb\" }");
     std::fs::write(&hall, text).unwrap();
     std::fs::write(dir.path().join("hall/taken.duckdb"), b"not a database").unwrap();
-    let cfg = config::load_file(&path).unwrap();
+    let cfg = joined(&path);
+    let instances = cfg.portal.instances.clone().unwrap();
     match Host::start(cfg) {
         Err(HostError::Session { name, reason }) => {
             assert_eq!(name, "hall");
-            assert!(reason.contains("taken.duckdb: a database already stands there"), "{reason}");
+            assert!(reason.contains("could not start") && reason.contains("taken.duckdb: a database already stands there"), "{reason}");
         }
         other => panic!("{:?}", other.err()),
     }
+    assert!(wait(Duration::from_secs(20), || !instance_answers(&instances, &dir.path().join("loop/project.toml"))), "loop's instance, left, stopped");
     // An address taken is refused before any session starts: the same file, whose second
     // session would not start, answers with the address, never with the session.
     let held = TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = held.local_addr().unwrap();
     let text = std::fs::read_to_string(&path).unwrap().replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{taken}\""));
     std::fs::write(&path, text).unwrap();
-    let cfg = config::load_file(&path).unwrap();
+    let cfg = joined(&path);
     match Host::start(cfg) {
         Err(e @ HostError::Bind { .. }) => assert!(e.to_string().starts_with(&format!("cannot bind {taken}: ")), "{e}"),
         other => panic!("{:?}", other.err()),
     }
+    assert!(!instance_answers(&instances, &dir.path().join("loop/project.toml")), "an instance started before the address was held");
     // The executable says the same on stderr and exits 2.
-    let out = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).arg(&path).stdin(Stdio::null()).output().unwrap();
+    let out = supervisao(dir.path()).arg(&path).stdin(Stdio::null()).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.starts_with(&format!("cannot bind {taken}: ")), "{err}");
     assert!(out.stdout.is_empty(), "nothing served, nothing announced");
     // Freed, the second session's own failure is the executable's answer.
     drop(held);
-    let out = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).arg(&path).stdin(Stdio::null()).output().unwrap();
+    let out = supervisao(dir.path()).arg(&path).stdin(Stdio::null()).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.starts_with("session `hall` did not start: ") && err.contains("taken.duckdb: a database already stands there"), "{err}");
+    assert!(err.starts_with("session `hall`: its project's instance: ") && err.contains("taken.duckdb: a database already stands there"), "{err}");
 }
 
 #[test]
@@ -741,7 +801,7 @@ fn nothing_starts_before_the_address_is_held_nor_under_check() {
     let main_rs = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
     assert_eq!(main_rs.matches("c == \"--check\"").count(), 2, "the executable's ways of asking for a check, each driven here");
     for args in [vec![path.as_os_str().to_owned(), "--check".into()], vec!["--check".into(), path.as_os_str().to_owned()]] {
-        let out = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).args(&args).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(0), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         // Both sessions planned, in the file's order, and nothing served.
         let plan = String::from_utf8_lossy(&out.stdout).to_string();
@@ -754,15 +814,15 @@ fn nothing_starts_before_the_address_is_held_nor_under_check() {
     let taken = held.local_addr().unwrap();
     let text = std::fs::read_to_string(&path).unwrap().replace("bind = \"127.0.0.1:0\"", &format!("bind = \"{taken}\""));
     std::fs::write(&path, text).unwrap();
-    match Host::start(config::load_file(&path).unwrap()) {
+    match Host::start(joined(&path)) {
         Err(e @ HostError::Bind { .. }) => assert!(e.to_string().starts_with(&format!("cannot bind {taken}: ")), "{e}"),
         other => panic!("{:?}", other.err()),
     }
-    assert!(!store.exists(), "a session started before the address was held");
+    assert!(!store.exists(), "an instance started before the address was held");
     // A check of the same file while its address is held (its host running, say): the plan all the
     // same, both sessions in it, nothing bound, nothing started, each way the executable takes one.
     for args in [vec![path.as_os_str().to_owned(), "--check".into()], vec!["--check".into(), path.as_os_str().to_owned()]] {
-        let out = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).args(&args).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args(&args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(0), "{args:?} with {taken} held: {}", String::from_utf8_lossy(&out.stderr));
         let plan = String::from_utf8_lossy(&out.stdout).to_string();
         assert!(plan.contains("session `loop` at /s/loop/") && plan.contains("session `hall` at /s/hall/") && !plan.contains("serving on"), "{args:?} with {taken} held: {plan}");
@@ -777,12 +837,13 @@ fn the_executable_serves_a_file_until_stdin_closes() {
     let a = plant(&dir.path().join("bench-a"));
     let b = plant(&dir.path().join("bench-b"));
     let path = two_plants(dir.path(), &a, &b);
-    // The first session keeps its store on disk: a stop closes it (its write-ahead log folded in
-    // and gone), a process that ended without stopping its sessions leaves the log behind.
+    // The first session keeps its store on disk: its instance, left by the host's stop and its last
+    // member gone, closes it after its grace (its write-ahead log folded in and gone); an instance
+    // left running, or ended without closing its store, leaves the log behind.
     let project = dir.path().join("loop/project.toml");
     let text = std::fs::read_to_string(&project).unwrap().replace("store = \"ram\"", "store = { disk = \"loop.duckdb\" }");
     std::fs::write(&project, text).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = supervisao(dir.path()).arg(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut first = String::new();
     out.read_line(&mut first).unwrap();
@@ -826,18 +887,20 @@ fn the_executable_serves_a_file_until_stdin_closes() {
     assert!(status.success(), "{status}");
     assert!(sse.ends_within(Duration::from_secs(5)), "the open stream ended");
     assert!(TcpStream::connect(addr).is_err(), "nothing serves after the stop");
-    // Its sessions stopped, not dropped with the process: the store closed.
+    // Its instances left, each stops after its grace, its store closed.
     let store = dir.path().join("loop/loop.duckdb");
-    assert!(store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists(), "the store was never closed: {:?}", std::fs::read_dir(dir.path().join("loop")).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
+    let instances = home_instances(dir.path());
+    assert!(wait(Duration::from_secs(20), || !instance_answers(&instances, &project) && !instance_answers(&instances, &dir.path().join("hall/project.toml"))), "the instances, left, stopped");
+    assert!(wait(Duration::from_secs(10), || store.exists() && !dir.path().join("loop/loop.duckdb.wal").exists()), "the store was never closed: {:?}", std::fs::read_dir(dir.path().join("loop")).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
 }
 
-/// A stop waits for what is still computed: a dashboard over a view that takes seconds to read,
-/// asked a second before the stop, holds the session's live state (its store among it) until it
-/// ends, and the stop returns only after it, nothing left holding that state and the store closed
-/// (no write-ahead log left). The view is read once first, so the test knows the computation
-/// outlasts the stop's start by more than the two seconds a bounded wait once gave it.
+/// A stop waits for nothing the instance computes: a dashboard over a view that takes seconds to
+/// read, asked a second before the stop, is the instance's to compute, and the stop returns at once,
+/// the request's connection closed; the instance, its last member gone, ends after its grace and
+/// its computation, its store closed (no write-ahead log left). The view is read once first, so the
+/// test knows the computation outlasts the stop by more than the three seconds the stop is given.
 #[test]
-fn a_stop_waits_for_a_dashboard_still_computed() {
+fn a_stop_returns_at_once_while_a_dashboard_is_computed() {
     let dir = tempfile::tempdir().unwrap();
     let a = plant(&dir.path().join("bench-a"));
     let b = plant(&dir.path().join("bench-b"));
@@ -854,9 +917,10 @@ fn a_stop_waits_for_a_dashboard_still_computed() {
     let slow = text.matches("\n[[dashboard]]").count();
     std::fs::write(&binding, format!("{text}\n[[dashboard]]\nname = \"Slow\"\n\n[[dashboard.panel]]\nkind = \"table\"\ntable = \"slow\"\n\n[[dashboard.panel]]\nkind = \"table\"\ntable = \"slow\"\n")).unwrap();
     let mut n: u64 = 14_000;
+    let instances = dir.path().join("instances");
     let (host, addr, takes) = loop {
         std::fs::write(&project, format!("{base}\n[[table]]\nname = \"slow\"\nsql = \"SELECT count(*) AS n FROM range({n}) a, range({n}) b WHERE (a.range * 31 + b.range) % 1000003 = 1\"\n")).unwrap();
-        let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+        let host = Host::start(joined(&path)).unwrap();
         let addr = host.addr();
         // Read once whole: how long the dashboard takes to compute here (waited for as long as a
         // loaded machine needs, beyond the twenty seconds the shared reader allows).
@@ -877,6 +941,8 @@ fn a_stop_waits_for_a_dashboard_still_computed() {
             break (host, addr, takes);
         }
         host.stop();
+        // Its instance gone (its grace past), its store removed: the next size starts afresh.
+        assert!(wait(Duration::from_secs(30), || !instance_answers(&instances, &project)), "loop's instance, left, stopped");
         std::fs::remove_file(dir.path().join("loop/loop.duckdb")).unwrap();
         n = n * 3 / 2;
     };
@@ -891,17 +957,18 @@ fn a_stop_waits_for_a_dashboard_still_computed() {
     std::thread::sleep(Duration::from_secs(1));
     assert!(!asking.is_finished(), "the dashboard was answered within a second");
     let wal = dir.path().join("loop/loop.duckdb.wal");
-    assert!(wal.exists(), "a write-ahead log while the session runs");
-    // The test keeps no hold of its own on the session's live state, only a way to see whether
-    // anything still does.
-    let live = std::sync::Arc::downgrade(&host.session("loop").unwrap().live());
+    assert!(wal.exists(), "a write-ahead log while the instance runs");
     let stopping = std::time::Instant::now();
     host.stop();
     let stopped = stopping.elapsed();
-    assert!(live.upgrade().is_none(), "the session's live state still held {stopped:?} into the stop: a computation left running (the dashboard takes {takes:?})");
-    let store = dir.path().join("loop/loop.duckdb");
-    assert!(store.exists() && !wal.exists(), "the store was never closed: {:?}", std::fs::read_dir(dir.path().join("loop")).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
+    assert!(stopped < Duration::from_secs(3), "the stop waited {stopped:?} on what the instance computes (the dashboard takes {takes:?})");
+    // The request asked through the host ends with it, its connection closed.
+    assert!(wait(Duration::from_secs(5), || asking.is_finished()), "the request asked through the host outlived its stop");
     let _ = asking.join();
+    // The instance ends once its grace and its computation are past, its store closed.
+    let store = dir.path().join("loop/loop.duckdb");
+    assert!(wait(takes * 2 + Duration::from_secs(30), || !instance_answers(&instances, &project) && !wal.exists()), "the instance's store was never closed: {:?}", std::fs::read_dir(dir.path().join("loop")).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
+    assert!(store.exists());
 }
 
 /// An answer's status and headers, by their names in lower case, read off the wire.
@@ -1567,7 +1634,7 @@ fn the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to() 
     let text = std::fs::read_to_string(&project).unwrap();
     std::fs::write(&project, format!("{text}\n[[rule]]\nname = \"positions\"\npattern = 'POS item=(?P<item>\\w+) at=(?P<at>[0-9.]+)'\nscope = \"sorter\"\ntypes = {{ at = \"float\" }}\nkey = \"item\"\n")).unwrap();
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     // Loop's sorts and two keys of its keyed marker said: a trend with points under the pointer, a
     // clone for each key.
@@ -1598,10 +1665,10 @@ fn the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to() 
 
     // Every screen of the page as built, refusing nothing: the sessions' list, then each view the
     // page's own tabs list, drawn, and an object selected.
-    // Both switches armed, so every write the page offers is pressed and answered below.
-    for name in ["loop", "hall"] {
-        host.session(name).unwrap().set_writes_armed(true);
-    }
+    // Both switches armed by holds of the test's own, so every write the page offers is pressed and
+    // answered below.
+    let insts = [Inst::of(&host, "loop"), Inst::of(&host, "hall")];
+    let _holds: Vec<Armed> = insts.iter().map(|i| i.arm()).collect();
     let mut list = watched_from_first_load(&format!("http://{addr}/"));
     list.wait_for("document.querySelectorAll('.session-card').length === 2 || null", Duration::from_secs(20));
     std::thread::sleep(Duration::from_millis(500));
@@ -1909,9 +1976,9 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
         assert_eq!(r.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()), Some("nosniff"), "{code}");
     }
     // The statuses the handlers write, by name and by a write's refusal's code.
-    // (Portal's whole file is read, its instance's own among them, which the host never nests: its
-    // token guard's refusal, 401, and the SQL route's query stopped at its time, 504.)
-    const NAMED: [(&str, u16); 9] = [("BAD_REQUEST", 400), ("UNAUTHORIZED", 401), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("PAYLOAD_TOO_LARGE", 413), ("INTERNAL_SERVER_ERROR", 500), ("BAD_GATEWAY", 502), ("SERVICE_UNAVAILABLE", 503), ("GATEWAY_TIMEOUT", 504)];
+    // (Portal's whole file is read, its instance's own routes among them, which the host never
+    // passes: its token guard's refusal, 401, and the SQL route's query stopped at its time, 504.)
+    const NAMED: [(&str, u16); 10] = [("BAD_REQUEST", 400), ("UNAUTHORIZED", 401), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("METHOD_NOT_ALLOWED", 405), ("PAYLOAD_TOO_LARGE", 413), ("INTERNAL_SERVER_ERROR", 500), ("BAD_GATEWAY", 502), ("SERVICE_UNAVAILABLE", 503), ("GATEWAY_TIMEOUT", 504)];
     let mut written = std::collections::BTreeSet::new();
     for file in ["src/host.rs", "../veredas-portal/src/serve.rs"] {
         let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap().replace("\r\n", "\n");
@@ -1929,9 +1996,9 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
         }
     }
     // Reached by a request of this file (200, 400, 403, 404 and 405 by `answered` above; 413, 502
-    // and 503 below), or by the middleware's check alone: a store or a computation failing (500), a
-    // write the plant may have seen (504), and portal's instance's token refused (401), which the
-    // host never answers (its nested router carries no guard).
+    // and 503 below, passed through from the instance), or by the middleware's check alone: a store
+    // or a computation failing (500), a write the plant may have seen (504), and the instance's
+    // token refused (401), which the host never answers (its client carries the token).
     const REACHED: [u16; 8] = [200, 400, 403, 404, 405, 413, 502, 503];
     const BY_THE_CHECK_ALONE: [u16; 3] = [401, 500, 504];
     assert!(written.contains(&504) && written.contains(&413), "{written:?}");
@@ -1941,9 +2008,10 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
     let dir = tempfile::tempdir().unwrap();
     let bench = plant(&dir.path().join("bench"));
     let tag = format!("ns={};s=release3", bench.server("plc").unwrap().namespace);
-    let path = write_example(dir.path(), &live_example(&bench, true));
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let path = write_example(dir.path(), &live_example(&bench, false));
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
+    let _hold = Inst::of(&host, "loop").arm();
     let marked = |(status, head, body): (u16, String, String), want: u16, what: &str| {
         assert!(status == want && head.contains("x-content-type-options: nosniff"), "{what}: {status} {head} {body}");
     };
@@ -1969,7 +2037,7 @@ fn one_session_at_the_root_hands_over_to_its_page_refusing_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let bench = plant(&dir.path().join("bench"));
     let path = write_example(dir.path(), &live_example(&bench, false));
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     let (_, sessions) = get(addr, "/api/sessions");
     assert_eq!(sessions["sessions"].as_array().unwrap().len(), 1, "{sessions}");
@@ -2038,7 +2106,8 @@ fn every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with() {
         host_file.push_str(&format!("[[session]]\nname = \"{name}\"\nproject = \"{name}/project.toml\"\nbinding = \"{name}/binding.toml\"\n\n"));
     }
     std::fs::write(&path, &host_file).unwrap();
-    let cfg = config::load_file(&path).unwrap();
+    let cfg = joined(&path);
+    let instances = cfg.portal.instances.clone().unwrap();
     let kinds: Vec<&str> = cfg.sessions.iter().map(|s| kind(&s.project.store)).collect();
     assert_eq!(kinds, ["ram", "window", "dir", "disk"], "every kind of store a project names");
     let host = Host::start(cfg).unwrap();
@@ -2068,6 +2137,8 @@ fn every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with() {
     assert!(wait(Duration::from_secs(20), || report("window")["recording"]["recorded_rows"].as_u64().is_some_and(|n| n > 0)), "window: rows recorded {}", report("window"));
     let record = std::path::PathBuf::from(report("window")["recording"]["file"].as_str().unwrap());
     host.stop();
+    // Each instance, left, stops after its grace, its record on the drive.
+    assert!(wait(Duration::from_secs(30), || sessions.iter().all(|(name, _)| !instance_answers(&instances, &dir.path().join(name).join("project.toml")))), "the instances, left, stopped");
     assert!(std::fs::metadata(&record).is_ok_and(|m| m.len() > 0), "window: its record on the drive once stopped");
     // Two sessions whose projects share a name and a store folder: the check refuses the file, as
     // the run would, and starts nothing.
@@ -2076,7 +2147,7 @@ fn every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with() {
         let text = std::fs::read_to_string(&p).unwrap().replace("\nstore = \"ram\"\n", "\nstore = { dir = \"../shared\" }\n").replace("\nstore = { dir = \"stores\" }\n", "\nstore = { dir = \"../shared\" }\n").replace(&format!("\nname = \"the {name}\"\n"), "\nname = \"the twin\"\n");
         std::fs::write(&p, text).unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).args([path.as_os_str(), "--check".as_ref()]).stdin(Stdio::null()).output().unwrap();
+    let out = supervisao(dir.path()).args([path.as_os_str(), "--check".as_ref()]).stdin(Stdio::null()).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr).to_string();
     assert!(out.status.code() == Some(2) && said.contains("session `dir`: its store (a file of each run's own in ") && said.contains("is the database file session `ram` opens for its store"), "the check of two sessions on one file: {:?} {said}", out.status.code());
     assert!(!dir.path().join("shared").exists(), "the check started a session");
@@ -2105,7 +2176,7 @@ fn every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with() {
             std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("alias")).unwrap();
             std::os::unix::fs::symlink("unmade", dir.path().join("dangle")).unwrap();
         }
-        let out = Command::new(env!("CARGO_BIN_EXE_veredas-supervisao")).args([path.as_os_str(), "--check".as_ref()]).stdin(Stdio::null()).output().unwrap();
+        let out = supervisao(dir.path()).args([path.as_os_str(), "--check".as_ref()]).stdin(Stdio::null()).output().unwrap();
         let said = String::from_utf8_lossy(&out.stderr).to_string();
         assert!(out.status.code() == Some(2) && said.contains("session `dir`: its store (") && said.contains("is the database file session `ram` opens for its store"), "{made}: the check of two sessions on one file through a link: {:?} {said}", out.status.code());
         assert!(!dir.path().join(made).exists(), "{made}: the check started a session");

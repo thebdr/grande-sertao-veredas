@@ -1,17 +1,16 @@
-//! The dashboards' panels, computed from a session's store into exactly what the page draws.
+//! The dashboards' panels, computed from a session's instance into exactly what the page draws.
 //!
-//! Every number a panel shows is computed here, against the windows and pages portal's store
-//! serves, so a test asserts it exactly; the page lays the numbers out. A window is the last
+//! Every number a panel shows is computed here, against the windows and pages the session's shared
+//! instance serves (C-052), never its SQL route, so a test asserts it exactly; the page lays the
+//! numbers out. A window is the last
 //! `minutes` up to `to` on the store's time axis (the plant's clock read as UTC); `to` is the
 //! store's now unless the caller names it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
-use veredas_core::SeriesRef;
-use veredas_portal::serve::lttb;
-use veredas_portal::session::Live;
-use veredas_portal::store::{MAX_PAGE, RowsQuery};
+use veredas_portal::peer::{PeerClient, PeerError, SeriesWindow, TablePage};
 
 use crate::binding::{Aggregate, Binding, CELLS_BINS, CELLS_ROWS_MAX, Column, Limit, Object, Panel, PanelKind};
 use crate::feed::{ObjectView, Snapshot};
@@ -27,6 +26,19 @@ const MINUTE_MS: i64 = 60_000;
 /// state logged on change lasts until the next sample, however long ago it came).
 pub const TIMELINE_LOOKBACK_MS: i64 = 24 * 60 * MINUTE_MS;
 
+/// The most points one window read asks the instance for: its cap, at or under which it serves a
+/// window as stored.
+pub const WINDOW_POINTS: usize = 5_000;
+
+/// A refusal of the instance's as its own words (its store's), any other failure as the client
+/// says it.
+fn peer_text(e: PeerError) -> String {
+    match e {
+        PeerError::Status { text, .. } => text,
+        e => e.to_string(),
+    }
+}
+
 fn window(minutes: u32, to: i64) -> (i64, i64) {
     (to - minutes as i64 * MINUTE_MS, to)
 }
@@ -34,13 +46,31 @@ fn window(minutes: u32, to: i64) -> (i64, i64) {
 /// An object's samples over a window, each a finite number: a sample that is none (NaN, an
 /// infinity, which a plant can send and portal keeps) is no value, left out of every chart and every
 /// bucket alike (JSON has no number for it, and drawn as one it would read as 0).
-fn points(live: &Live, o: &Object, from: i64, to: i64) -> Vec<(i64, f64)> {
-    live.store
-        .query_numeric(&SeriesRef::new(&o.value.source, &o.value.series), o.value.key.as_deref(), from, to)
-        .into_iter()
-        .filter(|p| p.value.is_finite())
-        .map(|p| (p.index_ms, p.value))
-        .collect()
+///
+/// Read whole from the instance: a window holding more samples than [`WINDOW_POINTS`] comes back
+/// downsampled, and is read again in as many pieces of its span as that many samples fill, each
+/// read again the same way, until every piece comes back as stored (`from` and `to` inclusive, the
+/// pieces meeting on no millisecond).
+async fn points(client: &PeerClient, o: &Object, from: i64, to: i64) -> Result<Vec<(i64, f64)>, String> {
+    let mut out = Vec::new();
+    let mut pending = vec![(from, to)];
+    while let Some((a, b)) = pending.pop() {
+        let w = SeriesWindow { source: &o.value.source, series: &o.value.series, key: o.value.key.as_deref(), from_ms: Some(a), to_ms: Some(b), points: Some(WINDOW_POINTS) };
+        let got = client.series_window(&w).await.map_err(peer_text)?;
+        if got.downsampled && a < b {
+            let pieces = (got.total as usize).div_ceil(WINDOW_POINTS).max(2) as i64;
+            let span = ((b - a) / pieces + 1).max(1);
+            // Pushed last piece first, so the earliest is read first and the points stay in order.
+            let mut starts: Vec<i64> = (0..pieces).map(|i| a + i * span).take_while(|s| *s <= b).collect();
+            starts.reverse();
+            for s in starts {
+                pending.push((s, (s + span - 1).min(b)));
+            }
+            continue;
+        }
+        out.extend(got.points.into_iter().filter_map(|(t, v)| v.filter(|v| v.is_finite()).map(|v| (t, v))));
+    }
+    Ok(out)
 }
 
 fn pairs(pts: &[(i64, f64)]) -> Json {
@@ -354,8 +384,8 @@ fn compare_cells(a: &Json, b: &Json, digits: bool) -> std::cmp::Ordering {
     }
 }
 
-fn table_panel(live: &Live, table: &str, columns: &[Column], sort: &Option<(String, bool)>, limit: usize) -> Result<Json, String> {
-    let page = live.store.query_rows(table, &RowsQuery { from_ms: None, to_ms: None, limit, offset: 0 }).map_err(|e| e.to_string())?;
+async fn table_panel(client: &PeerClient, table: &str, columns: &[Column], sort: &Option<(String, bool)>, limit: usize) -> Result<Json, String> {
+    let page = client.table_page(&TablePage { table, from_ms: None, to_ms: None, limit: Some(limit), offset: Some(0) }).await.map_err(peer_text)?;
     let names: Vec<&str> = page.columns.iter().map(|c| c.name.as_str()).collect();
     let chosen: Vec<Column> = if columns.is_empty() {
         names.iter().map(|n| Column { name: n.to_string(), label: n.to_string(), bar: false, decimals: None, rules: Vec::new() }).collect()
@@ -370,7 +400,7 @@ fn table_panel(live: &Live, table: &str, columns: &[Column], sort: &Option<(Stri
     let mut rows: Vec<Vec<Json>> = page.rows.iter().map(|r| idx.iter().map(|i| r.get(*i).cloned().unwrap_or(Json::Null)).collect()).collect();
     // Each column read by its engine type: a numeric one's digits (an integer past 64 bits) are a
     // number for its sort, its places, its bar and its rules; any other's are text.
-    let digits: Vec<bool> = idx.iter().map(|i| numeric(&page.columns[*i].data_type)).collect();
+    let digits: Vec<bool> = idx.iter().map(|i| numeric(&page.columns[*i].ty)).collect();
     if let Some((col, desc)) = sort {
         let Some(k) = chosen.iter().position(|c| &c.name == col) else {
             return Err(format!("the sort column `{col}` is not shown"));
@@ -379,7 +409,7 @@ fn table_panel(live: &Live, table: &str, columns: &[Column], sort: &Option<(Stri
     }
     let maxes: Vec<f64> = (0..chosen.len()).map(|k| rows.iter().filter_map(|r| number_of(&r[k], digits[k])).fold(0.0_f64, |m, v| m.max(v.abs()))).collect();
     // A time column (the store keeps a time as milliseconds on its axis) written as its clock reads it.
-    let times: Vec<Option<Clock>> = idx.iter().map(|i| clock_of(&page.columns[*i].data_type)).collect();
+    let times: Vec<Option<Clock>> = idx.iter().map(|i| clock_of(&page.columns[*i].ty)).collect();
     let out_rows: Vec<Json> = rows
         .iter()
         .map(|r| {
@@ -424,7 +454,7 @@ fn table_panel(live: &Live, table: &str, columns: &[Column], sort: &Option<(Stri
 /// Charts in cells over a window: the rows read newest first in pages of `page_rows`, at most `cap` of
 /// them (the route reads pages of the store's largest and at most [`CELLS_ROWS_MAX`]).
 #[allow(clippy::too_many_arguments)]
-pub fn cells(live: &Live, table: &str, key: &str, value: &str, minutes: u32, bucket_minutes: u32, spread: f64, to: i64, page_rows: usize, cap: usize) -> Result<Json, String> {
+pub async fn cells(client: &PeerClient, table: &str, key: &str, value: &str, minutes: u32, bucket_minutes: u32, spread: f64, to: i64, page_rows: usize, cap: usize) -> Result<Json, String> {
     let (from, to) = window(minutes, to);
     let mut rows: Vec<Vec<Json>> = Vec::new();
     let mut columns: Vec<String> = Vec::new();
@@ -444,13 +474,13 @@ pub fn cells(live: &Live, table: &str, key: &str, value: &str, minutes: u32, buc
     let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
     let (mut bound, mut tied) = (to, 0usize);
     loop {
-        let q = RowsQuery { from_ms: Some(from), to_ms: Some(bound), limit: page_rows, offset: tied };
-        let page = live.store.query_rows(table, &q).map_err(|e| e.to_string())?;
+        let q = TablePage { table, from_ms: Some(from), to_ms: Some(bound), limit: Some(page_rows), offset: Some(tied) };
+        let page = client.table_page(&q).await.map_err(peer_text)?;
         let (ti, _, _) = match at {
             Some(at) => at,
             None => {
                 columns = page.columns.iter().map(|c| c.name.clone()).collect();
-                types = page.columns.iter().map(|c| c.data_type.clone()).collect();
+                types = page.columns.iter().map(|c| c.ty.clone()).collect();
                 let has = |name: &str| columns.iter().position(|c| c == name);
                 match (has("index_ms"), has("source"), has("seq")) {
                     (Some(ti), Some(si), Some(qi)) => *at.insert((ti, si, qi)),
@@ -555,13 +585,30 @@ pub fn cells(live: &Live, table: &str, key: &str, value: &str, minutes: u32, buc
     Ok(json!({ "from": from, "to": to, "spread": spread, "spread_text": full_number(spread), "rows": out, "read": rows.len(), "left_out": left_out, "total": total, "capped": capped }))
 }
 
-fn panel_body(live: &Live, b: &Binding, snap: &Snapshot, p: &Panel, to: i64, now_unix: i64) -> Result<Json, String> {
+/// The last finite sample of an object at or before `to` since `from`: the window read at the
+/// fewest points the instance serves, whose last point is the window's own (its downsampling keeps
+/// the last), read whole when that one is no number.
+async fn last_point(client: &PeerClient, o: &Object, from: i64, to: i64) -> Result<Option<(i64, f64)>, String> {
+    let w = SeriesWindow { source: &o.value.source, series: &o.value.series, key: o.value.key.as_deref(), from_ms: Some(from), to_ms: Some(to), points: Some(10) };
+    let got = client.series_window(&w).await.map_err(peer_text)?;
+    if let Some(&(t, Some(v))) = got.points.last()
+        && v.is_finite()
+    {
+        return Ok(Some((t, v)));
+    }
+    if !got.downsampled {
+        return Ok(got.points.iter().rev().find_map(|(t, v)| v.filter(|v| v.is_finite()).map(|v| (*t, v))));
+    }
+    Ok(points(client, o, from, to).await?.last().copied())
+}
+
+async fn panel_body(client: &PeerClient, b: &Binding, snap: &Snapshot, p: &Panel, to: i64, now_unix: i64) -> Result<Json, String> {
     let view = |i: usize| snap.objects.get(i).filter(|v| v.id == b.objects[i].id);
     Ok(match &p.kind {
         PanelKind::Value { object, minutes, target } => {
             let o = &b.objects[*object];
             let (from, to) = window(*minutes, to);
-            let spark = lttb::downsample(&points(live, o, from, to), SPARK_POINTS);
+            let spark = veredas_portal::lttb::downsample(&points(client, o, from, to).await?, SPARK_POINTS);
             let mut j = view_json(o, view(*object));
             j["sub"] = json!(tile_sub(o, view(*object), *target, now_unix));
             j["target"] = json!(target);
@@ -573,13 +620,13 @@ fn panel_body(live: &Live, b: &Binding, snap: &Snapshot, p: &Panel, to: i64, now
         PanelKind::Trend { object, minutes, limit } => {
             let o = &b.objects[*object];
             let (from, to) = window(*minutes, to);
-            let raw = points(live, o, from, to);
+            let raw = points(client, o, from, to).await?;
             let breaches: Vec<(i64, f64)> = match limit {
                 Some(Limit::Above(x)) => raw.iter().filter(|(_, v)| v > x).cloned().collect(),
                 Some(Limit::Below(x)) => raw.iter().filter(|(_, v)| v < x).cloned().collect(),
                 None => Vec::new(),
             };
-            let line = lttb::downsample(&raw, TREND_POINTS);
+            let line = veredas_portal::lttb::downsample(&raw, TREND_POINTS);
             json!({
                 "object": o.id, "unit": o.unit, "from": from, "to": to, "total": raw.len(),
                 "points": pairs(&line), "breaches": pairs(&breaches),
@@ -593,26 +640,24 @@ fn panel_body(live: &Live, b: &Binding, snap: &Snapshot, p: &Panel, to: i64, now
             let (from, to) = window(*minutes, to);
             let bucket_ms = *bucket_minutes as i64 * MINUTE_MS;
             let first = from.div_euclid(bucket_ms) * bucket_ms;
-            let raw = points(live, o, first, to);
+            let raw = points(client, o, first, to).await?;
             json!({ "object": o.id, "unit": o.unit, "from": first, "to": to, "buckets": buckets(&raw, from, to, bucket_ms, *aggregate), "target": target, "target_text": target.map(full_number) })
         }
         PanelKind::Timeline { objects, minutes } => {
             let (from, to) = window(*minutes, to);
-            let rows: Vec<Json> = objects
-                .iter()
-                .map(|i| {
-                    let o = &b.objects[*i];
-                    let mut pts = points(live, o, from, to);
-                    // The state holding at the window's start: the last sample of the day before
-                    // it, its run opened at `from`.
-                    if pts.first().is_none_or(|p| p.0 > from)
-                        && let Some(&(_, v)) = points(live, o, from - TIMELINE_LOOKBACK_MS, from - 1).last()
-                    {
-                        pts.insert(0, (from, v));
-                    }
-                    json!({ "id": o.id, "label": o.label, "segments": segments(o, &pts, to), "now": view_json(o, view(*i)) })
-                })
-                .collect();
+            let mut rows: Vec<Json> = Vec::new();
+            for i in objects {
+                let o = &b.objects[*i];
+                let mut pts = points(client, o, from, to).await?;
+                // The state holding at the window's start: the last sample of the day before it,
+                // its run opened at `from`.
+                if pts.first().is_none_or(|p| p.0 > from)
+                    && let Some((_, v)) = last_point(client, o, from - TIMELINE_LOOKBACK_MS, from - 1).await?
+                {
+                    pts.insert(0, (from, v));
+                }
+                rows.push(json!({ "id": o.id, "label": o.label, "segments": segments(o, &pts, to), "now": view_json(o, view(*i)) }));
+            }
             json!({ "from": from, "to": to, "rows": rows })
         }
         PanelKind::Grid { objects } => {
@@ -636,33 +681,36 @@ fn panel_body(live: &Live, b: &Binding, snap: &Snapshot, p: &Panel, to: i64, now
                 .collect();
             json!({ "rows": rows })
         }
-        PanelKind::Table { table, columns, sort, limit } => table_panel(live, table, columns, sort, *limit)?,
-        PanelKind::Cells { table, key, value, minutes, bucket_minutes, spread } => cells(live, table, key, value, *minutes, *bucket_minutes, *spread, to, MAX_PAGE, CELLS_ROWS_MAX)?,
+        PanelKind::Table { table, columns, sort, limit } => table_panel(client, table, columns, sort, *limit).await?,
+        PanelKind::Cells { table, key, value, minutes, bucket_minutes, spread } => cells(client, table, key, value, *minutes, *bucket_minutes, *spread, to, veredas_portal::MAX_PAGE, CELLS_ROWS_MAX).await?,
     })
 }
 
 /// A dashboard's panels computed: every panel's kind, title and span with its numbers, or its
-/// error in its place (one panel's failure never hides the others).
-pub fn dashboard(live: &Live, b: &Binding, snap: &Snapshot, index: usize, to: i64, now_unix: i64) -> Option<Json> {
+/// error in its place (one panel's failure never hides the others). Each panel is computed on a
+/// task of its own, so one that panics says so in its place and the others are drawn.
+pub async fn dashboard(client: &PeerClient, b: &Arc<Binding>, snap: &Snapshot, index: usize, to: i64, now_unix: i64) -> Option<Json> {
     let d = b.dashboards.get(index)?;
-    let panels: Vec<Json> = d
-        .panels
-        .iter()
-        .map(|p| {
-            let mut head = json!({ "kind": p.kind.name(), "title": p.title, "span": p.span });
-            // A panel whose reading panics (a column type the engine's driver cannot read) says so in
-            // its own place; the others are drawn.
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| panel_body(live, b, snap, p, to, now_unix))) {
-                Ok(Ok(body)) => head["data"] = body,
-                Ok(Err(e)) => head["error"] = json!(e),
-                Err(cause) => {
-                    let why = cause.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| cause.downcast_ref::<String>().cloned()).unwrap_or_default();
-                    head["error"] = json!(format!("the panel could not be computed: {}", why.split('\n').next().unwrap_or("")));
-                }
+    let mut panels: Vec<Json> = Vec::new();
+    for (k, p) in d.panels.iter().enumerate() {
+        let mut head = json!({ "kind": p.kind.name(), "title": p.title, "span": p.span });
+        let (client, b2, snap) = (client.clone(), Arc::clone(b), snap.clone());
+        let task = tokio::spawn(async move {
+            let p = &b2.dashboards[index].panels[k];
+            panel_body(&client, &b2, &snap, p, to, now_unix).await
+        });
+        match task.await {
+            Ok(Ok(body)) => head["data"] = body,
+            Ok(Err(e)) => head["error"] = json!(e),
+            Err(e) => {
+                let why = match e.try_into_panic() {
+                    Ok(cause) => cause.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| cause.downcast_ref::<String>().cloned()).unwrap_or_default(),
+                    Err(_) => "the computation was stopped".to_string(),
+                };
+                head["error"] = json!(format!("the panel could not be computed: {}", why.split('\n').next().unwrap_or("")));
             }
-            head
-        })
-        .collect();
+        }
+        panels.push(head);
+    }
     Some(json!({ "name": d.name, "columns": d.columns, "to": to, "panels": panels }))
 }
-

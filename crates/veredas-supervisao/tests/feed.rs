@@ -92,6 +92,12 @@ states = [ { above = 40, source = "sorter", series = "at", key = "B2", state = "
     ex
 }
 
+/// The samples of a data frame, read as the peer reads the instance's stream.
+fn frame(text: &str) -> Vec<veredas_portal::peer::PeerSample> {
+    let v: Value = serde_json::from_str(text).unwrap();
+    serde_json::from_value(v["samples"].clone()).unwrap()
+}
+
 fn binding_of(ex: &Example) -> Binding {
     let dir = tempfile::tempdir().unwrap();
     config::load_file(&write_example(dir.path(), ex)).unwrap().sessions.remove(0).binding
@@ -163,21 +169,20 @@ fn the_fold_reads_every_object_exactly() {
     let v = f.view(o("read-rate"), true, 11_501);
     assert_eq!((v.state, v.word.as_str(), v.text.as_deref(), v.stale), (StateClass::Stale, "stale", Some("97.5"), true));
 
-    // A marker by its place along the path, from a data frame as the session broadcasts it; a
-    // series no object reads, a frame that is no frame, and a sample without its value or without
-    // the ingest's count, change nothing.
-    f.frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","k":null,"ms":5,"v":25.0,"n":1},{"src":"plc","ser":"zz","k":null,"ms":5,"v":1.0,"n":1}]}"#, 100);
-    f.frame("not json", 100);
-    f.frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","ms":6}]}"#, 100);
-    f.frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","k":null,"ms":6,"v":99.0}]}"#, 100);
+    // A marker by its place along the path, from a data event as the instance's stream carries it
+    // (the peer's samples, read from the frame's text as the peer reads it); a series no object
+    // reads, and a sample with no finite value (NaN or an infinity, `null` on the wire), change
+    // nothing. (A frame the peer cannot read never reaches the fold: the peer's to refuse.)
+    f.data(&frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","k":null,"ms":5,"v":25.0,"n":1},{"src":"plc","ser":"zz","k":null,"ms":5,"v":1.0,"n":1}]}"#), 100);
+    f.data(&frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","k":null,"ms":6,"v":null,"n":2}]}"#), 100);
     let v = f.view(o("parcel-1"), true, 100);
     assert_eq!((v.place, v.level, v.items.len(), v.state), (Some(0.25), None, 0, StateClass::Normal));
-    f.frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","k":null,"ms":7,"v":130.0,"n":2}]}"#, 100);
+    f.data(&frame(r#"{"type":"data","samples":[{"src":"plc","ser":"p1","k":null,"ms":7,"v":130.0,"n":2}]}"#), 100);
     assert_eq!(f.view(o("parcel-1"), true, 100).place, Some(1.0));
     assert_eq!(f.view(o("parcel-2"), true, 100).place, None, "no value, no place");
 
     // Markers per key: every key with its place, forgotten past the bound.
-    f.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"at","k":"B2","ms":1,"v":50.0,"n":1},{"src":"sorter","ser":"at","k":"A1","ms":1,"v":10.0,"n":2}]}"#, 20_000);
+    f.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"at","k":"B2","ms":1,"v":50.0,"n":1},{"src":"sorter","ser":"at","k":"A1","ms":1,"v":10.0,"n":2}]}"#), 20_000);
     let v = f.view(o("tracked"), true, 20_000);
     // The value is the latest sample whatever its key (the frame's last, on an equal index).
     assert_eq!((v.value.clone(), v.text.as_deref(), v.state, v.stale), (Some(Reading::Num(10.0)), Some("10"), StateClass::Normal, false));
@@ -234,8 +239,8 @@ fn the_fold_reads_every_object_exactly() {
     // frame held neither brings back the older value nor stamps the arrival again; a higher one (a
     // frame lost to a lag) is taken.
     let mut q = Fold::new(&b);
-    q.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":97.5,"n":1}]}"#, 10_000);
-    q.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":99.0,"n":2}]}"#, 10_050);
+    q.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":97.5,"n":1}]}"#), 10_000);
+    q.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":99.0,"n":2}]}"#), 10_050);
     q.cached("sorter", "rate", 1000, "97.5", 0, 1, 10_400);
     let v = q.view(o("read-rate"), true, 10_400);
     assert_eq!((v.text.as_deref(), v.state, v.since_ms), (Some("99.0"), StateClass::Normal, Some(10_050)), "the newer of the two under one stamp");
@@ -249,7 +254,7 @@ fn the_fold_reads_every_object_exactly() {
     // A lag lost a pass's two frames (99.5 then 97.5, counts 2 and 3) and the next pass's 99
     // (count 4) arrived; the cache, refreshed after the lost pass, still holds 97.5 at count 3.
     let mut p = Fold::new(&b);
-    p.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":99.0,"n":4}]}"#, 10_000);
+    p.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":99.0,"n":4}]}"#), 10_000);
     p.cached("sorter", "rate", 1000, "97.5", 0, 3, 10_100);
     let v = p.view(o("read-rate"), true, 10_100);
     assert_eq!((v.text.as_deref(), v.state, v.since_ms), (Some("99.0"), StateClass::Normal, Some(10_000)), "a cache behind the frames after a lag");
@@ -257,7 +262,7 @@ fn the_fold_reads_every_object_exactly() {
     // is the same sample, no new arrival; a later line whose frame a lag lost is then taken.
     let mut r = Fold::new(&b);
     r.cached("sorter", "rate", 1000, "97.5", 0, 1, 10_000);
-    r.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":97.5,"n":1}]}"#, 10_050);
+    r.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"rate","k":null,"ms":1000,"v":97.5,"n":1}]}"#), 10_050);
     assert_eq!(r.view(o("read-rate"), true, 10_050).since_ms, Some(10_000), "its own frame read after the cache");
     r.cached("sorter", "rate", 1000, "99", 0, 2, 10_500);
     let v = r.view(o("read-rate"), true, 10_500);
@@ -265,8 +270,8 @@ fn the_fold_reads_every_object_exactly() {
     // A keyed series counts every key: two keys framed under one stamp, the cache trailing at the
     // first; the value stays the second's, with its frame's arrival.
     let mut kq = Fold::new(&b);
-    kq.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"at","k":"A1","ms":1000,"v":40.0,"n":1}]}"#, 10_000);
-    kq.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"at","k":"B2","ms":1000,"v":60.0,"n":2}]}"#, 10_050);
+    kq.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"at","k":"A1","ms":1000,"v":40.0,"n":1}]}"#), 10_000);
+    kq.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"at","k":"B2","ms":1000,"v":60.0,"n":2}]}"#), 10_050);
     kq.cached("sorter", "at", 1000, "40", 2, 1, 10_400);
     let v = kq.view(o("tracked"), true, 10_400);
     assert_eq!((v.text.as_deref(), v.since_ms, v.items.len()), (Some("60"), Some(10_050), 2), "the later key's sample under one stamp");
@@ -283,17 +288,11 @@ fn the_fold_reads_every_object_exactly() {
 
     // Away, by the source's health: waiting is away only once the source has delivered (portal
     // reads an OPC source reconnecting, and a channel whose peer left, as waiting).
-    use veredas_portal::session::HealthState;
+    // By portal's label for each state, as the instance's snapshot serves it; a label this reader
+    // does not know is away.
     use veredas_supervisao::feed::away;
-    for (state, before_first, after_first) in [
-        (HealthState::Live, false, false),
-        (HealthState::Waiting, false, true),
-        (HealthState::Idle { silence_ms: 25_000 }, true, true),
-        (HealthState::Retrying("refused".into()), true, true),
-        (HealthState::Ended, true, true),
-        (HealthState::Failed("gone".into()), true, true),
-    ] {
-        assert_eq!((away(&state, 0), away(&state, 1)), (before_first, after_first), "{state:?}");
+    for (state, before_first, after_first) in [("live", false, false), ("waiting", false, true), ("idle", true, true), ("retrying", true, true), ("ended", true, true), ("failed", true, true), ("unknown", true, true)] {
+        assert_eq!((away(state, 0), away(state, 1)), (before_first, after_first), "{state}");
     }
 
     // A series the ingest counts keys on is keyed before any frame carried one, from its first key:
@@ -375,7 +374,7 @@ fn the_fold_reads_every_object_exactly() {
     // A time reads as the ingest renders it, whichever way it came: a frame's epoch milliseconds
     // are not taken.
     g.cached("sorter", "done", 5, "2026-11-10 12:00:00", 0, 9, 1_000);
-    g.frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"done","k":null,"ms":6,"v":1762776060000.0,"n":10}]}"#, 2_000);
+    g.data(&frame(r#"{"type":"data","samples":[{"src":"sorter","ser":"done","k":null,"ms":6,"v":1762776060000.0,"n":10}]}"#), 2_000);
     let v = g.view(o("done"), true, 2_000);
     assert_eq!((v.value, v.text.as_deref()), (Some(Reading::Text("2026-11-10 12:00:00".into())), Some("2026-11-10 12:00:00")));
     // A rule bound to a key reads that key's sample, whatever the other keys did since.
@@ -392,14 +391,21 @@ fn the_fold_reads_every_object_exactly() {
     assert_eq!(h.view(o("tracked"), true, 3_500).items, vec![Item { key: "A1".into(), place: 0.3, text: "30".into() }]);
     assert_eq!(h.view(o("tracked"), true, 3_501).items, vec![]);
 
-    // The health labels, as the page reads them.
-    use veredas_supervisao::feed::health_label;
-    assert_eq!(health_label(&HealthState::Waiting), ("waiting", None));
-    assert_eq!(health_label(&HealthState::Live), ("live", None));
-    assert_eq!(health_label(&HealthState::Idle { silence_ms: 25_400 }), ("idle", Some("silent for 25 s".to_string())));
-    assert_eq!(health_label(&HealthState::Retrying("refused".into())), ("retrying", Some("refused".to_string())));
-    assert_eq!(health_label(&HealthState::Ended), ("ended", None));
-    assert_eq!(health_label(&HealthState::Failed("gone".into())), ("failed", Some("gone".to_string())));
+    // The status as the page reads it, from the instance's snapshot: running, the switch, the
+    // store's now, and each source's health as the instance labels it, its detail where it has one
+    // (its count and its arrivals the feed's own); no snapshot, a session not running, its switch
+    // read as off, no health known.
+    use veredas_supervisao::feed::status;
+    let snap = veredas_portal::peer::PeerSnapshot {
+        session_name: "the loop".into(), is_running: true, started_ms: 1, start_ms: Some(1), window_ms: None, store_now_ms: 5_000, arrival_now_ms: 5_000, writes_armed: true, sources: vec![],
+        as_served: json!({ "health": {
+            "plc": { "state": "idle", "detail": "silent for 25 s", "count": 3, "last_arrival_ms": 1, "last_ts": null, "history_read": null },
+            "sorter": { "state": "live", "detail": null, "count": 9, "last_arrival_ms": 2, "last_ts": null, "history_read": null },
+        } }),
+    };
+    assert_eq!(status(Some(&snap)), json!({ "running": true, "writes_armed": true, "now_ms": 5_000, "health": { "plc": { "state": "idle", "detail": "silent for 25 s" }, "sorter": { "state": "live", "detail": null } } }));
+    let none = status(None);
+    assert_eq!((none["running"].clone(), none["writes_armed"].clone(), none["health"].clone()), (json!(false), json!(false), json!({})));
 
     // The page's form of a view.
     f.sample("plc", "fill2", None, 1, 85.0, 1, 40_000);
@@ -610,10 +616,11 @@ fn the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream() {
     let path = write_example(dir.path(), &grown(live_example(&bench, false)));
     let log = dir.path().join("loop/sorts.log");
     std::fs::write(&log, "").unwrap();
-    let cfg = config::load_file(&path).unwrap();
+    let cfg = joined(&path);
     let binding = cfg.sessions[0].binding.clone();
     let host = Host::start(cfg).unwrap();
     let addr = host.addr();
+    let inst = Inst::of(&host, "loop");
 
     // The plant as the bench holds it, every object as the rules read it.
     assert!(wait(Duration::from_secs(20), || {
@@ -666,10 +673,11 @@ fn the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream() {
     assert_eq!((st["running"].clone(), st["writes_armed"].clone(), st["health"]["plc"]["state"].clone(), st["health"]["plc"]["detail"].clone()), (json!(true), json!(false), json!("live"), Value::Null));
     assert!((st["now_ms"].as_i64().unwrap() - store_now()).abs() < 5_000, "the store's now: {st}");
     assert!(st["health"].get("sorter").is_some(), "every source's health: {st}");
-    // Armed in process, the next status says so.
-    host.session("loop").unwrap().set_writes_armed(true);
+    // Armed by a member's hold on the instance, the next status says so; released, it says so too.
+    let hold = inst.arm();
     assert!(sse.until(Duration::from_secs(5), |n, v| n == "session" && v["writes_armed"] == json!(true)).is_some(), "the switch rides the stream");
-    host.session("loop").unwrap().set_writes_armed(false);
+    drop(hold);
+    assert!(sse.until(Duration::from_secs(5), |n, v| n == "session" && v["writes_armed"] == json!(false)).is_some(), "the switch let go rides the stream");
     bench.server("plc").unwrap().set("infeed", 2);
     let got = sse.until(Duration::from_secs(20), |n, v| n == "objects" && v["objects"].as_array().unwrap().iter().any(|o| o["id"] == "infeed" && o["state"] == "alarm")).expect("the fault arrives as a change");
     let (_, last) = got.last().unwrap();
@@ -708,75 +716,69 @@ fn the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream() {
     let rr = last["objects"].as_array().unwrap().iter().find(|o| o["id"] == "read-rate").unwrap();
     assert_eq!((rr["mark"].clone(), rr["word"].clone(), rr["text"].clone()), (json!("\u{25CC}"), json!("stale"), json!("97.5")));
 
-    // Two lines under one stamp (97.5, then 99): portal frames each with the series' count with
-    // it, the later's one past the earlier's, and the cache, once it holds the later, shows that
-    // count. A fold fed those frames and a poll of the session's cache reads the later with its
-    // frame's arrival; a second poll leaves the arrival alone.
-    let live = host.session("loop").unwrap().live();
-    let mut frames = live.subscribe();
+    // Two lines under one stamp (97.5, then 99): the instance's stream carries each with the
+    // series' count with it, the later's one past the earlier's, and its listing, once it holds the
+    // later, shows that count. A fold fed those samples and that listing reads the later with its
+    // sample's arrival; the listing read again leaves the arrival alone.
+    use veredas_portal::peer::{PeerEvent, PeerSample, PeerSeries};
+    let mut stream = inst.wait(inst.client.event_stream()).unwrap();
     let at = store_now();
     append(&log, &[format!("{} SORT outlet=1 travel=12.5 rate=97.5", stamp(at)), format!("{} SORT outlet=2 travel=13.5 rate=99", stamp(at))]);
-    let (mut rate, mut texts): (Vec<(f64, u64)>, Vec<String>) = (Vec::new(), Vec::new());
+    let mut taken: Vec<PeerSample> = Vec::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while rate.len() < 2 && std::time::Instant::now() < deadline {
-        match frames.try_recv() {
-            Ok(f) => {
-                let v: Value = serde_json::from_str(&f).unwrap();
-                let mine: Vec<(f64, u64)> = v["samples"].as_array().unwrap().iter().filter(|s| s["src"] == "sorter" && s["ser"] == "rate").map(|s| (s["v"].as_f64().unwrap(), s["n"].as_u64().unwrap())).collect();
-                if !mine.is_empty() {
-                    texts.push(f.to_string());
-                    rate.extend(mine);
-                }
-            }
-            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => panic!("{e}"),
+    while taken.len() < 2 && std::time::Instant::now() < deadline {
+        if let Ok(Ok(PeerEvent::Data(samples))) = inst.wait(async { tokio::time::timeout(Duration::from_millis(500), stream.next_event()).await }) {
+            taken.extend(samples.into_iter().filter(|s| s.source == "sorter" && s.series == "rate"));
         }
     }
-    assert_eq!((rate.len(), rate.first().map(|r| r.0), rate.get(1).map(|r| r.0)), (2, Some(97.5), Some(99.0)), "{rate:?}");
+    drop(stream);
+    let rate: Vec<(Option<f64>, u64)> = taken.iter().map(|s| (s.value, s.count)).collect();
+    assert_eq!((rate.len(), rate.first().map(|r| r.0), rate.get(1).map(|r| r.0)), (2, Some(Some(97.5)), Some(Some(99.0))), "{rate:?}");
     assert_eq!(rate[1].1, rate[0].1 + 1, "{rate:?}");
-    let cached = || live.series.read().unwrap().get("sorter|rate").map(|e| (e.last_value.parse::<f64>().ok(), e.count));
-    assert!(wait(Duration::from_secs(5), || cached().is_some_and(|(v, _)| v == Some(99.0))), "{:?}", cached());
-    assert_eq!(cached().unwrap().1, rate[1].1, "the cache's count is the later frame's");
+    let listing = || -> Vec<PeerSeries> { inst.wait(inst.client.series()).unwrap() };
+    let listed = || listing().into_iter().find(|s| s.source == "sorter" && s.series == "rate").map(|e| (e.last_value.parse::<f64>().ok(), e.count));
+    assert!(wait(Duration::from_secs(5), || listed().is_some_and(|(v, _)| v == Some(99.0))), "{:?}", listed());
+    assert_eq!(listed().unwrap().1, rate[1].1, "the listing's count is the later sample's");
     let mut fold = Fold::new(&binding);
-    for t in &texts {
-        fold.frame(t, 1_000);
-    }
-    fold.poll(&live, 2_000);
+    fold.data(&taken, 1_000);
+    fold.listing(&listing(), 2_000);
     let rr = binding.objects.iter().find(|o| o.id == "read-rate").unwrap();
     let v = fold.view(rr, true, 2_000);
-    assert_eq!((v.text.as_deref(), v.state, v.since_ms), (Some("99.0"), StateClass::Normal, Some(1_000)), "the later line with its frame's arrival");
-    fold.poll(&live, 2_500);
-    assert_eq!(fold.view(rr, true, 2_500).since_ms, Some(1_000), "polled again, no new arrival");
-    // The cache's key count crosses the poll too: a fold that saw no frame reads the keyed markers'
-    // series as keyed from the cache alone, never one place for the latest sample.
+    assert_eq!((v.text.as_deref(), v.state, v.since_ms), (Some("99.0"), StateClass::Normal, Some(1_000)), "the later line with its sample's arrival");
+    fold.listing(&listing(), 2_500);
+    assert_eq!(fold.view(rr, true, 2_500).since_ms, Some(1_000), "listed again, no new arrival");
+    // The listing's key count crosses the poll too: a fold that saw no sample reads the keyed
+    // markers' series as keyed from the listing alone, never one place for the latest sample.
     let mut kc = Fold::new(&binding);
-    kc.poll(&live, 3_000);
+    let l = listing();
+    kc.listing(&l, 3_000);
     let tr = binding.objects.iter().find(|o| o.id == "tracked").unwrap();
     let kv = kc.view(tr, true, 3_000);
-    assert_eq!((kv.place, kv.items.len(), live.series.read().unwrap().get("sorter|at").map(|e| e.keys)), (None, 0, Some(2)));
-    // Each poll weighs every series' keys: a key nobody names, its series silent since, is gone
-    // once the markers' longest bound (10 s) has passed, at the first poll a second after the last
-    // weighing.
+    assert_eq!((kv.place, kv.items.len(), l.iter().find(|e| e.source == "sorter" && e.series == "at").map(|e| e.keys)), (None, 0, Some(2)));
+    // Each listing folded in weighs every series' keys: a key nobody names, its series silent
+    // since, is gone once the markers' longest bound (10 s) has passed, at the first listing a
+    // second after the last weighing.
     kc.sample("sorter", "at", Some("Z1"), 1, 5.0, 1, 3_000);
-    kc.poll(&live, 3_000 + 10_000);
+    kc.listing(&l, 3_000 + 10_000);
     assert_eq!(kc.keys_held(), 1, "at the bound");
-    kc.poll(&live, 3_000 + 11_000);
+    kc.listing(&l, 3_000 + 11_000);
     assert_eq!(kc.keys_held(), 0, "past it");
 
-    // A feed whose receiver lagged (two frames lost before it read) reads on: the next frame lands,
-    // a frame sent after it lands too, and the statuses keep coming.
+    // A feed told its stream lagged (frames the instance dropped for it) reads on: the next sample
+    // lands, a sample sent after it lands too, and the statuses keep coming. Its stream is a
+    // relay's, the test's own; every read passes to the instance.
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let client = inst.client.clone();
     rt.block_on(async {
         use std::sync::Arc;
         use veredas_supervisao::feed::Feed;
-        let (tx, rx) = tokio::sync::broadcast::channel::<Arc<str>>(1);
+        let (at, tx) = relay(client).await;
         let far = store_now() + 86_400_000;
-        let frame = |v: f64, n: u64| -> Arc<str> { Arc::from(format!(r#"{{"type":"data","samples":[{{"src":"sorter","ser":"rate","k":null,"ms":{far},"v":{v},"n":{n}}}]}}"#)) };
-        for (v, n) in [(1.0, 1), (2.0, 2), (96.5, 3)] {
-            tx.send(frame(v, n)).unwrap();
-        }
-        let (feed, task) = Feed::spawn_with(Arc::clone(&live), Arc::new(binding.clone()), rx);
+        let frame = |v: f64, n: u64| ("data".to_string(), format!(r#"{{"samples":[{{"src":"sorter","ser":"rate","k":null,"ms":{far},"v":{v},"n":{n}}}]}}"#));
+        let (feed, task) = Feed::start(veredas_portal::peer::PeerClient::new(at.to_string()).with_token("relay"), Arc::new(binding.clone())).await;
         let mut events = feed.events.subscribe();
+        tx.send(("lag".into(), "frames dropped: 2".into())).unwrap();
+        tx.send(frame(96.5, 3)).unwrap();
         let shown = |feed: &Feed| feed.snapshot.read().unwrap().objects.iter().find(|o| o.id == "read-rate").and_then(|o| o.text.clone());
         let until = |want: &'static str| {
             let feed = &feed;
@@ -790,9 +792,9 @@ fn the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream() {
                 .is_ok()
             }
         };
-        assert!(until("96.5").await, "the frame after the lost ones: {:?}", shown(&feed));
+        assert!(until("96.5").await, "the sample after the lag: {:?}", shown(&feed));
         tx.send(frame(95.5, 4)).unwrap();
-        assert!(until("95.5").await, "a frame after the lag: {:?}", shown(&feed));
+        assert!(until("95.5").await, "a sample after the lag: {:?}", shown(&feed));
         let status = tokio::time::timeout(Duration::from_secs(3), async {
             loop {
                 if let Ok((name, _)) = events.recv().await

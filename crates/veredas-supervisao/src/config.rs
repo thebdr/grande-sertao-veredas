@@ -98,11 +98,31 @@ pub struct SessionSpec {
     pub binding: Binding,
 }
 
-/// A supervisão file as loaded and checked whole.
+/// A supervisão file as loaded and checked whole, and where the host finds portal.
 #[derive(Clone)]
 pub struct HostConfig {
     pub bind: SocketAddr,
     pub sessions: Vec<SessionSpec>,
+    pub portal: PortalPlace,
+}
+
+/// Where the host finds portal (C-049): the executable that starts a project's shared instance when
+/// none runs (C-099), and the folder of instances, portal's own for this user when none (a test
+/// names one of its own).
+#[derive(Clone, Debug)]
+pub struct PortalPlace {
+    pub exe: PathBuf,
+    pub instances: Option<PathBuf>,
+}
+
+impl PortalPlace {
+    /// Portal's executable beside this one, as a release ships them and a build folder holds them,
+    /// and the user's own folder of instances.
+    pub fn beside_this_executable() -> PortalPlace {
+        let name = if cfg!(windows) { "veredas-portal.exe" } else { "veredas-portal" };
+        let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(name))).unwrap_or_else(|| PathBuf::from(name));
+        PortalPlace { exe, instances: None }
+    }
 }
 
 /// The shape of a session name: a lowercase ASCII letter or digit, then lowercase letters, digits
@@ -160,19 +180,21 @@ pub fn load(text: &str, base: &Path) -> Result<HostConfig, ConfigError> {
         sessions.push(SessionSpec { name: s.name, project_path, project, binding_path, binding });
     }
     shared_files(&sessions)?;
-    Ok(HostConfig { bind, sessions })
+    Ok(HostConfig { bind, sessions, portal: PortalPlace::beside_this_executable() })
 }
 
-/// Two sessions of one host never open one database file: the host starts the second, portal
-/// finds the first's database standing there and refuses it, so the check says so first. The files
-/// are the ones portal opens for each project (`session_config`): a store pinned to a file, a store
-/// of each run's own in a folder and a record, the last two named from the project's name as portal
-/// writes it in a file name (`session_store_file`: two names may come out as one) and the start,
-/// the host's one instant for every session (read here at one instant alike).
+/// Two sessions of one host never open one database file: each session is its project's shared
+/// instance (C-099), and two projects' instances that would open one file are refused before either
+/// starts. Sessions naming one project file are one instance, its store and record opened once, so
+/// they are compared as one. The files are the ones portal's instance opens for its project: a store
+/// pinned to a file, a store of each run's own in a folder and a record, the last two named from the
+/// project's name as portal writes it in a file name (`session_store_file`: two names may come out
+/// as one) and the start, read here at one instant alike for every project (two instances started in
+/// one second name their files from one instant).
 fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
-    use veredas_portal::project::Store;
-    use veredas_portal::store::Residency;
+    use veredas_portal::project::{Store, record_file, session_store_file};
     let at = chrono::NaiveDateTime::default();
+    let mut projects: Vec<PathBuf> = Vec::new();
     let mut opened: Vec<(PathBuf, &str, String)> = Vec::new();
     // The files the engine keeps beside each database, each named by its suffix on the database's
     // path (the bundled engine's `StorageManager::GetWALPath`: its write-ahead log, the log a
@@ -182,18 +204,22 @@ fn shared_files(sessions: &[SessionSpec]) -> Result<(), ConfigError> {
     // (Q192): a folder of each database's own, asked of portal.
     let mut kept: Vec<(PathBuf, &str, String, &str, &str)> = Vec::new();
     for s in sessions {
-        let cfg = s.project.session_config(at);
+        // A project already compared: this session joins the same instance.
+        if let Some(place) = same_place(&s.project_path) {
+            if projects.contains(&place) {
+                continue;
+            }
+            projects.push(place);
+        }
         let name = s.project.name.trim();
         let mut files: Vec<(PathBuf, String)> = Vec::new();
-        if let Residency::Disk { path, .. } = &cfg.residency {
-            let what = match &s.project.store {
-                Store::PerSession { dir, .. } => format!("its store (a file of each run's own in {}, named from the project's name `{name}` and the start)", dir.display()),
-                _ => format!("its store ({})", path.display()),
-            };
-            files.push((path.clone(), what));
+        match &s.project.store {
+            Store::Disk { path, .. } => files.push((path.clone(), format!("its store ({})", path.display()))),
+            Store::PerSession { dir, .. } => files.push((dir.join(session_store_file(&s.project.name, at)), format!("its store (a file of each run's own in {}, named from the project's name `{name}` and the start)", dir.display()))),
+            Store::Ram | Store::Window { .. } => {}
         }
-        if let (Some(r), Some(rec)) = (&cfg.recording, &s.project.recording) {
-            files.push((r.file.clone(), format!("its record (a file of each run's own in {}, named from the project's name `{name}` and the start)", rec.dir.display())));
+        if let Some(rec) = &s.project.recording {
+            files.push((rec.dir.join(record_file(&s.project.name, at)), format!("its record (a file of each run's own in {}, named from the project's name `{name}` and the start)", rec.dir.display())));
         }
         for (file, what) in files {
             // A path the engine may read otherwise than as a file here is refused by name (Q190,

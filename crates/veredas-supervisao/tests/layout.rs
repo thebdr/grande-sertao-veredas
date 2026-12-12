@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use common::browser::Browser;
 use common::*;
 use serde_json::{Value, json};
-use veredas_supervisao::{Host, config, web};
+use veredas_supervisao::{Host, web};
 
 /// The point at `f` (0 to 1) along the reference's `loop`: `M 80 40 H 320 A 70 70 0 0 1 320 180
 /// H 80 A 70 70 0 0 1 80 40 Z`, two straights of 240 and two half turns of radius 70.
@@ -1243,7 +1243,8 @@ fn the_page_draws_the_layout_from_the_feed() {
     let path = write_example(dir.path(), &ex);
     let log = dir.path().join("loop/sorts.log");
     std::fs::write(&log, "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
+    let mut loop_switch = Switch::of(&host, "loop");
     let addr = host.addr();
 
     // The drawing as written, its elements carrying the objects' ids.
@@ -1429,9 +1430,9 @@ fn the_page_draws_the_layout_from_the_feed() {
         sparks.iter().any(|u| query(u, "source").as_deref() == Some("plc") && query(u, "series").as_deref() == Some("fill3") && query(u, "key").is_none() && query(u, "to").zip(query(u, "from")).is_some_and(|(t, f)| t.parse::<i64>().unwrap() - f.parse::<i64>().unwrap() == 1_800_000)),
         "the sparkline reads outlet 3's own series, whole, over half an hour: {sparks:?}"
     );
-    host.session("loop").unwrap().set_writes_armed(true);
+    loop_switch.set(true);
     page.wait_for(r#"(() => { const b = document.querySelector(".side .actions button"); return b && !b.disabled; })()"#, Duration::from_secs(10));
-    host.session("loop").unwrap().set_writes_armed(false);
+    loop_switch.set(false);
     page.wait_for(r#"document.querySelector(".side .actions button").disabled"#, Duration::from_secs(10));
     let accent = page.eval(
         r#"(() => {
@@ -1515,7 +1516,8 @@ fn the_page_draws_the_layout_from_the_feed() {
     // clicked, however slow the rows were to pick.
     let now = store_now();
     append(&log, &[format!("{} POS item=A1 at=10", stamp(now)), format!("{} POS item=B2 at=50", stamp(now))]);
-    let positions = || host.session("loop").unwrap().live().store.query_rows("positions", &veredas_portal::store::RowsQuery { limit: 1, ..Default::default() }).map(|p| p.total).unwrap_or(0);
+    let inst = Inst::of(&host, "loop");
+    let positions = || inst.total("positions");
     assert!(wait(Duration::from_secs(20), || positions() >= 4), "both keys said again: {} rows", positions());
     let a1 = drawn["tracked"]["clones"].as_array().unwrap().iter().find(|c| c["key"] == json!("A1")).unwrap()["rect"].clone();
     let sparks_before = keyed_sparks(&mut page).len();
@@ -1937,7 +1939,7 @@ fn a_level_with_no_area_fills_over_its_stroke_and_the_drawing_reaches_nothing_th
     ex.binding = ex.binding.replacen("\n[[dashboard]]", &format!("{objects}\n[[dashboard]]"), 1);
     let path = write_example(dir.path(), &ex);
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     let mut page = Browser::open(&format!("http://{addr}/s/loop/"));
     let levels = no_area_levels();
@@ -2475,7 +2477,7 @@ fn a_shape_drawn_with_no_fill_shows_its_state_on_its_line() {
     ex.binding = ex.binding.replacen("\n[[dashboard]]", &format!("{objects}\n[[dashboard]]"), 1);
     let path = write_example(dir.path(), &ex);
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     let mut page = Browser::open(&format!("http://{addr}/s/loop/"));
     let states: Vec<(&str, &str)> = LINE_CASES.iter().map(|c| (c.0, c.1)).chain(ALONG_CASES.iter().map(|c| (c.0, c.2))).chain(BODY_CASES.iter().map(|c| (c.0, "warn"))).chain([("nf-kinds", "warn"), ("la-grows", "normal")]).chain(CMD_FLAT.iter().chain(CMD_BOW.iter()).map(|id| (*id, "warn"))).collect();
@@ -2579,7 +2581,7 @@ fn the_page_draws_a_drawing_saved_as_inkscape_saves_it() {
     ex.svg = INKSCAPE_LOOP.to_string();
     let path = write_example(dir.path(), &ex);
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     let mut page = Browser::open(&format!("http://{addr}/s/loop/"));
     page.wait_for(
@@ -2732,7 +2734,7 @@ fn the_page_keeps_its_controls_off_the_drawing_and_tells_a_click_from_a_pan() {
     ex.binding = ex.binding.replacen("\n[[dashboard]]", "\n[[object]]\nid = \"tracked\"\nlabel = \"Tracked\"\nvalue = { source = \"sorter\", series = \"at\" }\nshow = \"move\"\npath = \"loop\"\nstale_after_ms = 3600000\n\n[[dashboard]]", 1);
     let path = write_example(dir.path(), &ex);
     std::fs::write(dir.path().join("loop/sorts.log"), "").unwrap();
-    let host = Host::start(config::load_file(&path).unwrap()).unwrap();
+    let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
     let now = store_now();
     append(&dir.path().join("loop/sorts.log"), &[format!("{} POS item=A1 at=10", stamp(now)), format!("{} POS item=B2 at=50", stamp(now))]);
