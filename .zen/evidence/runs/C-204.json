@@ -15,15 +15,15 @@
     "test(/^record::/)"
   ],
   "exitCode": 0,
-  "outputSha": "05eefe4307224ae92a7ebf68da81d6d870c95c863b10ff4e691cd14c26254fa6",
-  "outputTail": " Nextest run ID e9ff5cc6-10fe-4b8e-ba7e-cf7d35b24a77 with nextest profile: no-browser\n    Starting 11 tests across 1 binary (165 tests skipped)\n        PASS [   0.010s] ( 1/11) veredas-comissionador::suite record::a_csv_cell_is_quoted_when_it_must_be\n        PASS [   0.011s] ( 2/11) veredas-comissionador::suite record::every_table_s_evidence_is_kept_in_a_file_of_its_own_and_reads_back\n        PASS [   0.012s] ( 3/11) veredas-comissionador::suite record::a_plain_name_too_long_for_a_file_takes_its_place_number\n        PASS [   0.012s] ( 4/11) veredas-comissionador::suite record::a_device_s_name_and_a_name_past_the_bound_take_their_place_numbers\n        PASS [   0.014s] ( 5/11) veredas-comissionador::suite record::the_reference_is_the_text_this_test_holds\n        PASS [   0.025s] ( 6/11) veredas-comissionador::suite record::the_roles_a_test_names_sign_its_report_each_once_and_it_awaits_them\n        PASS [   0.034s] ( 7/11) veredas-comissionador::suite record::the_reference_s_worked_example_reads_as_a_report\n        PASS [   0.217s] ( 8/11) veredas-comissionador::suite record::two_changes_of_one_report_at_once_never_cross\n        PASS [   0.799s] ( 9/11) veredas-comissionador::suite record::every_file_of_a_run_is_on_the_disk_before_its_report_names_it\n        PASS [   6.641s] (10/11) veredas-comissionador::suite record::the_evidence_s_arrival_is_on_the_store_s_axis_whatever_the_zone\n        PASS [   7.016s] (11/11) veredas-comissionador::suite record::a_run_is_kept_whole_read_back_listed_noted_and_signed\n────────────\n     Summary [   7.021s] 11 tests run: 11 passed, 165 skipped",
-  "ranAt": "2026-12-10T16:35:31.420Z",
-  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
+  "outputSha": "cfa9b14c251243452cdd115a7aa151bd8d340359e7978b773621d6e9a63397b9",
+  "outputTail": " Nextest run ID 708d6b08-6e17-45e3-909d-a857b05f747d with nextest profile: no-browser\n    Starting 11 tests across 1 binary (165 tests skipped)\n        PASS [   0.009s] ( 1/11) veredas-comissionador::suite record::a_csv_cell_is_quoted_when_it_must_be\n        PASS [   0.010s] ( 2/11) veredas-comissionador::suite record::the_reference_is_the_text_this_test_holds\n        PASS [   0.011s] ( 3/11) veredas-comissionador::suite record::a_device_s_name_and_a_name_past_the_bound_take_their_place_numbers\n        PASS [   0.012s] ( 4/11) veredas-comissionador::suite record::a_plain_name_too_long_for_a_file_takes_its_place_number\n        PASS [   0.014s] ( 5/11) veredas-comissionador::suite record::every_table_s_evidence_is_kept_in_a_file_of_its_own_and_reads_back\n        PASS [   0.027s] ( 6/11) veredas-comissionador::suite record::the_roles_a_test_names_sign_its_report_each_once_and_it_awaits_them\n        PASS [   0.035s] ( 7/11) veredas-comissionador::suite record::the_reference_s_worked_example_reads_as_a_report\n        PASS [   0.236s] ( 8/11) veredas-comissionador::suite record::two_changes_of_one_report_at_once_never_cross\n        PASS [   0.822s] ( 9/11) veredas-comissionador::suite record::every_file_of_a_run_is_on_the_disk_before_its_report_names_it\n        PASS [   6.647s] (10/11) veredas-comissionador::suite record::the_evidence_s_arrival_is_on_the_store_s_axis_whatever_the_zone\n        PASS [   7.109s] (11/11) veredas-comissionador::suite record::a_run_is_kept_whole_read_back_listed_noted_and_signed\n────────────\n     Summary [   7.113s] 11 tests run: 11 passed, 165 skipped",
+  "ranAt": "2026-12-10T18:42:44.639Z",
+  "headCommit": "703176bd77692ac25e54121ee3eb6d37c3f24deb",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/suite/record.rs",
-      "file": "crates/veredas-comissionador/tests/suite/record.rs",
-      "fileSha": "dcfeb94b4d12b81a9f17e6d074259c65294e91ae2a5336e2926ed68c102699f0"
+      "name": "crates/veredas-comissionador/tests/record.rs",
+      "file": "crates/veredas-comissionador/tests/record.rs",
+      "fileSha": "ef2156ded728aebf7a1bb892ae093cfc2e341023be9659ab58f1ab7d4b5c2f2a"
     }
   ]
 }

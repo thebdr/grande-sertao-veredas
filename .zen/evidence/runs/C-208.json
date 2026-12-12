@@ -15,14 +15,14 @@
     "test(/^writes::/)"
   ],
   "exitCode": 0,
-  "outputSha": "33512c0fde1f67fb042260638d1deb903178f676fcca7cfabc7c24e659835e42",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.24s\n────────────\n Nextest run ID 24a7138c-f71e-4b1c-a8ba-1e1a2bed48a4 with nextest profile: no-browser\n    Starting 2 tests across 1 binary (174 tests skipped)\n        PASS [   0.321s] (1/2) veredas-comissionador::suite writes::problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   1.126s] (2/2) veredas-comissionador::suite writes::a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   1.137s] 2 tests run: 2 passed, 174 skipped",
-  "ranAt": "2026-12-10T16:39:06.370Z",
-  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
+  "outputSha": "f4ec4bd6975904b7e43fce91ec22ed46f453e00d2e47d243d456acb6c816a127",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n────────────\n Nextest run ID 08625574-da9a-4814-9b48-002259513585 with nextest profile: no-browser\n    Starting 2 tests across 1 binary (174 tests skipped)\n        PASS [   0.079s] (1/2) veredas-comissionador::suite writes::problems_a_project_that_does_not_load_and_a_wrong_command_line\n        PASS [   0.410s] (2/2) veredas-comissionador::suite writes::a_test_s_gated_writes_and_the_session_s_replies_are_listed_with_their_fingerprint_nothing_run\n────────────\n     Summary [   0.414s] 2 tests run: 2 passed, 174 skipped",
+  "ranAt": "2026-12-10T18:44:15.799Z",
+  "headCommit": "703176bd77692ac25e54121ee3eb6d37c3f24deb",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/suite/writes.rs",
-      "file": "crates/veredas-comissionador/tests/suite/writes.rs",
+      "name": "crates/veredas-comissionador/tests/writes.rs",
+      "file": "crates/veredas-comissionador/tests/writes.rs",
       "fileSha": "0a58acce82202b152919247aba0a285469e6152a0b5eba4de6d5d4868c47a615"
     }
   ]

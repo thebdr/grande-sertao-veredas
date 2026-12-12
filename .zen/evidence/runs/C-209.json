@@ -15,14 +15,14 @@
     "test(/^events::/)"
   ],
   "exitCode": 0,
-  "outputSha": "335e77408ded70e2de864dc1a099fb7b8af58ee7dd18217f1ab5cfd72277c917",
-  "outputTail": "    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Blocking waiting for file lock on package cache\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s\n────────────\n Nextest run ID ba8916ee-48fc-4179-a5d1-8fcc99748df9 with nextest profile: no-browser\n    Starting 4 tests across 1 binary (172 tests skipped)\n        PASS [   0.702s] (1/4) veredas-comissionador::suite events::the_instance_s_refusals_by_their_kind\n        PASS [   3.075s] (2/4) veredas-comissionador::suite events::a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [   5.268s] (3/4) veredas-comissionador::suite events::a_kept_run_says_where_before_its_session_ends\n        PASS [  16.990s] (4/4) veredas-comissionador::suite events::a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  17.005s] 4 tests run: 4 passed, 172 skipped",
-  "ranAt": "2026-12-10T16:39:25.038Z",
-  "headCommit": "18646a845ce872e1977bf120e176b8c5734bb4f9",
+  "outputSha": "b80eb34f15239292882f8cc5dd95eac5712f4131c80ceaf8cb281fd2bfadfbcd",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s\n────────────\n Nextest run ID 4bc04954-ec82-4041-bdec-1b281ee03aba with nextest profile: no-browser\n    Starting 4 tests across 1 binary (172 tests skipped)\n        PASS [   0.401s] (1/4) veredas-comissionador::suite events::the_instance_s_refusals_by_their_kind\n        PASS [   1.727s] (2/4) veredas-comissionador::suite events::a_live_run_through_the_instance_is_told_event_by_event_as_the_person_s_lines\n        PASS [   5.153s] (3/4) veredas-comissionador::suite events::a_kept_run_says_where_before_its_session_ends\n        PASS [  16.135s] (4/4) veredas-comissionador::suite events::a_replay_is_told_with_no_instance_and_each_refusal_by_its_kind\n────────────\n     Summary [  16.139s] 4 tests run: 4 passed, 172 skipped",
+  "ranAt": "2026-12-10T18:44:32.516Z",
+  "headCommit": "703176bd77692ac25e54121ee3eb6d37c3f24deb",
   "tests": [
     {
-      "name": "crates/veredas-comissionador/tests/suite/events.rs",
-      "file": "crates/veredas-comissionador/tests/suite/events.rs",
+      "name": "crates/veredas-comissionador/tests/events.rs",
+      "file": "crates/veredas-comissionador/tests/events.rs",
       "fileSha": "e35edf8fe43109d241fb188695fba74a9dd615c15fc2522a396d2027564cfadf"
     }
   ]
