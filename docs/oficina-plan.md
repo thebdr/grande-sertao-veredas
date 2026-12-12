@@ -652,6 +652,35 @@ tables and pages, C-100's read-only SQL): nothing new linked, nothing written to
 - **Not yet**: the store's snapshot (a route portal does not serve, on the list held for portal's
   session); a view made from the pane; a column charted (the scope, (d)).
 
+**The capture-rule tester: what the window does** (C-263, 2026-12-10, the orchestrator's order of
+13:06, (c) of the buildable list). Built on portal's capture rules (C-038: `CaptureRule`,
+`named_groups`, `TimestampSpec`) and its project reader (C-046), in the client build Oficina links,
+and on the trail's lines (C-255), as Veredas 1's rule editor previewed a rule against the running
+tail: nothing new linked (the `regex` crate portal compiles a rule with reads a group's text for
+the words, the same engine), no session started, nothing written.
+- **The Rules pane**, a tab beside the others, lists the project's capture rules as portal's reader
+  reads the project file (a file portal refuses said in portal's words), read again at each click.
+  A rule picked fills the rule's fields with its own: its name, its pattern, its scope (every log,
+  or one of the project's logs), its key group and each group's type; "A new rule" empties them.
+  What the person changes there is tried, never written: the project's file is edited in its
+  editor (C-253).
+- **The rule as portal compiles it**, at each change: the pattern's named groups follow it as it is
+  typed (portal's `named_groups`), each offered a type (text, int, float, time) and the key group
+  chosen among them; a pattern portal refuses, a rule's or a group's name portal refuses (a table's
+  and a column's), a key group the pattern lacks, each said in portal's words, and nothing tried.
+- **The lines tried**: the trail's newest 200 lines, tried again as lines arrive while the trail
+  follows the logs (a rule scoped to a log tries that log's lines and says how many of the others it
+  passed over); or lines typed or pasted, one a line, tried as lines of a log the person picks, each
+  line's stamp read by that log's timestamp rule.
+- **The outcome**, live: the lines tried, the lines matched, the values that refused their type;
+  each line in the log's order, drawn as its characters (terminal escapes as their pictures, entry
+  34), matched or not, its key, and each group's value as the store would hold it (a time as its
+  date and time) or its text refused as its type, an optional group absent said so. A time group
+  reads with its log's formats, in order; a line of a log with no timestamp rule refuses every time
+  value, as portal does.
+- **Not yet**: the rule written into the project file from the pane; the outcome as a series'
+  table (the store's explorer shows the store's own).
+
 **Supervisão's pages as tabs: what the window does** (C-256, 2026-12-10). Built on supervisão's
 host as a program drives it: `veredas-supervisao <supervisao.toml> --ready json` writes one line,
 `veredas-supervisao-ready` 1 (`docs/supervisao-plan.md`, "The ready line for a program (C-057)"),

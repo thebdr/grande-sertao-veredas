@@ -8,6 +8,7 @@ mod document;
 mod glue;
 mod link;
 mod pages;
+mod rules;
 mod runs;
 mod search;
 mod session;

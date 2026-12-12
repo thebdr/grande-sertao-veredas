@@ -14,6 +14,7 @@ mod pages;
 mod platform;
 mod record;
 mod records;
+mod rules;
 mod runs;
 mod search;
 mod session;

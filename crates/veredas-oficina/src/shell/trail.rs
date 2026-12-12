@@ -52,6 +52,7 @@ pub mod qobject {
         #[qproperty(i32, capacity)]
         #[qproperty(i32, anchor_row, cxx_name = "anchorRow")]
         #[qproperty(i32, current_row, cxx_name = "currentRow")]
+        #[qproperty(i32, received)]
         type LogTrail = super::LogTrailRust;
 
         #[cxx_override]
@@ -107,6 +108,10 @@ pub mod qobject {
         /// source before it; the text put there.
         #[qinvokable]
         fn copy(self: &LogTrail, context: bool) -> QString;
+        /// The trail's newest `n` lines in its order, whatever the filter shows, as JSON
+        /// `[[log, text, stamp in ms or null], ...]`: what the capture-rule tester tries (C-263).
+        #[qinvokable]
+        fn newest(self: &LogTrail, n: i32) -> QString;
     }
 
     impl cxx_qt::Threading for LogTrail {}
@@ -238,6 +243,8 @@ pub struct LogTrailRust {
     selected: Option<Selection>,
     anchor_row: i32,
     current_row: i32,
+    /// How many batches of lines the trail has taken in: a change says lines arrived (C-263).
+    received: i32,
 }
 
 impl Default for LogTrailRust {
@@ -266,6 +273,7 @@ impl Default for LogTrailRust {
             selected: None,
             anchor_row: -1,
             current_row: -1,
+            received: 0,
         }
     }
 }
@@ -451,7 +459,9 @@ impl qobject::LogTrail {
         if !live.is_empty() {
             self.as_mut().rust_mut().trail.arrive(live);
         }
-        self.show();
+        self.as_mut().show();
+        let received = self.received.wrapping_add(1);
+        self.set_received(received);
     }
 
     fn start(mut self: Pin<&mut Self>, folder: &QString) -> bool {
@@ -545,6 +555,14 @@ impl qobject::LogTrail {
         self.as_mut().rust_mut().opened.insert(log, (after, kept));
         let streams: QStringList = self.opened.iter().map(|(log, (after, kept))| qs(&format!("{} {kept} {log}", after.map_or("-".to_string(), |a| a.to_string())))).collect();
         self.as_mut().set_streams(streams);
+    }
+
+    fn newest(&self, n: i32) -> QString {
+        let lines: Vec<serde_json::Value> = crate::rules::newest(self.trail.entries(), usize::try_from(n).unwrap_or(0))
+            .into_iter()
+            .map(|l| serde_json::json!([l.source, l.text, l.ts_ms]))
+            .collect();
+        qs(&serde_json::Value::Array(lines).to_string())
     }
 
     fn copy(&self, context: bool) -> QString {

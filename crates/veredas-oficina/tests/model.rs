@@ -9,6 +9,7 @@ mod formats_model;
 mod pages_model;
 mod record_model;
 mod records_model;
+mod rules_model;
 mod run_model;
 mod search_model;
 mod session_model;

@@ -1173,6 +1173,14 @@ It is the component list Q31 entry 38 asks for; the cut that carries it is C-291
 - **Verification:** automated → crates/veredas-oficina/tests/store.rs, crates/veredas-oficina/tests/store_model.rs
 - **Evidence:** .zen/evidence/C-262.md
 - **Status:** pending verification
+## C-263: The capture-rule tester: a rule of the project, or one typed, tried live as portal compiles it against the trail's newest lines or lines typed, each line's match, key and typed values shown
+- **Date:** 2026-12-10
+- **Source:** user (docs/oficina-plan.md "The first release": "a capture-rule tester: sample log lines against a rule, live"; the orchestrator's order of 2026-12-10, 13:06, item 3, (c); docs/oficina-plan.md "The capture-rule tester: what the window does")
+- **Description:** The window's Rules pane lists the project's capture rules as portal's reader reads the project file and tries a rule picked, or changed, or typed anew, as portal compiles it (its named groups following the pattern, a type each, a key group, a scope; a refusal said in portal's words), against the trail's newest 200 lines, again as they arrive, or against lines typed, read as lines of a log picked (its stamp by the log's timestamp rule); the outcome says the lines tried and matched and the values refused, and each line's match, key and every group's value as the store would hold it or its text refused as its type. Overlaps C-038 (the rule and its application, which portal's tests hold and C-263 shows), C-046 (the project file it reads, never writes), C-255 (the trail whose lines it tries) and C-253 (the editor, where a rule is written); distinct from C-202 (comissionador's engine, run live against the plant): it runs no test, starts no session and writes nothing. Its limits and the cases its tests hold are its evidence file's section "The clause in full".
+- **Verification:** automated → crates/veredas-oficina/tests/rules.rs, crates/veredas-oficina/tests/rules_model.rs
+- **Evidence:** .zen/evidence/C-263.md
+- **Status:** pending
+
 ## C-300: A gate in two passes: the machine's lock held only for the tests the runner's file groups
 - **Date:** 2026-12-09
 - **Source:** user (CLAUDE.md, "Several sessions at once", the rule of 2026-11-22 that a run holding a test that measures time or drives a browser goes one at a time on the machine; docs/veredas-plan.md, decisions log, 2026-12-09, "a gate in two passes")

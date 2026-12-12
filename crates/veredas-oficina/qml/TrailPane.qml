@@ -25,6 +25,8 @@ Rectangle {
     // now, -1 for none.
     readonly property int anchorRow: trail.anchorRow
     readonly property int currentRow: trail.currentRow
+    // The trail itself, whose newest lines the capture-rule tester tries (C-263).
+    readonly property LogTrail logTrail: trail
 
     function describe() {
         const out = [];
