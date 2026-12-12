@@ -13,15 +13,15 @@
     "test(/^feed::/)"
   ],
   "exitCode": 0,
-  "outputSha": "605c1efddd3143fd1423d34e0d42275cc09179dfa2c7c572e6aa4e5430ebd3a4",
-  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s\n────────────\n Nextest run ID 3a911005-1c0f-409b-a7bb-f34391d06af0 with nextest profile: default\n    Starting 9 tests across 1 binary (80 tests skipped)\n        PASS [   0.014s] (1/9) veredas-supervisao::suite feed::numbers_read_as_they_are_shown\n        PASS [   0.054s] (2/9) veredas-supervisao::suite feed::a_rule_holds_only_over_its_kind_of_value\n        PASS [   0.059s] (3/9) veredas-supervisao::suite feed::a_stream_client_that_lags_gets_a_fresh_snapshot\n        PASS [   0.071s] (4/9) veredas-supervisao::suite feed::the_fold_reads_every_object_exactly\n        PASS [   0.106s] (5/9) veredas-supervisao::suite feed::a_series_keys_are_weighed_at_most_once_a_second\n        PASS [   0.134s] (6/9) veredas-supervisao::suite feed::of_every_show_only_a_marker_holds_a_series_keys\n        PASS [   0.190s] (7/9) veredas-supervisao::suite feed::keys_that_come_and_go_leave_nothing_behind\n        PASS [   6.275s] (8/9) veredas-supervisao::suite feed::every_arrangement_of_a_series_markers_holds_the_keys_its_keyless_markers_show\n        PASS [  23.323s] (9/9) veredas-supervisao::suite feed::the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream\n────────────\n     Summary [  23.328s] 9 tests run: 9 passed, 80 skipped",
-  "ranAt": "2026-12-12T19:37:37.474Z",
-  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
+  "outputSha": "9c0ec9001f4486c64f2d5fb7f5059722dcc12c88562b29b57db26a6936b80f49",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s\n────────────\n Nextest run ID 07e0ea29-7a26-4893-9e94-c84fe70e9716 with nextest profile: default\n    Starting 9 tests across 1 binary (81 tests skipped)\n        PASS [   0.009s] (1/9) veredas-supervisao::suite feed::numbers_read_as_they_are_shown\n        PASS [   0.009s] (2/9) veredas-supervisao::suite feed::a_stream_client_that_lags_gets_a_fresh_snapshot\n        PASS [   0.016s] (3/9) veredas-supervisao::suite feed::a_rule_holds_only_over_its_kind_of_value\n        PASS [   0.064s] (4/9) veredas-supervisao::suite feed::a_series_keys_are_weighed_at_most_once_a_second\n        PASS [   0.067s] (5/9) veredas-supervisao::suite feed::the_fold_reads_every_object_exactly\n        PASS [   0.098s] (6/9) veredas-supervisao::suite feed::keys_that_come_and_go_leave_nothing_behind\n        PASS [   0.104s] (7/9) veredas-supervisao::suite feed::of_every_show_only_a_marker_holds_a_series_keys\n        PASS [   4.233s] (8/9) veredas-supervisao::suite feed::every_arrangement_of_a_series_markers_holds_the_keys_its_keyless_markers_show\n        PASS [  23.961s] (9/9) veredas-supervisao::suite feed::the_feed_follows_the_plant_live_over_the_snapshot_and_the_stream\n────────────\n     Summary [  23.964s] 9 tests run: 9 passed, 81 skipped",
+  "ranAt": "2026-12-12T22:16:53.176Z",
+  "headCommit": "0d6803a6861d06197dca4a1bb22970f762433076",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/feed.rs",
       "file": "crates/veredas-supervisao/tests/feed.rs",
-      "fileSha": "b59a8af9b2afe5ef362d94c55cf4618fa88a89d22fc76e5d4be4ba46a099f1d3"
+      "fileSha": "0f70f4f158eb2c0c0f1d1ba94ad180fc6bc2a751d351786978e99f9f281bac5b"
     }
   ]
 }

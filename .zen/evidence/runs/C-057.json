@@ -13,15 +13,15 @@
     "test(/^ready::/)"
   ],
   "exitCode": 0,
-  "outputSha": "5897de06562b8d94fd3262b353219b9566342cc7f1ebc04b1527f17657519e87",
-  "outputTail": "    Starting 12 tests across 1 binary (77 tests skipped)\n        PASS [   0.069s] ( 1/12) veredas-supervisao::suite ready::the_views_the_plan_names_are_the_page_s_routing\n        PASS [   0.070s] ( 2/12) veredas-supervisao::suite ready::the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.106s] ( 3/12) veredas-supervisao::suite ready::the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.671s] ( 4/12) veredas-supervisao::suite ready::a_flag_is_an_argument_that_starts_with_two_dashes_whatever_follows\n        PASS [   0.753s] ( 5/12) veredas-supervisao::suite ready::every_character_of_a_title_is_written_as_it_is_or_escaped\n        PASS [   0.927s] ( 6/12) veredas-supervisao::suite ready::without_the_flag_standard_output_holds_the_lines_a_person_reads_alone\n        PASS [   1.106s] ( 7/12) veredas-supervisao::suite ready::no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   1.357s] ( 8/12) veredas-supervisao::suite ready::the_stop_says_a_source_s_end_in_error_on_standard_error_alone\n        PASS [   2.399s] ( 9/12) veredas-supervisao::suite ready::a_reader_gone_before_the_line_stops_the_host_with_exit_74\n        PASS [   2.541s] (10/12) veredas-supervisao::suite ready::a_misspelt_flag_or_word_is_a_usage_error\n        PASS [   3.422s] (11/12) veredas-supervisao::suite ready::the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n        PASS [  12.659s] (12/12) veredas-supervisao::suite ready::every_other_arrangement_of_the_arguments_is_a_usage_error\n────────────\n     Summary [  12.667s] 12 tests run: 12 passed, 77 skipped",
-  "ranAt": "2026-12-12T19:37:56.089Z",
-  "headCommit": "d197be85971b4367d7950daa9a109a3cbe0f3eff",
+  "outputSha": "1bd779ee5a631db1190dd0dbad2168a5cfcd7089c4e6cebf4610937223fcf6c8",
+  "outputTail": "    Starting 12 tests across 1 binary (78 tests skipped)\n        PASS [   0.008s] ( 1/12) veredas-supervisao::suite ready::the_views_the_plan_names_are_the_page_s_routing\n        PASS [   0.016s] ( 2/12) veredas-supervisao::suite ready::the_line_is_one_line_whatever_a_title_holds\n        PASS [   0.021s] ( 3/12) veredas-supervisao::suite ready::the_plan_s_example_is_the_worked_example_s_line\n        PASS [   0.050s] ( 4/12) veredas-supervisao::suite ready::a_flag_is_an_argument_that_starts_with_two_dashes_whatever_follows\n        PASS [   0.182s] ( 5/12) veredas-supervisao::suite ready::the_stop_says_a_source_s_end_in_error_on_standard_error_alone\n        PASS [   0.218s] ( 6/12) veredas-supervisao::suite ready::a_misspelt_flag_or_word_is_a_usage_error\n        PASS [   0.314s] ( 7/12) veredas-supervisao::suite ready::without_the_flag_standard_output_holds_the_lines_a_person_reads_alone\n        PASS [   0.331s] ( 8/12) veredas-supervisao::suite ready::every_character_of_a_title_is_written_as_it_is_or_escaped\n        PASS [   0.340s] ( 9/12) veredas-supervisao::suite ready::no_line_for_a_host_that_does_not_start_nor_for_another_word\n        PASS [   1.058s] (10/12) veredas-supervisao::suite ready::every_other_arrangement_of_the_arguments_is_a_usage_error\n        PASS [   1.169s] (11/12) veredas-supervisao::suite ready::the_executable_with_the_flag_writes_the_line_alone_once_it_answers\n        PASS [  21.661s] (12/12) veredas-supervisao::suite ready::a_reader_gone_before_the_line_stops_the_host_with_exit_74\n────────────\n     Summary [  21.663s] 12 tests run: 12 passed, 78 skipped",
+  "ranAt": "2026-12-12T22:29:35.949Z",
+  "headCommit": "0d6803a6861d06197dca4a1bb22970f762433076",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/ready.rs",
       "file": "crates/veredas-supervisao/tests/ready.rs",
-      "fileSha": "658f43705ccfbc1f7c81bf67cf55f204e96b1685f2a924ec49de08dba5f5341b"
+      "fileSha": "69ebd7c13e37250963b8a958414c748a0a7415b980886ea14deb92a20d1fd7dd"
     }
   ]
 }
