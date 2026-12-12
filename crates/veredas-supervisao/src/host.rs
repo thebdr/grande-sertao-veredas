@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::rejection::{BytesRejection, FailedToBufferBody};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Json, Response};
@@ -311,11 +312,18 @@ pub const PASSED_HEADERS: [&str; 4] = ["accept", "content-type", "cache-control"
 /// bound piece by piece, not this.
 pub const PASS_WAIT: Duration = Duration::from_secs(30);
 
+/// The largest body the pass-through takes in: four times portal's own limit (a write's or a
+/// send's, 64 KiB), so every body the instance may judge reaches it and its own answer comes back,
+/// its 413 among them, and a body the instance would not read is never sent (an instance that
+/// answers before it reads, a switch off, closes on the rest). One over it is the host's 413, in
+/// portal's error form, naming the session; never the framework's plain text.
+pub const PASS_BODY: usize = 256 * 1024;
+
 /// Pass one request through to the session's instance as it came (portal's C-105): its method, its
 /// path and query under `/portal`, the headers a reader needs, its body; the answer handed back as
 /// it came, a stream as a stream. An instance whose answer has not begun within [`PASS_WAIT`], or
-/// does not answer, is a 502 naming the session.
-async fn pass(State(app): State<Arc<SessionApp>>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+/// does not answer, is a 502 naming the session; a body over [`PASS_BODY`] a 413 naming it.
+async fn pass(State(app): State<Arc<SessionApp>>, method: Method, uri: Uri, headers: HeaderMap, body: Result<Bytes, BytesRejection>) -> Response {
     let path = uri.path().strip_prefix("/portal").unwrap_or_default();
     if !PASSED.iter().any(|(m, p)| *m == method.as_str() && *p == path) {
         // A path passed with another method: the methods it takes, as a router answers.
@@ -326,6 +334,14 @@ async fn pass(State(app): State<Arc<SessionApp>>, method: Method, uri: Uri, head
         }
         return not_found(format!("nothing is served at /s/{}{}", app.name, uri.path()));
     }
+    let body = match body {
+        Ok(body) => body,
+        Err(BytesRejection::FailedToBufferBody(FailedToBufferBody::LengthLimitError(_))) => {
+            let said = format!("session `{}`: a body over {PASS_BODY} bytes is not passed to its instance", app.name);
+            return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "error": said }))).into_response();
+        }
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("session `{}`: the request's body was not read: {e}", app.name) }))).into_response(),
+    };
     let path_and_query = match uri.query() {
         Some(q) => format!("{path}?{q}"),
         None => path.to_string(),
@@ -392,7 +408,7 @@ pub fn router(apps: Vec<Arc<SessionApp>>) -> Router {
             .route("/objects", get(objects))
             .route("/objects.json", get(objects_json))
             .route("/dashboard/{index}", get(dashboard))
-            .route("/portal/{*rest}", any(pass))
+            .route("/portal/{*rest}", any(pass).layer(DefaultBodyLimit::max(PASS_BODY)))
             .with_state(Arc::clone(&app));
         r = r.route(&base, get(index)).route(&format!("{base}/"), get(index)).nest(&base, session);
     }

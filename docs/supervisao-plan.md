@@ -491,7 +491,11 @@ store, no engine). The design:
   the routes of portal's `serve::router` by method and path (`host::PASSED`, held to portal's
   source by C-049's test), each request passed to the instance as it came (method, path and query,
   body, and of its headers those a reader needs: `accept`, `content-type`, `cache-control`,
-  `last-event-id`; never an `Origin`, which the instance refuses, nor a cookie), the token added
+  `last-event-id`; never an `Origin`, which the instance refuses, nor a cookie), a body up to
+  `host::PASS_BODY` (256 KiB, four times portal's limit, so the instance judges every body it may
+  and its own 413 comes back; one over it the host's own 413 in portal's error form, naming the
+  session: a larger body is not sent, since an instance that answers before reading, its switch
+  off, closes on the rest and the client's write would break), the token added
   by the client, the answer passed back as it came (status, headers, the body piece by piece, a
   stream as a stream); a path passed with another method a 405 naming the methods it takes, and
   every other path a 404 from the host, the instance's own routes (its SQL, about, members' and

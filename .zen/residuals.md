@@ -136,20 +136,11 @@ Rounds 1 and 2 found gaps in the test only, the code right, each answered. Left 
   4000 bytes, about three times what this kernel takes for a deaf peer, and assert that some are
   left.
 
-## C-049, the host: verified 2026-12-09 by the stopping rule
+## C-049, the host: refuted 2026-12-13 (round 24, the joined host), answered, its next round due
 
-Rounds 22 and 23 (confirmation rounds after portal's shared instance) found gaps in the tests
-only, the code right; round 22's was answered by a test (ad549ee5). Left from round 23 (its account
-is the last round's section of `.zen/evidence/C-049.md`):
-
-- **A fallback on portal's router.** The routes' test forbids `route_service`, `nest_service`,
-  `merge` and `fallback_service` in the host's and portal's router sources, not `.fallback(`; and
-  portal's own router is compared with the nested one at declared routes alone. A fallback added
-  to `serve::router` (its M1, `.fallback(sql_query)`) leaves the host's answers unchanged (the
-  host's own 404 answers first) while portal's router served alone answers through it, so the
-  router is no longer served unchanged and no test sees it. The suggested holds: `.fallback(`
-  forbidden in `serve.rs` and exactly one (its own 404) in `host.rs`, or an undeclared path under
-  each session's `/portal` compared with portal's own router there.
+Round 23's residual (a `.fallback(` on portal's router) is moot since the join: the host passes
+from its own list (`host::PASSED`) and nests no router of portal's. Round 24's account is the last
+section of `.zen/evidence/C-049.md`.
 
 ## C-052, the dashboards: verified 2026-12-09 by the stopping rule
 

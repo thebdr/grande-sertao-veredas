@@ -342,9 +342,18 @@ fn dechunk(body: &str) -> String {
 /// One request over raw TCP, the connection closed by the server: the status, the headers
 /// (lowercased), the body.
 pub fn http(addr: SocketAddr, method: &str, path: &str, body: Option<&str>) -> (u16, String, String) {
+    http_with(addr, method, path, &[], body)
+}
+
+/// One request as `http` sends it, with headers of its own (an `Origin`, as a browser's post carries
+/// one), its answer awaited up to a minute (past the host's wait on an instance, `PASS_WAIT`).
+pub fn http_with(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], body: Option<&str>) -> (u16, String, String) {
     let mut s = TcpStream::connect(addr).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+    for (n, v) in headers {
+        req.push_str(&format!("{n}: {v}\r\n"));
+    }
     if let Some(b) = body {
         req.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
     }

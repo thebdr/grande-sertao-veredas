@@ -171,11 +171,12 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
     }
     assert_eq!(written, 2, "the session's page, by its name with and without its slash");
     // The pass-through's one route, apart: under a session, every method handed to `pass`, which
-    // passes the requests of its list alone (`PASSED`, swept below).
+    // passes the requests of its list alone (`PASSED`, swept below), its one layer the body's
+    // limit (`PASS_BODY`, C-049) and no other.
     let at = own_routes.iter().position(|r| r == "/s/loop/portal/{*rest}").expect("the pass-through's route");
     own_routes.remove(at);
     let texts: Vec<&str> = host_toks.iter().map(|t| t.text.as_str()).collect();
-    let pass_route = [".", "route", "(", "\"/portal/{*rest}\"", ",", "any", "(", "pass", ")", ")"];
+    let pass_route = [".", "route", "(", "\"/portal/{*rest}\"", ",", "any", "(", "pass", ")", ".", "layer", "(", "DefaultBodyLimit", "::", "max", "(", "PASS_BODY", ")", ")", ")"];
     assert_eq!(texts.windows(pass_route.len()).filter(|w| *w == pass_route).count(), 1, "the pass-through's route, every method to `pass`");
     assert_eq!(texts.windows(3).filter(|w| *w == ["any", "(", "pass"]).count(), 1, "`pass` handed to one route");
     own_routes.extend(["/s/loop".to_string(), "/s/loop/".to_string()]);
@@ -232,16 +233,19 @@ fn a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_a
             }
         }
     }
-    let reviewed: BTreeMap<String, usize> = [("fallback", 1), ("layer", 1), ("nest", 1), ("route", own_routes.len() - 2 + written + 1), ("with_state", 1)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    let reviewed: BTreeMap<String, usize> = [("fallback", 1), ("layer", 2), ("nest", 1), ("route", own_routes.len() - 2 + written + 1), ("with_state", 1)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     assert_eq!(calls, reviewed, "every call of axum's Router methods in supervisão's sources, reviewed");
     assert_eq!(nests, ["& base , session )"], "a session's own routes under its name");
     // The one fallback as reviewed, whole: it takes the path alone and answers that nothing is
     // served there, whatever the method (no write, no other answer).
     let reviewed_fallback = lex(r#"|uri: axum::http::Uri| async move { not_found(format!("nothing is served at {}", uri.path())) }"#).iter().map(|t| t.text.clone()).collect::<Vec<_>>().join(" ");
     assert_eq!(fallbacks, [reviewed_fallback], "the fallback, token for token");
-    // The one layer as reviewed: it maps every answer, adding a header alone (no route, no write).
+    // The layers as reviewed: the body's limit (it refuses a body, passes nothing of its own) and
+    // one that maps every answer, adding a header alone (no route, no write).
     let tokens = |s: &str| lex(s).iter().map(|t| t.text.clone()).collect::<Vec<_>>().join(" ");
-    assert_eq!(layers, [tokens("axum::middleware::map_response(nosniff)")], "the layer, token for token");
+    // Each token for token: the pass-through's body limit (`PASS_BODY`, C-049), on its route alone
+    // (the route read whole above), and the router's `nosniff`.
+    assert_eq!(layers, [tokens("DefaultBodyLimit::max(PASS_BODY)"), tokens("axum::middleware::map_response(nosniff)")], "the layers, token for token");
     let host_src = &sources.iter().find(|(f, _)| f.ends_with("host.rs")).unwrap().1;
     let at = host_src.find("async fn nosniff(").unwrap();
     let mapper = &host_src[at..at + host_src[at..].find("\n}").unwrap() + 2];

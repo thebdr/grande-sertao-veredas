@@ -709,7 +709,11 @@ fn two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal() {
     };
     let write = |bench: &Bench| json!({ "source": "plc", "tag": format!("ns={};s=release3", bench.server("plc").unwrap().namespace), "value": "1" });
     assert_eq!((release("hall", &b), release("loop", &a)), (json!("0"), json!("0")));
-    let (status, v) = post(addr, "/s/hall/portal/api/opc/write", &write(&b));
+    // Posted as the page posts it, its `Origin` the host's: the host keeps it (the instance refuses
+    // a request carrying one, portal's C-101), so the write lands.
+    let origin = format!("http://{addr}");
+    let (status, _, text) = http_with(addr, "POST", "/s/hall/portal/api/opc/write", &[("Origin", &origin)], Some(&write(&b).to_string()));
+    let v: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
     assert_eq!((status, v["ok"].clone()), (200, json!(true)), "{v}");
     assert!(wait(Duration::from_secs(10), || release("hall", &b) == json!("1")), "hall's plant: {}", release("hall", &b));
     assert_eq!(post(addr, "/s/loop/portal/api/opc/write", &write(&a)), (403, json!({ "error": "writes are turned off for this project" })));
@@ -1996,7 +2000,8 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
         }
     }
     // Reached by a request of this file (200, 400, 403, 404 and 405 by `answered` above; 413, 502
-    // and 503 below, passed through from the instance), or by the middleware's check alone: a store
+    // and 503 below, passed through from the instance, and the host's own 413 and 502, the 502 by
+    // `an_instance_that_does_not_answer_...`), or by the middleware's check alone: a store
     // or a computation failing (500), a write the plant may have seen (504), and the instance's
     // token refused (401), which the host never answers (its client carries the token).
     const REACHED: [u16; 8] = [200, 400, 403, 404, 405, 413, 502, 503];
@@ -2011,13 +2016,40 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
     let path = write_example(dir.path(), &live_example(&bench, false));
     let host = Host::start(joined(&path)).unwrap();
     let addr = host.addr();
-    let _hold = Inst::of(&host, "loop").arm();
     let marked = |(status, head, body): (u16, String, String), want: u16, what: &str| {
         assert!(status == want && head.contains("x-content-type-options: nosniff"), "{what}: {status} {head} {body}");
+        body
     };
-    // A body over portal's limit to the armed write.
-    let big = format!("{{\"source\":\"plc\",\"tag\":{},\"value\":\"{}\"}}", serde_json::to_string(&tag).unwrap(), "9".repeat(70 * 1024));
-    marked(http(addr, "POST", "/s/loop/portal/api/opc/write", Some(&big)), 413, "a body over the limit");
+    // A write's body of `len` bytes exactly, its value padded.
+    let body_of = |len: usize| {
+        let (head, tail) = (format!("{{\"source\":\"plc\",\"tag\":{},\"value\":\"", serde_json::to_string(&tag).unwrap()), "\"}");
+        format!("{head}{}{tail}", "9".repeat(len - head.len() - tail.len()))
+    };
+    let error = |body: String| serde_json::from_str::<Value>(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
+    let write_at = "/s/loop/portal/api/opc/write";
+    // Bodies over portal's limit (64 KiB) up to the host's (`PASS_BODY`, four times it) reach the
+    // instance and its own answer comes back: the switch off, its refusal (the switch before the
+    // body, the largest body the host passes among them); armed, its 413 in its own words.
+    assert_eq!(veredas_supervisao::host::PASS_BODY, 256 * 1024);
+    let turned_off = json!({ "error": "writes are turned off for this project" });
+    for len in [64 * 1024 + 1, veredas_supervisao::host::PASS_BODY] {
+        assert_eq!(error(marked(http(addr, "POST", write_at, Some(&body_of(len))), 403, "a large body, the switch off")), turned_off, "{len}");
+    }
+    let _hold = Inst::of(&host, "loop").arm();
+    let over_portal = json!({ "error": "the body is not a tag write (source, tag, value as text): over 65536 bytes" });
+    for len in [64 * 1024 + 1, 70 * 1024, veredas_supervisao::host::PASS_BODY] {
+        assert_eq!(error(marked(http(addr, "POST", write_at, Some(&body_of(len))), 413, "a body over portal's limit")), over_portal, "{len}");
+    }
+    // One byte over the host's: the host's own 413 in portal's error form, naming the session, armed
+    // or not; never the framework's text.
+    let over_host = json!({ "error": "session `loop`: a body over 262144 bytes is not passed to its instance" });
+    // (A megabyte at most: the host closes on the rest, which the socket's buffers must hold for the
+    // test's own write to end.)
+    for len in [veredas_supervisao::host::PASS_BODY + 1, 1 << 20] {
+        let (status, head, body) = http(addr, "POST", write_at, Some(&body_of(len)));
+        assert!(head.contains("content-type: application/json"), "{head}");
+        assert_eq!(error(marked((status, head, body), 413, "a body over the host's limit")), over_host, "{len}");
+    }
     // The plant read, then gone: a read failing, a write never sent.
     let read = format!("/s/loop/portal/api/opc/read?source=plc&tag={}", enc(&tag));
     assert!(wait(Duration::from_secs(20), || http(addr, "GET", &read, None).0 == 200), "the plant read");
@@ -2027,6 +2059,73 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
     let write = json!({ "source": "plc", "tag": tag, "value": "1" }).to_string();
     marked(http(addr, "POST", "/s/loop/portal/api/opc/write", Some(&write)), 503, "a write with the plant gone");
     host.stop();
+}
+
+/// An instance stopped (SIGSTOP), its process alive and answering nothing: hall's. Through the
+/// host, a passed route of hall's waits the host's whole wait (`PASS_WAIT`, 30 s) and is then the
+/// host's own 502 naming hall, while loop's answers at once; the stop asks both instances their
+/// state at once, each within two seconds, and returns past hall's silence, saying loop's failed
+/// source all the same; hall's instance, let go on again, stops after its grace.
+#[cfg(unix)]
+#[test]
+fn an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_does_not_wait_on_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = plant(&dir.path().join("bench-a"));
+    let b = plant(&dir.path().join("bench-b"));
+    let path = two_plants(dir.path(), &a, &b);
+    // Loop's log source fails (a family whose lines carry no stamp and whose names no date: the
+    // backfill finds no start point), so the stop has a reason to say for loop.
+    let project = dir.path().join("loop/project.toml");
+    let mut text = std::fs::read_to_string(&project).unwrap();
+    for (from, to) in [("store = \"ram\"\n", "store = \"ram\"\nstart = \"midnight\"\n"), ("file = \"sorts.log\"", "dir = \"logs\"\npattern = \"sorts-(?P<idx>\\\\d+)\\\\.log\"")] {
+        assert!(text.contains(from), "{from}");
+        text = text.replace(from, to);
+    }
+    std::fs::write(&project, text).unwrap();
+    std::fs::create_dir_all(dir.path().join("loop/logs")).unwrap();
+    std::fs::write(dir.path().join("loop/logs/sorts-1.log"), "no stamp here SORT outlet=1 travel=1.0 rate=2.0\n").unwrap();
+    let host = Host::start(joined(&path)).unwrap();
+    let addr = host.addr();
+    assert!(wait(Duration::from_secs(20), || get(addr, "/s/loop/portal/api/session").1["health"]["sorter"]["state"] == json!("failed")), "loop's source did not fail");
+    assert_eq!(get(addr, "/s/hall/portal/api/session").0, 200);
+    let hall = Inst::of(&host, "hall");
+    let pid = hall.wait(hall.client.instance()).unwrap().pid;
+    // Let go on again however the test ends, so no instance outlives it stopped.
+    struct Stopped(u32);
+    impl Drop for Stopped {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("kill").args(["-CONT", &self.0.to_string()]).status();
+        }
+    }
+    assert!(std::process::Command::new("kill").args(["-STOP", &pid.to_string()]).status().unwrap().success());
+    let stopped = Stopped(pid);
+
+    // Hall's route: the host's whole wait, then its own 502 naming hall, in portal's error form.
+    assert_eq!(veredas_supervisao::host::PASS_WAIT, Duration::from_secs(30));
+    let asked = std::time::Instant::now();
+    let (status, head, body) = http(addr, "GET", "/s/hall/portal/api/session", None);
+    let took = asked.elapsed();
+    let error: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {head} {body}"));
+    let said = error["error"].as_str().unwrap_or_default();
+    assert!(status == 502 && head.contains("content-type: application/json") && head.contains("x-content-type-options: nosniff"), "{status} {head} {body}");
+    assert!(said.starts_with("session `hall`: its instance did not answer"), "{body}");
+    assert!(took >= Duration::from_secs(30) && took < Duration::from_secs(40), "the host waited {took:?} on hall's instance");
+    // Loop's, meanwhile, at once.
+    let asked = std::time::Instant::now();
+    assert_eq!(get(addr, "/s/loop/portal/api/session").0, 200);
+    assert!(asked.elapsed() < Duration::from_secs(2), "loop's route waited on hall's instance: {:?}", asked.elapsed());
+
+    // The stop: both asked at once, each within two seconds, so it returns past hall's silence, with
+    // loop's failed source said and nothing of hall's.
+    let stopping = std::time::Instant::now();
+    let said = host.stop();
+    let took = stopping.elapsed();
+    assert!(took < Duration::from_secs(3), "the stop waited {took:?} on hall's instance");
+    assert_eq!(said.iter().map(|(s, f)| (s.as_str(), f.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>())).collect::<Vec<_>>(), [("loop", vec!["sorter"]), ("hall", vec![])]);
+    assert!(said[0].1[0].1.starts_with("backfill: cannot locate the start point"), "{said:?}");
+    // Hall's instance, let go on, finds its member gone and stops after its grace.
+    drop(stopped);
+    assert!(wait(Duration::from_secs(30), || hall.wait(hall.client.instance()).is_err()), "hall's instance, let go on, never stopped");
 }
 
 /// A file of one session, the common deployment: `/` hands the browser over to the session's page
