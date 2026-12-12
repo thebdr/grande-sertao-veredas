@@ -10,15 +10,15 @@
     "forward"
   ],
   "exitCode": 0,
-  "outputSha": "a1e4d7d0f5493d5e23361576c30eb0e20c464d8f09d2161977aa3396391e40f3",
-  "outputTail": "\nrunning 5 tests\ntest a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came ... ok\ntest a_stream_passes_through_as_a_stream ... ok\ntest the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold ... ok\ntest a_body_read_through_dropped_calls_loses_no_byte_and_its_silence_runs_from_its_last_byte ... ok\ntest a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s\n\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.74s\n     Running tests/forward.rs (target/debug/build/veredas-portal/fd0e9b6d231514b7/out/forward-fd0e9b6d231514b7)",
-  "ranAt": "2026-12-12T22:35:38.183Z",
-  "headCommit": "f2ee260be8182db584ca200433a378b6c344ee6a",
+  "outputSha": "a8d9353e7ecc113085b39ffc592d67a353e6961bf807c4dc768f859900b10e4f",
+  "outputTail": "\nrunning 5 tests\ntest a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came ... ok\ntest a_stream_passes_through_as_a_stream ... ok\ntest the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold ... ok\ntest a_body_read_through_dropped_calls_loses_no_byte_and_its_silence_runs_from_its_last_byte ... ok\ntest a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s\n\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.51s\n     Running tests/forward.rs (target/debug/build/veredas-portal/fd0e9b6d231514b7/out/forward-fd0e9b6d231514b7)",
+  "ranAt": "2026-12-12T23:03:46.349Z",
+  "headCommit": "d954e293ce1116cc5e4fa895aa132ed0d1371572",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/forward.rs",
       "file": "crates/veredas-portal/tests/forward.rs",
-      "fileSha": "ac60c27761178002b6db22a9b2b2531a73681c83f05117a69b0f425c34187fc3"
+      "fileSha": "9d20006d5b2e422ed46cf8884f4bf4ff5445b9b104e2a02a31673cd629ab4807"
     }
   ]
 }
