@@ -10,7 +10,7 @@
 //! --bin veredas-portal`, under the engine lock): the test says so if it is not.
 #![cfg(target_os = "linux")]
 
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

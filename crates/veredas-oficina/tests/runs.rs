@@ -11,8 +11,8 @@
 //! the test says so if one is not.
 #![cfg(target_os = "linux")]
 
-mod common;
-mod plant;
+use crate::common;
+use crate::plant;
 
 use std::path::Path;
 use std::time::{Duration, Instant};

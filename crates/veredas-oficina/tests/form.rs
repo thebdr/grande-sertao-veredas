@@ -5,7 +5,7 @@
 //! version or a format with no description says so and keeps the values' form. The tests name what
 //! they need of a description (a field, its words, a default), never a whole file's bytes.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

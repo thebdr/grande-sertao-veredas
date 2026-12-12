@@ -11,9 +11,9 @@
 //! stopped by Linux's interrupt (C-257). The pick under each style reads records planted by the
 //! test and runs everywhere, Windows 11's own style (FluentWinUI3) among them.
 
-mod common;
+use crate::common;
 #[cfg(target_os = "linux")]
-mod plant;
+use crate::plant;
 
 use std::path::Path;
 use std::time::Duration;

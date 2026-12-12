@@ -5,7 +5,7 @@
 //! exported with formula cells neutralised, a table whole whatever its stamps and whatever arrives
 //! meanwhile.
 
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

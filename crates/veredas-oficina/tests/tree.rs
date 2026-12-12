@@ -2,7 +2,7 @@
 //! opened and its tree shown, read lazily, a re-read that keeps the open folders and the selection,
 //! every name drawn as its characters.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

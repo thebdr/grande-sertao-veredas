@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::common::Shell;
+use crate::common::Shell;
 
 pub fn beside(name: &str) -> PathBuf {
     let exe = Path::new(env!("CARGO_BIN_EXE_veredas-oficina")).with_file_name(name);

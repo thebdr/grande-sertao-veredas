@@ -7,7 +7,7 @@
 //! person chooses to; any other text file as text alone; nothing unsaved lost by closing its dock
 //! or the window, whose title marks it.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::Path;

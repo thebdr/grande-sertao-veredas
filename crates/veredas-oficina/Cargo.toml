@@ -8,6 +8,9 @@ description = "The workshop of Veredas 2 (Oficina): the one native application t
 # The architect, 2026-11-25 (docs/questions.md Q35): Oficina is GPLv3, version 3 or any later one;
 # the GPL version 3 text sits beside this manifest unchanged (`COPYING`).
 license = "GPL-3.0-or-later"
+# The tests are the two programs the `[[test]]` tables below name, each file under `tests/` a
+# module of one of them: cargo looks for no program of its own.
+autotests = false
 
 # A library whose model builds anywhere, with no Qt: the project tree and which component reads
 # each format. The window (Qt Quick through cxx-qt, KDDockWidgets) is its `shell` feature, on by
@@ -82,55 +85,14 @@ libc = { workspace = true }
 name = "veredas-oficina"
 required-features = ["shell"]
 
-# The tests that drive the window: they need the driver (tests/common/mod.rs).
+# The tests as two programs, each file under `tests/` where it lies, declared by one of them
+# (`autotests = false` above): the model's, which builds with the crate alone, and the window's, which
+# needs the driver (tests/common/mod.rs).
 [[test]]
-name = "component"
-required-features = ["driver"]
+name = "model"
+path = "tests/model.rs"
 
 [[test]]
-name = "tree"
-required-features = ["driver"]
-
-[[test]]
-name = "search"
-required-features = ["driver"]
-
-[[test]]
-name = "store"
-required-features = ["driver"]
-
-[[test]]
-name = "platform"
-required-features = ["driver"]
-
-[[test]]
-name = "document"
-required-features = ["driver"]
-
-[[test]]
-name = "trail"
-required-features = ["driver"]
-
-[[test]]
-name = "session"
-required-features = ["driver"]
-
-[[test]]
-name = "form"
-required-features = ["driver"]
-
-[[test]]
-name = "runs"
-required-features = ["driver"]
-
-[[test]]
-name = "pages"
-required-features = ["driver"]
-
-[[test]]
-name = "record"
-required-features = ["driver"]
-
-[[test]]
-name = "records"
+name = "window"
+path = "tests/window.rs"
 required-features = ["driver"]

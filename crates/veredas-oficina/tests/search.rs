@@ -5,7 +5,7 @@
 //! them, the query shaped by the form, refusals and unreadable files said, the caps, a stop, and the
 //! copy exactly or as grep prints it.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::time::Duration;

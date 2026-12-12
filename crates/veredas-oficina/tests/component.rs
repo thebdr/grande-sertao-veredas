@@ -4,7 +4,7 @@
 //! layers; that the bridge is one private seam; that the window that ships carries no test server;
 //! and the window itself, opened and read through the driver.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 #[cfg(not(target_os = "linux"))]
@@ -125,30 +125,44 @@ fn oficina_is_a_library_and_one_executable_its_window_behind_the_shell_feature()
         .collect();
     targets.sort();
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-    // The tests: one for each file under `tests/`, and one that starts the window (it declares the
-    // driver's module, `mod common;`) requires `driver`, one that does not requires nothing.
-    let mut tests = Vec::new();
+    // The tests: two programs, cargo looking for none of its own (`autotests = false`): the
+    // model's, which needs nothing, and the window's, which needs `driver`. Each file at the top of
+    // `tests/` but the two roots is a module of one of them: one that drives the window (it reads
+    // the driver's module, `use crate::common;`) of the window's, any other of the model's, and none
+    // declares the driver's module again (a copy of its own, its statics apart from the root's).
+    let (model, window) = (declared("model"), declared("window"));
+    assert_eq!(window[..2], ["common", "plant"], "the window's shared modules, once, first");
+    let mut files = Vec::new();
     for entry in std::fs::read_dir(crate_dir().join("tests")).expect("the tests' folder") {
         let path = entry.expect("an entry").path();
-        if path.extension().is_some_and(|e| e == "rs") {
+        let name = path.file_stem().and_then(|n| n.to_str()).expect("a UTF-8 name").to_string();
+        if path.extension().is_some_and(|e| e == "rs") && name != "model" && name != "window" {
             let source = std::fs::read_to_string(&path).expect("a test's source");
-            let drives = source.lines().any(|l| l.trim() == "mod common;");
-            let name = path.file_stem().and_then(|n| n.to_str()).expect("a UTF-8 name").to_string();
-            tests.push(("test".to_string(), name, if drives { s(&["driver"]) } else { vec![] }));
+            let drives = source.lines().any(|l| l.trim() == "use crate::common;");
+            assert!(!source.lines().any(|l| l.trim() == "mod common;"), "{name}: the driver's module declared again");
+            assert_eq!(window.contains(&name), drives, "{name}: in the window's program exactly when it drives the window");
+            assert_eq!(model.contains(&name), !drives, "{name}: in the model's program exactly when it does not");
+            files.push(name);
         }
     }
-    assert!(tests.len() >= 3, "the tests' files: {tests:?}");
+    assert!(files.len() >= 3, "the tests' files: {files:?}");
+    let mut modules: Vec<String> = model.iter().chain(&window[2..]).cloned().collect();
+    modules.sort();
+    files.sort();
+    assert_eq!(modules, files, "each test file a module of one program, once");
     let mut expected = vec![
         ("bin".to_string(), "veredas-oficina".to_string(), s(&["shell"])),
         ("custom-build".to_string(), "build-script-build".to_string(), vec![]),
         ("lib".to_string(), "veredas_oficina".to_string(), vec![]),
+        ("test".to_string(), "model".to_string(), vec![]),
+        ("test".to_string(), "window".to_string(), s(&["driver"])),
     ];
-    expected.extend(tests);
     expected.sort();
     assert_eq!(targets, expected);
-    for (name, drives) in [("component", true), ("tree", true), ("tree_model", false)] {
-        assert!(targets.contains(&("test".to_string(), name.to_string(), if drives { s(&["driver"]) } else { vec![] })), "{name}: {targets:?}");
+    for name in ["component", "tree"] {
+        assert!(window.iter().any(|m| m == name), "{name}: {window:?}");
     }
+    assert!(model.iter().any(|m| m == "tree_model"), "{model:?}");
     let features = p["features"].as_object().expect("features");
     let feature = |name: &str| strings(&features[name]);
     assert_eq!(features.len(), 3, "{features:?}");
@@ -1053,19 +1067,26 @@ fn snapshots() -> Vec<(String, String)> {
     out
 }
 
-/// Every test file of the window (those that declare the driver's module), with its text.
+/// The modules a test program's root (`tests/<program>.rs`) declares, in its order.
+fn declared(program: &str) -> Vec<String> {
+    let root = std::fs::read_to_string(crate_dir().join("tests").join(format!("{program}.rs"))).expect("a test program's root");
+    root.lines().filter_map(|l| l.strip_prefix("mod ")?.strip_suffix(';')).map(str::to_string).collect()
+}
+
+/// Every test file of the window (the modules its program declares, the shared ones aside), with
+/// its text.
 fn window_tests() -> Vec<(PathBuf, String)> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(crate_dir().join("tests")).expect("tests/") {
-        let path = entry.expect("an entry").path();
-        if let Ok(text) = std::fs::read_to_string(&path)
-            && path.extension().is_some_and(|x| x == "rs")
-            && text.contains("mod common;")
-        {
-            out.push((path, text));
-        }
-    }
-    out
+    let modules = declared("window");
+    assert!(modules.len() > 2, "the window's program declares its files: {modules:?}");
+    modules
+        .iter()
+        .filter(|m| *m != "common" && *m != "plant")
+        .map(|m| {
+            let path = crate_dir().join("tests").join(format!("{m}.rs"));
+            let text = std::fs::read_to_string(&path).expect("a window test's source");
+            (path, text)
+        })
+        .collect()
 }
 
 fn word(c: char) -> bool {

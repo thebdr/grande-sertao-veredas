@@ -873,8 +873,11 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   `QMAKE=$HOME/.local/opt/Qt/6.12.0/gcc_64/bin/qmake cargo nextest run -p veredas-oficina --features driver`.
   The model's own tests (`tests/tree_model.rs`, `tests/document_model.rs`) run in every build of
   the suite, Qt or none; a clause names them beside its window's test where they prove a breadth
-  no window run can (C-253: every TOML text the suite holds, edited value by value). Each test file that starts the window declares the driver's module (`mod common;`) and
-  requires `driver` (C-250 holds that rule, not a list of names). A test acts through the harness
+  no window run can (C-253: every TOML text the suite holds, edited value by value). The tests are two programs, `model`, built in every
+  build, and `window`, which requires `driver` (`autotests = false`): each test file stays where it
+  lies, a module of one of them, and one that starts the window reads the driver's module (`use
+  crate::common;`), which the window's root declares once (C-250 holds that rule, not a list of
+  names). A clause's tests run by their modules: `-E 'test(/^store::/) | test(/^store_model::/)'`. A test acts through the harness
   (`tests/common/mod.rs`) as a person does: a click waits until its target is ready (shown,
   enabled, still, its middle inside the window, the click landing on it), scrolling the views
   that hold it toward it as a person scrolls, as often as it takes within ten seconds (content

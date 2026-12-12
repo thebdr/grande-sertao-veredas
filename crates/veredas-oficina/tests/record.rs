@@ -9,8 +9,8 @@
 //! veredas-comissionador -p veredas-portal -p veredas-maquinar --bins` (under the engine lock).
 #![cfg(target_os = "linux")]
 
-mod common;
-mod plant;
+use crate::common;
+use crate::plant;
 
 use std::path::Path;
 use std::process::Command;

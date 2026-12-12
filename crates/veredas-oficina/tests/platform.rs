@@ -11,7 +11,7 @@
 //! Qt 6.12 left alone tries Wayland when `WAYLAND_DISPLAY` is set or the session says `wayland`, so
 //! the cases with no platform named run in each such environment.
 
-mod common;
+use crate::common;
 
 use common::Shell;
 
