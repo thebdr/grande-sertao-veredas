@@ -3,7 +3,7 @@
 //! rule's table paged, a query run and a statement refused, cells drawn as plain text with nulls
 //! apart, an earlier answer come late dropped, a failure to join said in portal's words, and CSV
 //! exported with formula cells neutralised, a table whole whatever its stamps and whatever arrives
-//! meanwhile.
+//! meanwhile, a view's rows of no time among them.
 
 use crate::common;
 
@@ -516,3 +516,67 @@ fn a_view_s_rows_of_no_time_are_exported_after_the_others() {
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
 
+
+/// A view's rows of no time, six pages of them, exported while notes with a time arrive
+/// (each moving the rows of no time one further, between the count that places a page and the
+/// page too): each row the view held when the export began written once, what arrived at most
+/// once, the rows that have a time newest first and before the rows of no time.
+#[test]
+fn a_view_s_rows_of_no_time_exported_while_notes_arrive_are_each_written_once() {
+    let views = format!("{PROJECT}\n[[table]]\nname = \"old\"\nsql = \"SELECT CASE WHEN n <= 12000 THEN NULL ELSE index_ms END AS index_ms, n, text FROM notes\"\n");
+    let t = Store::with(&views);
+    let n0: i64 = 12_500;
+    let line = |n: i64| format!("note {n} row {n}");
+    let shell = notes_shown(&t, &(1..=n0).map(line).collect::<Vec<_>>(), 12_500);
+    let tables = listed(&shell, |t| t.iter().any(|x| x.starts_with("old (")), "the view");
+    let at = tables.iter().position(|x| x.starts_with("old (")).expect("the view");
+    answered(&shell, || {
+        shell.invoke(PANE, "pickTable", &[X::Int(i64::try_from(at).expect("a place"))]);
+    });
+    shell.expect(&item("pageSaid"), "text", "table old: rows 1 to 200 of 12500", "the view shown");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let log = t.dir.path().join("plant.log");
+    let writer = {
+        let stop = std::sync::Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let mut n = n0 + 1;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                append(&log, &(n..n + 50).map(line).collect::<Vec<_>>());
+                n += 50;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            n - 1
+        })
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder");
+    let file = out.path().join("old.csv");
+    let said = export_to(&shell, &file);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let last = writer.join().expect("the writer");
+    let text = std::fs::read_to_string(&file).expect("the CSV");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("index_ms,n,text"));
+    let rows: Vec<(Option<i64>, i64)> = lines
+        .map(|l| {
+            let mut cells = l.split(',');
+            let time = cells.next().filter(|c| !c.is_empty()).map(|c| c.parse().expect("a time"));
+            (time, cells.next().expect("n").parse().expect("a number"))
+        })
+        .collect();
+    assert_eq!(said, format!("{} rows written to {}", rows.len(), file.display()));
+    let mut seen = std::collections::BTreeMap::<i64, usize>::new();
+    for (_, n) in &rows {
+        *seen.entry(*n).or_default() += 1;
+    }
+    let twice: Vec<i64> = seen.iter().filter(|(_, c)| **c > 1).map(|(n, _)| *n).collect();
+    assert!(twice.is_empty(), "{} rows written twice, the first {:?}", twice.len(), &twice[..twice.len().min(10)]);
+    let missing: Vec<i64> = (1..=n0).filter(|n| !seen.contains_key(n)).collect();
+    assert!(missing.is_empty(), "{} rows left out, the first {:?}", missing.len(), &missing[..missing.len().min(10)]);
+    assert!(seen.keys().all(|n| *n <= last), "no row but the notes ({last} in the log)");
+    assert!(rows.iter().all(|(time, n)| time.is_none() == (*n <= 12_000)), "a time where the view has one");
+    let timed = rows.iter().take_while(|(time, _)| time.is_some()).count();
+    assert_eq!(rows[timed..].iter().filter(|(time, _)| time.is_some()).count(), 0, "the rows of no time after the others");
+    assert!(rows[..timed].windows(2).all(|w| w[0].0 >= w[1].0), "newest first");
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}

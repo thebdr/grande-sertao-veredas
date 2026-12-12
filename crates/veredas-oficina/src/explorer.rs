@@ -130,76 +130,198 @@ pub fn page_said(first: usize, shown: usize, total: Option<u64>, more: bool) -> 
     }
 }
 
-/// What an export asks portal for next. A table is read newest first by its time column (portal's
-/// order: `index_ms`, else `ts`, ties in a fixed order of the other columns) from its newest row
-/// when the export begins ([`Ask::Newest`]), then each page from the time of the last row read,
-/// inclusive (portal's `to`), past the rows of that time already read ([`Ask::Before`]): a row
-/// arriving meanwhile with a later time is outside every page asked, so none shifts a page, where
-/// an offset into the whole table would move with each row that arrives. Its rows of no time (a
-/// view's), which portal's engine sorts after the others and a bound by time leaves out, come last
-/// ([`Ask::Untimed`]), past the rows that have a time, counted at each ask. A query, and a table no
-/// time column orders or whose time column holds no integer, are read by offset ([`Ask::From`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ask {
-    Newest,
-    Before { to_ms: i64, skip: usize },
-    /// The table's rows of no time, `read` of them read.
-    Untimed { read: usize },
-    From(usize),
+/// Where an export of a table stands, and what it asks portal for next. A table is read newest
+/// first, as portal orders it (its time column, `index_ms` else `ts`, descending; rows of no time
+/// last): first its newest rows ([`Window::Newest`]), then the rows up to the time of the last row
+/// written ([`Window::Below`], portal's `to`, inclusive), then its rows of no time, which a bound by
+/// time leaves out ([`Window::Untimed`], past the rows that have a time, counted before each page).
+/// A row arriving meanwhile with a later time is outside every page asked by time; any other (one
+/// stamped behind the clock, one of the very time a page ended on, one of no time) can move the
+/// rows after it, and a count of the rows that have a time can be passed by rows arriving before
+/// the page it places. So each page is asked from the row before the last one written, and that
+/// row's place in the page, wherever rows arriving have moved it (the anchor), says where the rows
+/// not yet written begin: a row is written once, and none is left out. A query, and a table no time
+/// orders (no time column, or one holding a value that is no number), are read by offset
+/// ([`Window::Offset`]). A page holds two rows at least: the one before the anchor and one past it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Walk {
+    window: Window,
+    /// The offset of the next page, but in [`Window::Untimed`] when [`Walk::counts`].
+    next: usize,
+    /// Where in the next page the anchor stands if nothing has moved it: it is looked for from
+    /// there on, rows arriving only moving it further.
+    expect: usize,
+    /// The last row written, and how many rows equal to it in every cell were written last, one
+    /// after the other (its run).
+    last: Option<Vec<Cell>>,
+    run: usize,
+    /// Of the run, the rows before the next page (a run a page cannot hold with a row each side).
+    behind: usize,
+    /// The rows of no time written.
+    untimed: usize,
+    /// The next page is asked at `next` (the anchor not reached yet, or a run longer than a
+    /// page), not past a count.
+    seeking: bool,
 }
 
-impl Ask {
-    /// The rows to pass over and the time bound of the page this asks; `timed`, the table's rows
-    /// that have a time when it is asked, counts for [`Ask::Untimed`] alone, which reads past them.
-    pub fn page(self, timed: usize) -> (usize, Option<i64>) {
-        match self {
-            Ask::Newest => (0, None),
-            Ask::Before { to_ms, skip } => (skip, Some(to_ms)),
-            Ask::Untimed { read } => (timed + read, None),
-            Ask::From(offset) => (offset, None),
+/// The rows a [`Walk`] reads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Window {
+    Newest,
+    Below(i64),
+    Untimed,
+    Offset,
+    Done,
+}
+
+/// The order of time portal gave a page's rows: each row's time in milliseconds rounded up to a
+/// whole one (a bound by time holds a row exactly when it holds that), none where the row has no
+/// time; or no order of time (a query's rows, a table's of no time column or of one holding a
+/// value that is no number).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Order {
+    Unordered,
+    Times(Vec<Option<i64>>),
+}
+
+impl Walk {
+    /// A table's walk, from its newest rows.
+    pub fn table() -> Walk {
+        Walk { window: Window::Newest, next: 0, expect: 0, last: None, run: 0, behind: 0, untimed: 0, seeking: false }
+    }
+
+    /// A query's walk, by offset.
+    pub fn query() -> Walk {
+        Walk { window: Window::Offset, ..Walk::table() }
+    }
+
+    pub fn window(&self) -> Window {
+        self.window
+    }
+
+    pub fn done(&self) -> bool {
+        self.window == Window::Done
+    }
+
+    /// Whether the next page is asked past the rows that have a time, counted first.
+    pub fn counts(&self) -> bool {
+        self.window == Window::Untimed && !self.seeking
+    }
+
+    /// The next page's offset and time bound, `timed` the rows that have a time when
+    /// [`Walk::counts`]: the row before the last written, or the last before the first of no time.
+    pub fn ask(&mut self, timed: usize) -> (usize, Option<i64>) {
+        match self.window {
+            Window::Newest | Window::Done => (0, None),
+            Window::Below(to) => (self.next, Some(to)),
+            Window::Untimed if self.counts() => {
+                let first = (timed + self.untimed).saturating_sub(self.run);
+                self.expect = usize::from(first > 0);
+                (first.saturating_sub(1), None)
+            }
+            Window::Untimed | Window::Offset => (self.next, None),
         }
     }
 
-    /// Whether a row of the page this asked, of time `time`, is written: past the rows that have a
-    /// time, one that has one came there by a row arriving between the count and the page, and
-    /// was read already; any row otherwise.
-    pub fn writes(self, time: Option<i64>) -> bool {
-        !matches!(self, Ask::Untimed { .. }) || time.is_none()
-    }
-
-    /// The ask after a page this asked, of `rows` rows, `written` rows written in all with it, which
-    /// portal says more follow. `times` is each row's time, newest first (none where a row has no
-    /// time), or none where no time orders the page (a query; a table no time column orders, or
-    /// whose time column holds no integer). The last row's time bounds the next page, past the rows
-    /// of that time read, counted on from this ask's when the page held that time alone; a last
-    /// row of no time starts the rows of no time, the page's read. Pages no time orders go on by
-    /// offset.
-    pub fn after(self, times: Option<&[Option<i64>]>, rows: usize, written: usize) -> Ask {
-        match (self, times) {
-            (Ask::From(offset), _) => Ask::From(offset + rows),
-            (Ask::Untimed { read }, times) => Ask::Untimed { read: read + times.map_or(rows, |t| t.iter().filter(|t| t.is_none()).count()) },
-            (_, None) => Ask::From(written),
-            (_, Some(times)) => match times.last().copied().flatten() {
-                Some(last) => {
-                    let same = times.iter().rev().take_while(|t| **t == Some(last)).count();
-                    let skip = match self {
-                        Ask::Before { to_ms, skip } if to_ms == last => skip + same,
-                        _ => same,
-                    };
-                    Ask::Before { to_ms: last, skip }
+    /// Takes the page portal answered to [`Walk::ask`] (at `asked`), `more` when portal says rows
+    /// follow: the rows of it to write, and the walk moved on.
+    pub fn take(&mut self, rows: &[Vec<Cell>], order: &Order, more: bool, asked: usize) -> std::ops::Range<usize> {
+        let len = rows.len();
+        if len == 0 {
+            self.end();
+            return 0..0;
+        }
+        let times = match order {
+            Order::Times(t) => Some(t.as_slice()),
+            Order::Unordered => None,
+        };
+        let time = |j: usize| times.and_then(|t| t.get(j).copied().flatten());
+        let anchored = matches!(self.window, Window::Below(_) | Window::Untimed);
+        let (at, skip) = if anchored {
+            // The anchor: the last row written, the first of its run; before the first row of no
+            // time is written, that first row.
+            let found = match &self.last {
+                Some(last) => rows.iter().skip(self.expect).position(|r| r == last).map(|j| j + self.expect),
+                None => times.and_then(|t| t.iter().position(Option::is_none)),
+            };
+            let Some(at) = found else {
+                // Moved past this page by rows arriving before it: on, keeping its last row.
+                if more {
+                    self.next = asked + (len - 1).max(1);
+                    self.expect = 0;
+                    self.seeking = true;
+                } else {
+                    self.end();
                 }
-                None => Ask::Untimed { read: times.iter().rev().take_while(|t| t.is_none()).count() },
-            },
+                return 0..0;
+            };
+            (at, if self.last.is_some() { self.run.saturating_sub(self.behind) } else { 0 })
+        } else {
+            (0, 0)
+        };
+        let start = (at + skip).min(len);
+        if start == len {
+            // The page written from the anchor on: on from its last row, still of the run.
+            if more {
+                self.behind += len - 1 - at;
+                self.next = asked + (len - 1).max(1);
+                self.expect = 0;
+                self.seeking = true;
+            } else {
+                self.end();
+            }
+            return start..len;
         }
+        self.untimed += (start..len).filter(|&j| times.is_some() && time(j).is_none()).count();
+        let last = rows[len - 1].clone();
+        let tail = rows[at..].iter().rev().take_while(|r| **r == last).count();
+        // A run that reaches back to the anchor goes on the one written before.
+        self.run = if anchored && tail == len - at { self.behind + tail } else { tail };
+        self.last = Some(last);
+        if !more {
+            self.end();
+            return start..len;
+        }
+        // Next from the row before the run, or, a page unable to hold the run with a row each
+        // side, from its last row (`more` says this page is as long as the next).
+        let long = self.run + 1 >= len;
+        let (from, behind) = if long { (len - 1, self.run - 1) } else { (len - self.run - 1, 0) };
+        self.behind = behind;
+        self.expect = usize::from(!long);
+        self.seeking = long;
+        match (self.window, times.map(|_| time(len - 1))) {
+            (Window::Newest, None) | (Window::Offset, _) => {
+                self.window = Window::Offset;
+                self.next = asked + len;
+            }
+            (Window::Newest | Window::Below(_), Some(Some(t))) => {
+                // The window shut at the last row's time, unless no row of this page is later and
+                // rows before it may not be (their place in it unknown): the place kept.
+                let later = (0..len).position(|j| time(j).is_some_and(|x| x <= t)).unwrap_or(0);
+                match self.window {
+                    Window::Below(to) if to == t || later == 0 => self.next = asked + from,
+                    _ => {
+                        self.window = Window::Below(t);
+                        self.next = from.saturating_sub(later);
+                        if from < later {
+                            self.expect = 0;
+                        }
+                    }
+                }
+            }
+            (Window::Newest, Some(None)) => {
+                self.window = Window::Untimed;
+                self.next = asked + from;
+            }
+            _ => self.next = asked + from,
+        }
+        start..len
     }
 
-    /// The ask after a page that ends this ask's rows (portal says none follow): after a walk by
-    /// time, the rows of no time, which its bound left out; none otherwise, the export done.
-    pub fn at_end(self) -> Option<Ask> {
-        match self {
-            Ask::Before { .. } => Some(Ask::Untimed { read: 0 }),
-            _ => None,
-        }
+    /// The window read to its end: after the rows by time, the rows of no time; else the end.
+    fn end(&mut self) {
+        let window = if let Window::Below(_) = self.window { Window::Untimed } else { Window::Done };
+        *self = Walk { window, ..Walk::table() };
     }
 }
 
@@ -208,16 +330,24 @@ pub fn time_column<S: AsRef<str>>(names: &[S]) -> Option<usize> {
     names.iter().position(|n| n.as_ref() == "index_ms").or_else(|| names.iter().position(|n| n.as_ref() == "ts"))
 }
 
-/// Each row's time in milliseconds at `column`, as portal sends a time (an integer; none where the
-/// cell is a null or the row has none there), or none where no time orders the rows: no time
-/// column, or one holding a value that is no integer (a view's `index_ms` of floating point or of
-/// text, which portal orders by and which no bound of milliseconds reads exactly).
-pub fn times(rows: &[Vec<Value>], column: Option<usize>) -> Option<Vec<Option<i64>>> {
-    let column = column?;
-    rows.iter()
+/// The order of time portal gave rows of a table ordered by `column` ([`time_column`]): each row's
+/// time as portal sends one (an integer as it is, a fraction rounded up; none where the cell is a
+/// null or the row has none there), or no order where there is no time column or a cell of it
+/// holds a value that is no number (a view's `index_ms` of text).
+pub fn order(rows: &[Vec<Value>], column: Option<usize>) -> Order {
+    let Some(column) = column else { return Order::Unordered };
+    let times: Option<Vec<Option<i64>>> = rows
+        .iter()
         .map(|r| match r.get(column) {
             None | Some(Value::Null) => Some(None),
-            Some(v) => v.as_i64().map(Some),
+            Some(v) => v.as_i64().or_else(|| v.as_f64().map(ceiling)).map(Some),
         })
-        .collect()
+        .collect();
+    times.map_or(Order::Unordered, Order::Times)
+}
+
+/// A time of a fraction of a millisecond rounded up, saturating at the ends of `i64`.
+#[allow(clippy::cast_possible_truncation)]
+fn ceiling(ms: f64) -> i64 {
+    ms.ceil() as i64
 }

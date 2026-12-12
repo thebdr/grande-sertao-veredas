@@ -14,7 +14,7 @@ use serde_json::Value;
 use veredas_portal::peer::{PeerColumn, SqlQuery, TablePage};
 
 use super::link::{self, Link};
-use crate::explorer::{Ask, Cell, EXPORT_PAGE, PAGE, csv_header, csv_line, page_said, table_said, time_column, times};
+use crate::explorer::{Cell, EXPORT_PAGE, Order, PAGE, Walk, csv_header, csv_line, order, page_said, table_said, time_column};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -109,9 +109,8 @@ enum Source {
 struct Answer {
     columns: Vec<PeerColumn>,
     rows: Vec<Vec<Cell>>,
-    /// Each row's time, by the column portal orders a table by; none where no time orders the
-    /// rows (a query's, a table's of no time column or of one holding no integer).
-    times: Option<Vec<Option<i64>>>,
+    /// The order of time portal gave the rows (none for a query's, or a table's of no time).
+    order: Order,
     total: Option<u64>,
     more: bool,
 }
@@ -160,30 +159,26 @@ async fn joined(folder: &Path) -> Result<Arc<Link>, String> {
     }
 }
 
-/// The page of `source` that `ask` names, `limit` rows long at most: a table's rows up to a time
-/// when it names one (an export reads a table from the time of the last row it read on, so rows
-/// arriving meanwhile shift no page); a query's by offset, the time unasked.
-async fn page_of(link: &Link, source: &Source, ask: Ask, limit: usize) -> Result<Answer, String> {
+/// The page of `source` from row `offset`, `limit` rows long at most: a table's rows up to the
+/// time `to_ms` when given, in portal's order, with the order of time it gave them; a query's.
+async fn page_of(link: &Link, source: &Source, offset: usize, to_ms: Option<i64>, limit: usize) -> Result<Answer, String> {
     match source {
         Source::Table(name) => {
-            // Past the rows that have a time, counted now: those a bound by time holds.
-            let timed = if matches!(ask, Ask::Untimed { .. }) {
-                let p = link.client.table_page(&TablePage { table: name, from_ms: None, to_ms: Some(i64::MAX), limit: Some(1), offset: Some(0) }).await.map_err(|e| e.to_string())?;
-                usize::try_from(p.total).unwrap_or(usize::MAX)
-            } else {
-                0
-            };
-            let (offset, to_ms) = ask.page(timed);
             let p = link.client.table_page(&TablePage { table: name, from_ms: None, to_ms, limit: Some(limit), offset: Some(offset) }).await.map_err(|e| e.to_string())?;
-            let times = times(&p.rows, time_column(&p.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()));
-            Ok(Answer { columns: p.columns, rows: cells(p.rows), times, total: Some(p.total), more: p.truncated })
+            let order = order(&p.rows, time_column(&p.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>()));
+            Ok(Answer { columns: p.columns, rows: cells(p.rows), order, total: Some(p.total), more: p.truncated })
         }
         Source::Query(sql) => {
-            let (offset, _) = ask.page(0);
             let r = link.client.sql(&SqlQuery { sql, limit: Some(limit), offset: Some(offset), time_limit_ms: None }).await.map_err(|e| e.to_string())?;
-            Ok(Answer { columns: r.columns, rows: cells(r.rows), times: None, total: None, more: r.truncated })
+            Ok(Answer { columns: r.columns, rows: cells(r.rows), order: Order::Unordered, total: None, more: r.truncated })
         }
     }
+}
+
+/// How many of `table`'s rows have a time: those a bound by time holds, all of them.
+async fn timed(link: &Link, table: &str) -> Result<usize, String> {
+    let p = link.client.table_page(&TablePage { table, from_ms: None, to_ms: Some(i64::MAX), limit: Some(1), offset: Some(0) }).await.map_err(|e| e.to_string())?;
+    Ok(usize::try_from(p.total).unwrap_or(usize::MAX))
 }
 
 impl qobject::StoreExplorer {
@@ -286,7 +281,7 @@ impl qobject::StoreExplorer {
         runtime.spawn(async move {
             let answer = async {
                 let link = joined(&folder).await?;
-                page_of(&link, &source, Ask::From(page * PAGE), PAGE).await
+                page_of(&link, &source, page * PAGE, None, PAGE).await
             }
             .await;
             let _ = thread.queue(move |s| s.answered(asked, source, page, answer));
@@ -363,9 +358,9 @@ impl qobject::StoreExplorer {
 }
 
 /// Every row of `source` written as CSV to `path`, read from portal a page of [`EXPORT_PAGE`] at a
-/// time (a table newest first from its newest row when the export begins, each page from the time
-/// of the last row read on, then its rows of no time, [`Ask`]; a query by offset, run again page by
-/// page); the rows written.
+/// time (a table newest first, page by page from a row before the last one written, by time and
+/// then its rows of no time, [`Walk`]; a query by offset, run again page by page); the rows
+/// written.
 /// The file is written beside its place and moved over it once whole, so a failed export leaves no
 /// half file where the person asked for one.
 async fn export(folder: &Path, source: &Source, path: &Path) -> Result<usize, String> {
@@ -373,35 +368,30 @@ async fn export(folder: &Path, source: &Source, path: &Path) -> Result<usize, St
     let partial = path.with_extension("csv.part");
     let mut out = std::io::BufWriter::new(std::fs::File::create(&partial).map_err(|e| format!("{}: {e}", partial.display()))?);
     let mut written = 0usize;
-    let mut ask = match source {
-        Source::Table(_) => Ask::Newest,
-        Source::Query(_) => Ask::From(0),
+    let mut walk = match source {
+        Source::Table(_) => Walk::table(),
+        Source::Query(_) => Walk::query(),
     };
     let result: Result<(), String> = async {
         let mut headed = false;
-        loop {
-            let page = page_of(&link, source, ask, EXPORT_PAGE).await?;
+        while !walk.done() {
+            let count = match source {
+                Source::Table(name) if walk.counts() => timed(&link, name).await?,
+                _ => 0,
+            };
+            let (offset, to_ms) = walk.ask(count);
+            let page = page_of(&link, source, offset, to_ms, EXPORT_PAGE).await?;
             if !headed {
                 let names: Vec<&str> = page.columns.iter().map(|c| c.name.as_str()).collect();
                 out.write_all(csv_header(&names).as_bytes()).map_err(|e| e.to_string())?;
                 headed = true;
             }
-            let times = page.times.as_deref();
-            for (i, row) in page.rows.iter().enumerate() {
-                if ask.writes(times.and_then(|t| t.get(i).copied().flatten())) {
-                    out.write_all(csv_line(row).as_bytes()).map_err(|e| e.to_string())?;
-                    written += 1;
-                }
+            for row in &page.rows[walk.take(&page.rows, &page.order, page.more, offset)] {
+                out.write_all(csv_line(row).as_bytes()).map_err(|e| e.to_string())?;
+                written += 1;
             }
-            if !page.more || page.rows.is_empty() {
-                match ask.at_end() {
-                    Some(next) => ask = next,
-                    None => return Ok(()),
-                }
-                continue;
-            }
-            ask = ask.after(times, page.rows.len(), written);
         }
+        Ok(())
     }
     .await;
     let finished = result.and_then(|()| out.flush().map_err(|e| e.to_string())).and_then(|()| std::fs::rename(&partial, path).map_err(|e| e.to_string()));

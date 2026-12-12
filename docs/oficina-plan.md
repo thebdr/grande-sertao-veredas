@@ -645,10 +645,11 @@ tables and pages, C-100's read-only SQL): nothing new linked, nothing written to
   `+`, `-`, `@`, a tab or a carriage return written with a `'` before it, so that a spreadsheet
   reads it as text and not as a formula (entry 34). The rows written said, or why the file could
   not be written. A table is read newest first from its newest row when the export begins, each
-  page asked up to the time of the last row read (portal's `to`) past the rows of that time
-  already read, so rows arriving meanwhile with a later time shift no page, whatever the table's
-  stamps say of the clock, then a view's rows of no time, which a bound by time leaves out; a
-  query's export runs the query again, page by page.
+  page asked up to the time of the last row written (portal's `to`), so rows arriving meanwhile
+  with a later time are outside it whatever the table's stamps say of the clock, then a view's rows
+  of no time, which a bound by time leaves out; every page after the first is asked from the row
+  before the last one written, whose place in the page says where the rows not yet written begin,
+  wherever rows arriving have moved it. A query's export runs the query again, page by page.
 - **Not yet**: the store's snapshot (a route portal does not serve, on the list held for portal's
   session); a view made from the pane; a column charted (the scope, (d)).
 
