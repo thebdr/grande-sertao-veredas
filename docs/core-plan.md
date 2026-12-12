@@ -396,7 +396,9 @@ in core alone.
   so taken hung the stop); the tap's test of its bound met it. And C-012's critic found a backlog
   held up the tick for its whole length (no reads, probes, write timeout or accepts; a frame read
   1.4 s late under 200 000 sends): the channel now yields to its runtime after a full wake-up.
-  Both fixed and held by C-012's own test.
+  Its round 2 found a wake-up of sends to every peer eight times as long at eight peers, and the
+  tick's turn after a yield a coin flip: a wake-up now counts frames' work (`FRAMES_PER_WAKE`),
+  and the `select!` is biased, the tick first. All held by C-012's own test.
 
 ## Decided in the briefing of November 2026, not built
 The architect's decisions of 13 to 16 November 2026 that touch core (`docs/controlador-plan.md`);

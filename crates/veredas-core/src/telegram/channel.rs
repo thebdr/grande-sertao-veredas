@@ -22,10 +22,11 @@
 //! - **Replies are unicast, keyed by a monotonic peer id**, never an index (a disconnect shifts
 //!   indices and a queued reply would reach the wrong link) and never a broadcast.
 //! - **Frames go to the socket as soon as it takes them**; a bounded per-peer outbox holds only
-//!   what it refuses, and the queued commands are handled at once, at most 4096 a wake-up, each
-//!   taken only when it will be handled, so a reading peer keeps up with a burst whatever other
-//!   peers are connected; after a full wake-up the channel yields to its runtime, so a backlog
-//!   never holds up the tick (reads, probes, the write timeout, accepts).
+//!   what it refuses, and the queued commands are handled at once, at most 4096 frames' work a
+//!   wake-up (a send to every peer weighing as many as the peers it reaches), each taken only when
+//!   it will be handled, so a reading peer keeps up with a burst whatever other peers are
+//!   connected; after a full wake-up the channel yields to its runtime and its tick comes first,
+//!   so a backlog never holds up the tick (reads, probes, the write timeout) or an accept.
 //! - **Nothing in the service tick waits**: reads are non-blocking, and the write timeout is a
 //!   clock checked each tick, so a deaf peer stalls no other peer and no shutdown.
 //! - **`set_nodelay(true)`** on every socket: Nagle plus delayed ACK can add ~200 ms to a small
@@ -51,8 +52,10 @@ const RETRY_MIN: Duration = Duration::from_millis(500);
 const RETRY_MAX: Duration = Duration::from_secs(15);
 /// Reads per peer per tick, so one flooding peer cannot starve the others.
 const READS_PER_TICK: usize = 64;
-/// Commands handled per wake-up before the tick gets its turn again.
-const COMMANDS_PER_WAKE: usize = 4096;
+/// The frames' work a wake-up handles before the tick gets its turn again: a command to one peer
+/// weighs one, a command to every peer as many as the peers it reaches (C-012's round 2: counted
+/// by commands, a backlog of sends to eight peers made a wake-up eight times as long).
+const FRAMES_PER_WAKE: usize = 4096;
 /// Records the wire tap keeps unpolled; past them a record is not kept, and is counted in
 /// [`ChannelStatus::wire_dropped`] (C-076).
 pub const WIRE_KEPT: usize = 16_384;
@@ -641,54 +644,13 @@ async fn run(
         };
 
         tokio::select! {
-            cmd = commands.recv() => {
-                // This command and every one already queued behind it, so a burst never waits
-                // a tick per frame and a Stop is never stuck behind a backlog.
-                // A command is taken from the queue only when it will be handled: one taken at the
-                // end of a full wake-up and then left would be lost (a burst past the bound lost
-                // every 4097th send, found by C-076's test, 2026-12-10).
-                let mut next = cmd;
-                let mut stop = false;
-                let mut handled = 0;
-                loop {
-                    match next {
-                        None | Some(ChannelCommand::Stop) => {
-                            stop = true;
-                            break;
-                        }
-                        Some(cmd) => handle_command(cmd, &mut peers, spec, &status, &events),
-                    }
-                    handled += 1;
-                    if handled == COMMANDS_PER_WAKE {
-                        break;
-                    }
-                    match commands.try_recv() {
-                        Ok(cmd) => next = Some(cmd),
-                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
-                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => next = None,
-                    }
-                }
-                if stop {
-                    break;
-                }
-                // A full wake-up gives the runtime its turn: without it the commands branch is
-                // ready again at once, the runtime's driver never turns, and the tick's timer
-                // never fires while a backlog lasts (no reads, no probes, no write timeout, no
-                // accepts; a peer's frame read 1.4 s late under 200 000 sends, C-012's round of
-                // 2026-12-10).
-                if handled == COMMANDS_PER_WAKE {
-                    tokio::task::yield_now().await;
-                }
-            }
-            Some((socket, addr)) = accepted => {
-                let id = NEXT_PEER.fetch_add(1, Ordering::Relaxed);
-                let mut peer = Peer::new(id, addr.clone(), socket, tap.clone());
-                greet(&mut peer, spec, &status);
-                peers.push(peer);
-                set_state(&status, format!("{} peer(s)", peers.len()));
-                bump(&status, |s| s.peers = peers.len());
-                let _ = events.send(ChannelEvent::Connected { peer: id, addr });
-            }
+            // Biased, in this order: the tick first, then a peer to accept, then the commands.
+            // Under a backlog the commands are always ready; left to chance (select!'s random
+            // pick) the tick lost several wake-ups in a row after each yield, and a backlog of
+            // sends to every peer held a peer's frame unread up to 1 s (C-012's round 2,
+            // 2026-12-10). The tick is ready once a TICK and a peer to accept only when one
+            // dials, so the commands are never starved.
+            biased;
             _ = tick.tick() => {
                 // Dial out when it is time to (dialling role).
                 if let Role::Connect { host, port } = &config.role
@@ -755,6 +717,60 @@ async fn run(
                     if matches!(config.role, Role::Connect { .. }) {
                         retry_at = Some(tokio::time::Instant::now() + RETRY_MIN);
                     }
+                }
+            }
+            Some((socket, addr)) = accepted => {
+                let id = NEXT_PEER.fetch_add(1, Ordering::Relaxed);
+                let mut peer = Peer::new(id, addr.clone(), socket, tap.clone());
+                greet(&mut peer, spec, &status);
+                peers.push(peer);
+                set_state(&status, format!("{} peer(s)", peers.len()));
+                bump(&status, |s| s.peers = peers.len());
+                let _ = events.send(ChannelEvent::Connected { peer: id, addr });
+            }
+            cmd = commands.recv() => {
+                // This command and every one already queued behind it, so a burst never waits
+                // a tick per frame and a Stop is never stuck behind a backlog.
+                // A command is taken from the queue only when it will be handled: one taken at the
+                // end of a full wake-up and then left would be lost (a burst past the bound lost
+                // every 4097th send, found by C-076's test, 2026-12-10).
+                let mut next = cmd;
+                let mut stop = false;
+                let mut handled = 0;
+                loop {
+                    match next {
+                        None | Some(ChannelCommand::Stop) => {
+                            stop = true;
+                            break;
+                        }
+                        Some(cmd) => {
+                            let weight = match cmd {
+                                ChannelCommand::SendAll { .. } => peers.len().max(1),
+                                _ => 1,
+                            };
+                            handle_command(cmd, &mut peers, spec, &status, &events);
+                            handled += weight;
+                        }
+                    }
+                    if handled >= FRAMES_PER_WAKE {
+                        break;
+                    }
+                    match commands.try_recv() {
+                        Ok(cmd) => next = Some(cmd),
+                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => next = None,
+                    }
+                }
+                if stop {
+                    break;
+                }
+                // A full wake-up gives the runtime its turn: without it the commands branch is
+                // ready again at once, the runtime's driver never turns, and the tick's timer
+                // never fires while a backlog lasts (no reads, no probes, no write timeout, no
+                // accepts; a peer's frame read 1.4 s late under 200 000 sends, C-012's round of
+                // 2026-12-10).
+                if handled >= FRAMES_PER_WAKE {
+                    tokio::task::yield_now().await;
                 }
             }
         }

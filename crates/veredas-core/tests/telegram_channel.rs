@@ -779,39 +779,48 @@ fn sends_and_sends_to_every_peer_mixed_past_a_wake_up_reach_each_peer_whole() {
     assert_eq!(server.status().sent, (to_a.len() + to_b.len() + 2) as u64);
 }
 
-#[test]
-fn a_flood_of_sends_never_stops_the_channel_reading() {
+/// `n` sends, to one reading peer or to every peer, with `readers` reading peers and a talker that
+/// reads too and writes a frame once `ping_at` sends are queued: how long after its writing the
+/// frame is an event.
+fn flood(n: u32, ping_at: u32, readers: usize, to_every_peer: bool) -> Duration {
     use std::io::{Read, Write};
-    // 200 000 sends to a reading peer, more than the channel handles before the next ones come;
-    // another peer writes a frame after the first 20 000. The channel keeps reading meanwhile: the
-    // frame is an event within 300 ms of its writing, not once the flood has drained (C-012's
-    // round of 2026-12-10: a backlog held the tick up for its whole length, the frame read 1.2 to
-    // 1.7 s late; the channel now yields after a full wake-up).
     let port = free_port();
     let server = listener(port, 600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
-    let reader = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let to_reader = wait_connected(&server);
+    let stop_reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let read_flat_out = |sock: std::net::TcpStream| {
+        let stop = stop_reading.clone();
+        std::thread::spawn(move || {
+            let mut r = sock;
+            r.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+            let mut chunk = vec![0u8; 1 << 16];
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                if let Ok(0) = r.read(&mut chunk) {
+                    break;
+                }
+            }
+        })
+    };
+    let mut threads = Vec::new();
+    let mut first = None;
+    for _ in 0..readers {
+        let sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        first.get_or_insert(wait_connected(&server));
+        threads.push(read_flat_out(sock));
+    }
     let mut talker = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let _talker = wait_connected(&server);
-    let stop_reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let stop = stop_reading.clone();
-    let reading = std::thread::spawn(move || {
-        let mut r = reader;
-        r.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-        let mut chunk = vec![0u8; 1 << 16];
-        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-            if let Ok(0) = r.read(&mut chunk) {
-                break;
-            }
-        }
-    });
+    threads.push(read_flat_out(talker.try_clone().unwrap()));
+    let to = first.unwrap();
     let ping = raw_frame(1, b"PING");
-    let mut written = None;
-    let mut seen = None;
-    for i in 0..200_000u32 {
-        server.send(to_reader, payload(1, &i.to_le_bytes()));
-        if i == 20_000 {
+    let (mut written, mut seen) = (None, None);
+    for i in 0..n {
+        if to_every_peer {
+            server.send_all(payload(1, &i.to_le_bytes()));
+        } else {
+            server.send(to, payload(1, &i.to_le_bytes()));
+        }
+        if i == ping_at {
             talker.write_all(&ping).unwrap();
             written = Some(Instant::now());
         }
@@ -819,7 +828,7 @@ fn a_flood_of_sends_never_stops_the_channel_reading() {
             seen = Some(Instant::now());
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while seen.is_none() {
         assert!(Instant::now() < deadline, "the talker's frame was never read: {:?}", server.status());
         if server.poll().iter().any(|e| matches!(e, ChannelEvent::Received { .. })) {
@@ -828,9 +837,28 @@ fn a_flood_of_sends_never_stops_the_channel_reading() {
         std::thread::sleep(Duration::from_millis(1));
     }
     stop_reading.store(true, std::sync::atomic::Ordering::Relaxed);
-    reading.join().unwrap();
-    let lag = seen.unwrap() - written.unwrap();
-    assert!(lag < Duration::from_millis(300), "the talker's frame was read {lag:?} after it was written");
+    for t in threads {
+        let _ = t.join();
+    }
+    seen.unwrap() - written.unwrap()
+}
+
+#[test]
+fn a_flood_of_sends_never_stops_the_channel_reading() {
+    // A backlog of sends, more than the channel handles before the next ones come, while another
+    // peer writes a frame: the channel keeps reading meanwhile, the frame an event within 300 ms
+    // of its writing, not once the flood has drained.
+    // - 200 000 sends to one reading peer, the frame after the first 20 000 (C-012's round 1: a
+    //   backlog held the tick up for its whole length, the frame read 1.2 to 1.7 s late; the
+    //   channel now yields after a full wake-up);
+    // - 50 000 sends to every peer of eight, the frame after the first 5 000 (round 2: counted by
+    //   commands, a wake-up was eight times as long, and the tick's turn after a yield a coin
+    //   flip, the frame up to 1 s late; a wake-up now counts frames, and the tick comes first).
+    // It measures time, so it is in the runner's `timed` group.
+    let one = flood(200_000, 20_000, 1, false);
+    assert!(one < Duration::from_millis(300), "to one peer, the talker's frame was read {one:?} after it was written");
+    let every = flood(50_000, 5_000, 7, true);
+    assert!(every < Duration::from_millis(300), "to every peer, the talker's frame was read {every:?} after it was written");
 }
 
 #[test]
