@@ -31,6 +31,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <exception>
@@ -476,6 +477,78 @@ QString reachedNames(const QString &window, QPointF scene)
     return {};
 }
 
+// The item named `name` under `root`, as Spix finds an item of a path: the descendants searched
+// depth first, each child before its own children and the earlier child first.
+QQuickItem *namedUnder(QQuickItem *root, const QString &name)
+{
+    for (QQuickItem *child : root->childItems()) {
+        if (child->objectName() == name)
+            return child;
+        if (QQuickItem *found = namedUnder(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
+// The item a path of Spix's names (`window/name/name...`, each name searched under the one before
+// it, the first a top-level window's), or none.
+QQuickItem *itemAtPath(const QString &path)
+{
+    const QStringList names = path.split(QLatin1Char('/'));
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        auto *quick = qobject_cast<QQuickWindow *>(w);
+        if (!quick || quick->objectName() != names.first())
+            continue;
+        QQuickItem *item = quick->contentItem();
+        for (qsizetype i = 1; item && i < names.size(); ++i)
+            item = namedUnder(item, names[i]);
+        return item;
+    }
+    return nullptr;
+}
+
+// Each view that holds `item` (a Flickable among its ancestors, a ScrollView's or a list's, the
+// innermost first) scrolled as a person scrolls it, with its wheel or its bar, until the item lies
+// inside it: just far enough to show it whole, or its middle at the view's middle where it is
+// longer than the view, never past the content's ends. Whether a view moved. Read on the window's
+// thread, the layout as it stands: content laid out later moves the item again, and the harness
+// asks again (C-250).
+bool scrolledToward(QQuickItem *item)
+{
+    bool moved = false;
+    for (QQuickItem *view = item->parentItem(); view; view = view->parentItem()) {
+        if (!view->inherits("QQuickFlickable"))
+            continue;
+        auto *content = view->property("contentItem").value<QQuickItem *>();
+        if (!content)
+            continue;
+        const QRectF place = item->mapRectToItem(content, QRectF(QPointF(0, 0), item->size()));
+        for (const bool down : {true, false}) {
+            const char *at = down ? "contentY" : "contentX";
+            const qreal span = down ? view->height() : view->width();
+            const qreal start = down ? place.top() : place.left();
+            const qreal end = down ? place.bottom() : place.right();
+            const qreal now = view->property(at).toReal();
+            qreal wanted = now;
+            if (end - start > span)
+                wanted = (start + end - span) / 2;
+            else if (start < now)
+                wanted = start;
+            else if (end > now + span)
+                wanted = end - span;
+            const qreal first = view->property(down ? "originY" : "originX").toReal() - view->property(down ? "topMargin" : "leftMargin").toReal();
+            const qreal last = std::max(first, view->property(down ? "originY" : "originX").toReal() + view->property(down ? "contentHeight" : "contentWidth").toReal()
+                                                   + view->property(down ? "bottomMargin" : "rightMargin").toReal() - span);
+            wanted = std::clamp(wanted, first, last);
+            if (std::abs(wanted - now) >= 0.5) {
+                view->setProperty(at, wanted);
+                moved = true;
+            }
+        }
+    }
+    return moved;
+}
+
 // Which item took each press and each key, read on the window's thread as the event reaches a
 // window: for a release, the item the window's mouse grab is on (the one that accepted the press);
 // for a key or typed text, the item holding the keyboard's focus. An action the harness sends is
@@ -715,6 +788,18 @@ private:
             QString names;
             QMetaObject::invokeMethod(qApp, [&] { names = reachedNames(window, at); }, Qt::BlockingQueuedConnection);
             return Variant(names.toStdString());
+        } else if (m == "bringIntoView") {
+            // Not Spix's: the views that hold the item a path names scrolled until it lies inside
+            // them, as a person scrolls to it (the harness asks it while a click's target is not
+            // ready), on the window's thread; whether a view moved, false where the path names none.
+            p.count(1, 1);
+            const QString path = QString::fromStdString(p.str(0));
+            bool moved = false;
+            QMetaObject::invokeMethod(qApp, [&] {
+                if (QQuickItem *item = itemAtPath(path))
+                    moved = scrolledToward(item);
+            }, Qt::BlockingQueuedConnection);
+            return Variant(moved);
         } else if (m == "pressesSeen" || m == "keysSeen") {
             // Not Spix's: how many releases (or keys) have reached a window, and which item held
             // the last press (or the keyboard's focus at the last key): [count, names], read on the

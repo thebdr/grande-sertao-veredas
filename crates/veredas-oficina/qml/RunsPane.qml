@@ -34,27 +34,6 @@ Rectangle {
         rowsJson = JSON.stringify(out);
     }
 
-    // The pane scrolled to show the item named `name`, as a person scrolls to it.
-    function reveal(name) {
-        const find = (item) => {
-            if (item.objectName === name)
-                return item;
-            for (let i = 0; i < item.children.length; i++) {
-                const found = find(item.children[i]);
-                if (found)
-                    return found;
-            }
-            return null;
-        };
-        const target = find(column);
-        if (!target)
-            return false;
-        const y = target.mapToItem(column, 0, 0).y;
-        const flick = scroll.contentItem;
-        flick.contentY = Math.max(0, Math.min(y, column.height - scroll.height));
-        return true;
-    }
-
     // The test picked, checked: its gated writes asked for.
     function checkTest(path) {
         runs.check(path);

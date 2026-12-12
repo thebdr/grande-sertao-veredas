@@ -26,12 +26,6 @@ fn item(name: &str) -> String {
     format!("{PANE}/{name}")
 }
 
-/// Scroll the pane to the item named `name`, as a person does before pressing in it.
-fn reveal(shell: &Shell, name: &str) {
-    assert_eq!(shell.act(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
-    std::thread::sleep(Duration::from_millis(100));
-}
-
 fn phase(shell: &Shell, expected: &str, within: Duration) {
     shell.wait_until(PANE, "phase", within, |p| p == expected, expected);
 }
@@ -46,7 +40,6 @@ fn poppler(tool: &str, args: &[&str], pdf: &Path) -> String {
 /// Draw the record shown at `url` through the dialog: Draw pressed, the dialog's answer given as a
 /// person's; the status once the drawing has ended.
 fn draw(shell: &Shell, url: &str) -> String {
-    reveal(shell, "drawRecord");
     shell.click(&item("drawRecord"));
     shell.wait_for(PANE, "drawAsking", "true");
     shell.invoke(PANE, "chooseDrawing", &[X::Str(url.into())]);
@@ -78,11 +71,9 @@ fn run(shell: &Shell, name: &str, confirm: bool) -> String {
     let index = tests.iter().position(|t| t == name).unwrap_or_else(|| panic!("{name} in {tests:?}")).to_string();
     shell.set_property(&item("testPick"), "currentIndex", &index);
     shell.wait_for(&item("testPick"), "currentText", name);
-    reveal(shell, "checkRun");
     shell.click(&item("checkRun"));
     phase(shell, if confirm { "confirm" } else { "ready" }, Duration::from_secs(30));
     let button = if confirm { "confirmRun" } else { "startRun" };
-    reveal(shell, button);
     shell.click(&item(button));
     phase(shell, "ended", Duration::from_secs(90));
     let kept = shell.wait_until(&item("runKept"), "text", Duration::from_secs(10), |t| t.starts_with("kept in "), "the record's folder");
@@ -106,7 +97,6 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     shell.expect_shown(&item("drawStatus"), false, "nothing drawn yet");
     // Drawn where the dialog offers: the documents' folder (none in this home: the home itself)
     // and the test's id with the run's number.
-    reveal(&shell, "drawRecord");
     shell.click(&item("drawRecord"));
     shell.wait_for(PANE, "drawAsking", "true");
     let offered = t.home.path().join("W-0001.pdf");
@@ -185,14 +175,12 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     assert_eq!(folder, "runs/n/0001");
     shell.expect_shown(&item("drawStatus"), false, "what was drawn of the record before is no longer said");
     shell.wait_for(&item("recordStanding"), "text", "awaiting tester, witness");
-    reveal(&shell, "record");
     shell.set_property(&item("signName"), "text", "Zé <b>Ninguém</b> & Co");
     shell.click(&item("signRecord"));
     shell.wait_for(&item("recordStanding"), "text", "awaiting witness");
     // The dialog a tester gets where the system offers none (the offscreen platform here; the
     // tester machine's XFCE, the release staging no platform theme): Qt Quick's own, its file
     // name field holding the name offered, retyped as a person does, Return pressed.
-    reveal(&shell, "drawRecord");
     shell.click(&item("drawRecord"));
     shell.wait_for(PANE, "drawAsking", "true");
     let field = "oficina/fileNameTextField";
@@ -243,7 +231,6 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
 
     // Signed by the witness: what was drawn of the record before its signature is no longer said.
     shell.wait_until(&item("drawStatus"), "text", Duration::from_secs(5), |t| t.starts_with("drawn in "), "drawn");
-    reveal(&shell, "record");
     shell.set_property(&item("signRole"), "currentIndex", "1");
     shell.set_property(&item("signName"), "text", "Rui");
     shell.click(&item("signRecord"));
@@ -270,7 +257,6 @@ fn a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says() {
     // Another test checked: what was drawn of the record before is no longer said.
     shell.set_property(&item("testPick"), "currentIndex", "1");
     shell.wait_for(&item("testPick"), "currentText", "gone.test");
-    reveal(&shell, "checkRun");
     shell.click(&item("checkRun"));
     shell.wait_for(&item("drawStatus"), "text", "");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());

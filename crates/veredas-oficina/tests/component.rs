@@ -741,21 +741,38 @@ fn a_clipped_field(shell: &Shell) -> (i64, String) {
     found.expect("a clipped field")
 }
 
-/// C-250's readiness rule for a click, driven: a field its list clips is never ready, and the click
-/// fails by name, saying what lies under the field's middle (an item other than the field); once the
-/// list has scrolled it in, the same click lands and the field takes the focus.
+/// C-250's readiness rule for a click, driven where its target goes out of sight: a field below its
+/// clipping list's edge is scrolled in as a person scrolls to it (the list moved, nothing else
+/// asked) and the click lands, the field taking the focus; then content laid out above it after
+/// that scroll (the row before it made taller by the field's height and 40 pixels) pushes it below
+/// the edge again, and the next click scrolls it in again and lands. The PDF test's Draw button met
+/// the same at a run's end (C-250's evidence, "Scrolled to, as often as it takes"). A target no
+/// scroll brings in fails by name: `a_box_moved_out_of_its_pane_fails_by_name`.
 #[test]
-fn a_click_waits_until_its_target_is_in_view_and_fails_by_name_when_it_never_is() {
+fn a_click_scrolls_its_target_into_view_again_when_content_laid_out_after_pushes_it_out() {
     let dir = sixty_keys();
     let shell = Shell::start(&[dir.path().to_str().expect("a UTF-8 path")], &[]);
     let (row, field) = a_clipped_field(&shell);
-    let refused = shell.try_click(&field, Duration::from_secs(1)).expect_err("a field its list clips is not ready for a click");
-    let under = refused.rsplit_once(", under it ").map(|(_, u)| u.to_string()).unwrap_or_default();
-    assert!(refused.starts_with(&format!("{field}: never ready for an action (shown, enabled, still, inside the window, the click landing on it)")), "{refused}");
-    assert!(under.len() > 2 && !under.contains(&format!("field{row}")), "what lies under the clipped field's middle is named, and is not the field: {refused}");
-    shell.invoke(EDITOR, "showField", &[X::Int(row)]);
+    let top = shell.property(FORM, "contentY");
     shell.click(&field);
     shell.expect(&field, "activeFocus", "true", "the field scrolled in takes the click");
+    shell.wait_until(FORM, "contentY", WAIT, |y| y != top, "the list scrolled by the click");
+    // The focus taken elsewhere, then the row before the field made taller: the field pushed below
+    // the list's edge after the scroll that showed it.
+    shell.click(CASE);
+    shell.expect(&field, "activeFocus", "false", "the focus gone to the box");
+    // Past the edge by its own height and 40 pixels: a row pushed further than the list keeps made
+    // rows for is no item any more.
+    let above = format!("{EDITOR}/fieldRow{}", row - 1);
+    let field_height = place(&shell, &field).expect("the field's place")[3];
+    let tall = shell.property(&above, "height").parse::<f64>().expect("a height") + field_height + 40.0;
+    shell.set_property(&above, "height", &tall.to_string());
+    shell.eventually(
+        || place(&shell, &field).zip(place(&shell, FORM)).is_some_and(|(f, list)| f[1] + f[3] / 2.0 > list[1] + list[3]),
+        "the field pushed below the list's edge",
+    );
+    shell.click(&field);
+    shell.expect(&field, "activeFocus", "true", "the field scrolled in again takes the click");
     assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());
 }
 
@@ -809,7 +826,8 @@ fn an_action_that_reaches_another_item_fails_by_name() {
 /// C-250's rules, driven where Qt's delivery goes by more than the items' places: the trail's case
 /// box moved up out of its pane (its middle just above the pane's top, and far above it, over the
 /// editors' area), where Qt does not deliver a press to it, fails by name, never ready or its press
-/// said to have gone elsewhere, and the box stays unchecked.
+/// said to have gone elsewhere, and the box stays unchecked. Never ready, no view holding it was
+/// scrolled (none holds it) and the failure names what lies under its middle, not the box.
 #[test]
 fn a_box_moved_out_of_its_pane_fails_by_name() {
     let shell = Shell::start(&[], &[]);
@@ -836,6 +854,9 @@ fn a_box_moved_out_of_its_pane_fails_by_name() {
         let elsewhere = refused.strip_prefix(&format!("{CASE}: the press went to ")).is_some_and(|w| !w.ends_with("/caseBox"));
         let never = refused.starts_with(&format!("{CASE}: never ready for an action"));
         assert!(elsewhere || never, "{refused}");
+        // Never ready: no view holds it to scroll, and what lies under its middle is named.
+        let under = refused.rsplit_once(", under it ").map(|(_, u)| u.to_string()).unwrap_or_default();
+        assert!(!never || (refused.contains("its views scrolled toward it 0 times") && under.len() > 2 && !under.contains("caseBox")), "{refused}");
         shell.expect(CASE, "checked", "false", "the box took no click");
     }
     assert!(shell.errors().is_empty(), "Spix's errors: {:?}", shell.errors());

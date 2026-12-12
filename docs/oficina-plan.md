@@ -870,7 +870,14 @@ naming `QMAKE`), and the tests' driver a feature of its own, never on by default
   The model's own tests (`tests/tree_model.rs`, `tests/document_model.rs`) run in every build of
   the suite, Qt or none; a clause names them beside its window's test where they prove a breadth
   no window run can (C-253: every TOML text the suite holds, edited value by value). Each test file that starts the window declares the driver's module (`mod common;`) and
-  requires `driver` (C-250 holds that rule, not a list of names). The platform's test (C-252) is
+  requires `driver` (C-250 holds that rule, not a list of names). A test acts through the harness
+  (`tests/common/mod.rs`) as a person does: a click waits until its target is ready (shown,
+  enabled, still, its middle inside the window, the click landing on it), scrolling the views
+  that hold it toward it as a person scrolls, as often as it takes within ten seconds (content
+  laid out after a scroll can push it out again); keys wait until the target holds the focus; each
+  action is checked against the item that took it, and a failure says by name what it last read
+  (C-250). A pane keeps no seam to scroll for the tests; a list's row not yet made is no item, and
+  its test brings it in (the editor's `showField`). The platform's test (C-252) is
   itself the X server and every Wayland compositor the window could find (sockets that only
   listen, and one handed over by `WAYLAND_SOCKET`), in each session where Qt left alone would try
   Wayland, so it needs no display. The whole-suite run holds the window's tests with `--features veredas-oficina/driver`.

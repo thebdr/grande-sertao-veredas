@@ -31,11 +31,6 @@ fn item(name: &str) -> String {
     format!("{PANE}/{name}")
 }
 
-fn reveal(shell: &Shell, name: &str) {
-    assert_eq!(shell.act(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
-    std::thread::sleep(Duration::from_millis(100));
-}
-
 #[cfg(target_os = "linux")]
 fn phase(shell: &Shell, expected: &str, within: Duration) {
     shell.wait_until(PANE, "phase", within, |p| p == expected, expected);
@@ -48,10 +43,8 @@ fn run(shell: &Shell, name: &str) -> String {
     let index = tests.iter().position(|t| t == name).unwrap_or_else(|| panic!("{name} in {tests:?}")).to_string();
     shell.set_property(&item("testPick"), "currentIndex", &index);
     shell.wait_for(&item("testPick"), "currentText", name);
-    reveal(shell, "checkRun");
     shell.click(&item("checkRun"));
     phase(shell, "ready", Duration::from_secs(30));
-    reveal(shell, "startRun");
     shell.click(&item("startRun"));
     phase(shell, "ended", Duration::from_secs(90));
     let kept = shell.wait_until(&item("runKept"), "text", Duration::from_secs(10), |t| t.starts_with("kept in "), "the record's folder");
@@ -60,7 +53,6 @@ fn run(shell: &Shell, name: &str) -> String {
 
 /// The records' list opened as a person opens it (read again then), and closed: what it says.
 fn listed(shell: &Shell, before: &str) -> Vec<(String, String, bool)> {
-    reveal(shell, "recordPick");
     shell.click(&item("recordPick"));
     shell.wait_for(PANE, "recordsOpen", "true");
     let json = shell.wait_until(PANE, "recordsJson", Duration::from_secs(20), |j| j != before, "the list read again");
@@ -75,14 +67,12 @@ fn listed(shell: &Shell, before: &str) -> Vec<(String, String, bool)> {
 fn open(shell: &Shell, index: usize, folder: &str) {
     shell.invoke(PANE, "pick", &[X::Int(index as i64)]);
     shell.wait_for(PANE, "pickedFolder", folder);
-    reveal(shell, "openRecord");
     shell.click(&item("openRecord"));
     shell.wait_for(&item("runKept"), "text", &format!("kept in {folder}"));
 }
 
 #[cfg(target_os = "linux")]
 fn signed_as(shell: &Shell, role: usize, name: &str) {
-    reveal(shell, "record");
     shell.set_property(&item("signRole"), "currentIndex", &role.to_string());
     shell.set_property(&item("signName"), "text", name);
     shell.click(&item("signRecord"));
@@ -123,7 +113,6 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     // the run shown before cleared, the check's offer gone with its phase.
     let tests: Vec<String> = serde_json::from_str(&shell.property(PANE, "testsJson")).expect("the tests");
     shell.set_property(&item("testPick"), "currentIndex", &tests.iter().position(|t| t == "none.test").expect("none.test").to_string());
-    reveal(&shell, "checkRun");
     shell.click(&item("checkRun"));
     phase(&shell, "ready", Duration::from_secs(30));
     open(&shell, 1, "runs/n/0001");
@@ -147,7 +136,6 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     shell.wait_for(&item("recordStanding"), "text", "signed");
     let signatures = shell.property(&item("recordSignatures"), "text");
     assert!(signatures.contains("\nwitness: Rui Costa, "), "{signatures}");
-    reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "late");
     shell.click(&item("setNote"));
     shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("signed: "), "the note refused once signed");
@@ -186,7 +174,6 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     assert_eq!(list[0].1, "N run 2: passed, awaiting tester, witness");
     open(&shell, 0, "runs/n/0002");
     // Noted while unsigned: the note set, as for a record kept.
-    reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "witnessed the day after");
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "witnessed the day after");
@@ -201,10 +188,8 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     let tests: Vec<String> = serde_json::from_str(&shell.property(PANE, "testsJson")).expect("the tests");
     let long = tests.iter().position(|t| t == "long.test").expect("long.test").to_string();
     shell.set_property(&item("testPick"), "currentIndex", &long);
-    reveal(&shell, "checkRun");
     shell.click(&item("checkRun"));
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "running", Duration::from_secs(30));
     // Neither the list nor Open answers a person meanwhile, and the pane refuses all the same.
@@ -240,7 +225,6 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     std::fs::create_dir_all(t.dir.path().join("runs/a/0001")).expect("a run's folder");
     std::fs::write(t.dir.path().join("runs/a/0001/report.toml"), &kept).expect("a report");
     let before = shell.property(PANE, "recordsJson");
-    reveal(&shell, "recordPick");
     shell.click(&item("recordPick"));
     shell.wait_for(PANE, "recordsOpen", "true");
     shell.invoke(PANE, "pick", &[X::Int(1)]);
@@ -250,7 +234,6 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     // The pick is the record picked, at its new place.
     shell.wait_for(PANE, "pickedFolder", "runs/n/0001");
     shell.wait_for(&item("recordPick"), "currentIndex", "2");
-    reveal(&shell, "openRecord");
     shell.click(&item("openRecord"));
     shell.wait_for(&item("runKept"), "text", "kept in runs/n/0001");
     // A record whose signing takes a while (40,000 values reported): signed, and before the answer
@@ -283,7 +266,6 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     open(&shell, at("runs/s/0001"), "runs/s/0001");
     shell.wait_for(&item("recordStanding"), "text", "awaiting witness");
     signed_as(&shell, 1, "Rui Costa");
-    reveal(&shell, "openRecord");
     shell.click(&item("openRecord"));
     let until = std::time::Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(slow.join("report.toml")).expect("the report").contains("name = \"Rui Costa\"") {
@@ -306,7 +288,6 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     shell.invoke(PANE, "pick", &[X::Int(at("runs/a/0001") as i64)]);
     shell.wait_for(PANE, "pickedFolder", "runs/a/0001");
     std::fs::remove_dir_all(t.dir.path().join("runs/a")).expect("removed");
-    reveal(&shell, "openRecord");
     shell.click(&item("openRecord"));
     shell.wait_for(&item("recordError"), "text", "the record kept in runs/a/0001 is gone since the list was read: read the list again");
     let gone = listed(&shell, &shell.property(PANE, "recordsJson"));
@@ -322,7 +303,6 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     std::fs::create_dir_all(t.dir.path().join("runs/b/0001")).expect("a run's folder");
     std::fs::write(t.dir.path().join("runs/b/0001/report.toml"), &kept).expect("a report sorting first");
     let before = shell.property(PANE, "recordsJson");
-    reveal(&shell, "recordPick");
     shell.click(&item("recordPick"));
     shell.wait_for(PANE, "recordsOpen", "true");
     shell.wait_until(PANE, "recordsJson", Duration::from_secs(60), |j| j != before, "the listing's end, the list open");
@@ -345,7 +325,6 @@ fn a_pick_survives_a_slow_listing_and_an_answer_for_one_record_never_lands_on_an
     shell.wait_for(PANE, "pickedFolder", "runs/c/0001");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(t.dir.path().join("runs/c"), std::fs::Permissions::from_mode(0o000)).expect("unreadable");
-    reveal(&shell, "openRecord");
     shell.click(&item("openRecord"));
     let said = shell.wait_until(&item("recordError"), "text", Duration::from_secs(20), |e| e.starts_with("the record kept in runs/c/0001 cannot be reached since the list was read: "), "unreachable");
     std::fs::set_permissions(t.dir.path().join("runs/c"), std::fs::Permissions::from_mode(0o755)).expect("readable again");
@@ -396,7 +375,6 @@ fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_s
             std::fs::create_dir_all(p.join(first_sorting)).expect("a run's folder");
             std::fs::write(p.join(first_sorting).join("report.toml"), &kept).expect("a report");
             let before = shell.property(PANE, "recordsJson");
-            reveal(&shell, "recordPick");
             shell.click(&item("recordPick"));
             shell.wait_until(PANE, "recordsJson", Duration::from_secs(20), |j| j != before, "the quick listing's end");
             let now = at + 1 + k;
@@ -411,7 +389,6 @@ fn a_pick_keeps_its_record_when_a_quick_listing_ends_as_the_list_opens_in_each_s
             shell.expect(PANE, "pickedFolder", &"runs/c/0001", &format!("{style}, {}", if settle { "settled" } else { "at once" }));
             shell.wait_for(&item("recordPick"), "currentIndex", &now.to_string());
         }
-        reveal(&shell, "openRecord");
         shell.click(&item("openRecord"));
         shell.wait_for(&item("runKept"), "text", "kept in runs/c/0001");
         assert!(shell.errors().is_empty(), "{style}: {:?}", shell.errors());

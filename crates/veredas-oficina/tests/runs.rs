@@ -22,12 +22,6 @@ use plant::{Bench, Plant, WRITES, beside, project, test_of};
 
 const PANE: &str = "oficina/runsPane";
 
-/// Scroll the pane to the item named `name`, as a person does before pressing in it.
-fn reveal(shell: &Shell, name: &str) {
-    assert_eq!(shell.act(PANE, "reveal", &[X::Str(name.into())]), X::Bool(true), "{name}");
-    std::thread::sleep(Duration::from_millis(100));
-}
-
 fn item(name: &str) -> String {
     format!("{PANE}/{name}")
 }
@@ -81,7 +75,6 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     );
     shell.expect_shown(&item("startRun"), false, "a confirmation, not a plain run");
     // Confirmed: the run followed step by step, its verdict and its record.
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "ended", Duration::from_secs(90));
     let r = rows(&shell);
@@ -104,7 +97,6 @@ fn a_test_s_writes_are_confirmed_its_run_followed_and_its_record_noted_and_signe
     assert!(t.dir.path().join(&folder).join("report.toml").is_file() || t.dir.path().join(&folder).is_dir(), "{folder}");
     shell.wait_for(&item("recordStanding"), "text", "unsigned");
     // Noted, then signed by a typed name: the standing and the signature as the report has them.
-    reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "Held full throughout.");
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "Held full throughout.");
@@ -137,7 +129,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     // Then the test edited: the run refuses the confirmation and lists them again.
     let before = shell.property(&item("confirmFingerprint"), "text");
     std::fs::write(t.dir.path().join("w.test"), test_of("W", &format!("{WRITES}  step again write plc_main.run := 1\n"))).expect("edited");
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(60), |s| s == "the run asks to confirm its writes again", "confirmed again");
     shell.expect(PANE, "phase", &"confirm", "");
@@ -148,7 +139,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     // the project mended, run again as it was confirmed, its writes done.
     let saved = std::fs::read_to_string(t.dir.path().join("project.toml")).expect("the project");
     std::fs::write(t.dir.path().join("project.toml"), saved.replacen("version = 1", "version = 9", 1)).expect("a project of another version");
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "again", Duration::from_secs(60));
     shell.expect(&item("runStatus"), "text", &"the run was refused for its project (exit 4): run it again", "");
@@ -157,7 +147,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.expect_shown(&item("restartAndRun"), false, "");
     shell.expect_shown(&item("runAsItRuns"), false, "");
     std::fs::write(t.dir.path().join("project.toml"), &saved).expect("the project mended");
-    reveal(&shell, "runAgain");
     shell.click(&item("runAgain"));
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
@@ -166,14 +155,12 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     std::fs::write(t.dir.path().join("elsewhere.test"), test_of("E", "  portal \"another hall\"\n  modes replay\n  step r report plc_main.level\n")).expect("a test of another session");
     check(&shell, "elsewhere.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "refused", Duration::from_secs(60));
     shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.lines().map(|l| l.split(": ").next().unwrap_or("")).eq(["session_name", "mode"]), "each reason on its line");
     // A tag the session lacks: refused with its kind, nothing kept.
     check(&shell, "gone.test");
     phase(&shell, "confirm", Duration::from_secs(30));
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "refused", Duration::from_secs(60));
     shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("binding: "), "refused `binding`");
@@ -186,14 +173,12 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     phase(&shell, "ready", Duration::from_secs(30));
     shell.expect_shown(&item("confirmRun"), false, "");
     shell.expect_shown(&item("confirmLimit"), false, "");
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
     shell.expect(&item("runInstance"), "text", &format!("instance process {}, joined, its switch held by supervisao", other.pid()), "");
     shell.wait_for(&item("recordStanding"), "text", "awaiting tester, witness");
     // Noted: the standing as comissionador's own command then prints it, the same.
-    reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "Beside another member.");
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "Beside another member.");
@@ -208,7 +193,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     // A wait stopped: the step under way while it waits, then stopped, what the run made kept.
     check(&shell, "long.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     let until = Instant::now() + Duration::from_secs(60);
     loop {
@@ -219,7 +203,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
         assert!(Instant::now() < until, "the wait never shown under way: {r:?}");
         std::thread::sleep(Duration::from_millis(100));
     }
-    reveal(&shell, "stopRun");
     shell.click(&item("stopRun"));
     phase(&shell, "ended", Duration::from_secs(60));
     let r = rows(&shell);
@@ -231,14 +214,12 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     std::io::Write::write_all(&mut f, b"# edited while its instance runs\n").expect("an edit");
     check(&shell, "none.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "edited", Duration::from_secs(60));
     shell.expect(&item("runStatus"), "text", &"the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends", "");
     shell.wait_until(&item("runRefusals"), "text", Duration::from_secs(10), |t| t.starts_with("edited: "), &format!("{}({})", "starts_with", "edited: "));
     shell.expect_shown(&item("restartAndRun"), false, "");
     shell.expect_shown(&item("runAgain"), true, "");
-    reveal(&shell, "runAsItRuns");
     shell.click(&item("runAsItRuns"));
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
@@ -249,7 +230,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     // ends the wait: that instance gone, nothing runs.
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
     shell.expect(&item("runStatus"), "text", &"the run would hold the switch over an instance running other files than it read: restart it on the saved files and run", "");
@@ -257,7 +237,6 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     shell.expect_shown(&item("runAsItRuns"), false, "no run on it offered");
     shell.expect_shown(&item("runAgain"), false, "no run on it offered");
     let old = other.pid();
-    reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
     phase(&shell, "waiting", Duration::from_secs(10));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
@@ -277,13 +256,10 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     std::io::Write::write_all(&mut f, b"# edited again\n").expect("an edit");
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
-    reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
-    reveal(&shell, "stopWaiting");
     shell.click(&item("stopWaiting"));
     phase(&shell, "held", Duration::from_secs(10));
     let stopped = "stopped waiting: the run would hold the switch over an instance running other files than it read";
@@ -303,10 +279,8 @@ fn problems_an_edited_test_a_missing_tag_a_test_writing_nothing_and_a_stop_are_t
     std::io::Write::write_all(&mut f, b"# edited a third time\n").expect("an edit");
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
-    reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(20), |s| s == "waiting for the instance running the earlier version to end: its members supervisao", "its member named");
     let old = other.pid();
@@ -348,7 +322,6 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     // earlier version), run again offered beside the run on it as it runs; run again, it joins.
     check(&shell, "n.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "edited", Duration::from_secs(60));
     shell.expect(&item("runStatus"), "text", &"the project's instance runs other files than the run read: run again, run on it as it runs, or wait until it ends", "");
@@ -356,7 +329,6 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     shell.expect_shown(&item("runAsItRuns"), true, "");
     let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
     let pid: u32 = calls.split_whitespace().next().and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{calls}"));
-    reveal(&shell, "runAgain");
     shell.click(&item("runAgain"));
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
@@ -366,13 +338,11 @@ fn an_instance_started_on_files_saved_after_the_run_read_them_is_run_again_witho
     gone(pid);
     check(&shell, "w.test");
     phase(&shell, "confirm", Duration::from_secs(30));
-    reveal(&shell, "confirmRun");
     shell.click(&item("confirmRun"));
     phase(&shell, "held", Duration::from_secs(60));
     shell.expect(&item("runStatus"), "text", &"the run would hold the switch over an instance running other files than it read: restart it on the saved files and run", "");
     let calls = std::fs::read_to_string(&log).expect("the stand-in's calls");
     let second: u32 = calls.lines().nth(1).and_then(|l| l.split_whitespace().next()).and_then(|p| p.parse().ok()).unwrap_or_else(|| panic!("{calls}"));
-    reveal(&shell, "restartAndRun");
     shell.click(&item("restartAndRun"));
     phase(&shell, "ended", Duration::from_secs(90));
     shell.wait_until(&item("runVerdict"), "text", Duration::from_secs(10), |t| t.starts_with("passed"), &format!("{}({})", "starts_with", "passed"));
@@ -463,7 +433,6 @@ esac
     // Another version of the run's format: refused, and said still once the run has ended.
     check(&shell, "v2.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "unread", Duration::from_secs(30));
     shell.expect(&item("runStatus"), "text", &"the run's output is not read past: `veredas-run-events` version 2 is not `veredas-run-events` version 1: this Oficina reads that one alone (exit 0)", "");
@@ -471,7 +440,6 @@ esac
     // the folder after it never taken.
     check(&shell, "mid.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "unread", Duration::from_secs(30));
     shell.wait_until(&item("runStatus"), "text", Duration::from_secs(10), |t| t.starts_with("the run's output is not read past: no text `to` in ") && t.ends_with(" (exit 0)"), "the output not read past");
@@ -480,13 +448,11 @@ esac
     // all the same, the engine's answer shown.
     check(&shell, "kept.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(30));
     shell.wait_for(&item("recordError"), "text", "report.toml: `veredas-report` version 2 is not `veredas-report` version 1: this Oficina reads that one alone");
     shell.expect(&item("recordStanding"), "text", &"", "");
     shell.expect_shown(&item("recordSignatures"), false, "");
-    reveal(&shell, "record");
     shell.set_property(&item("recordNote"), "text", "n");
     shell.click(&item("setNote"));
     shell.wait_for(&item("recordNoteShown"), "text", "set by the stand-in");
@@ -495,7 +461,6 @@ esac
     // A record not kept: why, beside the verdict.
     check(&shell, "lost.test");
     phase(&shell, "ready", Duration::from_secs(30));
-    reveal(&shell, "startRun");
     shell.click(&item("startRun"));
     phase(&shell, "ended", Duration::from_secs(30));
     shell.expect(&item("runVerdict"), "text", &"passed: nothing to do", "");

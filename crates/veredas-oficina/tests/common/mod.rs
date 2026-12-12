@@ -344,10 +344,15 @@ impl Shell {
     /// the window, and the click there predicted to land on it (the server's `hitAt`: the item Qt's
     /// delivery would pick at that point, by the same rule, the target or inside it; a field a
     /// clipping list hides, or a box another item covers, is not ready), up to [`WAIT`]; fails by
-    /// name with what it last read. Every click of the harness waits for it first, and a key or
-    /// typed text for [`Shell::ready_for_keys`]: an action sent once to a target not yet ready is
-    /// lost, and no wait after it brings it back. (An action sent around the harness is refused by
-    /// the component test, C-250.)
+    /// name with what it last read. While it is shown and enabled but not ready, the views that hold
+    /// it are scrolled toward it as a person scrolls to a control out of sight (the server's
+    /// `bringIntoView`: each Flickable among its ancestors, a ScrollView's or a list's, just far
+    /// enough to show it, never past the content's ends), at every read, so content laid out after
+    /// a scroll that pushes it out again is scrolled past again, as often as it takes within the
+    /// bound. A list's row not yet made is no item to scroll to: the test brings it in. Every click
+    /// of the harness waits for it first, and a key or typed text for [`Shell::ready_for_keys`]: an
+    /// action sent once to a target not yet ready is lost, and no wait after it brings it back. (An
+    /// action sent around the harness is refused by the component test, C-250.)
     pub fn ready(&self, path: &str) {
         self.check_ready(path, true, WAIT).unwrap_or_else(|e| self.fail(&e));
     }
@@ -369,6 +374,7 @@ impl Shell {
     pub fn check_ready(&self, path: &str, placed: bool, within: Duration) -> Result<(), String> {
         let until = Instant::now() + within;
         let window = path.split('/').next().unwrap_or(path).to_string();
+        let mut scrolled = 0u32;
         loop {
             // Shown first: a property read of an item that is not there is one of Spix's errors.
             let last = if self.visible(path) {
@@ -408,8 +414,12 @@ impl Shell {
                 if enabled_ok && if placed { inside && still && lands } else { focused } {
                     return Ok(());
                 }
+                // Out of sight or under another item: scrolled toward, as a person scrolls to it.
+                if placed && enabled_ok && matches!(self.try_call("bringIntoView", &[X::Str(path.into())]), Ok(X::Bool(true))) {
+                    scrolled += 1;
+                }
                 if placed {
-                    format!("enabled {enabled:?}, at {place:?} then {again:?}, its middle inside the window {inside}, under it {hit:?}")
+                    format!("enabled {enabled:?}, at {place:?} then {again:?}, its middle inside the window {inside}, its views scrolled toward it {scrolled} times, under it {hit:?}")
                 } else {
                     format!("enabled {enabled:?}, the keyboard's focus {focused}")
                 }
@@ -523,7 +533,7 @@ impl Shell {
         self.call("invokeMethod", &[X::Str(path.into()), X::Str(method.into()), X::Array(args.to_vec())])
     }
 
-    /// Call `path`'s QML function `method`, one that acts (a composition, a commit, a reveal, an
+    /// Call `path`'s QML function `method`, one that acts (a composition, a commit, a row shown, an
     /// export started): its answer is what it did, read once as it returns. Asserting it is no
     /// read of the window's state; the component test (C-250) refuses `invoke` inside an
     /// assertion and lets `act` through.
