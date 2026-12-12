@@ -640,10 +640,13 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
     // which the page's `toFixed` rounds as its exact value says. And a view of text whose white
     // space is its own (two spaces, leading ones, a tab, a line break, a column named with two
     // spaces), drawn as written.
+    // And a view of nested values (portal's C-041): a LIST, a JSON array, and a STRUCT whose members
+    // are declared out of name order, a JSON object with its members in name order, each drawn as
+    // its compact JSON.
     // And two times portal pages by that the page must hold a window over: `gaps`, whose time is null
     // on some rows (outlet 2's), `halves`, whose time is no whole number, and `decis`, whose time is
     // a DECIMAL finer than the double portal writes it as (the newest row's time above that double).
-    std::fs::write(&project, format!("{text}\n[[table]]\nname = \"gaps\"\nsql = \"SELECT CASE WHEN outlet = 2 THEN NULL ELSE index_ms END AS index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"halves\"\nsql = \"SELECT (index_ms + 0.5)::DOUBLE AS index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"decis\"\nsql = \"SELECT (index_ms + 0.0001)::DECIMAL(18,4) AS index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"{VIEW}\"\nsql = \"SELECT outlet, travel > 12 AS slow FROM sorts\"\n\n[[table]]\nname = \"stamped\"\nsql = \"SELECT ts, outlet FROM sorts\"\n\n[[table]]\nname = \"indexed\"\nsql = \"SELECT index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"shifted\"\nsql = \"SELECT index_ms, ts + INTERVAL 1 MINUTE AS ts, outlet FROM sorts\"\n\n[[table]]\nname = \"spaces\"\nsql = \"SELECT index_ms, 'a  b' AS two, '   lead' AS lead, 'x' || chr(9) || 'y' AS tab, 'p' || chr(10) || 'q' AS line, 1 AS \\\"two  words\\\" FROM sorts\"\n\n[[table]]\nname = \"magnitudes\"\nsql = \"SELECT 9.5e20::DOUBLE AS below, 1e21::DOUBLE AS edge, -3.5e21::DOUBLE AS negative, 1e22::DOUBLE AS big, -0.25::DOUBLE AS quarter, -7.0::DOUBLE AS seven, -0.0001::DOUBLE AS tiny, -0.0625::DOUBLE AS ntie, 0.0625::DOUBLE AS ptie, 1.0005::DOUBLE AS under, -2.0625::DOUBLE AS ntie2\"\n")).unwrap();
+    std::fs::write(&project, format!("{text}\n[[table]]\nname = \"gaps\"\nsql = \"SELECT CASE WHEN outlet = 2 THEN NULL ELSE index_ms END AS index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"halves\"\nsql = \"SELECT (index_ms + 0.5)::DOUBLE AS index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"decis\"\nsql = \"SELECT (index_ms + 0.0001)::DECIMAL(18,4) AS index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"{VIEW}\"\nsql = \"SELECT outlet, travel > 12 AS slow FROM sorts\"\n\n[[table]]\nname = \"stamped\"\nsql = \"SELECT ts, outlet FROM sorts\"\n\n[[table]]\nname = \"indexed\"\nsql = \"SELECT index_ms, outlet FROM sorts\"\n\n[[table]]\nname = \"shifted\"\nsql = \"SELECT index_ms, ts + INTERVAL 1 MINUTE AS ts, outlet FROM sorts\"\n\n[[table]]\nname = \"spaces\"\nsql = \"SELECT index_ms, 'a  b' AS two, '   lead' AS lead, 'x' || chr(9) || 'y' AS tab, 'p' || chr(10) || 'q' AS line, 1 AS \\\"two  words\\\" FROM sorts\"\n\n[[table]]\nname = \"magnitudes\"\nsql = \"SELECT 9.5e20::DOUBLE AS below, 1e21::DOUBLE AS edge, -3.5e21::DOUBLE AS negative, 1e22::DOUBLE AS big, -0.25::DOUBLE AS quarter, -7.0::DOUBLE AS seven, -0.0001::DOUBLE AS tiny, -0.0625::DOUBLE AS ntie, 0.0625::DOUBLE AS ptie, 1.0005::DOUBLE AS under, -2.0625::DOUBLE AS ntie2\"\n\n[[table]]\nname = \"nested\"\nsql = \"SELECT index_ms, outlet, [outlet, outlet * 2] AS list, {{'z': outlet, 'a': 'x'}} AS pair FROM sorts\"\n")).unwrap();
     let log = dir.path().join("loop/sorts.log");
     std::fs::write(&log, "").unwrap();
     let hall_log = dir.path().join("hall/sorts.log");
@@ -675,7 +678,7 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
     assert_eq!(status, 200);
     let mut names: Vec<(String, String)> = t["tables"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap().to_string(), x["kind"].as_str().unwrap().to_string())).collect();
     names.sort();
-    assert_eq!(names.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["decis", "gaps", "halves", "indexed", "magnitudes", "outlets", "plc_main", "samples", "shifted", VIEW, "sorts", "spaces", "stamped"]);
+    assert_eq!(names.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["decis", "gaps", "halves", "indexed", "magnitudes", "nested", "outlets", "plc_main", "samples", "shifted", VIEW, "sorts", "spaces", "stamped"]);
     assert_eq!(names.iter().find(|(n, _)| n == "outlets").unwrap().1, "view");
     let sorts = t["tables"].as_array().unwrap().iter().find(|x| x["name"] == "sorts").unwrap();
     let cols: Vec<&str> = sorts["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
@@ -889,6 +892,18 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
         let ordered = has("index_ms") || has("ts");
         let said = format!("rows {}–{n} of {total}{}", if n == 0 { 0 } else { 1 }, if ordered { ", newest first" } else { ", unordered" });
         assert_eq!((s["head"].clone(), s["body"].clone(), s["said"].clone(), s["all_shown"].clone()), (json!(head), json!(body), json!(said), json!(true)), "{name}");
+        // A nested value drawn as its compact JSON, read off the page alone: the list in its order,
+        // the struct's members in name order (declared `z`, then `a`).
+        if name == "nested" {
+            let at = |c: &str| s["head"].as_array().unwrap().iter().position(|h| h.as_str().unwrap().starts_with(&format!("{c} "))).unwrap();
+            let (o, l, r) = (at("outlet"), at("list"), at("pair"));
+            let rows = s["body"].as_array().unwrap();
+            assert!(!rows.is_empty());
+            for row in rows {
+                let outlet: i64 = row[o].as_str().unwrap().parse().unwrap();
+                assert_eq!((row[l].as_str().unwrap(), row[r].as_str().unwrap()), (format!("[{outlet},{}]", outlet * 2).as_str(), format!("{{\"a\":\"x\",\"z\":{outlet}}}").as_str()), "{row}");
+            }
+        }
         // Its first page's buttons by its place: Newer off, Older off when it is the last too.
         assert_eq!((s["newer"].clone(), s["older"].clone()), (json!(true), json!(total <= 50)), "{name}: its pager on a first page of {total}");
         // And drawn as the page wrote it, by the views' shared census: its words, its white space at
@@ -918,12 +933,13 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
                     Value::Bool(_) => "boolean",
                     Value::Number(_) => "number",
                     Value::String(_) => "text",
-                    _ => "other",
+                    Value::Array(_) => "array",
+                    Value::Object(_) => "object",
                 });
             }
         }
     }
-    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), ["boolean", "null", "number", "text"], "every kind of value portal's rows carry");
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), ["array", "boolean", "null", "number", "object", "text"], "every kind of value portal's rows carry");
     // And every way portal finds a table's time, by its own rule (`index_ms`, else `ts`, else
     // none): each a table here, said newest first or unordered as portal orders it.
     assert_eq!(times.into_iter().collect::<Vec<_>>(), ["index_ms", "none", "ts"], "every way portal finds a table's time");
