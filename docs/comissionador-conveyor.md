@@ -82,7 +82,11 @@ its own; port 4856 must be free (a part that cannot start ends the bench). Start
 with no bench, the first run is refused at once all the same, its writes listed for confirmation
 (that is decided before anything starts), and the confirmed run waits 30 s for the controller, then
 is aborted at `start`, its write refused as not connected to the server, and kept under
-`runs/cnv-001/0001/`, so the run with the bench takes the next number. On the tester machine the conveyor already
+`runs/cnv-001/0001/`, so the run with the bench takes the next number. If another server answers on
+that port, the confirmed run reaches it: its first write is sent there and refused, and the run is
+aborted at `start` with that server's own answer (`the plant answered BadNodeIdUnknown` when it holds
+no `cmd`), and kept the same way; the run sends a write once and never waits a server out, so stop
+what holds the port, start the bench and run again. On the tester machine the conveyor already
 runs on that port, with a project of its own beside it: there the tester uses that project and
 leaves this stand-in aside.
 

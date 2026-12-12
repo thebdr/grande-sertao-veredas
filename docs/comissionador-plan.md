@@ -479,6 +479,12 @@ Recorded as the build meets them.
   build. Since the tests are one program, comissionador has no `component` program: the guard runs
   as `--test suite -E 'test(/^component::/)'`, and a critic's copy runs it inside its probe binary
   (`#[path = "component.rs"] mod guard;` in `tests/probe.rs`).
+- **A port picked free and let go is anyone's** (C-206, C-202). The conveyor's test picked its
+  port free, let it go and ran with no bench on it for half a minute: under the whole suite another
+  test's OPC UA server took it once, and the run with no bench met that server, `the plant answered
+  BadNodeIdUnknown`, where it expected nothing (core's gate, 2026-12-10). A test binds port 0 and
+  writes the project for the port it got; a port that must answer nothing is held by the test
+  (`common::Closer`, a listener closing every connection), also after a server it stops.
 - **A session's store is fresh** (C-205). Portal refuses a database already at the store's path,
   so a session started for a replay holds only what its start reads, and the project's start in
   the past is the stamped logs' alone: a file is read from its first line, a family backfills from

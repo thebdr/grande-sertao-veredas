@@ -366,7 +366,12 @@ fn a_write_the_switch_or_the_plant_refuses_mid_run_ends_its_step_in_error() {
     assert_eq!(tag(&bench, "run"), "Int32(0)");
     // The plant away: the server stopped, the write refused in portal's words.
     s.set_writes_armed(true);
+    let url = bench.server("plc").unwrap().endpoint_url.clone();
+    let port: u16 = url.trim_end_matches('/').rsplit(':').next().unwrap().parse().unwrap();
     bench.stop();
+    // Its port held by the test, so no other test's server takes it and answers portal's
+    // reconnecting session in the plant's place (the conveyor's run with no bench met one once).
+    let _away = Closer::at(port, Duration::from_secs(10));
     std::thread::sleep(Duration::from_millis(500));
     let (r, _) = run_with(&c, s.live(), &RunOptions::live()).unwrap();
     let w = &r.writes[0];

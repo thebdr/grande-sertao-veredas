@@ -24,6 +24,47 @@ pub fn wait(within: Duration, mut what: impl FnMut() -> bool) -> bool {
     what()
 }
 
+/// A port no plant answers on and no other server can take: a listener of the test's own that
+/// closes every connection it is offered, held until the test's process ends. A port picked free
+/// and let go is anyone's: under the whole suite another test's OPC UA server took the conveyor's
+/// for its run with no bench, and the run met that server, `BadNodeIdUnknown` for `cmd`, where it
+/// expected nothing (core's gate, 2026-12-10).
+pub struct Closer {
+    pub port: u16,
+}
+
+impl Closer {
+    /// On a port of the kernel's choosing.
+    pub fn anywhere() -> Closer {
+        Closer::serve(std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+    }
+
+    /// On `port`, once the server that held it has let it go: a server's stop closes its listener
+    /// on its own runtime, so the port is taken again until `within` (the listener reuses the
+    /// address over the stopped server's closed connections). Another server taking it first
+    /// fails the test by name.
+    pub fn at(port: u16, within: Duration) -> Closer {
+        let started = Instant::now();
+        loop {
+            match std::net::TcpListener::bind(("127.0.0.1", port)) {
+                Ok(l) => return Closer::serve(l),
+                Err(_) if started.elapsed() < within => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => panic!("port {port} was not free again within {within:?} after its server stopped: {e}"),
+            }
+        }
+    }
+
+    fn serve(listener: std::net::TcpListener) -> Closer {
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                drop(conn);
+            }
+        });
+        Closer { port }
+    }
+}
+
 pub fn doc(name: &str) -> String {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(name);
     std::fs::read_to_string(p).unwrap().replace("\r\n", "\n")
