@@ -11,15 +11,15 @@
     "store"
   ],
   "exitCode": 0,
-  "outputSha": "fb95fd0fdc7f82fbb00a12f3ef6437a988f62fb27b0ec44bf8234cdbd9101095",
-  "outputTail": "test a_headerless_file_of_decimal_commas_cut_short_reads_on_its_own_delimiter ... ok\ntest the_csv_sniffer_recovers_a_file_the_engine_collapsed_to_one_column_and_leaves_a_single_column_alone ... ok\ntest every_way_a_linked_csv_reads_with_its_first_rows ... ok\ntest views_join_across_sources_apply_in_any_order_and_a_broken_one_names_itself ... ok\ntest newest_first_pages_neither_repeat_nor_skip_rows_that_share_a_time ... ok\ntest the_weighing_counts_numbers_alone_its_limits_and_the_dialect_a_view_names ... ok\ntest a_dialect_fits_the_header_as_it_fits_the_rows ... ok\ntest pages_see_each_row_once_across_sources_and_on_a_view_without_a_sequence ... ok\ntest a_file_growing_while_it_is_weighed_never_panics ... ok\n\ntest result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.88s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s\n     Running unittests src/lib.rs (target/debug/build/veredas-portal/29d94b54f60a86bb/out/veredas_portal-29d94b54f60a86bb)\n     Running tests/store.rs (target/debug/build/veredas-portal/d91aa0b584ca2818/out/store-d91aa0b584ca2818)",
-  "ranAt": "2026-11-25T01:45:25.743Z",
-  "headCommit": "fca8ca7b906b7f0524730f0b52d4223de7f21368",
+  "outputSha": "3a51bdfe9e3822a80a67051dd27f926630fa2a6dbd3b4928df79be455e654e11",
+  "outputTail": "test dialects_that_fit_are_weighed_by_their_numbers ... ok\ntest newest_first_pages_neither_repeat_nor_skip_rows_that_share_a_time ... ok\ntest a_dialect_fits_the_header_as_it_fits_the_rows ... ok\ntest views_join_across_sources_apply_in_any_order_and_a_broken_one_names_itself ... ok\ntest the_csv_sniffer_recovers_a_file_the_engine_collapsed_to_one_column_and_leaves_a_single_column_alone ... ok\ntest the_weighing_counts_numbers_alone_its_limits_and_the_dialect_a_view_names ... ok\ntest pages_see_each_row_once_across_sources_and_on_a_view_without_a_sequence ... ok\ntest a_file_growing_while_it_is_weighed_never_panics ... ok\n\ntest result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.54s\n\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.39s\n     Running unittests src/lib.rs (target/debug/build/veredas-portal/c4a4c6118b8c3643/out/veredas_portal-c4a4c6118b8c3643)\n     Running tests/store.rs (target/debug/build/veredas-portal/fa20972646aa3fd3/out/store-fa20972646aa3fd3)",
+  "ranAt": "2026-12-12T23:08:57.073Z",
+  "headCommit": "76bce556c3cf38316e8f2a116905ac02164384df",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/store.rs",
       "file": "crates/veredas-portal/tests/store.rs",
-      "fileSha": "a5d9847a5708a63598380d16ed30c4234955bef37aa9819a6ccd51fe53d3b011"
+      "fileSha": "872edde132d8a1f428586c21e540d839d58c150daf02ac7f6d1527f698ff8dab"
     }
   ]
 }
