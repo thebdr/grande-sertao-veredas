@@ -200,14 +200,17 @@ the last section of `.zen/evidence/C-203.md`):
   so a green run does not show the wait is there. A wrapping plant recording the store's present at
   its first reading, at least the window's end and the settle, would hold it.
 
-## C-300, a gate in two passes: verified 2026-12-09 after six rounds
+## C-300, a gate in two passes: verified 2026-12-09 after six rounds, again 2026-12-12 after sixteen
 
 Round 1 found the script wrong (a caller's filter behind another short flag), rounds 2 and 3 the
 script and the runner's file right and gaps in the test only. Both gaps were closed and the
 clause gained the names of the runner's file; round 4 found that new reader wrong in two places,
 round 5 nothing; the script then learnt to spare the lock for a selection with no grouped test,
 and round 6 found nothing (`.zen/evidence/C-300.md` has each round's account; the mutants are in
-the critic's replay folder). What is left:
+the critic's replay folder). The clause then gained the test files (2026-12-10) and went back to
+pending: rounds 7 to 10 and 12 to 14 each found that new reader wrong, 11 its code right, and
+rounds 15 and 16 found the code right with gaps in the test alone, the last of them on the whole
+clause (the script's listing, the order of the runner file's overrides, the names). What is left:
 
 - Closed on 2026-12-09 (`the_script_is_its_header_comment_and_this_body_and_nothing_else`): the
   script's list of what it takes was read arm by arm. Its whole body below the header comment is
@@ -220,15 +223,26 @@ the critic's replay folder). What is left:
   "Finished" line. A script that captured the listing's stderr would then take the lock on every
   run; only the script's body held whole is red for it. For the next touch of `gate.rs`: the
   stand-in prints that line.
-- **The test files (2026-12-10, its stance changed 2026-12-12).** Pending its critic. Rounds 7, 8
-  and 9 each found the reader wrong against rustc's or cargo's rules for placing a file, further
-  each time from the form the suite uses; since round 9 the check follows the suite's forms and
-  says by name what it does not place. Known limits, stated in the clause: a file brought in by
+- **The test files (2026-12-10, its stance changed 2026-12-12).** Rounds 7, 8 and 9 each found
+  the reader wrong against rustc's or cargo's rules for placing a file, further each time from
+  the form the suite uses; since round 9 the check follows the suite's forms and says by name
+  what it does not place. Rounds 10, 12, 13 and 14 found one more form each (a `cfg_attr` path,
+  a string holding a quote, a raw spelling of an attribute's name, of a module's); every one is
+  planted. Known limits, stated in the clause: a file brought in by
   `include!` alone is named as left out, a module behind a `cfg` counts as held, a module a macro
   builds itself is neither followed nor said, a folder of inputs is excepted by a list in the
   test, and the manifest's rules for targets are followed as far as the clause states. If a
   round finds another of cargo's rules misread, the answer to weigh is to ask cargo for a
   member's targets (`cargo metadata`) in place of reading the manifest.
+- **A binary's name that begins another's** (round 16, a gap in the test, the code right): no
+  planted filter names a binary that is a strict beginning of a real one (`binary(wir)` beside
+  `wire`), so a comparison by beginning in place of the whole name would pass the tests. For the
+  next touch of `gate_names.rs`.
+- **A module's filter in the one-program form holds by containment**, as the runner reads it:
+  `binary(suite) & test(host::)` also takes a test of a module whose name ends the same way
+  (`ghost::`), into the lock and, under the `no-browser` profile's `not`, out of a member's run.
+  No module of today's tree does. The runner's exact form is a pattern (`test(/^host::/)`), which
+  this check does not read (a plain name alone); to weigh if a crate ever names two modules so.
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
 - **A grouped test beside another session's builds and unlocked pass** has the lock and not the

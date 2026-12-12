@@ -1,8 +1,8 @@
 {
   "clause": "C-300",
   "verdict": "holds",
-  "ranAt": "2026-12-09T18:06:11.669Z",
-  "headCommit": "fafe3742d94e12a741396e1605a8766dd45963a9",
+  "ranAt": "2026-12-12T20:25:43.106Z",
+  "headCommit": "587363db39b99120319c75dc6257264467088f15",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
@@ -12,7 +12,7 @@
     {
       "name": "tools/leis/tests/gate_names.rs",
       "file": "tools/leis/tests/gate_names.rs",
-      "symbolSha": "f6e07a4a9fdf80e5ac8f5b2f266deef70a9d258aa4758fc2d40eb4d2c31eff57"
+      "symbolSha": "5a0c4a757f6aca22c38ddc05da0844a0fe09990b91270c681437704167d3a0c1"
     }
   ]
 }
