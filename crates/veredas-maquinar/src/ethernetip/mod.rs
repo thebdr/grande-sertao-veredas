@@ -192,14 +192,17 @@ pub struct ConnectionStatus {
     pub run: Option<bool>,
     /// On the adapter's own clock, in microseconds since it started (the clock its watchdog and its
     /// production run on): when the connection opened; when a frame last fed its watchdog (the
-    /// open, before the first); and when its silence closes it.
+    /// open, before the first); and when its silence closes it. The last two are read from the
+    /// times the watchdog itself acts on when the status is taken, so they cannot part from it.
     pub opened_us: u64,
     pub fed_us: u64,
     pub deadline_us: u64,
     /// The silence a fed frame allows: the consumed RPI times 4, shifted by the multiplier.
     pub timeout_us: u64,
     /// When the last production pass served it, when its first frame went out, and the
-    /// production slots a stall made it skip.
+    /// production slots that sent no frame: a pass come late past them, the knob holding
+    /// production (`set_producing(false)`), a send that failed. Every slot since the open, the
+    /// open's own first, is produced or skipped once by the last pass.
     pub served_us: u64,
     pub first_produced_us: Option<u64>,
     pub produce_skipped: u64,
@@ -250,7 +253,9 @@ struct Conn {
     status: ConnectionStatus,
     output_header: DataHeader,
     input_header: DataHeader,
-    /// When the originator's silence closes the connection.
+    /// When a frame last fed the watchdog (the open, before the first), and when the originator's
+    /// silence closes the connection: the times the watchdog acts on, and the status reads.
+    fed: Instant,
     deadline: Instant,
     timeout: Duration,
     /// The last sequence count consumed, so a repeat carries no new data.
@@ -426,7 +431,11 @@ impl EnipHandle {
     pub fn status(&self) -> EnipStatus {
         let state = self.shared.lock();
         let mut s = state.status.clone();
-        s.connections = state.conns.iter().map(|c| c.status.clone()).collect();
+        s.connections = state
+            .conns
+            .iter()
+            .map(|c| ConnectionStatus { fed_us: self.shared.us(c.fed), deadline_us: self.shared.us(c.deadline), ..c.status.clone() })
+            .collect();
         s
     }
 
@@ -1147,8 +1156,9 @@ fn forward_open(shared: &Shared, peer: SocketAddr, generation: u64, body: &[u8],
         produced: 0,
         run: None,
         opened_us: shared.us(now),
-        fed_us: shared.us(now),
-        deadline_us: shared.us(now + timeout.max(FIRST_FRAME_GRACE)),
+        // Read from `Conn::fed` and `Conn::deadline` when the status is taken.
+        fed_us: 0,
+        deadline_us: 0,
         timeout_us: u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX),
         served_us: shared.us(now),
         first_produced_us: None,
@@ -1158,6 +1168,7 @@ fn forward_open(shared: &Shared, peer: SocketAddr, generation: u64, body: &[u8],
         status,
         output_header,
         input_header,
+        fed: now,
         deadline: now + timeout.max(FIRST_FRAME_GRACE),
         timeout,
         last_count: None,
@@ -1242,9 +1253,9 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
                 .map(|c| Silenced {
                     o_to_t_id: c.status.o_to_t_id,
                     first_frame: c.status.consumed == 0,
-                    // The deadline the watchdog acted on, not its copy in the status.
-                    waited_us: shared.us(c.deadline).saturating_sub(c.status.fed_us),
-                    silent_us: shared.us(now).saturating_sub(c.status.fed_us),
+                    // The times the watchdog acted on.
+                    waited_us: shared.us(c.deadline).saturating_sub(shared.us(c.fed)),
+                    silent_us: shared.us(now).saturating_sub(shared.us(c.fed)),
                 })
                 .collect();
             state.conns.retain(|c| c.deadline > now);
@@ -1272,6 +1283,7 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
                 c.next_produce = next;
                 c.status.served_us = shared.us(now);
                 if !producing {
+                    c.status.produce_skipped += 1;
                     continue;
                 }
                 c.produce_sequence = c.produce_sequence.wrapping_add(1);
@@ -1282,7 +1294,7 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
                 // originator's, and two originators may choose the same.
                 out.push((c.status.o_to_t_id, c.status.sends_to, class1_frame(c.status.t_to_o_id, c.produce_sequence, c.produce_count, run, &data)));
                 // Counted as it goes out, so whoever reads the frame finds it counted; a send that
-                // fails takes it back.
+                // fails takes it back, its slot skipped.
                 c.status.produced += 1;
                 c.status.first_produced_us.get_or_insert(shared.us(now));
             }
@@ -1292,6 +1304,7 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
                 && let Some(c) = shared.lock().conns.iter_mut().find(|c| c.status.o_to_t_id == id)
             {
                 c.status.produced = c.status.produced.saturating_sub(1);
+                c.status.produce_skipped += 1;
             }
         }
     }
@@ -1328,9 +1341,8 @@ fn consume(shared: &Shared, frame: &[u8], from: SocketAddr) {
     }
     c.last_sequence = Some(sequence);
     let heard = Instant::now();
+    c.fed = heard;
     c.deadline = heard + c.timeout;
-    c.status.fed_us = shared.us(heard);
-    c.status.deadline_us = shared.us(c.deadline);
     c.status.consumed += 1;
     let count = le16(&payload, 0);
     if c.last_count == Some(count) {

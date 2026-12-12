@@ -240,6 +240,12 @@ its clauses recorded, refuted and verified. Push at the end of each phase.
   sequence is not newer than the last taken is dropped as stale; and a ListIdentity broadcast is
   heard only by an adapter bound to `0.0.0.0` (Linux hands a broadcast to the any-address alone),
   whose item then names the address its reply leaves from.
+  Its status is on its own clock (C-111's re-base, 2026-12-10 and 12): the times its watchdog acts
+  on (when a frame last fed it, its deadline), read when the status is taken so the two cannot
+  part; the silence each connection its watchdog closed was allowed and had; and every production
+  slot since the open produced or skipped once (a pass come late past it, the knob's stall, a send
+  that failed). Its tests judge the watchdog and the production on that clock; how soon a silence
+  closes and the pace itself are a quiet host's, in the runner's `timed` group.
 - **The PROFINET device's first slice** (C-112, 2026-11-22): discovery and naming, which aranha's
   scanner and Oficina's engineering tool meet first. It speaks through aranha's codecs and raw
   link (`docs/questions.md` Q5, the map's row: the scanner and the bench cannot drift apart on the
@@ -909,7 +915,8 @@ Recorded as the port meets them.
   | test(the_machine_and_the_unit_converse_over_a_real_socket_and_the_knobs_turn_live)
   | binary(pressure) | test(the_knobs_delay_silence_and_drop_every_connection)
   | test(a_connection_s_first_frame_comes_at_once_whatever_the_others_wait_for)
-  | test(a_silent_connection_closes_promptly_on_a_quiet_host) | test(the_runner_keeps_real_time_on_a_quiet_host)
+  | test(a_silent_connection_closes_promptly_on_a_quiet_host) | test(class_1_production_keeps_its_rpi_on_a_quiet_host)
+  | test(the_runner_keeps_real_time_on_a_quiet_host)
   | test(an_identify_is_answered_within_its_response_delay)
   | test(lldp_names_the_station_and_the_port_and_says_when_it_leaves)
   | test(round_1::the_delay_follows_the_factor) | test(round_1::lldp_comes_on_its_interval) | test(round_2::the_first_frame_comes_at_once_at_a_long_rpi) | binary(reflexo)

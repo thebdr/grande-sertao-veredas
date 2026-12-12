@@ -925,3 +925,15 @@ sections). Left:
   (`std::rc::Rc::new`, U06). The guard has no test of its own: its reach rests on the critics'
   planted files (`~/.cache/veredas/oficina/c250-refute22/`), and removing a rule of it leaves the
   suite green. None of these forms is in the suite today.
+
+## C-111, the adapter's watchdog and production on its own clock: refute rounds from 2026-12-12
+
+- The pace (every slot produced, none skipped) is held on a quiet host alone, in the timed
+  `class_1_production_keeps_its_rpi_on_a_quiet_host`; under load a late pass skips slots and the
+  record says so, which the untimed tests hold.
+- `produced_frames_go_to_the_originator_s_host_at_its_port_or_the_standard_one` binds
+  127.0.0.1:2222, the port the protocol names when the originator gives none. No other test of the
+  suite binds it (the scanner's tests bind port 0); a machine that holds it fails the test by name.
+- `round_7::a_failed_send_first_leaves_the_other_connection_s_frames` reads B's `produced` 0 after
+  100 ms of A's silence: an adapter thread held past that between a pass and its failed send's
+  correction would read B's frame still counted (as before the re-base).
