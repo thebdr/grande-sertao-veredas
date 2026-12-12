@@ -1,0 +1,13 @@
+{
+  "clause": "C-105",
+  "verdict": "refuted",
+  "ranAt": "2026-12-12T21:44:53.927Z",
+  "headCommit": "de6a2965f31a0332259dc1405f7052cbf86b2508",
+  "tests": [
+    {
+      "name": "crates/veredas-portal/tests/forward.rs",
+      "file": "crates/veredas-portal/tests/forward.rs",
+      "symbolSha": "04598d2fdbc1da9da1f5d068dfd2878afd7a4196e328229bc0be551ed257f705"
+    }
+  ]
+}

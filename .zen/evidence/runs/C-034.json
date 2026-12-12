@@ -10,15 +10,15 @@
     "component"
   ],
   "exitCode": 0,
-  "outputSha": "7674e62d4d85476c486f0fb30edd56f4198617224a538902fe3845dce3de52ef",
-  "outputTail": "\nrunning 5 tests\ntest the_gateway_is_one_library_and_at_most_one_executable ... ok\ntest the_light_build_carries_no_database_no_server_no_desktop_and_no_member_but_core ... ok\ntest the_check_allows_one_named_binary_and_refuses_every_other_executable ... ok\ntest the_gateway_names_no_vendor_and_cites_no_vendor_document ... ok\ntest the_graph_walk_follows_normal_and_build_edges_and_skips_dev_ones ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.29s\n     Running tests/component.rs (target/debug/build/veredas-portal/d2bebd17abbe8821/out/component-d2bebd17abbe8821)",
-  "ranAt": "2026-11-22T15:42:45.944Z",
-  "headCommit": "974fe62f321b0ad7bbebef1ac965bedb5193f6a9",
+  "outputSha": "2d28cecd10e33fd08230d33be7e9cbdea43285b97f4e6cca7d50def5f2902c02",
+  "outputTail": "\nrunning 6 tests\ntest the_downsampling_and_the_page_cap_stand_in_every_build ... ok\ntest the_gateway_is_one_library_and_at_most_one_executable ... ok\ntest the_check_allows_one_named_binary_and_refuses_every_other_executable ... ok\ntest the_light_build_carries_no_database_no_server_no_desktop_and_no_member_but_core ... ok\ntest the_gateway_names_no_vendor_and_cites_no_vendor_document ... ok\ntest the_graph_walk_follows_normal_and_build_edges_and_skips_dev_ones ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s\n\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.52s\n     Running tests/component.rs (target/debug/build/veredas-portal/8dd37352bf981662/out/component-8dd37352bf981662)",
+  "ranAt": "2026-12-12T21:38:04.385Z",
+  "headCommit": "de6a2965f31a0332259dc1405f7052cbf86b2508",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/component.rs",
       "file": "crates/veredas-portal/tests/component.rs",
-      "fileSha": "f959a27f4befd7f45d3cfe1972bb3474022e0a0538d3fb74081a2749b2a4735a"
+      "fileSha": "540cbe0848032107c2ab4a2d452be5d2c1b2f4cf921c5f8ce34db920db938035"
     },
     {
       "name": "tools/leis/tests/real_tree.rs",

@@ -1,24 +1,30 @@
 {
   "clause": "C-099",
-  "command": "cargo test -p veredas-portal --test instance",
+  "command": "cargo test -p veredas-portal --lib --test instance",
   "commandArgv": [
     "cargo",
     "test",
     "-p",
     "veredas-portal",
+    "--lib",
     "--test",
     "instance"
   ],
   "exitCode": 0,
-  "outputSha": "c6cb660403bf811e34390dac6c2b992a1eeb79d8bad52fb0cb637551a0294b11",
-  "outputTail": "test what_cannot_be_joined_is_refused_by_name ... ok\ntest an_instance_stops_with_no_member_on_its_signal_and_ends_its_memberships ... ok\ntest a_project_armed_by_its_file_stays_armed_under_the_holds ... ok\ntest a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instance ... ok\ntest users_opening_with_no_folder_named_meet_in_the_home_s_folder_whatever_their_environment ... ok\ntest an_edited_project_is_joined_only_by_choice_and_the_digest_covers_what_it_references ... ok\ntest members_hold_the_one_switch_armed_and_a_member_that_leaves_releases_its_hold ... ok\ntest users_of_a_project_share_one_instance_which_stops_when_the_last_leaves ... ok\ntest the_executable_keeps_its_rendezvous_in_the_home_s_folder_and_waits_30_s_for_a_first_member ... ok\n\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.20s\n\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.00s\n     Running tests/instance.rs (target/debug/build/veredas-portal/a0fa83e15ad97940/out/instance-a0fa83e15ad97940)",
-  "ranAt": "2026-12-12T20:57:15.710Z",
-  "headCommit": "1c379fdfea7bce5fdc73d22776ba8bcd079c76f6",
+  "outputSha": "fbb00dc7a20f0b9af0bdc52461448427da821f5187c869b46b57c78c9a505269",
+  "outputTail": "test an_instance_stops_with_no_member_on_its_signal_and_ends_its_memberships ... ok\ntest users_opening_with_no_folder_named_meet_in_the_home_s_folder_whatever_their_environment ... ok\ntest a_project_armed_by_its_file_stays_armed_under_the_holds ... ok\ntest a_stale_rendezvous_is_replaced_and_two_users_opening_at_once_join_one_instance ... ok\ntest an_edited_project_is_joined_only_by_choice_and_the_digest_covers_what_it_references ... ok\ntest members_hold_the_one_switch_armed_and_a_member_that_leaves_releases_its_hold ... ok\ntest users_of_a_project_share_one_instance_which_stops_when_the_last_leaves ... ok\ntest the_executable_keeps_its_rendezvous_in_the_home_s_folder_and_waits_30_s_for_a_first_member ... ok\n\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.20s\n\n   Compiling veredas-portal v2.0.0-alpha.2 (/home/thebdr/code/grande-sertao-veredas/.claude/worktrees/portal-bf6010/crates/veredas-portal)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.12s\n     Running unittests src/lib.rs (target/debug/build/veredas-portal/c4a4c6118b8c3643/out/veredas_portal-c4a4c6118b8c3643)\n     Running tests/instance.rs (target/debug/build/veredas-portal/a0fa83e15ad97940/out/instance-a0fa83e15ad97940)",
+  "ranAt": "2026-12-12T21:44:53.844Z",
+  "headCommit": "de6a2965f31a0332259dc1405f7052cbf86b2508",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/instance.rs",
       "file": "crates/veredas-portal/tests/instance.rs",
-      "fileSha": "ad65b8bee19b1f0c302e0130d7b4171a8aa5a2751beebef62831d27c73a41285"
+      "fileSha": "326343294c67951907cdb43a4c4766895904d7d05b2f4d3ff758a0a84959377e"
+    },
+    {
+      "name": "crates/veredas-portal/src/instance.rs",
+      "file": "crates/veredas-portal/src/instance.rs",
+      "fileSha": "c0ea9f3e5864e5f9d7e01f3cf8a1a4334dac7267ab1c061dc2a33efd03438baf"
     }
   ]
 }
