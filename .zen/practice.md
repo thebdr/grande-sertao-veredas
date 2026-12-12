@@ -195,6 +195,14 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   package builds that executable only when portal's package is in the selection. Before such a
   gate, and after any rebase that moved portal: `cargo build -p veredas-portal --bin
   veredas-portal` in the member's tree. A stale one answers as the portal of an older commit.
+- **A test never picks a port and lets it go.** A port found free (bound at port 0, its number
+  read, the listener dropped) and handed to what starts later is free only until another test
+  takes it, and under the whole suite one does: Oficina's test driver met another window on its
+  port four times (repaired 4bd67283), and comissionador's conveyor test read another plant's
+  server as its own and failed by that server's answer (repaired b2753a1a). What is under test
+  binds port 0 itself and says the port it got (the bench's status line, a ready line, a
+  route); a test that means "nothing serves here" holds the port with a listener of its own for
+  as long as it means it.
 - A test that measures time, drives a browser or otherwise needs the machine to itself is given a
   test group in `.config/nextest.toml` by the orchestrator, on its member's word; its member's
   plan lists it. A member that renames or removes a test an override of that file names changes
