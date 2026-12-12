@@ -10,15 +10,15 @@
     "peer"
   ],
   "exitCode": 0,
-  "outputSha": "0cee4647cb076358b93eb67898179ece5b6e4235bb8f678630a3b8f6040a9d8f",
-  "outputTail": "test a_value_that_is_no_finite_number_is_read_as_none_and_the_stream_goes_on ... ok\ntest the_stream_s_opening_is_bounded_and_every_key_is_required ... ok\ntest a_portal_follows_another_s_stream_its_lag_its_end_and_a_fresh_hello ... ok\ntest a_portal_reads_another_s_snapshot_listing_windows_tables_and_tags ... ok\ntest a_chunk_split_across_calls_a_cut_answer_a_stalled_body_and_every_snapshot_field ... ok\ntest a_reader_is_bounded_in_time_size_and_shape ... ok\ntest a_stream_read_through_a_caller_s_timeouts_loses_nothing ... ok\ntest a_silence_and_the_trailers_hold_across_dropped_calls ... ok\ntest values_read_to_the_last_bit_and_a_busy_caller_on_a_living_stream_hears_it ... ok\ntest the_defaults_hold_a_dead_link_ten_seconds_and_keep_an_idle_stream_open ... ok\n\ntest result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.12s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.29s\n     Running tests/peer.rs (target/debug/build/veredas-portal/8d3dd21997e7edb9/out/peer-8d3dd21997e7edb9)",
-  "ranAt": "2026-11-24T23:16:11.487Z",
-  "headCommit": "76716f5b78a1c4fe03a2c0a7681a02c4a066163c",
+  "outputSha": "c3d54be3a1453e273dfa7a76849b21a3cf4bb355a2af6513bda6331a7c5a4773",
+  "outputTail": "test a_value_that_is_no_finite_number_is_read_as_none_and_the_stream_goes_on ... ok\ntest a_portal_follows_another_s_stream_its_lag_its_end_and_a_fresh_hello ... ok\ntest the_stream_s_opening_is_bounded_and_every_key_is_required ... ok\ntest a_portal_reads_another_s_snapshot_listing_windows_tables_and_tags ... ok\ntest a_chunk_split_across_calls_a_cut_answer_a_stalled_body_and_every_snapshot_field ... ok\ntest a_reader_is_bounded_in_time_size_and_shape ... ok\ntest a_stream_read_through_a_caller_s_timeouts_loses_nothing ... ok\ntest values_read_to_the_last_bit_and_a_busy_caller_on_a_living_stream_hears_it ... ok\ntest a_silence_and_the_trailers_hold_across_dropped_calls ... ok\ntest the_defaults_hold_a_dead_link_ten_seconds_and_keep_an_idle_stream_open ... ok\n\ntest result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.11s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/peer.rs (target/debug/build/veredas-portal/804b60b210e9f6a9/out/peer-804b60b210e9f6a9)",
+  "ranAt": "2026-12-12T23:51:24.190Z",
+  "headCommit": "3a2d3c33c82380c9bd3ea7f8e4283b0c5d375d62",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/peer.rs",
       "file": "crates/veredas-portal/tests/peer.rs",
-      "fileSha": "9ad5ed9423b4b6f75c24850db3e4c04c9b395b8473db486ea453943eb03b3722"
+      "fileSha": "693ae9ba420fa7d46f04d41ec4ebb9e9de08f289c6f0ccddc7d72613e181ba9e"
     }
   ]
 }
