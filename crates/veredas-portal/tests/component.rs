@@ -407,3 +407,37 @@ fn the_graph_walk_follows_normal_and_build_edges_and_skips_dev_ones() {
     );
     assert_eq!(banned_in_planted("graph-clean", "", &crates), Vec::<String>::new());
 }
+
+/// What a reader of another portal's pages needs beside the client stands in every build, the light
+/// one and the `peer` client's (C-034): the downsampling and the page cap, declared under no
+/// feature, the downsampling depending on nothing; the server's and the store's names for them are
+/// the same items, returning what they return.
+#[test]
+fn the_downsampling_and_the_page_cap_stand_in_every_build() {
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let lib = std::fs::read_to_string(src.join("lib.rs")).unwrap();
+    for item in ["pub mod lttb;", "pub const MAX_PAGE: usize = 2_000;"] {
+        let at = lib.find(item).unwrap_or_else(|| panic!("`{item}` is not in lib.rs"));
+        // Its doc and its attributes, the lines right above it: no cfg among them.
+        let above: Vec<&str> = lib[..at].lines().rev().take_while(|l| l.trim_start().starts_with("///") || l.trim_start().starts_with("#[")).collect();
+        assert!(!above.iter().any(|l| l.contains("cfg")), "`{item}` stands behind a cfg: {above:?}");
+    }
+    let lttb = std::fs::read_to_string(src.join("lttb.rs")).unwrap();
+    assert!(!lttb.contains("#![cfg"), "lttb.rs is behind a cfg of its own");
+    let uses: Vec<&str> = lttb.lines().map(str::trim).filter(|l| l.starts_with("use ") || l.starts_with("pub use ") || l.contains("crate::")).collect();
+    assert_eq!(uses, ["use super::*;"], "lttb.rs uses nothing but its own items (its tests' import): {uses:?}");
+    // The server's and the store's names are the crate's items.
+    type Downsample = fn(&[(i64, f64)], usize) -> Vec<(i64, f64)>;
+    let lttb_fn: Downsample = veredas_portal::lttb::downsample;
+    let serve_fn: Downsample = veredas_portal::serve::lttb::downsample;
+    assert_eq!(lttb_fn as usize, serve_fn as usize, "one function under both names");
+    assert_eq!((veredas_portal::MAX_PAGE, veredas_portal::store::MAX_PAGE), (2_000, 2_000));
+    // What it returns: a peak kept, the endpoints kept, a window at or under the budget whole.
+    let flat_with_a_peak: Vec<(i64, f64)> = (0..50).map(|i| (i, if i == 17 { 9.0 } else { 0.0 })).collect();
+    let shown = veredas_portal::lttb::downsample(&flat_with_a_peak, 10);
+    assert_eq!(shown.len(), 10);
+    assert_eq!((shown[0], shown[9]), ((0, 0.0), (49, 0.0)));
+    assert!(shown.contains(&(17, 9.0)), "{shown:?}");
+    assert_eq!(veredas_portal::lttb::downsample(&flat_with_a_peak[..8], 10), flat_with_a_peak[..8].to_vec());
+}
+

@@ -7,6 +7,8 @@
 //! - [`encoding`]: text decoded from a plant's files, the encoding detected lazily.
 //! - [`family`]: a rotating file family, resolved in rotation order from its names.
 //! - [`timestamp`]: the stamp a line carries, located and parsed by a per-source rule.
+//! - [`lttb`]: a window of points downsampled to a budget with its shape kept, in every build: the
+//!   server's windows and a reader's of the raw points alike.
 //! - [`tail`]: one growing file, or a family through its rotations, followed with no line lost
 //!   or duplicated; a start point in the past replayed and handed off live.
 //! - [`source`]: the line-producing worker model: a merged, tagged stream of every source.
@@ -34,6 +36,7 @@ pub mod channel;
 pub mod encoding;
 pub mod family;
 pub mod grep;
+pub mod lttb;
 pub mod opc;
 #[cfg(feature = "serve")]
 pub mod instance;
@@ -52,6 +55,11 @@ pub mod serve;
 pub mod store;
 pub mod tail;
 pub mod timestamp;
+
+/// The most rows one page of a table may hold: the store's cap on a table's page and on a query's
+/// (C-041, C-100), and the page a reader asks for, so a light build reading another portal's
+/// pages (the `peer` client) pages at the cap the store keeps (C-034).
+pub const MAX_PAGE: usize = 2_000;
 
 pub use capture::{CaptureError, CaptureOutcome, CaptureRule, named_groups};
 pub use encoding::{DetectedEncoding, detect};

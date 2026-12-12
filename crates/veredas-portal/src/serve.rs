@@ -42,7 +42,8 @@ use crate::channel::SendError;
 use crate::session::{HealthState, Live};
 use crate::store::{RowsQuery, SQL_TIME_LIMIT, StoreError};
 
-pub mod lttb;
+/// The downsampling the windows use, a module of every build's (C-034).
+pub use crate::lttb;
 
 /// The point budget bounds of a windowed query: fewer than ten points draw nothing, more than
 /// five thousand draw nothing a screen can show.

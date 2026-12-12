@@ -153,6 +153,7 @@ veredas_portal
   store       the DuckDB session store: base tables, samples, views, windows, snapshots, CSV
   session     a project's sources running, pumped into the store and the feed; health; each
               log's last lines, matched or not, for its trail
+  lttb        a window downsampled to a budget, its shape kept: in every build (C-034)
   serve       SSE, windowed REST, the gated write surface; the SQL route and the guard apart
               (feature "serve")
   peer        another portal read over its HTTP interface: stream, snapshot, windows; a shared

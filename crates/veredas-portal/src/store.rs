@@ -37,8 +37,8 @@ pub const RESERVED_COLUMNS: [&str; 6] = ["source", "key", "index_ms", "ts", "arr
 /// The narrow table's name; a reserved table name too.
 pub const SAMPLES_TABLE: &str = "samples";
 
-/// The most rows one page of a table may hold.
-pub const MAX_PAGE: usize = 2_000;
+/// The most rows one page of a table may hold: the crate's own, which every build carries (C-034).
+pub use crate::MAX_PAGE;
 
 /// The table of a page's own transaction that holds a view's window while the page reads it.
 const PAGE_HELD: &str = "\"__veredas_page\"";

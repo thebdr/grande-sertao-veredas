@@ -1,6 +1,8 @@
 //! Largest-triangle-three-buckets downsampling: a windowed query shrunk to a chart's point
 //! budget with its shape kept, so a peak or an outlier (a plant's deviation) survives where a
-//! stride would drop it. Server-side, so every client sees the same picture for one window.
+//! stride would drop it. In every build (C-034): the server's windows are downsampled with it, so
+//! every client sees the same picture for one window, and a reader of raw points (a host drawing
+//! from another portal's windows) downsamples with the same code.
 
 /// Downsample to at most `budget` points. The first and the last point always survive; a
 /// budget under three degenerates to the endpoints; an input at or under the budget passes
