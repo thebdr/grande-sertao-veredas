@@ -15,15 +15,15 @@
     "test(/^live::/)"
   ],
   "exitCode": 0,
-  "outputSha": "8fa9e2bd6a4251b3917e2874cdea88a0916bebb3fcdefd39de81db426b6aa5da",
-  "outputTail": "        PASS [   2.789s] (19/31) veredas-comissionador::suite live::awaits_over_a_view_take_each_row_of_a_stamp_once\n        PASS [   2.805s] (20/31) veredas-comissionador::suite live::a_store_that_does_not_answer_aborts_the_run_whatever_the_action\n        PASS [   2.831s] (21/31) veredas-comissionador::suite live::a_long_replayed_window_stops_at_the_tester_s_word\n        PASS [   2.889s] (22/31) veredas-comissionador::suite live::a_live_wait_for_a_duration_waits_until_its_bound_has_passed\n        PASS [   1.448s] (23/31) veredas-comissionador::suite live::values_compute_and_compare_as_the_reference_says\n        PASS [   3.648s] (24/31) veredas-comissionador::suite live::the_run_s_bound_is_the_run_s_clock_s_live_and_replayed_alike\n        PASS [   5.021s] (25/31) veredas-comissionador::suite live::rows_sharing_a_stamp_are_judged_together_and_each_awaited\n        PASS [   5.821s] (26/31) veredas-comissionador::suite live::a_wait_and_a_read_agree_on_a_stamp_two_keys_share\n        PASS [   6.070s] (27/31) veredas-comissionador::suite live::timeouts_the_run_s_bound_and_the_tester_s_stop\n        PASS [   6.421s] (28/31) veredas-comissionador::suite live::the_worked_example_passes_live_against_the_machine\n        PASS [   7.443s] (29/31) veredas-comissionador::suite live::the_tester_s_stop_ends_a_long_window_s_reading_between_its_pages\n        PASS [   7.565s] (30/31) veredas-comissionador::suite live::the_worked_example_fails_where_the_destination_is_free\n        PASS [  10.946s] (31/31) veredas-comissionador::suite live::a_write_whose_answer_never_came_is_recorded_sent\n────────────\n     Summary [  10.951s] 31 tests run: 31 passed, 145 skipped",
-  "ranAt": "2026-12-10T18:42:27.516Z",
-  "headCommit": "703176bd77692ac25e54121ee3eb6d37c3f24deb",
+  "outputSha": "131bd5a30387e2ddff0a114868ade01b2efdddcf89df04b92d3fc2880154ced5",
+  "outputTail": "        PASS [   3.236s] (19/31) veredas-comissionador::suite live::awaits_over_a_view_take_each_row_of_a_stamp_once\n        PASS [   3.254s] (20/31) veredas-comissionador::suite live::a_reading_the_tester_stops_ends_the_run_on_the_stop\n        PASS [   3.292s] (21/31) veredas-comissionador::suite live::a_store_that_does_not_answer_aborts_the_run_whatever_the_action\n        PASS [   2.033s] (22/31) veredas-comissionador::suite live::values_compute_and_compare_as_the_reference_says\n        PASS [   4.244s] (23/31) veredas-comissionador::suite live::a_column_empty_over_its_table_is_read_back_in_growing_pages_the_stop_asked_before_each\n        PASS [   4.129s] (24/31) veredas-comissionador::suite live::the_run_s_bound_is_the_run_s_clock_s_live_and_replayed_alike\n        PASS [   5.326s] (25/31) veredas-comissionador::suite live::rows_sharing_a_stamp_are_judged_together_and_each_awaited\n        PASS [   5.890s] (26/31) veredas-comissionador::suite live::a_wait_and_a_read_agree_on_a_stamp_two_keys_share\n        PASS [   6.490s] (27/31) veredas-comissionador::suite live::the_worked_example_passes_live_against_the_machine\n        PASS [   6.462s] (28/31) veredas-comissionador::suite live::timeouts_the_run_s_bound_and_the_tester_s_stop\n        PASS [   7.750s] (29/31) veredas-comissionador::suite live::the_worked_example_fails_where_the_destination_is_free\n        PASS [  10.961s] (30/31) veredas-comissionador::suite live::a_write_whose_answer_never_came_is_recorded_sent\n        PASS [   9.844s] (31/31) veredas-comissionador::suite live::the_tester_s_stop_ends_a_long_window_s_reading_between_its_pages\n────────────\n     Summary [  11.311s] 31 tests run: 31 passed, 146 skipped",
+  "ranAt": "2026-12-12T19:56:09.511Z",
+  "headCommit": "b2753a1a02dfe547f5ba5ac078338f7d1c7a805d",
   "tests": [
     {
       "name": "crates/veredas-comissionador/tests/live.rs",
       "file": "crates/veredas-comissionador/tests/live.rs",
-      "fileSha": "93875aa9ff7a5b604698afb32844d3a1022332fe1118baf38e03fcdeb5f0a3cc"
+      "fileSha": "f3e63da3d759cd981de4a83a39ea572461af25b8e1edf30fbce337df4cf1a7bc"
     }
   ]
 }
