@@ -3,7 +3,7 @@
 //! no portal.
 
 use serde_json::json;
-use veredas_oficina::explorer::{Cell, EXPORT_PAGE, NULL, PAGE, csv_header, csv_line, neutralised, page_said, quoted, table_said};
+use veredas_oficina::explorer::{Ask, Cell, EXPORT_PAGE, NULL, PAGE, csv_header, csv_line, neutralised, page_said, quoted, table_said, time_column, times};
 
 #[test]
 fn a_cell_is_what_portal_sent_drawn_as_plain_text() {
@@ -71,4 +71,46 @@ fn a_table_and_a_page_are_said_in_words() {
     assert_eq!(page_said(0, 0, None, false), "no row");
     assert_eq!(page_said(600, 0, Some(450), false), "no row past 600 of 450");
     assert_eq!((PAGE, EXPORT_PAGE), (200, 2_000));
+}
+
+/// An export's next ask (C-262): a table's next page from the time of the last row read, inclusive,
+/// past the rows of that time read, counted on while a page holds that time alone; a query, a table
+/// no time column orders and a view's rows of no time by offset from what was written.
+#[test]
+fn an_export_asks_each_page_from_the_time_of_the_last_row_read() {
+    assert_eq!(Ask::Newest.page(), (0, None));
+    assert_eq!(Ask::Before { to_ms: 7, skip: 3 }.page(), (3, Some(7)));
+    assert_eq!(Ask::From(400).page(), (400, None));
+    // Times apart: one row of the last time read.
+    assert_eq!(Ask::Newest.after(&[Some(9), Some(8), Some(5)], 3), Ask::Before { to_ms: 5, skip: 1 });
+    // The last time shared by three rows; a time shared earlier in the page counts for nothing.
+    assert_eq!(Ask::Newest.after(&[Some(9), Some(9), Some(6), Some(5), Some(5), Some(5)], 6), Ask::Before { to_ms: 5, skip: 3 });
+    // A page from that time holding it alone: its rows counted on.
+    assert_eq!(Ask::Before { to_ms: 5, skip: 3 }.after(&[Some(5), Some(5)], 8), Ask::Before { to_ms: 5, skip: 5 });
+    // A page from that time reaching an earlier one: counted afresh.
+    assert_eq!(Ask::Before { to_ms: 5, skip: 3 }.after(&[Some(5), Some(4), Some(4)], 9), Ask::Before { to_ms: 4, skip: 2 });
+    assert_eq!(Ask::Before { to_ms: 5, skip: 3 }.after(&[Some(3)], 7), Ask::Before { to_ms: 3, skip: 1 });
+    // A negative time (before 1970) as any other.
+    assert_eq!(Ask::Newest.after(&[Some(-1), Some(-2)], 2), Ask::Before { to_ms: -2, skip: 1 });
+    // No time on the last row: on by offset from what was written.
+    assert_eq!(Ask::Newest.after(&[None, None], 2), Ask::From(2));
+    assert_eq!(Ask::Newest.after(&[Some(4), None], 2), Ask::From(2));
+    assert_eq!(Ask::Before { to_ms: 5, skip: 1 }.after(&[None], 7), Ask::From(7));
+    // A query's pages, and a table's once by offset: on by the page's rows.
+    assert_eq!(Ask::From(0).after(&[None, None, None], 3), Ask::From(3));
+    assert_eq!(Ask::From(2_000).after(&[Some(5); 4], 2_004), Ask::From(2_004));
+    assert_eq!(Ask::From(0).after(&[], 0), Ask::From(0));
+}
+
+/// The column a table is ordered by, as portal orders it, and each row's time read from it.
+#[test]
+fn a_table_s_time_is_its_index_else_its_stamp_as_portal_sends_it() {
+    assert_eq!(time_column(&["source", "key", "index_ms", "ts", "n"]), Some(2));
+    assert_eq!(time_column(&["ts", "x", "index_ms"]), Some(2));
+    assert_eq!(time_column(&["x", "ts"]), Some(1));
+    assert_eq!(time_column(&["x", "y"]), None);
+    assert_eq!(time_column::<&str>(&[]), None);
+    let rows = vec![vec![json!("a"), json!(1_797_000_000_123_i64)], vec![json!("b"), json!(null)], vec![json!("c"), json!("12")], vec![json!("d"), json!(-5)], vec![json!("e")]];
+    assert_eq!(times(&rows, Some(1)), [Some(1_797_000_000_123), None, None, Some(-5), None]);
+    assert_eq!(times(&rows, None), [None, None, None, None, None]);
 }

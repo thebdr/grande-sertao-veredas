@@ -1,6 +1,7 @@
 //! The store's explorer's model (C-262; docs/oficina-plan.md, "The store's explorer: what the
-//! window does"): a cell of portal's rows as the grid draws it and as CSV writes it, and what a
-//! table of the store says of itself. No Qt and no portal: the seam hands portal's JSON values over.
+//! window does"): a cell of portal's rows as the grid draws it and as CSV writes it, what a table of
+//! the store says of itself, and what an export asks portal for next. No Qt and no portal: the seam
+//! hands portal's JSON values over.
 //!
 //! A cell drawn is plain text: a text's characters as the trail draws them (terminal escapes as
 //! their pictures, entry 34), a number or a boolean as portal sends it, a null apart from any text.
@@ -127,4 +128,62 @@ pub fn page_said(first: usize, shown: usize, total: Option<u64>, more: bool) -> 
         (None, true) => format!("rows {from} to {to}, more follow"),
         (None, false) => format!("rows {from} to {to}, the last"),
     }
+}
+
+/// What an export asks portal for next. A table is read newest first by its time column (portal's
+/// order: `index_ms`, else `ts`, ties in a fixed order of the other columns) from its newest row
+/// when the export begins ([`Ask::Newest`]), then each page from the time of the last row read,
+/// inclusive (portal's `to`), past the rows of that time already read ([`Ask::Before`]): a row
+/// arriving meanwhile with a later time is outside every page asked, so none shifts a page, where
+/// an offset into the whole table would move with each row that arrives. A query, and a table no
+/// time column orders, are read by offset ([`Ask::From`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Newest,
+    Before { to_ms: i64, skip: usize },
+    From(usize),
+}
+
+impl Ask {
+    /// The rows to pass over and the time bound of the page this asks.
+    pub fn page(self) -> (usize, Option<i64>) {
+        match self {
+            Ask::Newest => (0, None),
+            Ask::Before { to_ms, skip } => (skip, Some(to_ms)),
+            Ask::From(offset) => (offset, None),
+        }
+    }
+
+    /// The ask after a page this asked, whose rows' times (newest first; none where a row has no
+    /// time) are `times`, `written` rows written in all with it. The last row's time bounds the next
+    /// page, past the rows of that time read, counted on from this ask's when the page held that
+    /// time alone. A last row of no time (a table no time column orders, or a view's rows of no
+    /// time, which portal's engine sorts after the others) goes on by offset from what was written.
+    pub fn after(self, times: &[Option<i64>], written: usize) -> Ask {
+        if let Ask::From(offset) = self {
+            return Ask::From(offset + times.len());
+        }
+        match times.last().copied().flatten() {
+            Some(last) => {
+                let same = times.iter().rev().take_while(|t| **t == Some(last)).count();
+                let skip = match self {
+                    Ask::Before { to_ms, skip } if to_ms == last => skip + same,
+                    _ => same,
+                };
+                Ask::Before { to_ms: last, skip }
+            }
+            None => Ask::From(written),
+        }
+    }
+}
+
+/// The column a table's page is ordered by, as portal orders it: `index_ms`, else `ts`; its place.
+pub fn time_column<S: AsRef<str>>(names: &[S]) -> Option<usize> {
+    names.iter().position(|n| n.as_ref() == "index_ms").or_else(|| names.iter().position(|n| n.as_ref() == "ts"))
+}
+
+/// Each row's time in milliseconds at `column`, as portal sends a time (an integer); none where the
+/// column is absent or the cell holds no integer.
+pub fn times(rows: &[Vec<Value>], column: Option<usize>) -> Vec<Option<i64>> {
+    rows.iter().map(|r| column.and_then(|c| r.get(c)).and_then(Value::as_i64)).collect()
 }

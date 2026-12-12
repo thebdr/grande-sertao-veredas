@@ -635,7 +635,8 @@ tables and pages, C-100's read-only SQL): nothing new linked, nothing written to
   "more rows follow" when portal says so; portal stops a query at 30 s.
 - **The grid**: the columns' names and types over the rows; every cell drawn as plain text, its
   characters as the trail draws them (terminal escapes as pictures, entry 34), a null drawn apart
-  from an empty text, numbers and booleans as portal sends them.
+  from an empty text, numbers and booleans as portal sends them, a list or a record as portal
+  sends it (its engine's text today, `List([Int(1), Int(2)])`; JSON asked of portal, C-262).
 - **CSV export** of what the grid shows from (a table or a query), every row of it, read from
   portal 2 000 at a time, to a file the person names in a save dialog: a header row of the
   columns' names, then the rows; fields separated by commas, lines ended by a line feed, a field
@@ -643,7 +644,10 @@ tables and pages, C-100's read-only SQL): nothing new linked, nothing written to
   null an empty field; numbers and booleans as portal sends them; a text that begins with `=`,
   `+`, `-`, `@`, a tab or a carriage return written with a `'` before it, so that a spreadsheet
   reads it as text and not as a formula (entry 34). The rows written said, or why the file could
-  not be written. A query's export runs the query again, page by page.
+  not be written. A table is read newest first from its newest row when the export begins, each
+  page asked up to the time of the last row read (portal's `to`) past the rows of that time
+  already read, so rows arriving meanwhile shift no page, whatever the table's stamps say of the
+  clock; a query's export runs the query again, page by page.
 - **Not yet**: the store's snapshot (a route portal does not serve, on the list held for portal's
   session); a view made from the pane; a column charted (the scope, (d)).
 

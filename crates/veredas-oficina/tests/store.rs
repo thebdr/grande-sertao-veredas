@@ -1,7 +1,9 @@
 //! The store's explorer (C-262), driven through the window as a person drives it, over a real
 //! portal instance of the project (its executable beside Oficina's): the store's tables listed, a
 //! rule's table paged, a query run and a statement refused, cells drawn as plain text with nulls
-//! apart, and CSV exported with formula cells neutralised.
+//! apart, an earlier answer come late dropped, a failure to join said in portal's words, and CSV
+//! exported with formula cells neutralised, a table whole whatever its stamps and whatever arrives
+//! meanwhile.
 
 mod common;
 
@@ -32,6 +34,24 @@ pattern = \"^note (?P<n>\\\\d+) (?P<text>.*)$\"
 types = { n = \"int\" }
 ";
 
+/// The same, its log's lines stamped (`2026-12-12 21:00:00.250 note …`), a note's time its stamp
+/// read as UTC: a log written in another zone's time stands ahead of the clock or behind it.
+const STAMPED: &str = "\
+format = \"veredas-project\"
+version = 1
+name = \"the store\"
+
+[[log]]
+id = \"plant\"
+file = \"plant.log\"
+timestamp = { pattern = \"^(?P<ts>\\\\S+ \\\\S+)\", formats = [\"%Y-%m-%d %H:%M:%S%.3f\"] }
+
+[[rule]]
+name = \"notes\"
+pattern = \"note (?P<n>\\\\d+) (?P<text>.*)$\"
+types = { n = \"int\" }
+";
+
 fn portal() {
     let exe = Path::new(env!("CARGO_BIN_EXE_veredas-oficina")).with_file_name(if cfg!(windows) { "veredas-portal.exe" } else { "veredas-portal" });
     assert!(exe.is_file(), "portal's executable is not built beside Oficina's ({}): cargo build -p veredas-portal --bin veredas-portal", exe.display());
@@ -53,9 +73,13 @@ struct Store {
 
 impl Store {
     fn new() -> Store {
+        Store::with(PROJECT)
+    }
+
+    fn with(project: &str) -> Store {
         portal();
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a project folder");
-        std::fs::write(dir.path().join("project.toml"), PROJECT).expect("the project");
+        std::fs::write(dir.path().join("project.toml"), project).expect("the project");
         std::fs::write(dir.path().join("plant.log"), "").expect("a log");
         Store { dir, home: tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a home") }
     }
@@ -192,6 +216,17 @@ fn a_query_runs_through_the_read_only_route_and_a_statement_is_refused() {
     // A null apart from an empty text.
     query(&shell, "SELECT NULL AS nothing, '' AS empty, -1.5 AS neg, true AS yes");
     shell.expect_value(|| grid(&shell), &[(vec!["null".to_string(), String::new(), "-1.5".to_string(), "true".to_string()], vec![true, false, false, false])], "");
+    // A list and a record as portal sends them: today its engine's text of each (asked of portal as
+    // JSON, C-262's evidence).
+    query(&shell, "SELECT [1, 2] AS l, {'a': 1} AS r");
+    shell.expect_value(|| columns(&shell), &["l: INTEGER[]", "r: STRUCT(a INTEGER)"], "");
+    shell.expect_value(|| grid(&shell), &[(vec!["List([Int(1), Int(2)])".to_string(), "Struct(OrderedMap([(\"a\", Int(1))]))".to_string()], vec![false, false])], "as portal sends them");
+    // Next disabled on a last page that is full, by portal's word that nothing follows.
+    query(&shell, "SELECT n FROM notes WHERE n <= 400 ORDER BY n");
+    shell.expect(&item("pageSaid"), "text", "the query: rows 1 to 200, more follow", "");
+    answered(&shell, || shell.click(&item("nextPage")));
+    shell.expect(&item("pageSaid"), "text", "the query: rows 201 to 400, the last", "");
+    shell.expect(&item("nextPage"), "enabled", "false", "the last page, full");
     // Paged by offset.
     query(&shell, "SELECT n FROM notes ORDER BY n");
     shell.expect(&item("pageSaid"), "text", "the query: rows 1 to 200, more follow", "");
@@ -201,13 +236,20 @@ fn a_query_runs_through_the_read_only_route_and_a_statement_is_refused() {
     shell.expect(&item("pageSaid"), "text", "the query: rows 401 to 450, the last", "");
     shell.expect_value(|| column(&grid(&shell), 0), &(401..=450).map(|n| n.to_string()).collect::<Vec<_>>(), "");
     shell.expect(&item("nextPage"), "enabled", "false", "");
-    // Anything but one SELECT refused in portal's words, the grid as it was, the table whole.
+    // Anything but one SELECT refused in portal's words, the grid as it was, the table whole; the
+    // refusal said until the next answer, a page's among them.
     query(&shell, "DELETE FROM notes");
-    let said = shell.wait_until(&item("storeRefusal"), "text", Duration::from_secs(10), |t| !t.is_empty(), "portal's refusal");
+    let refusal = "the portal answered 400: Parser Error: Expected a single SELECT statement\n\nLINE 1: DESCRIBE SELECT * FROM query('DELETE FROM notes')\n                               ^";
+    shell.expect(&item("storeRefusal"), "text", refusal, "portal's refusal, in its words");
     shell.expect_shown(&item("storeRefusal"), true, "");
     shell.expect(&item("pageSaid"), "text", "the query: rows 401 to 450, the last", "the grid as it was");
+    answered(&shell, || shell.click(&item("previousPage")));
+    shell.expect(&item("pageSaid"), "text", "the query: rows 201 to 400, more follow", "the page before");
+    shell.expect_shown(&item("storeRefusal"), false, "the refusal gone with the page's answer");
+    query(&shell, "DELETE FROM notes");
+    shell.expect_shown(&item("storeRefusal"), true, "refused again");
     query(&shell, "SELECT count(*) AS c FROM notes");
-    shell.expect_value(|| column(&grid(&shell), 0), &["450"], &format!("nothing deleted ({said})"));
+    shell.expect_value(|| column(&grid(&shell), 0), &["450"], "nothing deleted");
     shell.expect_shown(&item("storeRefusal"), false, "the refusal gone with the next answer");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
 }
@@ -247,6 +289,21 @@ fn what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised() {
     assert_eq!(lines[0], "source,key,index_ms,ts,arrival_ms,seq,n,text");
     let ns: Vec<String> = lines[1..].iter().map(|l| l.split(',').nth(6).expect("n").to_string()).collect();
     assert_eq!(ns, (1..=450).rev().map(|n| n.to_string()).collect::<Vec<_>>(), "every row, newest first");
+    // Past one of portal's pages: 4 500 rows of a query, read 2 000 at a time, byte for byte.
+    query(&shell, "SELECT i FROM range(4500) t(i) ORDER BY i");
+    let file = out.path().join("many.csv");
+    let said = export(&file);
+    assert_eq!(said, format!("4500 rows written to {}", file.display()));
+    let want: String = std::iter::once("i\n".to_string()).chain((0..4500).map(|i| format!("{i}\n"))).collect();
+    assert!(std::fs::read_to_string(&file).expect("the CSV") == want, "the 4 500 rows, each once, in order");
+    // A file written whole but not moved over its place (a folder stands there): said, its part
+    // file removed.
+    let file = out.path().join("taken.csv");
+    std::fs::create_dir(&file).expect("a folder in the way");
+    let said = export(&file);
+    assert!(said.starts_with(&format!("not exported to {}: ", file.display())), "{said}");
+    assert!(!file.with_extension("csv.part").exists(), "the part file removed");
+    std::fs::remove_dir(&file).expect("the folder taken away");
     // A file that cannot be written: said, nothing left behind.
     let file = out.path().join("missing").join("x.csv");
     let said = export(&file);
@@ -254,4 +311,172 @@ fn what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised() {
     assert!(!file.exists() && !file.with_extension("csv.part").exists());
     assert!(std::fs::read_dir(out.path()).expect("the folder").all(|e| !e.expect("an entry").path().to_string_lossy().ends_with(".part")), "no part file left");
     assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+/// An answer to an earlier ask, come after a later one's, is dropped: a slow query asked, then a
+/// table picked before it answers; the table's page stays when the query's answer comes.
+#[test]
+fn an_answer_to_an_earlier_ask_come_late_is_dropped() {
+    let t = Store::new();
+    let (shell, at) = with_notes(&t);
+    let slow = "SELECT count(*) AS c FROM range(300000000) t(i) WHERE i % 7 = 3";
+    let began = Instant::now();
+    answered(&shell, || shell.retype(&item("queryText"), slow));
+    let took = began.elapsed();
+    shell.expect(&item("pageSaid"), "text", "the query: rows 1 to 1, the last", "the slow query's answer");
+    assert!(took >= Duration::from_millis(500), "a query slow enough to answer after a table's page: {took:?}");
+    shell.retype(&item("queryText"), slow);
+    answered(&shell, || {
+        shell.invoke(PANE, "pickTable", &[X::Int(at as i64)]);
+    });
+    shell.expect(&item("pageSaid"), "text", "table notes: rows 1 to 200 of 450", "the later ask's answer");
+    // The query's answer comes in about the time it took; it is not drawn.
+    std::thread::sleep(took + Duration::from_secs(2));
+    shell.expect(&item("pageSaid"), "text", "table notes: rows 1 to 200 of 450", "the earlier answer dropped");
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+/// A failure to join the instance is said in portal's words: a rule whose pattern portal refuses
+/// stops the project's reading, the status saying the project file and portal's own refusal.
+#[test]
+fn a_failure_to_join_is_said_in_portal_s_words() {
+    let text = PROJECT.replace("^note (?P<n>\\\\d+) (?P<text>.*)$", "(unclosed");
+    assert_ne!(text, PROJECT, "the pattern replaced");
+    let t = Store::with(&text);
+    let project = t.dir.path().join("project.toml");
+    let Err(refused) = veredas_portal::project::load(&text, t.dir.path()) else { panic!("a rule portal refuses") };
+    let shell = t.start();
+    shell.wait_for(&item("readStore"), "enabled", "true");
+    shell.click(&item("readStore"));
+    shell.expect(&item("storeStatus"), "text", &format!("cannot join the portal instance: {}: {refused}", project.display()), "portal's words");
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+fn now_ms() -> i64 {
+    i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("after 1970").as_millis()).expect("in range")
+}
+
+/// `ms` as `%Y-%m-%d %H:%M:%S%.3f` in UTC.
+fn stamp(ms: i64) -> String {
+    let (secs, milli) = (ms.div_euclid(1000), ms.rem_euclid(1000));
+    let (days, of_day) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Days to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}.{milli:03}", of_day / 3600, of_day % 3600 / 60, of_day % 60)
+}
+
+/// The export of what the grid shows to `file`; its end, in its words.
+fn export_to(shell: &Shell, file: &Path) -> String {
+    let before = shell.property(&item("exportStatus"), "text");
+    assert_eq!(shell.act(PANE, "exportAt", &[X::Str(url(file))]), X::Bool(true));
+    shell.wait_until(&item("exportStatus"), "text", Duration::from_secs(120), |s| s != before && !s.starts_with("exporting"), "the export's end")
+}
+
+/// The window on `t`'s store, `lines` written once its list is read, the notes table shown with its
+/// `rows` rows listed and its first page drawn.
+fn notes_shown(t: &Store, lines: &[String], rows: usize) -> Shell {
+    let shell = t.start();
+    listed(&shell, |t| !t.is_empty(), "the store's list");
+    append(&t.dir.path().join("plant.log"), lines);
+    let listed_as = format!("notes (base, 8 columns, {rows} rows)");
+    let tables = listed(&shell, |t| t.contains(&listed_as), "the notes");
+    let at = tables.iter().position(|x| *x == listed_as).expect("the notes");
+    answered(&shell, || {
+        shell.invoke(PANE, "pickTable", &[X::Int(i64::try_from(at).expect("a place"))]);
+    });
+    shell.expect(&item("pageSaid"), "text", &format!("table notes: rows 1 to 200 of {rows}"), "the table shown");
+    shell
+}
+
+/// The `n` of each row of an exported table's CSV, in the file's order.
+fn notes_written(file: &Path) -> Vec<i64> {
+    std::fs::read_to_string(file).expect("the CSV").lines().skip(1).map(|l| l.split(',').nth(6).expect("n").parse().expect("a number")).collect()
+}
+
+/// A table whose notes are stamped an hour ahead of the clock (a log written in local time east of
+/// UTC, read as UTC) is exported whole, newest first: no bound of the machine's clock cuts it.
+#[test]
+fn a_table_stamped_ahead_of_the_clock_is_exported_whole() {
+    let t = Store::with(STAMPED);
+    let ahead = now_ms() + 3_600_000;
+    let lines: Vec<String> = (1..=450).map(|n| format!("{} note {n} row {n}", stamp(ahead + n))).collect();
+    let shell = notes_shown(&t, &lines, 450);
+    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder");
+    let file = out.path().join("ahead.csv");
+    let said = export_to(&shell, &file);
+    assert_eq!(said, format!("450 rows written to {}", file.display()));
+    assert_eq!(notes_written(&file), (1..=450).rev().collect::<Vec<_>>(), "every note, newest first");
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+}
+
+/// A table of `n0` notes (`line(n)` the n-th) exported while notes keep arriving, 20 every 5 ms
+/// from 300 ms before the export to its end: the `n` of each row written, and the last note written
+/// to the log.
+fn export_while_notes_arrive(t: &Store, line: impl Fn(i64) -> String + Send + Sync + 'static, n0: i64) -> (Vec<i64>, i64) {
+    let lines: Vec<String> = (1..=n0).map(&line).collect();
+    let shell = notes_shown(t, &lines, usize::try_from(n0).expect("a count"));
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let log = t.dir.path().join("plant.log");
+    let writer = {
+        let stop = std::sync::Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let mut n = n0 + 1;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                append(&log, &(n..n + 20).map(&line).collect::<Vec<_>>());
+                n += 20;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            n - 1
+        })
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let out = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a folder");
+    let file = out.path().join("moving.csv");
+    let said = export_to(&shell, &file);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let last = writer.join().expect("the writer");
+    let written = notes_written(&file);
+    assert_eq!(said, format!("{} rows written to {}", written.len(), file.display()));
+    assert!(shell.errors().is_empty(), "{:?}", shell.errors());
+    (written, last)
+}
+
+/// What an export of notes arriving meanwhile wrote: each note at most once, the table as it
+/// stood (every note from 1 to `n0`), newest first, and what arrived later only as a run of the
+/// newest notes, with no gap below it.
+fn written_once_newest_first(written: &[i64], n0: i64, last: i64) {
+    let mut seen = std::collections::BTreeSet::new();
+    let twice: Vec<i64> = written.iter().filter(|n| !seen.insert(**n)).copied().collect();
+    assert!(twice.is_empty(), "{} notes written twice, the first {:?}", twice.len(), &twice[..twice.len().min(10)]);
+    assert!(written.windows(2).all(|w| w[0] > w[1]), "newest first");
+    assert!((1..=n0).all(|n| seen.contains(&n)), "every note the table held when the export began");
+    let newest = written.first().copied().unwrap_or_default();
+    assert!(newest <= last && written.len() == usize::try_from(newest).expect("a count"), "notes 1 to {newest} and no other ({} rows; the log reached {last})", written.len());
+}
+
+/// Notes arriving while a table is exported (a log of no stamps: each note's time its arrival)
+/// shift no page: none written twice, none of the table's left out.
+#[test]
+fn notes_arriving_while_a_table_is_exported_shift_no_page() {
+    let t = Store::new();
+    let (written, last) = export_while_notes_arrive(&t, |n| format!("note {n} row {n}"), 30_000);
+    written_once_newest_first(&written, 30_000, last);
+}
+
+/// So too where the log's stamps stand a day behind the clock (a log read from a day back, its
+/// lines' times their stamps).
+#[test]
+fn notes_stamped_behind_the_clock_arriving_while_a_table_is_exported_shift_no_page() {
+    let t = Store::with(STAMPED);
+    let base = now_ms() - 86_400_000;
+    let (written, last) = export_while_notes_arrive(&t, move |n| format!("{} note {n} row {n}", stamp(base + n)), 30_000);
+    written_once_newest_first(&written, 30_000, last);
 }
