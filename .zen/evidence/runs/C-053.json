@@ -12,15 +12,15 @@
     "tables::"
   ],
   "exitCode": 0,
-  "outputSha": "a711ac1fa2e138806eb99b47466e8dff7a5a43dae05bebb148afb220a39118ae",
-  "outputTail": "\nrunning 1 test\ntest tables::a_sessions_tables_rows_series_and_windows_read_through_its_portal has been running for over 60 seconds\ntest tables::a_sessions_tables_rows_series_and_windows_read_through_its_portal ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 89 filtered out; finished in 158.14s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n     Running tests/suite.rs (target/debug/build/veredas-supervisao/cc88a92a532cf536/out/suite-cc88a92a532cf536)",
-  "ranAt": "2026-12-12T22:26:14.344Z",
-  "headCommit": "0d6803a6861d06197dca4a1bb22970f762433076",
+  "outputSha": "c717ad766ad91fbf1c22d77fe3bb49e060ea2f111ed2674452c103ff138c7f2d",
+  "outputTail": "\nrunning 1 test\ntest tables::a_sessions_tables_rows_series_and_windows_read_through_its_portal has been running for over 60 seconds\ntest tables::a_sessions_tables_rows_series_and_windows_read_through_its_portal ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 91 filtered out; finished in 157.13s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n     Running tests/suite.rs (target/debug/build/veredas-supervisao/cc88a92a532cf536/out/suite-cc88a92a532cf536)",
+  "ranAt": "2026-12-12T23:42:28.554Z",
+  "headCommit": "13992f8935fcd56ccccbb43eedf5c1278bf44567",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/tables.rs",
       "file": "crates/veredas-supervisao/tests/tables.rs",
-      "fileSha": "91c5ae9b9392910cec081a20f2f73c8dd346a02f763ae44bd5be4b17e8ad5bf9"
+      "fileSha": "20061bfde42e838f099403ddd75b91267170297a8fcb427fe22e3150344d8090"
     }
   ]
 }
