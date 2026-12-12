@@ -408,10 +408,13 @@ fn placed(module: &syn::ItemMod, base: &Path) -> Option<PathBuf> {
 /// Whether a module carries a `cfg_attr` that gives it a `path`: which file rustc reads then turns
 /// on the condition, which this check does not judge.
 fn path_by_condition(module: &syn::ItemMod) -> bool {
-    module.attrs.iter().any(|a| {
-        a.path().is_ident("cfg_attr")
-            && matches!(&a.meta, syn::Meta::List(list) if list.tokens.to_string().split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == "path"))
-    })
+    // The word `path` among the `cfg_attr`'s arguments, outside any string: `path = "…"` at any
+    // depth, and not a feature or a lint that only holds the letters.
+    let names_path = |written: String| {
+        let outside: String = written.split('"').step_by(2).collect::<Vec<_>>().join(" ");
+        outside.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == "path")
+    };
+    module.attrs.iter().any(|a| a.path().is_ident("cfg_attr") && matches!(&a.meta, syn::Meta::List(list) if names_path(list.tokens.to_string())))
 }
 
 fn unplaced_by_condition(file: &Path, module: &syn::ItemMod) -> String {
@@ -651,8 +654,12 @@ fn planted_program(name: &str, manifest: &str) -> PathBuf {
              mod m {\n    #[path = \"y.rs\"]\n    mod y;\n}\nfn deeper() {\n    mod n {\n        #[path = \"z.rs\"]\n        mod z;\n    }\n}\n\
              struct S;\nimpl S {\n    fn in_a_method() {\n        #[path = \"inimpl.rs\"]\n        mod inimpl;\n    }\n}\n\
              const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\nmod plainly;\n\
-             macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nfn after_a_macro() {\n    k! {\n        fn written() {}\n    }\n    #[path = \"aftermacro.rs\"]\n    mod aftermacro;\n}\n",
+             macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nfn after_a_macro() {\n    k! {\n        fn written() {}\n    }\n    #[path = \"aftermacro.rs\"]\n    mod aftermacro;\n}\n\
+             #[doc(alias = \"path\")]\nmod documented;\n#[cfg_attr(all(), allow(pathological))]\nmod allowed;\n#[cfg_attr(feature = \"path\", allow(dead_code))]\nmod featured;\n",
         ),
+        ("crates/veredas-tres/tests/documented.rs", "#[test]\nfn in_documented() {}\n"),
+        ("crates/veredas-tres/tests/allowed.rs", "#[test]\nfn in_allowed() {}\n"),
+        ("crates/veredas-tres/tests/featured.rs", "#[test]\nfn in_featured() {}\n"),
         ("crates/veredas-tres/tests/aftermacro.rs", "#[test]\nfn after_a_macro_s_call() {}\n"),
         (
             "crates/veredas-tres/tests/plainly.rs",
@@ -721,6 +728,11 @@ fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longe
     assert_eq!(named(&root, "package(veredas-tres) & binary(suite) & test(a::one)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & test(a::beside::two)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & binary(suite) & test(m::y::in_m_y)"), none);
+    // An attribute that only holds the letters of `path` gives no path: an alias, a lint's name,
+    // a feature's name in a string. Each module is followed as any other.
+    for held in ["documented::in_documented", "allowed::in_allowed", "featured::in_featured"] {
+        assert_eq!(named(&root, &format!("package(veredas-tres) & binary(suite) & test({held})")), none, "{held}");
+    }
     assert_eq!(named(&root, "package(veredas-tres) & binary(tool) & test(in_tool)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & binary(veredas-tres) & test(in_main)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & binary(a)"), no_binary("a"));
