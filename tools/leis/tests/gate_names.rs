@@ -866,8 +866,10 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
     // `cfg_attr`, and with arguments that read as no attributes (taken as giving a path).
     text.push_str("#[cfg_attr(all(), r#path = \"shared/rawpath.rs\")]\nmod rawpath;\n#[r#cfg_attr(all(), path = \"shared/rawattr.rs\")]\nmod rawattr;\n");
     text.push_str("#[cfg_attr(all(), cfg_attr(all(), cfg_attr(all(), path = \"shared/nested.rs\")))]\nmod nested;\n#[cfg_attr(all(), \"no attribute\")]\nmod unreadable;\n");
+    // A macro called by its raw name is named plainly in what is said.
+    text.push_str("r#k! {\n    mod rawmacro;\n}\n");
     fs::write(&suite, text).unwrap();
-    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs", "cond.rs", "shared/cond.rs", "shared/inbody.rs", "quoted.rs", "raw.rs", "shared/quoted.rs", "shared/raw.rs", "shared/rawpath.rs", "shared/rawattr.rs", "shared/nested.rs"] {
+    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs", "cond.rs", "shared/cond.rs", "shared/inbody.rs", "quoted.rs", "raw.rs", "shared/quoted.rs", "shared/raw.rs", "shared/rawpath.rs", "shared/rawattr.rs", "shared/nested.rs", "rawmacro.rs"] {
         let path = root.join("crates/veredas-tres/tests").join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "#[test]\nfn unplaced() {}\n").unwrap();
@@ -894,6 +896,7 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
             lost("quoted.rs"),
             lost("raw.rs"),
             lost("rawly.rs"),
+            lost("rawmacro.rs"),
             lost("shared/cond.rs"),
             lost("shared/inbody.rs"),
             lost("shared/nested.rs"),
@@ -915,6 +918,7 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
             by_condition("rawattr"),
             by_condition("nested"),
             by_condition("unreadable"),
+            in_macro("rawmacro"),
         ]
     );
     assert_eq!(named(&root, "package(veredas-tres) & test(unplaced)"), ["override 0 of `default`: `test(unplaced)` names no test of `veredas-tres`"]);
