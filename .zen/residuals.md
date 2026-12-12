@@ -220,10 +220,15 @@ the critic's replay folder). What is left:
   "Finished" line. A script that captured the listing's stderr would then take the lock on every
   run; only the script's body held whole is red for it. For the next touch of `gate.rs`: the
   stand-in prints that line.
-- **The test files (2026-12-10).** Pending its critic: every Rust file under a member's `tests/`
-  in a test binary, the manifest's `autotests` followed. Known limits, stated in the clause: a
-  file brought in by `include!` alone is named as left out, a module behind a `cfg` counts as
-  held, a folder of inputs is excepted by a list in the test.
+- **The test files (2026-12-10, its stance changed 2026-12-12).** Pending its critic. Rounds 7, 8
+  and 9 each found the reader wrong against rustc's or cargo's rules for placing a file, further
+  each time from the form the suite uses; since round 9 the check follows the suite's forms and
+  says by name what it does not place. Known limits, stated in the clause: a file brought in by
+  `include!` alone is named as left out, a module behind a `cfg` counts as held, a module a macro
+  builds itself is neither followed nor said, a folder of inputs is excepted by a list in the
+  test, and the manifest's rules for targets are followed as far as the clause states. If a
+  round finds another of cargo's rules misread, the answer to weigh is to ask cargo for a
+  member's targets (`cargo metadata`) in place of reading the manifest.
 - **That the list of timed tests is complete** is held by no test, as before the gate: a member
   names its timed tests in its plan and they are given the group.
 - **A grouped test beside another session's builds and unlocked pass** has the lock and not the

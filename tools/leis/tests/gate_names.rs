@@ -215,6 +215,10 @@ struct Tree {
     /// For each member read, every source file its own test binaries hold: a root and the modules
     /// reached from it. A file another member's binary reaches is not this member's.
     files: BTreeMap<String, BTreeSet<PathBuf>>,
+    /// For each member read, the modules its test targets declare in a form this check does not
+    /// place: said by name, so a file such a module compiles is never taken as held or as left
+    /// out by a guess.
+    unplaced: BTreeMap<String, Vec<String>>,
 }
 
 impl Tree {
@@ -226,7 +230,7 @@ impl Tree {
             let own: toml::Table = toml::from_str(&fs::read_to_string(dir.join("Cargo.toml")).unwrap()).unwrap();
             members.insert(own["package"]["name"].as_str().unwrap().to_string(), dir);
         }
-        Tree { members, read: BTreeMap::new(), unread: Vec::new(), files: BTreeMap::new() }
+        Tree { members, read: BTreeMap::new(), unread: Vec::new(), files: BTreeMap::new(), unplaced: BTreeMap::new() }
     }
 
     /// The test binaries of a member, as cargo finds them: the library, the executables, every
@@ -286,19 +290,24 @@ impl Tree {
                             .find(|f| f.is_file())
                             .unwrap_or_default(),
                     };
-                    if !roots.iter().any(|(its, known, at)| *its == kind && known == name && *at == root) {
-                        roots.push((kind, name.to_string(), root));
-                    }
+                    // One target a kind and a name: a target the manifest places takes the
+                    // place of the one cargo would have found of that name.
+                    roots.retain(|(its, known, _)| !(*its == kind && known == name));
+                    roots.push((kind, name.to_string(), root));
                 }
             }
             // What the manifest says of a root, by its kind and name: `test = false`, `harness = false`.
             let said = |kind: &str, name: &str, key: &str| named(kind).iter().filter(|t| kind == "lib" || t.get("name").and_then(toml::Value::as_str) == Some(name)).find_map(|t| says(t, key));
-            let (mut binaries, mut held) = (Vec::new(), BTreeSet::new());
+            let (mut binaries, mut held, mut unplaced) = (Vec::new(), BTreeSet::new(), Vec::new());
             for (kind, name, root) in roots {
                 if root.is_file() && said(kind, &name, "test") != Some(false) {
                     let mut tests = Vec::new();
                     let below = root.parent().unwrap().to_path_buf();
-                    read_file(&root, &below, &mut Vec::new(), &mut tests, &mut self.unread, &mut held);
+                    // What a library or an executable declares in a form not placed is no matter
+                    // of the test files: only a test target's is kept.
+                    let mut aside = Vec::new();
+                    let mut sinks = Sinks { unread: &mut self.unread, seen: &mut held, unplaced: if kind == "test" { &mut unplaced } else { &mut aside } };
+                    read_file(&root, &below, &mut Vec::new(), &mut tests, &mut sinks);
                     if said(kind, &name, "harness") == Some(false) {
                         tests.clear();
                     }
@@ -307,6 +316,7 @@ impl Tree {
             }
             self.read.insert(package.to_string(), binaries);
             self.files.insert(package.to_string(), held);
+            self.unplaced.insert(package.to_string(), unplaced);
         }
         &self.read[package]
     }
@@ -360,67 +370,107 @@ impl Tree {
     }
 }
 
+/// Where a reading leaves what it meets beside the tests' names.
+struct Sinks<'a> {
+    /// What could not be read.
+    unread: &'a mut Vec<String>,
+    /// Every source file read.
+    seen: &'a mut BTreeSet<PathBuf>,
+    /// The modules declared in a form this check does not place.
+    unplaced: &'a mut Vec<String>,
+}
+
 /// The tests of one source file and of the modules it declares, each by its modules' names and its
 /// own. `below` is the folder where a module this file declares without a body keeps its file.
-fn read_file(file: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>, seen: &mut BTreeSet<PathBuf>) {
+fn read_file(file: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, sinks: &mut Sinks) {
     let text = match fs::read_to_string(file) {
         Ok(text) => text,
-        Err(e) => return unread.push(format!("{} is not read: {e}", file.display())),
+        Err(e) => return sinks.unread.push(format!("{} is not read: {e}", file.display())),
     };
-    seen.insert(fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf()));
+    sinks.seen.insert(fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf()));
     match syn::parse_file(&text) {
-        Ok(parsed) => read_items(&parsed.items, file.parent().unwrap(), below, modules, out, unread, seen),
-        Err(e) => unread.push(format!("{} is not read as Rust: {e}", file.display())),
+        Ok(parsed) => read_items(&parsed.items, file, file.parent().unwrap(), below, modules, out, sinks),
+        Err(e) => sinks.unread.push(format!("{} is not read as Rust: {e}", file.display())),
     }
 }
 
-/// Where a module's `#[path]` puts its file, beside the file that declares it.
-fn placed(module: &syn::ItemMod, beside: &Path) -> Option<PathBuf> {
+/// Where a module's `#[path]` puts its file, read from `base`.
+fn placed(module: &syn::ItemMod, base: &Path) -> Option<PathBuf> {
     module.attrs.iter().find(|a| a.path().is_ident("path")).and_then(|a| match &a.meta {
         syn::Meta::NameValue(pair) => match &pair.value {
-            syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(text), .. }) => Some(beside.join(text.value())),
+            syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(text), .. }) => Some(base.join(text.value())),
             _ => None,
         },
         _ => None,
     })
 }
 
-/// The modules declared inside a body (a function's, a method's, a constant's) or written as a
-/// macro's arguments, where rustc takes a module in a file of its own only by `#[path]`: the file
-/// is compiled, so it is held, with what it declares in turn; a `#[test]` there is no test this
-/// check names. `base` is the folder a `#[path]` is read from: the declaring file's, and below it
-/// a folder for each module written in place around the declaration, as rustc places it.
-struct Within<'a> {
-    base: PathBuf,
-    unread: &'a mut Vec<String>,
-    seen: &'a mut BTreeSet<PathBuf>,
+/// A module written in place that carries a `#[path]` of its own: rustc reads what it declares
+/// from the folder that `#[path]` names, which this check does not follow.
+fn unplaced_in_place(file: &Path, module: &syn::ItemMod) -> String {
+    format!(
+        "{}: the module `{}` is written in place and carries a `#[path]`: this check does not place what it declares; give the `#[path]` to each module inside it",
+        file.display(),
+        module.ident
+    )
 }
 
-impl<'ast> syn::visit::Visit<'ast> for Within<'_> {
+/// The modules declared inside a body (a function's, a method's, a constant's), where rustc takes
+/// a module in a file of its own only by `#[path]`: the file is compiled, so it is held, with what
+/// it declares in turn; a `#[test]` there is no test this check names. `base` is the folder a
+/// `#[path]` is read from: the declaring file's, and below it a folder for each module written in
+/// place around the declaration, as rustc places it. A module declared in a macro's arguments is
+/// not placed: whether it is compiled is the macro's to decide, so it is said by name.
+struct Within<'a, 'b> {
+    file: &'a Path,
+    base: PathBuf,
+    macro_called: Option<String>,
+    sinks: &'a mut Sinks<'b>,
+}
+
+impl<'ast> syn::visit::Visit<'ast> for Within<'_, '_> {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
-        if module.content.is_some() {
-            self.base.push(module.ident.to_string());
-            syn::visit::visit_item_mod(self, module);
-            self.base.pop();
+        if let Some(called) = &self.macro_called {
+            if module.content.is_none() {
+                self.sinks.unplaced.push(format!(
+                    "{}: the module `{}` is declared in the arguments of the macro `{called}`: this check does not place it; declare it outside the macro",
+                    self.file.display(),
+                    module.ident
+                ));
+            } else {
+                syn::visit::visit_item_mod(self, module);
+            }
+        } else if module.content.is_some() {
+            if module.attrs.iter().any(|a| a.path().is_ident("path")) {
+                self.sinks.unplaced.push(unplaced_in_place(self.file, module));
+            } else {
+                self.base.push(module.ident.to_string());
+                syn::visit::visit_item_mod(self, module);
+                self.base.pop();
+            }
         } else if let Some(file) = placed(module, &self.base).filter(|f| f.is_file()) {
             let below = file.parent().unwrap().to_path_buf();
-            read_file(&file, &below, &mut Vec::new(), &mut Vec::new(), self.unread, self.seen);
+            read_file(&file, &below, &mut Vec::new(), &mut Vec::new(), self.sinks);
         }
     }
 
-    /// A macro's arguments that read as items (`k! { #[path = "x.rs"] mod x; }`): what they
-    /// declare is taken as declared where the macro is called. Arguments that are no items, and
-    /// what a macro builds itself, are not read.
+    /// A macro's arguments that read as items: a module they declare in a file of its own is
+    /// said by name and not followed. Arguments that are no items are not read.
     fn visit_macro(&mut self, called: &'ast syn::Macro) {
         if let Ok(written) = syn::parse2::<syn::File>(called.tokens.clone()) {
+            let name = called.path.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>().join("::");
+            let outer = self.macro_called.replace(name);
             for item in &written.items {
                 self.visit_item(item);
             }
+            self.macro_called = outer;
         }
     }
 }
 
-fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, unread: &mut Vec<String>, seen: &mut BTreeSet<PathBuf>) {
+/// `file` is the file the items are written in; `beside` the folder a `#[path]` among them is read
+/// from; `below` the folder where a module they declare without a body keeps its file.
+fn read_items(items: &[syn::Item], file: &Path, beside: &Path, below: &Path, modules: &mut Vec<String>, out: &mut Vec<String>, sinks: &mut Sinks) {
     use syn::visit::Visit;
     for item in items {
         match item {
@@ -432,31 +482,33 @@ fn read_items(items: &[syn::Item], beside: &Path, below: &Path, modules: &mut Ve
                     name.push(function.sig.ident.to_string());
                     out.push(name.join("::"));
                 }
-                Within { base: beside.to_path_buf(), unread: &mut *unread, seen: &mut *seen }.visit_block(&function.block);
+                Within { file, base: beside.to_path_buf(), macro_called: None, sinks: &mut *sinks }.visit_block(&function.block);
             }
             syn::Item::Mod(module) => {
                 let name = module.ident.to_string();
                 modules.push(name.clone());
                 match &module.content {
+                    // Written in place with a `#[path]` of its own: not placed, said by name.
+                    Some(_) if module.attrs.iter().any(|a| a.path().is_ident("path")) => sinks.unplaced.push(unplaced_in_place(file, module)),
                     // Written in place: what it declares, by name or by `#[path]`, is read from
                     // the folder of its name.
-                    Some((_, inner)) => read_items(inner, &below.join(&name), &below.join(&name), modules, out, unread, seen),
+                    Some((_, inner)) => read_items(inner, file, &below.join(&name), &below.join(&name), modules, out, sinks),
                     None => {
-                        // A module in a file of its own: where `#[path]` puts it beside this file,
-                        // else `<name>.rs` or `<name>/mod.rs` below. One that is not there (kept
-                        // for another platform, or written by a build) is passed by.
+                        // A module in a file of its own: where `#[path]` puts it, else `<name>.rs`
+                        // or `<name>/mod.rs` below. One that is not there (kept for another
+                        // platform, or written by a build) is passed by.
                         let found = match placed(module, beside) {
                             Some(file) => Some((file.clone(), file.parent().unwrap().to_path_buf())),
                             None => [below.join(format!("{name}.rs")), below.join(&name).join("mod.rs")].into_iter().find(|f| f.is_file()).map(|f| (f, below.join(&name))),
                         };
                         if let Some((file, its_below)) = found.filter(|(f, _)| f.is_file()) {
-                            read_file(&file, &its_below, modules, out, unread, seen);
+                            read_file(&file, &its_below, modules, out, sinks);
                         }
                     }
                 }
                 modules.pop();
             }
-            other => Within { base: beside.to_path_buf(), unread: &mut *unread, seen: &mut *seen }.visit_item(other),
+            other => Within { file, base: beside.to_path_buf(), macro_called: None, sinks: &mut *sinks }.visit_item(other),
         }
     }
 }
@@ -526,6 +578,7 @@ fn test_files_left_out(root: &Path, inputs: &[&str]) -> Vec<String> {
                 out.push(format!("`{}` is in no test binary of `{package}`", written.display()));
             }
         }
+        out.extend(tree.unplaced[&package].iter().cloned());
     }
     out.extend(tree.unread);
     out
@@ -554,7 +607,8 @@ fn every_folder_of_inputs_is_there_and_holds_a_rust_file_no_test_binary_compiles
 /// which declares a module beside itself. The root also places modules by `#[path]` where rustc
 /// reads each from a folder of its own: in a function's body, in a method's and a constant's, in a
 /// module written in place (at the file's top and inside a body, read from the folder of that
-/// module's name), and as a macro's arguments. Beside them what nothing names: a second test
+/// module's name), and in the bodies of a file the root declares by plain `mod`, read from that
+/// file's own folder. Beside them what nothing names: a second test
 /// file, a file in a folder, a folder with a `main.rs`, a folder of inputs and one whose name only
 /// begins like it, and two files at the top that a module written in place would be misread
 /// into; the package's executable and one under `src/bin/`; and a second member, earlier by
@@ -575,16 +629,21 @@ fn planted_program(name: &str, manifest: &str) -> PathBuf {
             "#[path = \"common/mod.rs\"]\nmod common;\n#[path = \"a.rs\"]\nmod a;\nfn helper() {\n    #[path = \"infn.rs\"]\n    mod infn;\n}\n\
              mod m {\n    #[path = \"y.rs\"]\n    mod y;\n}\nfn deeper() {\n    mod n {\n        #[path = \"z.rs\"]\n        mod z;\n    }\n}\n\
              struct S;\nimpl S {\n    fn in_a_method() {\n        #[path = \"inimpl.rs\"]\n        mod inimpl;\n    }\n}\n\
-             const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\n\
-             macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nk! {\n    #[path = \"inmacro.rs\"]\n    mod inmacro;\n}\n",
+             const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\nmod plainly;\n",
         ),
+        (
+            "crates/veredas-tres/tests/plainly.rs",
+            "fn body() {\n    #[path = \"w.rs\"]\n    mod w;\n}\nconst K: u8 = {\n    #[path = \"v.rs\"]\n    mod v;\n    0\n};\n",
+        ),
+        ("crates/veredas-tres/tests/w.rs", "#[test]\nfn in_a_body_of_a_file_declared_plainly() {}\n"),
+        ("crates/veredas-tres/tests/v.rs", "#[test]\nfn in_a_constant_of_a_file_declared_plainly() {}\n"),
+        ("crates/veredas-tres/src/other.rs", "fn main() {}\n#[test]\nfn in_other() {}\n"),
         ("crates/veredas-tres/tests/m/y.rs", "#[test]\nfn in_m_y() {}\n"),
         ("crates/veredas-tres/tests/n/z.rs", "#[test]\nfn in_n_z() {}\n"),
         ("crates/veredas-tres/tests/y.rs", "#[test]\nfn not_the_y_read() {}\n"),
         ("crates/veredas-tres/tests/z.rs", "#[test]\nfn not_the_z_read() {}\n"),
         ("crates/veredas-tres/tests/inimpl.rs", "#[test]\nfn in_a_method_s_body() {}\n"),
         ("crates/veredas-tres/tests/inconst.rs", "#[test]\nfn in_a_constant_s_body() {}\n"),
-        ("crates/veredas-tres/tests/inmacro.rs", "#[test]\nfn in_a_macro_s_arguments() {}\n"),
         ("crates/veredas-tres/tests/common/mod.rs", "pub fn h() {}\n"),
         ("crates/veredas-tres/tests/a.rs", "use crate::common;\nmod beside;\n#[test]\nfn one() {}\n"),
         ("crates/veredas-tres/tests/beside.rs", "#[test]\nfn two() {}\n"),
@@ -643,7 +702,7 @@ fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longe
     assert_eq!(named(&root, "package(veredas-tres) & binary(veredas-tres) & test(in_main)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & binary(a)"), no_binary("a"));
     assert_eq!(named(&root, "package(veredas-tres) & binary(folded)"), no_binary("folded"));
-    for gone in ["lost", "in_a_body", "in_folded", "in_n_z", "not_the_y_read", "not_the_z_read", "in_a_method_s_body", "in_a_constant_s_body", "in_a_macro_s_arguments"] {
+    for gone in ["lost", "in_a_body", "in_folded", "in_n_z", "not_the_y_read", "not_the_z_read", "in_a_method_s_body", "in_a_constant_s_body", "in_a_body_of_a_file_declared_plainly", "in_a_constant_of_a_file_declared_plainly"] {
         assert_eq!(named(&root, &format!("package(veredas-tres) & test({gone})")), [format!("override 0 of `default`: `test({gone})` names no test of `veredas-tres`")], "{gone}");
     }
 }
@@ -689,6 +748,12 @@ fn an_executable_cargo_is_told_not_to_find_is_no_binary_and_a_file_not_read_as_r
     let told = planted_program("bins-named", &format!("{NO_BINS}\n[[bin]]\nname = \"veredas-tres\"\n\n[[bin]]\nname = \"tool\"\n"));
     assert_eq!(named(&told, "package(veredas-tres) & binary(veredas-tres) & test(in_main)"), Vec::<String>::new());
     assert_eq!(named(&told, "package(veredas-tres) & binary(tool) & test(in_tool)"), Vec::<String>::new());
+    // A `[[bin]]` of the package's name that the manifest places elsewhere is the one executable
+    // of that name: `src/main.rs` is its file no longer, though cargo finds executables itself.
+    let moved = planted_program("bins-placed", &format!("{ONE_PROGRAM}\n[[bin]]\nname = \"veredas-tres\"\npath = \"src/other.rs\"\n"));
+    assert_eq!(named(&moved, "package(veredas-tres) & binary(veredas-tres) & test(in_other)"), Vec::<String>::new());
+    assert_eq!(named(&moved, "package(veredas-tres) & binary(veredas-tres) & test(in_main)"), ["override 0 of `default`: `test(in_main)` names no test of `veredas-tres` in `binary(veredas-tres)`"]);
+    assert_eq!(named(&moved, "package(veredas-tres) & binary(tool) & test(in_tool)"), Vec::<String>::new());
     // A file the program names that is not Rust: said, so what it may hold is never taken as
     // there or as gone in silence.
     fs::write(root.join("crates/veredas-tres/tests/a.rs"), "fn broken( {\n").unwrap();
@@ -696,6 +761,55 @@ fn an_executable_cargo_is_told_not_to_find_is_no_binary_and_a_file_not_read_as_r
     assert_eq!(findings.len(), 8, "{findings:?}");
     assert_eq!(findings[..7], [lost("b.rs"), lost("beside.rs"), lost("deep/c.rs"), lost("folded/main.rs"), lost("given_more/also.rs"), lost("y.rs"), lost("z.rs")]);
     assert!(findings[7].starts_with(&format!("{} is not read as Rust: ", root.join("crates/veredas-tres/tests/a.rs").display())), "{}", findings[7]);
+}
+
+#[test]
+fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_never_taken_as_held() {
+    // Three forms rustc compiles or drops by rules this check does not follow: a module in a
+    // macro's arguments (by `#[path]` or by name; the macro may use its arguments or drop them),
+    // and a module written in place that carries a `#[path]` of its own, at a file's top and in
+    // a body. Each is said by name with its file, every one of a macro's, and the files they
+    // would compile are named as left out: none is taken as held by a guess.
+    let root = planted_program("forms", ONE_PROGRAM);
+    let suite = root.join("crates/veredas-tres/tests/suite.rs");
+    let mut text = fs::read_to_string(&suite).unwrap();
+    text.push_str(
+        "macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nk! {\n    #[path = \"inmacro.rs\"]\n    mod inmacro;\n    mod plainmacro;\n}\n\
+         #[path = \"other\"]\nmod inl {\n    #[path = \"p.rs\"]\n    mod p;\n}\n\
+         fn body() {\n    #[path = \"elsewhere\"]\n    mod inb {\n        #[path = \"q.rs\"]\n        mod q;\n    }\n}\n",
+    );
+    fs::write(&suite, text).unwrap();
+    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs"] {
+        let path = root.join("crates/veredas-tres/tests").join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "#[test]\nfn unplaced() {}\n").unwrap();
+    }
+    // The library declares one too: no matter of the test files, and not said.
+    fs::write(root.join("crates/veredas-tres/src/lib.rs"), "pub fn f() {}\nmacro_rules! k {\n    ($($t:tt)*) => {};\n}\nk! {\n    mod never;\n}\n").unwrap();
+    let at = suite.display();
+    let in_macro = |module: &str| format!("{at}: the module `{module}` is declared in the arguments of the macro `k`: this check does not place it; declare it outside the macro");
+    let in_place = |module: &str| format!("{at}: the module `{module}` is written in place and carries a `#[path]`: this check does not place what it declares; give the `#[path]` to each module inside it");
+    assert_eq!(
+        test_files_left_out(&root, GIVEN),
+        [
+            lost("b.rs"),
+            lost("deep/c.rs"),
+            lost("elsewhere/q.rs"),
+            lost("folded/main.rs"),
+            lost("given_more/also.rs"),
+            lost("inl/p.rs"),
+            lost("inmacro.rs"),
+            lost("other/p.rs"),
+            lost("plainmacro.rs"),
+            lost("y.rs"),
+            lost("z.rs"),
+            in_macro("inmacro"),
+            in_macro("plainmacro"),
+            in_place("inl"),
+            in_place("inb"),
+        ]
+    );
+    assert_eq!(named(&root, "package(veredas-tres) & test(unplaced)"), ["override 0 of `default`: `test(unplaced)` names no test of `veredas-tres`"]);
 }
 
 #[test]
