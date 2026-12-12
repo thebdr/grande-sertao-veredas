@@ -103,7 +103,17 @@ struct Shared {
     digest: String,
     started_ms: i64,
     members: Mutex<Members>,
-    count: tokio::sync::watch::Sender<usize>,
+    tally: tokio::sync::watch::Sender<Tally>,
+}
+
+/// The members as the stopper reads them: how many are there now, and how many ever joined. The
+/// stopper looks only when it runs, and a member can join and leave between two looks (at a
+/// machine's full width a joiner that leaves at once does): the count alone would read 0 both
+/// times and miss it, the joins never go back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Tally {
+    now: usize,
+    joined: u64,
 }
 
 fn lock(m: &Mutex<Members>) -> MutexGuard<'_, Members> {
@@ -126,7 +136,7 @@ impl Shared {
         m.next += 1;
         let id = format!("m{}", m.next);
         m.by_id.insert(id.clone(), Member { name, holds: false, joined_ms: veredas_core::now_unix_ms() });
-        self.count.send_replace(m.by_id.len());
+        self.tally.send_replace(Tally { now: m.by_id.len(), joined: m.next });
         Some(Held { shared: Arc::clone(self), id })
     }
 
@@ -134,7 +144,7 @@ impl Shared {
         let mut m = lock(&self.members);
         if m.by_id.remove(id).is_some() {
             self.settle(&m);
-            self.count.send_replace(m.by_id.len());
+            self.tally.send_replace(Tally { now: m.by_id.len(), joined: m.next });
         }
     }
 }
@@ -275,7 +285,7 @@ pub fn run(project: &Path, cfg: &InstanceConfig, stop: impl std::future::Future<
         .map_err(|e| InstanceError::Io { what: "bind the loopback".into(), source: e })?;
     let address = listener.local_addr().map_err(|e| InstanceError::Io { what: "read the bound address".into(), source: e })?;
     let started_ms = veredas_core::now_unix_ms();
-    let (count, mut count_rx) = tokio::sync::watch::channel(0usize);
+    let (tally, tally_rx) = tokio::sync::watch::channel(Tally::default());
     let sh = Arc::new(Shared {
         live: session.live(),
         base_armed,
@@ -284,7 +294,7 @@ pub fn run(project: &Path, cfg: &InstanceConfig, stop: impl std::future::Future<
         digest: digest.clone(),
         started_ms,
         members: Mutex::new(Members::default()),
-        count,
+        tally,
     });
     sh.settle(&lock(&sh.members));
     let app = router(Arc::clone(&sh), Guard::loopback(token.clone(), address.port()));
@@ -308,17 +318,7 @@ pub fn run(project: &Path, cfg: &InstanceConfig, stop: impl std::future::Future<
     let (first, grace) = (cfg.first_member, cfg.grace);
     let decide = Arc::clone(&sh);
     let why = runtime.block_on(async move {
-        let members = async {
-            if tokio::time::timeout(first, count_rx.wait_for(|n| *n > 0)).await.is_err() && stopping_if_empty(&decide) {
-                return Stopped::NoMember;
-            }
-            loop {
-                let _ = count_rx.wait_for(|n| *n == 0).await;
-                if tokio::time::timeout(grace, count_rx.wait_for(|n| *n > 0)).await.is_err() && stopping_if_empty(&decide) {
-                    return Stopped::LastLeft;
-                }
-            }
-        };
+        let members = until_stop(tally_rx, first, grace, || stopping_if_empty(&decide));
         tokio::select! {
             why = members => why,
             _ = stop => {
@@ -343,6 +343,26 @@ pub fn run(project: &Path, cfg: &InstanceConfig, stop: impl std::future::Future<
     Ok(why)
 }
 
+/// When the instance stops for its members: none joined within `first` of its start
+/// ([`Stopped::NoMember`]), or its last member left and none joined within `grace` of that
+/// ([`Stopped::LastLeft`]), `decide` taking the decision under the members' lock (false while one
+/// is there after all). Judged on the tally's joins, so a member that joined and left between two
+/// looks counts: it ends the first wait, and it starts the grace again from its leaving.
+async fn until_stop(mut tally: tokio::sync::watch::Receiver<Tally>, first: Duration, grace: Duration, decide: impl Fn() -> bool) -> Stopped {
+    if tokio::time::timeout(first, tally.wait_for(|t| t.joined > 0)).await.is_err() && decide() {
+        return Stopped::NoMember;
+    }
+    loop {
+        // The joins up to the moment none is there: any after it is a member within the grace.
+        let Ok(empty) = tally.wait_for(|t| t.now == 0).await.map(|t| *t) else {
+            return Stopped::Asked;
+        };
+        if tokio::time::timeout(grace, tally.wait_for(|t| t.joined > empty.joined)).await.is_err() && decide() {
+            return Stopped::LastLeft;
+        }
+    }
+}
+
 /// The instance takes no member from now on, if it has none: the decision to stop, taken under
 /// the members' lock so no join slips in after it.
 fn stopping_if_empty(sh: &Shared) -> bool {
@@ -352,3 +372,73 @@ fn stopping_if_empty(sh: &Shared) -> bool {
     }
     m.stopping
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+    }
+
+    /// A member that joined and left before the stopper first looked ends the first wait: the
+    /// instance stops a grace after it, not at the end of the first wait.
+    #[test]
+    fn a_member_that_came_and_went_unseen_ends_the_first_wait() {
+        let (tx, rx) = tokio::sync::watch::channel(Tally::default());
+        tx.send_replace(Tally { now: 1, joined: 1 });
+        tx.send_replace(Tally { now: 0, joined: 1 });
+        let started = Instant::now();
+        let why = rt().block_on(until_stop(rx, Duration::from_secs(5), Duration::from_millis(200), || true));
+        assert_eq!(why, Stopped::LastLeft);
+        assert!(started.elapsed() >= Duration::from_millis(200) && started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    }
+
+    /// A member that joined and left within the grace, unseen, starts the grace again from its
+    /// leaving: none joined within the grace, counted from the last leaving.
+    #[test]
+    fn a_member_that_came_and_went_within_the_grace_starts_it_again() {
+        let (tx, rx) = tokio::sync::watch::channel(Tally { now: 0, joined: 1 });
+        let started = Instant::now();
+        let why = rt().block_on(async move {
+            let stopper = until_stop(rx, Duration::from_secs(5), Duration::from_millis(400), || true);
+            let visitor = async move {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                tx.send_replace(Tally { now: 1, joined: 2 });
+                tx.send_replace(Tally { now: 0, joined: 2 });
+                // The sender kept until the stopper is done.
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            };
+            tokio::select! { why = stopper => why, _ = visitor => Stopped::Asked }
+        });
+        assert_eq!(why, Stopped::LastLeft);
+        // 250 ms, then a whole grace of 400 ms from the second leaving.
+        assert!(started.elapsed() >= Duration::from_millis(640) && started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    }
+
+    /// No member at all: the first wait ends it. One still there when a wait ends (the decision
+    /// false): it waits on.
+    #[test]
+    fn no_member_ends_the_first_wait_and_one_still_there_keeps_it() {
+        let (_tx, rx) = tokio::sync::watch::channel(Tally::default());
+        let started = Instant::now();
+        assert_eq!(rt().block_on(until_stop(rx, Duration::from_millis(200), Duration::from_secs(5), || true)), Stopped::NoMember);
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        let (tx, rx) = tokio::sync::watch::channel(Tally::default());
+        let decided = std::sync::atomic::AtomicUsize::new(0);
+        let why = rt().block_on(async {
+            let stopper = until_stop(rx, Duration::from_millis(100), Duration::from_millis(100), || decided.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0);
+            let later = async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                tx.send_replace(Tally { now: 1, joined: 1 });
+                tx.send_replace(Tally { now: 0, joined: 1 });
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            };
+            tokio::select! { why = stopper => why, _ = later => Stopped::Asked }
+        });
+        // The first decision found one there; the member that came after ended in a grace.
+        assert_eq!(why, Stopped::LastLeft);
+    }
+}
+
