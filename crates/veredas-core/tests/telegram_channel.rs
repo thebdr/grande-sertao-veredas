@@ -58,11 +58,25 @@ fn raw_frame(prg: u8, body: &[u8]) -> Vec<u8> {
     layout().encode(&f, Some(u64::from(prg))).unwrap()
 }
 
-fn free_port() -> u16 {
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
-    port
+/// A channel listening on a port the system chose, and that port, read from its status: no test
+/// here picks a port and lets it go, which another test could take meanwhile (`.zen/practice.md`,
+/// "Tests").
+fn listening_with(name: &str, spec: ChannelSpec) -> (Channel, u16) {
+    let ch = Channel::start(ChannelConfig::new(name, Role::Listen { bind: "127.0.0.1".into(), port: 0 }, spec));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let state = ch.status().state;
+        if let Some(addr) = state.strip_prefix("listening on ") {
+            let port = addr.rsplit(':').next().unwrap().parse().unwrap();
+            return (ch, port);
+        }
+        assert!(Instant::now() < deadline, "the channel never listened: {state}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn listening(keepalive_idle_ms: u64) -> (Channel, u16) {
+    listening_with("listener", spec(keepalive_idle_ms))
 }
 
 fn listener(port: u16, keepalive_idle_ms: u64) -> Channel {
@@ -140,8 +154,7 @@ fn collect(ch: &Channel, timeout: Duration) -> Vec<Frame> {
 
 #[test]
 fn two_channels_exchange_telegrams_in_both_directions() {
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || {
         server.status().state.contains("listening")
     });
@@ -169,8 +182,7 @@ fn two_channels_exchange_telegrams_in_both_directions() {
 #[test]
 fn the_progressive_number_starts_at_zero_then_counts_from_one() {
     // Sequence 0 on the connect keep-alive; 1..255 after.
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || {
         server.status().state.contains("listening")
     });
@@ -193,8 +205,7 @@ fn the_progressive_number_starts_at_zero_then_counts_from_one() {
 fn a_repeated_progressive_number_is_skipped() {
     // The receiver checks the sequence number to detect a repeated
     // frame and skip it.
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || {
         server.status().state.contains("listening")
     });
@@ -223,8 +234,7 @@ fn a_repeated_progressive_number_is_skipped() {
 fn a_reply_for_a_departed_peer_is_dropped_not_misdelivered() {
     // The index-vs-id bug: with ids, a reply queued for a peer that
     // has gone cannot reach whoever connected after it.
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || {
         server.status().state.contains("listening")
     });
@@ -275,8 +285,7 @@ fn a_peer_that_stops_reading_is_dropped_without_wedging_the_channel() {
     // The wedge bug: a full send buffer used to block the select arm
     // forever — no other peer served, no keep-alives, and shutdown
     // itself hung.
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || {
         server.status().state.contains("listening")
     });
@@ -319,12 +328,17 @@ fn a_peer_that_stops_reading_is_dropped_without_wedging_the_channel() {
 
 #[test]
 fn a_dialer_retries_until_the_listener_appears() {
-    let port = free_port();
+    // The port held, bound and not listening, so every dial is refused and no other test can take
+    // it; let go only for the listener to take it at once.
+    let holder = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    holder.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+    let port = holder.local_addr().unwrap().as_socket().unwrap().port();
     let client = dialer(port, 0);
     until("a failed attempt", Duration::from_secs(10), || {
         client.status().last_error.is_some()
     });
 
+    drop(holder);
     let server = listener(port, 0);
     until("the late connection", Duration::from_secs(30), || {
         server.status().peers == 1
@@ -339,8 +353,7 @@ fn a_dialer_retries_until_the_listener_appears() {
 fn garbage_between_frames_is_resynced_and_counted() {
     // A climbing resync count is how a wrong endian setting shows
     // itself, so it has to be visible rather than silent.
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || {
         server.status().state.contains("listening")
     });
@@ -406,8 +419,7 @@ fn raw_prgs(sock: &mut std::net::TcpStream, wait: Duration) -> Vec<(u8, bool)> {
 #[test]
 fn the_connect_keepalive_carries_prg_zero_in_both_roles() {
     // The listener, met by a raw client.
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let mut raw = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     assert_eq!(raw_prgs(&mut raw, Duration::from_millis(500)), [(0, true)]);
@@ -442,8 +454,7 @@ fn a_keepalive_between_two_frames_makes_a_repeated_prg_new() {
     // probes take PRGs from its counter can come back round to the PRG of its last data frame.
     // The connect keep-alive's 0 is not a PRG of the sequence.
     use std::io::Write;
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let _ = wait_connected(&server);
@@ -466,8 +477,7 @@ fn a_keepalive_between_two_frames_makes_a_repeated_prg_new() {
 
 #[test]
 fn a_reading_peer_takes_a_burst_past_the_outbox_limit() {
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let client = dialer(port, 600_000);
     let _ = wait_connected(&client);
@@ -485,8 +495,7 @@ fn a_reading_peer_takes_a_burst_past_the_outbox_limit() {
 
 #[test]
 fn a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading() {
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let client = dialer(port, 600_000);
     let client_peer = wait_connected(&client);
@@ -528,8 +537,7 @@ fn a_steady_stream_neither_drops_a_reading_peer_nor_stops_the_channel_reading() 
 fn a_deaf_peer_is_dropped_by_the_write_timeout() {
     // Paced below the outbox limit, so it is the write timeout that judges the peer, not the
     // outbox overflowing.
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let deaf = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let peer = wait_connected(&server);
@@ -554,8 +562,7 @@ fn a_deaf_peer_is_dropped_by_the_write_timeout() {
 #[test]
 fn an_idle_link_is_probed_once_per_window_and_never_while_the_peer_talks() {
     // The listener never probes (its window is long); the dialer's is 300 ms.
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let client = dialer(port, 300);
     let _ = wait_connected(&client);
@@ -627,8 +634,7 @@ fn a_burst_past_a_wake_ups_commands_loses_no_frame() {
     // The channel handles at most 4096 queued commands a wake-up; a burst three times past that,
     // to a reading peer, arrives whole and in order (every 4097th send was once lost, the command
     // taken at the end of a full wake-up and then left; C-076's test found it, 2026-12-10).
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let mut peer_socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     peer_socket.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
@@ -666,8 +672,7 @@ fn a_burst_past_a_wake_ups_commands_loses_no_frame() {
 /// `k` sends to a reading raw peer: they arrive whole and in order, and the counter agrees.
 fn burst_of(k: usize) {
     use std::io::Read;
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     sock.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
@@ -711,8 +716,7 @@ fn a_stop_at_a_wake_ups_edge_returns_at_once() {
     // round of 2026-12-10: before the fix a Stop taken at the end of a full wake-up was dropped,
     // and the stop never returned).
     for k in [4096, 8192] {
-        let port = free_port();
-        let server = listener(port, 600_000);
+        let (server, port) = listening(600_000);
         until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
         let sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         let peer = wait_connected(&server);
@@ -736,8 +740,7 @@ fn sends_and_sends_to_every_peer_mixed_past_a_wake_up_reach_each_peer_whole() {
     use std::io::Read;
     // 12 295 commands, a third of them to every peer, the rest to one: each peer reads exactly its
     // frames, in order, and the counter agrees.
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let a = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let pa = wait_connected(&server);
@@ -784,8 +787,7 @@ fn sends_and_sends_to_every_peer_mixed_past_a_wake_up_reach_each_peer_whole() {
 /// frame is an event.
 fn flood(n: u32, ping_at: u32, readers: usize, to_every_peer: bool) -> Duration {
     use std::io::{Read, Write};
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let stop_reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let read_flat_out = |sock: std::net::TcpStream| {
@@ -863,8 +865,7 @@ fn a_flood_of_sends_never_stops_the_channel_reading() {
 
 #[test]
 fn a_burst_reaches_a_reading_peer_quickly_with_other_peers_connected() {
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     // Three other readers connected beside the one the burst is for.
     let others: Vec<_> = (0..3).map(|_| raw_reader(port, Duration::from_secs(3))).collect();
@@ -905,8 +906,7 @@ fn a_burst_reaches_a_reading_peer_quickly_with_other_peers_connected() {
 
 #[test]
 fn a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out() {
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let deaf = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let deaf_peer = wait_connected(&server);
@@ -945,8 +945,7 @@ fn a_deaf_peer_stalls_no_other_peer_while_it_is_timed_out() {
 
 #[test]
 fn stop_returns_promptly_behind_a_backlog() {
-    let port = free_port();
-    let server = listener(port, 600_000);
+    let (server, port) = listening(600_000);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let deaf: Vec<_> = (0..4).map(|_| std::net::TcpStream::connect(("127.0.0.1", port)).unwrap()).collect();
     until("four peers", Duration::from_secs(5), || server.status().peers == 4);
@@ -966,8 +965,7 @@ fn a_frame_after_a_quiet_spell_of_254_probes_is_not_skipped() {
     // next probe, so the attempt repeats until B carried A's number (the raw-socket test above
     // pins the rule itself deterministically).
     for attempt in 0..4 {
-        let port = free_port();
-        let server = listener(port, 600_000);
+        let (server, port) = listening(600_000);
         until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
         let client = dialer(port, 1);
         let peer = wait_connected(&client);
@@ -1027,8 +1025,7 @@ fn a_slow_but_reading_peer_is_never_judged_deaf() {
     // socket buffers together can take in the time, so the outbox still holds most of it when
     // the peer is judged (refute round 4: a 2 MB burst could sit wholly in the buffers).
     use std::io::Read;
-    let port = free_port();
-    let server = listener(port, 0);
+    let (server, port) = listening(0);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let reader = std::thread::spawn(move || {
         let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -1113,12 +1110,7 @@ fn uncounted_probes_never_bring_a_data_frame_back_round_to_the_last() {
     // Two channels of this code, both uncounted: A, then more probes than a whole cycle, then B.
     // Had the probes taken numbers, B could land on A's and be skipped; they take none, so B
     // is A's number plus one and arrives.
-    let port = free_port();
-    let server = Channel::start(ChannelConfig::new(
-        "listener",
-        Role::Listen { bind: "127.0.0.1".into(), port },
-        uncounted(600_000),
-    ));
+    let (server, port) = listening_with("listener", uncounted(600_000));
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let client = Channel::start(ChannelConfig::new(
         "dialer",
@@ -1151,8 +1143,7 @@ envelope = [ { name = "kind", size = 1 }, { name = "length", size = 2, role = "l
 "#,
     )
     .unwrap();
-    let port = free_port();
-    let server = Channel::start(ChannelConfig::new("bare", Role::Listen { bind: "127.0.0.1".into(), port }, bare));
+    let (server, port) = listening_with("bare", bare);
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     sock.write_all(&[0x07, 0, 0, 0x08, 2, 0, b'h', b'i']).unwrap();
@@ -1193,12 +1184,7 @@ fn keepalives_the_owner_sends_are_numbered_like_probes() {
             s.sequence.as_mut().unwrap().keepalive_counts = counts;
             s
         };
-        let port = free_port();
-        let server = Channel::start(ChannelConfig::new(
-            "listener",
-            Role::Listen { bind: "127.0.0.1".into(), port },
-            rules(0),
-        ));
+        let (server, port) = listening_with("listener", rules(0));
         until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
         let client =
             Channel::start(ChannelConfig::new("dialer", Role::Connect { host: "127.0.0.1".into(), port }, rules(0)));
@@ -1246,8 +1232,7 @@ idle_ms = 0
         fields: BTreeMap::from([("kind".to_string(), kind)]),
         segments: vec![Segment { fields: BTreeMap::new(), body: body.to_vec() }],
     };
-    let port = free_port();
-    let server = Channel::start(ChannelConfig::new("bare", Role::Listen { bind: "127.0.0.1".into(), port }, bare.clone()));
+    let (server, port) = listening_with("bare", bare.clone());
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let client = Channel::start(ChannelConfig::new("dialer", Role::Connect { host: "127.0.0.1".into(), port }, bare));
     let peer = wait_connected(&client);
@@ -1296,9 +1281,7 @@ fn a_refused_send_takes_no_number() {
         f.fields.insert("class".into(), 300);
         f
     };
-    let port = free_port();
-    let server =
-        Channel::start(ChannelConfig::new("listener", Role::Listen { bind: "127.0.0.1".into(), port }, short_cycle(0)));
+    let (server, port) = listening_with("listener", short_cycle(0));
     until("the bind", Duration::from_secs(5), || server.status().state.contains("listening"));
     let client =
         Channel::start(ChannelConfig::new("dialer", Role::Connect { host: "127.0.0.1".into(), port }, short_cycle(0)));
