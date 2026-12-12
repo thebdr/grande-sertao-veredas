@@ -639,3 +639,49 @@ fn users_opening_with_no_folder_named_meet_in_the_home_s_folder_whatever_their_e
     }
     assert!(wait(Duration::from_secs(15), || !alive(pid) && !place.rendezvous_file().exists()), "the instance did not stop once both users left");
 }
+
+/// A join refused as edited never reaches the instance: refused on the joiner's side by the digest,
+/// it makes no member and counts for nothing, so a user waiting for an edited project's instance to
+/// end, its open retried, restarts no grace (Oficina's wait, 2026-12-12).
+#[test]
+fn a_join_refused_as_edited_restarts_no_grace() {
+    let dir = tempfile::tempdir().unwrap();
+    let instances = dir.path().join("instances");
+    let project = project(dir.path(), None, false);
+    // The member's runtime kept for its life: its membership is a task of it.
+    let member_rt = rt();
+    let other = member_rt.block_on(shared::open(&project, exe(), &options("comissionador", &instances))).unwrap();
+    let pid = other.instance.pid;
+    let text = std::fs::read_to_string(&project).unwrap();
+    std::fs::write(&project, format!("{text}\n# edited\n")).unwrap();
+    // A waiter retrying every 300 ms, each open refused as edited, until told to stop.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let refused = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let waiter = {
+        let (project, instances, stop, refused) = (project.clone(), instances.clone(), std::sync::Arc::clone(&stop), std::sync::Arc::clone(&refused));
+        std::thread::spawn(move || {
+            let rt = rt();
+            let mut o = options("oficina", &instances);
+            o.wait = Duration::from_secs(5);
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                if let Err(SharedError::Edited { .. }) = rt.block_on(shared::open(&project, exe(), &o)) {
+                    refused.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        })
+    };
+    assert!(wait(Duration::from_secs(10), || refused.load(std::sync::atomic::Ordering::SeqCst) >= 2), "the waiter's opens refused as edited");
+    // The last member leaves: the instance goes a grace later, the waiter's refused opens counting
+    // for nothing.
+    let left = Instant::now();
+    drop(other);
+    assert!(wait(Duration::from_secs(15), || !alive(pid)), "the instance still ran 15 s after its last member left, the refused opens going on");
+    let took = left.elapsed();
+    let during = refused.load(std::sync::atomic::Ordering::SeqCst);
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    waiter.join().unwrap();
+    assert!(took >= Duration::from_secs(5) && took < Duration::from_secs(8), "{took:?}");
+    assert!(during >= 10, "refused opens all along the grace: {during}");
+}
+
