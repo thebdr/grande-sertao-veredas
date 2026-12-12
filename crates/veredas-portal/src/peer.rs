@@ -25,6 +25,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
+
+pub use crate::RowCursor;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -183,6 +185,18 @@ pub struct PeerTable {
 }
 
 /// A page of a table's typed rows, newest first.
+/// A walk's page: its rows, how many are past its last read in the window (these included), and
+/// the cursor of its last row, none once the walk has read the last.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PeerWalk {
+    #[serde(rename = "schema")]
+    pub columns: Vec<PeerColumn>,
+    pub rows: Vec<Vec<Value>>,
+    #[serde(rename = "total")]
+    pub rows_left: u64,
+    pub last_row: Option<RowCursor>,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct PeerPage {
     #[serde(rename = "schema")]
@@ -258,6 +272,17 @@ pub struct TablePage<'a> {
     pub to_ms: Option<i64>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+}
+
+/// A walk over a base table's rows (C-041), newest first: from the newest when `last_read` is
+/// none, else the rows past it; each next page from the last page's `last_row`.
+#[derive(Debug, Clone, Default)]
+pub struct TableWalk<'a> {
+    pub table: &'a str,
+    pub from_ms: Option<i64>,
+    pub to_ms: Option<i64>,
+    pub limit: Option<usize>,
+    pub last_read: Option<&'a RowCursor>,
 }
 
 /// One numeric column of a table or a view charted against its time column, like a series window.
@@ -425,6 +450,18 @@ impl PeerClient {
         q.text("name", p.table).opt_num("from", p.from_ms).opt_num("to", p.to_ms);
         q.opt_num("limit", p.limit).opt_num("offset", p.offset);
         shaped(self.get_json(&q.0).await?, "the page")
+    }
+
+    /// A walk's page over a base table (C-041): exact while rows arrive and while the peer's
+    /// window trims its oldest; a view and the samples are refused by the peer, 400.
+    pub async fn table_walk(&self, w: &TableWalk<'_>) -> Result<PeerWalk, PeerError> {
+        let mut q = Query::new("/api/table/data");
+        q.text("name", w.table).opt_num("from", w.from_ms).opt_num("to", w.to_ms).opt_num("limit", w.limit);
+        if let Some(c) = w.last_read {
+            q.opt_num("last_ms", Some(c.index_ms)).opt_num("last_arrival", Some(c.arrival_ms)).opt_num("last_seq", Some(c.seq));
+            q.text("last_source", &c.source).opt_text("last_key", c.key.as_deref());
+        }
+        shaped(self.get_json(&q.0).await?, "the walk")
     }
 
     pub async fn table_chart(&self, c: &TableChart<'_>) -> Result<PeerWindow, PeerError> {

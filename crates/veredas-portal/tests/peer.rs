@@ -173,6 +173,32 @@ fn a_portal_reads_another_s_snapshot_listing_windows_tables_and_tags() {
             Err(PeerError::Status { code, text }) => assert_eq!((code, text.as_str()), (404, "unknown table `nope`")),
             other => panic!("{other:?}"),
         }
+        // A walk (C-041): read seven at a time from its last row, every row once in the page's
+        // order, the rows left counted; a view's refused in the peer's text, its page no cursor.
+        let whole = peer.table_page(&TablePage { table: "readings", limit: Some(100), ..Default::default() }).await.unwrap();
+        let (mut walked, mut last, mut lefts) = (Vec::new(), None, Vec::new());
+        for step in 0.. {
+            assert!(step <= 6, "forty rows, seven a page, end by the seventh: {lefts:?}");
+            let w = peer.table_walk(&TableWalk { table: "readings", limit: Some(7), last_read: last.as_ref(), ..Default::default() }).await.unwrap();
+            lefts.push(w.rows_left);
+            if w.rows.is_empty() {
+                assert_eq!(w.last_row, None);
+                break;
+            }
+            let at = |name: &str| w.columns.iter().position(|c| c.name == name).unwrap();
+            let lr = w.last_row.clone().unwrap();
+            let end = w.rows.last().unwrap();
+            assert_eq!((json!(lr.index_ms), json!(lr.arrival_ms), json!(lr.seq), json!(lr.source), lr.key.map(|k| json!(k)).unwrap_or(serde_json::Value::Null)), (end[at("index_ms")].clone(), end[at("arrival_ms")].clone(), end[at("seq")].clone(), end[at("source")].clone(), end[at("key")].clone()));
+            walked.extend(w.rows);
+            last = w.last_row;
+        }
+        assert_eq!(walked, whole.rows, "the walk is the page, every row once");
+        assert_eq!(lefts, vec![40, 33, 26, 19, 12, 5, 0]);
+        match peer.table_walk(&TableWalk { table: "warm", last_read: Some(&veredas_portal::RowCursor { index_ms: 1, arrival_ms: 1, seq: 1, source: "log".into(), key: None }), ..Default::default() }).await {
+            Err(PeerError::Status { code, text }) => assert_eq!((code, text.as_str()), (400, "`warm` is no base table: a view and the samples carry no arrival to walk by, and are paged by offset")),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(peer.table_walk(&TableWalk { table: "warm", ..Default::default() }).await.unwrap().last_row, None, "a view's page names no cursor");
         match peer.table_chart(&TableChart { table: "readings", y: "ghost", ..Default::default() }).await {
             Err(PeerError::Status { code, .. }) => assert!(code >= 400, "{code}"),
             other => panic!("{other:?}"),

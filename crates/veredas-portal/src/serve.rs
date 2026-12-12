@@ -40,7 +40,7 @@ use veredas_core::{SeriesRef, SeriesType, now_unix_ms};
 
 use crate::channel::SendError;
 use crate::session::{HealthState, Live};
-use crate::store::{RowsQuery, SQL_TIME_LIMIT, StoreError};
+use crate::store::{RowCursor, RowsQuery, SQL_TIME_LIMIT, StoreError, WalkQuery};
 
 /// The downsampling the windows use, a module of every build's (C-034).
 pub use crate::lttb;
@@ -62,6 +62,7 @@ pub(crate) fn err(status: StatusCode, message: impl Into<String>) -> ApiError {
 fn store_err(e: StoreError) -> ApiError {
     match e {
         StoreError::UnknownTable(t) => err(StatusCode::NOT_FOUND, format!("unknown table `{t}`")),
+        e @ StoreError::NotWalkable(_) => err(StatusCode::BAD_REQUEST, e.to_string()),
         other => err(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
     }
 }
@@ -313,9 +314,20 @@ pub struct TableDataParams {
     pub y: Option<String>,
     pub key: Option<String>,
     pub points: Option<usize>,
+    /// A walk's last row read (C-041): its time, arrival, sequence and source together, its key
+    /// when it had one; the page is then the rows past it.
+    pub last_ms: Option<i64>,
+    pub last_arrival: Option<i64>,
+    pub last_seq: Option<u64>,
+    pub last_source: Option<String>,
+    pub last_key: Option<String>,
 }
 
-/// Typed rows of a table, windowed and paged, or with `y` one column charted.
+/// A walk's last row named in part.
+const WALK_NAMED_WHOLE: &str = "a walk's last row is named whole: `last_ms`, `last_arrival`, `last_seq` and `last_source` together, `last_key` beside them when it had a key";
+
+/// Typed rows of a table, windowed and paged, or with `y` one column charted; a base table's
+/// page gives the cursor of its last row, and with one (`last_*`) it is the rows past it.
 async fn table_data(State(live): State<Arc<Live>>, Query(p): Query<TableDataParams>) -> Result<Json<Json_>, ApiError> {
     let store = Arc::clone(&live.store);
     if let Some(y) = p.y {
@@ -327,16 +339,37 @@ async fn table_data(State(live): State<Arc<Live>>, Query(p): Query<TableDataPara
             .map_err(store_err)?;
         return Ok(Json(window_body(raw.into_iter().map(|pt| (pt.index_ms, pt.value)).collect(), p.points)));
     }
-    let q = RowsQuery { from_ms: p.from, to_ms: p.to, limit: p.limit.unwrap_or(ROWS_DEFAULT), offset: p.offset.unwrap_or(0) };
-    let offset = q.offset;
+    // A walk goes on from the last row it read, named whole; a page by offset from none.
+    let last_read = match (p.last_ms, p.last_arrival, p.last_seq, p.last_source) {
+        (None, None, None, None) if p.last_key.is_none() => None,
+        (Some(index_ms), Some(arrival_ms), Some(seq), Some(source)) => Some(RowCursor { index_ms, arrival_ms, seq, source, key: p.last_key }),
+        _ => return Err(err(StatusCode::BAD_REQUEST, WALK_NAMED_WHOLE)),
+    };
+    if last_read.is_some() && p.offset.is_some_and(|o| o > 0) {
+        return Err(err(StatusCode::BAD_REQUEST, "a walk goes on from its last row read, never from an offset"));
+    }
+    let limit = p.limit.unwrap_or(ROWS_DEFAULT);
+    let offset = p.offset.unwrap_or(0);
     let name = p.name;
-    let page = tokio::task::spawn_blocking(move || store.query_rows(&name, &q)).await.map_err(|_| query_failed())?.map_err(store_err)?;
+    let page = match last_read {
+        Some(last_read) => {
+            let q = WalkQuery { from_ms: p.from, to_ms: p.to, last_read: Some(last_read), limit };
+            tokio::task::spawn_blocking(move || store.walk_rows(&name, &q)).await
+        }
+        None => {
+            let q = RowsQuery { from_ms: p.from, to_ms: p.to, limit, offset };
+            tokio::task::spawn_blocking(move || store.query_rows(&name, &q)).await
+        }
+    }
+    .map_err(|_| query_failed())?
+    .map_err(store_err)?;
     let truncated = page.total as usize > page.rows.len() + offset;
     Ok(Json(json!({
         "schema": page.columns.iter().map(|c| json!({ "name": c.name, "type": c.data_type })).collect::<Vec<_>>(),
         "rows": page.rows,
         "total": page.total,
         "truncated": truncated,
+        "last_row": page.last_row,
     })))
 }
 

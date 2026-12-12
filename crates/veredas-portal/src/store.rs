@@ -38,7 +38,7 @@ pub const RESERVED_COLUMNS: [&str; 6] = ["source", "key", "index_ms", "ts", "arr
 pub const SAMPLES_TABLE: &str = "samples";
 
 /// The most rows one page of a table may hold: the crate's own, which every build carries (C-034).
-pub use crate::MAX_PAGE;
+pub use crate::{MAX_PAGE, RowCursor};
 
 /// The table of a page's own transaction that holds a view's window while the page reads it.
 const PAGE_HELD: &str = "\"__veredas_page\"";
@@ -59,6 +59,8 @@ pub enum StoreError {
     Definition { name: String, message: String },
     #[error("unknown table `{0}`")]
     UnknownTable(String),
+    #[error("`{0}` is no base table: a view and the samples carry no arrival to walk by, and are paged by offset")]
+    NotWalkable(String),
     #[error("{0}")]
     Open(String),
     /// A query someone wrote ran past its time and the engine stopped it (C-100).
@@ -158,7 +160,29 @@ pub struct RowsPage {
     pub columns: Vec<ColumnInfo>,
     pub rows: Vec<Vec<serde_json::Value>>,
     pub total: u64,
+    /// The cursor of the page's last row, where a walk goes on from: a base table's alone (a view
+    /// and the samples have no arrival), none on an empty page.
+    pub last_row: Option<RowCursor>,
 }
+
+/// A walk's page over a base table: the rows past `last_read` (from the newest when none), in the
+/// page's order, windowed by time; `total` counts the rows past it in the window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WalkQuery {
+    pub from_ms: Option<i64>,
+    pub to_ms: Option<i64>,
+    pub last_read: Option<RowCursor>,
+    pub limit: usize,
+}
+
+/// A base table's page order (C-041): newest first by the values a row is written with, so the
+/// first row of a page is the latest written and a walk's cursor names a row by values that never
+/// move. The place of a row breaks what they leave tied (a source's worker started again in the
+/// millisecond of its first start).
+const WRITTEN_ORDER: &str = "index_ms DESC, arrival_ms DESC, seq DESC, source DESC, key DESC NULLS LAST";
+
+/// The columns a base table's rows are ordered and walked by.
+const WRITTEN_COLUMNS: [&str; 5] = ["index_ms", "arrival_ms", "seq", "source", "key"];
 
 /// One point of a numeric window, time-ordered.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -889,7 +913,12 @@ impl DuckStore {
         let page = if view {
             Self::view_page_on(&conn, table, &columns, q, between)
         } else {
-            Self::page_on(&conn, &quote_ident(table), columns, q, between)
+            Self::page_on(&conn, &quote_ident(table), columns, q, between).map(|mut page| {
+                if info.kind == TableKind::Base {
+                    page.last_row = cursor_of(&page.columns, page.rows.last());
+                }
+                page
+            })
         };
         open.open = false;
         let ended = conn.execute_batch("ROLLBACK");
@@ -936,13 +965,19 @@ impl DuckStore {
     /// The page of `source`: a table, quoted, or a view's window held.
     fn page_on(conn: &Connection, source: &str, columns: Vec<ColumnInfo>, q: &RowsQuery, between: &mut dyn FnMut()) -> Result<RowsPage, StoreError> {
         let (time_col, where_sql) = Self::window_of(&columns, q);
+        // Newest first in one sense for every reader (C-041): a base table's rows, and a view's
+        // carrying its columns, by the values they are written with (`WRITTEN_ORDER`); a view's
+        // other rows and the samples by their place in the held window or the table, the latest
+        // first. A source naming a column `rowid` hides the place: every column breaks its ties,
+        // positionally, as before. With no time column the engine's order.
+        let has = |c: &str| columns.iter().any(|col| col.name.eq_ignore_ascii_case(c));
+        let place = !has("rowid");
         let order = match &time_col {
-            // Every other column breaks a tie, positionally, so a page walk sees a row once (two
-            // rows identical in every cell aside): the sequence alone is per source, and a view
-            // may carry none.
+            Some(_) if WRITTEN_COLUMNS.iter().all(|c| has(c)) => format!(" ORDER BY {WRITTEN_ORDER}{}", if place { ", rowid DESC" } else { "" }),
+            Some(tc) if place => format!(" ORDER BY {tc} DESC, rowid DESC"),
             Some(tc) => {
                 let rest: Vec<String> = (1..=columns.len()).map(|i| format!("{i} DESC")).collect();
-                if rest.is_empty() { format!(" ORDER BY {tc} DESC") } else { format!(" ORDER BY {tc} DESC, {}", rest.join(", ")) }
+                format!(" ORDER BY {tc} DESC, {}", rest.join(", "))
             }
             None => String::new(),
         };
@@ -960,23 +995,71 @@ impl DuckStore {
 
         let sql = format!("SELECT * FROM {qt}{where_sql}{order} LIMIT {limit} OFFSET {}", q.offset);
         let mut stmt = conn.prepare(&sql)?;
-        let ncols = columns.len();
-        let mut rows_out: Vec<Vec<serde_json::Value>> = Vec::new();
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let mut cells = Vec::with_capacity(ncols);
-            for i in 0..ncols {
-                // A value of a type the wrapper does not know (a time of day in nanoseconds) panics
-                // in it, as it did before the page was a transaction: the caller's to catch (C-052's
-                // panel says so in its place), the transaction ended by the guard on the way out.
-                // DECISION PENDING (docs/questions.md Q130): refused by name instead, once the
-                // panel that pins the panic asks for the refusal.
-                let v: DuckValue = row.get(i).unwrap_or(DuckValue::Null);
-                cells.push(duck_to_json(&v));
-            }
-            rows_out.push(cells);
+        let rows_out = cells_of(stmt.query([])?, columns.len())?;
+        Ok(RowsPage { columns, rows: rows_out, total, last_row: None })
+    }
+
+    /// A walk's page of a base table (C-041): the rows past the last one read, newest first by
+    /// the values they are written with, so a row written meanwhile at a place the walk has
+    /// passed is left out, one still ahead given when the walk reaches it, and the window's trim
+    /// of the oldest rows (C-090) moves no row the cursor names. Its total and its rows are one
+    /// moment of the store, as a page's are. A view or the samples, which carry no arrival, are
+    /// refused by name: a view is paged by offset.
+    pub fn walk_rows(&self, table: &str, q: &WalkQuery) -> Result<RowsPage, StoreError> {
+        let conn = recover(self.api.lock());
+        let tables = self.list_tables_on(&conn)?;
+        let info = tables.iter().find(|t| t.name == table).ok_or_else(|| StoreError::UnknownTable(table.to_string()))?;
+        if info.kind != TableKind::Base {
+            return Err(StoreError::NotWalkable(table.to_string()));
         }
-        Ok(RowsPage { columns, rows: rows_out, total })
+        let columns = info.columns.clone();
+        conn.execute_batch("BEGIN TRANSACTION")?;
+        let mut open = ReadTransaction { conn: &conn, open: true };
+        let page = Self::walk_on(&conn, &quote_ident(table), columns, q);
+        open.open = false;
+        let ended = conn.execute_batch("ROLLBACK");
+        let page = page?;
+        ended?;
+        Ok(page)
+    }
+
+    fn walk_on(conn: &Connection, source: &str, columns: Vec<ColumnInfo>, q: &WalkQuery) -> Result<RowsPage, StoreError> {
+        let (mut conds, mut params): (Vec<String>, Vec<DuckValue>) = (Vec::new(), Vec::new());
+        for (bound, op) in [(q.from_ms, ">="), (q.to_ms, "<=")] {
+            if let Some(ms) = bound {
+                conds.push(format!("index_ms {op} {ms}"));
+            }
+        }
+        if let Some(c) = &q.last_read {
+            // Past the cursor in `WRITTEN_ORDER`: each value older, or equal and the next older;
+            // a key's absence the oldest of keys, as `NULLS LAST` puts it.
+            let (key_past, key) = match &c.key {
+                Some(k) => ("(key IS NULL OR key < ?)", Some(DuckValue::Text(k.clone()))),
+                None => ("FALSE", None),
+            };
+            conds.push(format!(
+                "(index_ms < ? OR (index_ms = ? AND (arrival_ms < ? OR (arrival_ms = ? AND (seq < ? OR (seq = ? AND (source < ? OR (source = ? AND {key_past}))))))))"
+            ));
+            params.extend([
+                DuckValue::BigInt(c.index_ms),
+                DuckValue::BigInt(c.index_ms),
+                DuckValue::BigInt(c.arrival_ms),
+                DuckValue::BigInt(c.arrival_ms),
+                DuckValue::UBigInt(c.seq),
+                DuckValue::UBigInt(c.seq),
+                DuckValue::Text(c.source.clone()),
+                DuckValue::Text(c.source.clone()),
+            ]);
+            params.extend(key);
+        }
+        let where_sql = if conds.is_empty() { String::new() } else { format!(" WHERE {}", conds.join(" AND ")) };
+        let place = if columns.iter().any(|c| c.name.eq_ignore_ascii_case("rowid")) { "" } else { ", rowid DESC" };
+        let total = conn.prepare(&format!("SELECT count(*) FROM {source}{where_sql}"))?.query_row(duckdb::params_from_iter(params.iter()), |r| r.get::<_, i64>(0)).map(|n| n.max(0) as u64)?;
+        let limit = q.limit.clamp(1, MAX_PAGE);
+        let mut stmt = conn.prepare(&format!("SELECT * FROM {source}{where_sql} ORDER BY {WRITTEN_ORDER}{place} LIMIT {limit}"))?;
+        let rows = cells_of(stmt.query(duckdb::params_from_iter(params.iter()))?, columns.len())?;
+        let last_row = cursor_of(&columns, rows.last());
+        Ok(RowsPage { columns, rows, total, last_row })
     }
 
     /// One numeric column of a table or view as a time-ordered series (a chart of a table
@@ -1799,7 +1882,39 @@ pub fn preview_csv(path: &str, limit: usize, opts: &CsvOptions) -> Result<RowsPa
         }
         rows_out.push(cells);
     }
-    Ok(RowsPage { columns, rows: rows_out, total })
+    Ok(RowsPage { columns, rows: rows_out, total, last_row: None })
+}
+
+/// A page's rows as typed JSON cells.
+fn cells_of(mut rows: duckdb::Rows<'_>, ncols: usize) -> Result<Vec<Vec<serde_json::Value>>, StoreError> {
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut cells = Vec::with_capacity(ncols);
+        for i in 0..ncols {
+            // A value of a type the wrapper does not know (a time of day in nanoseconds) panics in
+            // it, as it did before the page was a transaction: the caller's to catch (C-052's panel
+            // says so in its place), the transaction ended by the guard on the way out.
+            // DECISION PENDING (docs/questions.md Q130): refused by name instead, once the panel
+            // that pins the panic asks for the refusal.
+            let v: DuckValue = row.get(i).unwrap_or(DuckValue::Null);
+            cells.push(duck_to_json(&v));
+        }
+        out.push(cells);
+    }
+    Ok(out)
+}
+
+/// The cursor of `row`, a row of a base table's page whose columns are `columns`.
+fn cursor_of(columns: &[ColumnInfo], row: Option<&Vec<serde_json::Value>>) -> Option<RowCursor> {
+    let row = row?;
+    let cell = |name: &str| columns.iter().position(|c| c.name == name).and_then(|i| row.get(i));
+    Some(RowCursor {
+        index_ms: cell("index_ms")?.as_i64()?,
+        arrival_ms: cell("arrival_ms")?.as_i64()?,
+        seq: cell("seq")?.as_u64()?,
+        source: cell("source")?.as_str()?.to_string(),
+        key: cell("key")?.as_str().map(str::to_string),
+    })
 }
 
 fn duck_to_json(v: &DuckValue) -> serde_json::Value {

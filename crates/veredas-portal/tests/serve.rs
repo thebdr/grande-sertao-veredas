@@ -224,6 +224,33 @@ fn the_snapshot_the_listing_the_windows_and_the_tables_over_a_running_session() 
     let (_, v) = get(addr, "/api/table/data?name=readings&y=temp&points=10");
     assert_eq!((v["total"].clone(), v["points"].as_array().unwrap().len()), (json!(40), 10));
     assert_eq!(get(addr, "/api/table/data?name=nope"), (404, json!({ "error": "unknown table `nope`" })));
+    // A walk's route (C-041): a base table's page names its last row, a view's none; the rows
+    // past a cursor named whole; a cursor named in part, a key alone, a cursor beside an offset
+    // and a walk over a view each 400 with the reason.
+    let (_, page) = get(addr, "/api/table/data?name=readings&limit=5");
+    let last = page["last_row"].clone();
+    let at = |name: &str| page["schema"].as_array().unwrap().iter().position(|c| c["name"] == name).unwrap();
+    let end = &page["rows"][4];
+    assert_eq!(last, json!({ "index_ms": end[at("index_ms")], "arrival_ms": end[at("arrival_ms")], "seq": end[at("seq")], "source": end[at("source")], "key": end[at("key")] }));
+    let past = format!(
+        "/api/table/data?name=readings&limit=100&last_ms={}&last_arrival={}&last_seq={}&last_source={}&last_key={}",
+        last["index_ms"], last["arrival_ms"], last["seq"], last["source"].as_str().unwrap(), last["key"].as_str().unwrap()
+    );
+    let (status, walked) = get(addr, &past);
+    let (_, whole) = get(addr, "/api/table/data?name=readings&limit=100");
+    assert_eq!((status, walked["total"].clone(), walked["rows"].clone()), (200, json!(35), json!(whole["rows"].as_array().unwrap()[5..])));
+    assert_eq!(get(addr, "/api/table/data?name=warm&limit=1").1["last_row"], Value::Null);
+    let named_whole = "a walk's last row is named whole: `last_ms`, `last_arrival`, `last_seq` and `last_source` together, `last_key` beside them when it had a key";
+    assert_eq!(get(addr, "/api/table/data?name=readings&last_ms=1&last_arrival=1&last_seq=1"), (400, json!({ "error": named_whole })));
+    assert_eq!(get(addr, "/api/table/data?name=readings&last_key=A1"), (400, json!({ "error": named_whole })));
+    assert_eq!(
+        get(addr, "/api/table/data?name=readings&last_ms=1&last_arrival=1&last_seq=1&last_source=log&offset=5"),
+        (400, json!({ "error": "a walk goes on from its last row read, never from an offset" }))
+    );
+    assert_eq!(
+        get(addr, "/api/table/data?name=warm&last_ms=1&last_arrival=1&last_seq=1&last_source=log"),
+        (400, json!({ "error": "`warm` is no base table: a view and the samples carry no arrival to walk by, and are paged by offset" }))
+    );
 
     // A tag read on demand, and one that is not in the session.
     let (status, v) = get(addr, &format!("/api/opc/read?source=plc&tag={}", enc(&node(&bench, "word"))));

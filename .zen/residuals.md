@@ -939,3 +939,10 @@ sections). Left:
 - An answer of success that comes before the body is read has the body written to its end before
   it is read: a peer that then writes an answer larger than the sockets' buffers before reading the
   body holds both until the client's time.
+
+## C-041, a table's walk (2026-12-13)
+
+- Two rows of one base table equal in time, arrival, sequence, source and key are one place to a
+  walk: a walk whose cursor is one of them leaves the other out. It takes a source's worker
+  started again within the millisecond of its last start (its sequence from 0 again) and two rows
+  of one key; the page by offset still gives both, the place breaking the tie.

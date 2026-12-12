@@ -503,6 +503,28 @@ rustc-env = { OUT_DIR = "/home/thebdr/.cache/veredas/duckdb-shared/1.10504.0/out
   member's cut runs where no table is read, and may refuse an executable whose `NEEDED` names the
   engine. Windows: Linux alone; the table's key is Linux's triple.
 
+## A table's page and its walk (C-041, C-044)
+
+Ruled 2026-12-13 (item 17 of the orchestrator's list): a table's page is newest first in one sense
+for every reader. A base table's rows go by time, then arrival, sequence, source and key, each
+newest first, so the first row of a page is the latest written (comissionador's latest line of a
+log whose lines share one time, a controller's last state of a burst). Those five values are what
+a row is written with and never move; the engine's place of a row (`rowid`) breaks what they leave
+tied, and it is renumbered by a checkpoint once the window has dropped a row group, so no reader
+is handed it. A view's rows go by its time column then their place in the held window, the latest
+first, and a view carrying the five columns by them.
+
+A walk names the last row it read (`RowCursor`, each base table page's `last_row`) and is given
+the rows past it (`DuckStore::walk_rows`, `/api/table/data` with `last_ms`, `last_arrival`,
+`last_seq`, `last_source` and `last_key`, `PeerClient::table_walk`): a row arriving at a place
+the walk has passed is left out, one ahead given when the walk gets there, and the window's trim
+(C-090) moves nothing the cursor names, where an offset skips as many rows as were trimmed. A view
+and the samples carry no arrival and are paged by offset; a walk over them is refused by name.
+The offset stays for today's callers (`RowsQuery`); Oficina's export walk moves to the cursor in
+its own push. Two rows equal in all five values are one place to a walk: a source's worker started
+again within the millisecond of its last start, its sequence from 0 again, which the residuals
+name.
+
 ## Traps
 Recorded as the port meets them.
 
@@ -731,7 +753,8 @@ Recorded as the port meets them.
 - **A cast in SQL is the engine's display.** `CAST(26.0 AS VARCHAR)` is "26.0" where the suite
   shows "26", and the test had pinned both; read a value typed and display it in Rust.
 - **Ties need a tiebreaker, and an attach needs its detach.** Newest-first pages over equal
-  stamps repeated and skipped rows until the sequence broke the tie; a failed `COPY FROM
+  stamps repeated and skipped rows until the sequence broke the tie, and the engine's place of a
+  row is no tiebreaker to hand a reader (a checkpoint renumbers it once a row group is dropped); a failed `COPY FROM
   DATABASE` left its `ATTACH` in place and every later snapshot refused. A statement that must
   run whatever happened before it is its own statement.
 - **A sweep stops at the file the cursor holds.** The pre-read sweep of a freshly adopted active

@@ -61,6 +61,19 @@ pub mod timestamp;
 /// pages (the `peer` client) pages at the cap the store keeps (C-034).
 pub const MAX_PAGE: usize = 2_000;
 
+/// A row of a base table by the values that order its page (C-041): its time, its arrival, its
+/// sequence, its source and its key, each newest first. A walk passes the last row it read and is
+/// given the rows past it, exact while rows arrive and while the window trims the oldest (C-090).
+/// In every build, so a reader of another portal's pages walks them too.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RowCursor {
+    pub index_ms: i64,
+    pub arrival_ms: i64,
+    pub seq: u64,
+    pub source: String,
+    pub key: Option<String>,
+}
+
 pub use capture::{CaptureError, CaptureOutcome, CaptureRule, named_groups};
 pub use encoding::{DetectedEncoding, detect};
 pub use family::{ActiveMode, FamilyFile, FamilySpec, OrderKey};
