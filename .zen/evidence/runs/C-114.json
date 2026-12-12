@@ -11,15 +11,15 @@
     "fisica"
   ],
   "exitCode": 0,
-  "outputSha": "fd0c443b5a7b05d5c536a60b3f649ed51d35e6f8f3fb94527cca63573a147233",
-  "outputTail": "        PASS [  10.061s] (75/85) veredas-maquinar::fisica round_8::a_blade_at_3_m_s_pushes_every_part_ahead_of_it\n        PASS [  11.110s] (76/85) veredas-maquinar::fisica round_8::stacks_stand_however_tall_and_heavy\n        PASS [  12.774s] (77/85) veredas-maquinar::fisica round_7::a_part_crosses_a_seam_of_two_flush_belts\n        PASS [  17.319s] (78/85) veredas-maquinar::fisica round_7::a_light_barrier_sees_a_part_cross_it_once\n        PASS [  20.858s] (79/85) veredas-maquinar::fisica round_7::a_mover_pushes_at_long_steps\n        PASS [  22.732s] (80/85) veredas-maquinar::fisica round_8::small_parts_dropped_up_to_5_m_onto_a_thin_body_rest_on_it\n        PASS [  33.593s] (81/85) veredas-maquinar::fisica round_7::a_part_passing_beside_a_sensor_is_never_seen\n        PASS [  33.851s] (82/85) veredas-maquinar::fisica round_7::a_body_falling_onto_a_body_over_a_gap_rests_on_it\n        SLOW [> 60.000s] (─────) veredas-maquinar::fisica round_6::drops_onto_a_mover_or_a_body_rest_on_it\n        SLOW [>120.000s] (─────) veredas-maquinar::fisica round_6::drops_onto_a_mover_or_a_body_rest_on_it\n        PASS [ 136.178s] (83/85) veredas-maquinar::fisica round_6::drops_onto_a_mover_or_a_body_rest_on_it\n        PASS [   1.510s] (84/85) veredas-maquinar::fisica the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene\n        PASS [   7.949s] (85/85) veredas-maquinar::fisica the_same_scene_and_inputs_give_the_same_run_bit_for_bit\n────────────\n     Summary [ 245.159s] 85 tests run: 85 passed (1 slow), 0 skipped",
-  "ranAt": "2026-11-27T17:16:06.600Z",
-  "headCommit": "a4df3e88e41a3d0c4b86fc8352543b8282e61081",
+  "outputSha": "81d497fa58ba4e471816322041794a86d815d0435536958a85e03ff9d01f0104",
+  "outputTail": "        PASS [   6.017s] (74/86) veredas-maquinar::fisica round_7::a_light_barrier_sees_a_part_cross_it_once\n        PASS [   7.418s] (75/86) veredas-maquinar::fisica round_6::a_column_built_one_carton_at_a_time_stands_at_long_steps\n        PASS [   9.903s] (76/86) veredas-maquinar::fisica round_1::a_slow_belt_carries_what_lies_on_it\n        PASS [   8.986s] (77/86) veredas-maquinar::fisica round_7::a_mover_pushes_at_long_steps\n        PASS [  10.449s] (78/86) veredas-maquinar::fisica round_8::small_parts_dropped_up_to_5_m_onto_a_thin_body_rest_on_it\n        PASS [  13.284s] (79/86) veredas-maquinar::fisica round_7::a_body_falling_onto_a_body_over_a_gap_rests_on_it\n        PASS [  14.203s] (80/86) veredas-maquinar::fisica round_7::a_part_passing_beside_a_sensor_is_never_seen\n        PASS [  17.263s] (81/86) veredas-maquinar::fisica round_4::a_belt_far_from_the_origin_carries_what_lies_on_it_as_one_near_it\n        PASS [  17.753s] (82/86) veredas-maquinar::fisica round_6::a_body_alone_rests_within_0_12_mm_at_every_step\n        PASS [  68.182s] (83/86) veredas-maquinar::fisica round_6::drops_onto_a_mover_or_a_body_rest_on_it\n        PASS [   3.342s] (84/86) veredas-maquinar::fisica the_runner_keeps_real_time_on_a_quiet_host\n        PASS [   1.191s] (85/86) veredas-maquinar::fisica the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene\n        PASS [   4.235s] (86/86) veredas-maquinar::fisica the_same_scene_and_inputs_give_the_same_run_bit_for_bit\n────────────\n     Summary [  76.615s] 86 tests run: 86 passed, 0 skipped",
+  "ranAt": "2026-12-12T20:59:12.636Z",
+  "headCommit": "ece3d5d2ea22944b7b95c40d64394f711652ce35",
   "tests": [
     {
       "name": "crates/veredas-maquinar/tests/fisica.rs",
       "file": "crates/veredas-maquinar/tests/fisica.rs",
-      "fileSha": "cac4096d157d2f50b4ced2254934878213e6d384da129d3d775a14283d25a314"
+      "fileSha": "eb64f63fc137a6b57cf3719f3d02f37c6c8db2b00a87546f1b1209df7a9fcf60"
     }
   ]
 }
