@@ -636,7 +636,7 @@ tables and pages, C-100's read-only SQL): nothing new linked, nothing written to
 - **The grid**: the columns' names and types over the rows; every cell drawn as plain text, its
   characters as the trail draws them (terminal escapes as pictures, entry 34), a null drawn apart
   from an empty text, numbers and booleans as portal sends them, a list or a record as portal
-  sends it (its engine's text today, `List([Int(1), Int(2)])`; JSON asked of portal, C-262).
+  sends it, its JSON (`[1,2]`, `{"a":1}`; portal's C-041 and C-100).
 - **CSV export** of what the grid shows from (a table or a query), every row of it, read from
   portal 2 000 at a time, to a file the person names in a save dialog: a header row of the
   columns' names, then the rows; fields separated by commas, lines ended by a line feed, a field
