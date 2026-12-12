@@ -190,7 +190,35 @@ pub struct ConnectionStatus {
     /// The last run/idle header consumed: `Some(true)` run, `Some(false)` idle, `None` before the
     /// first frame or on a modeless connection.
     pub run: Option<bool>,
+    /// On the adapter's own clock, in microseconds since it started (the clock its watchdog and its
+    /// production run on): when the connection opened; when a frame last fed its watchdog (the
+    /// open, before the first); and when its silence closes it.
+    pub opened_us: u64,
+    pub fed_us: u64,
+    pub deadline_us: u64,
+    /// The silence a fed frame allows: the consumed RPI times 4, shifted by the multiplier.
+    pub timeout_us: u64,
+    /// When the last production pass served it, when its first frame went out, and the
+    /// production slots a stall made it skip.
+    pub served_us: u64,
+    pub first_produced_us: Option<u64>,
+    pub produce_skipped: u64,
 }
+
+/// A connection its originator's silence closed, on the adapter's own clock: the silence it was
+/// allowed (its timeout after a frame, the first frame's longer wait before one) and the silence
+/// it had when the watchdog closed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Silenced {
+    pub o_to_t_id: u32,
+    /// No frame had fed it: the first frame's wait applied.
+    pub first_frame: bool,
+    pub waited_us: u64,
+    pub silent_us: u64,
+}
+
+/// How many connections closed by silence the status keeps.
+pub const SILENCED_KEPT: usize = 16;
 
 /// What the adapter reports.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -209,6 +237,8 @@ pub struct EnipStatus {
     /// Connections closed by a Forward_Close, by their timeout, or by the knob.
     pub closed: u64,
     pub timed_out: u64,
+    /// The last [`SILENCED_KEPT`] connections closed by their timeout, oldest first.
+    pub silenced: std::collections::VecDeque<Silenced>,
     /// Class 1 frames that named no open connection, or came from another host than its
     /// originator, or could not be read.
     pub stray_frames: u64,
@@ -254,6 +284,15 @@ struct Shared {
     opened: tokio::sync::Notify,
     producing: AtomicBool,
     silent: AtomicBool,
+    /// The adapter's clock starts here.
+    started: Instant,
+}
+
+impl Shared {
+    /// `at` on the adapter's clock, in microseconds since it started.
+    fn us(&self, at: Instant) -> u64 {
+        u64::try_from(at.saturating_duration_since(self.started).as_micros()).unwrap_or(u64::MAX)
+    }
 }
 
 impl Shared {
@@ -477,6 +516,7 @@ pub fn start(cfg: &EnipConfig) -> Result<EnipHandle, EnipError> {
         opened: tokio::sync::Notify::new(),
         producing: AtomicBool::new(true),
         silent: AtomicBool::new(false),
+        started: Instant::now(),
     });
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(SocketAddr, SocketAddr), EnipError>>();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
@@ -1106,6 +1146,13 @@ fn forward_open(shared: &Shared, peer: SocketAddr, generation: u64, body: &[u8],
         consumed: 0,
         produced: 0,
         run: None,
+        opened_us: shared.us(now),
+        fed_us: shared.us(now),
+        deadline_us: shared.us(now + timeout.max(FIRST_FRAME_GRACE)),
+        timeout_us: u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX),
+        served_us: shared.us(now),
+        first_produced_us: None,
+        produce_skipped: 0,
     };
     state.conns.push(Conn {
         status,
@@ -1188,10 +1235,28 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
         {
             let mut state = shared.lock();
             let before = state.conns.len();
+            let closing: Vec<Silenced> = state
+                .conns
+                .iter()
+                .filter(|c| c.deadline <= now)
+                .map(|c| Silenced {
+                    o_to_t_id: c.status.o_to_t_id,
+                    first_frame: c.status.consumed == 0,
+                    // The deadline the watchdog acted on, not its copy in the status.
+                    waited_us: shared.us(c.deadline).saturating_sub(c.status.fed_us),
+                    silent_us: shared.us(now).saturating_sub(c.status.fed_us),
+                })
+                .collect();
             state.conns.retain(|c| c.deadline > now);
             let timed_out = (before - state.conns.len()) as u64;
             state.status.timed_out += timed_out;
             state.status.closed += timed_out;
+            for s in closing {
+                if state.status.silenced.len() == SILENCED_KEPT {
+                    state.status.silenced.pop_front();
+                }
+                state.status.silenced.push_back(s);
+            }
             let producing = shared.producing.load(Ordering::SeqCst);
             let State { conns, assemblies, .. } = &mut *state;
             for c in conns.iter_mut() {
@@ -1202,8 +1267,10 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
                 let mut next = c.next_produce + every;
                 while next <= now {
                     next += every;
+                    c.status.produce_skipped += 1;
                 }
                 c.next_produce = next;
+                c.status.served_us = shared.us(now);
                 if !producing {
                     continue;
                 }
@@ -1217,6 +1284,7 @@ async fn class1(io: Arc<UdpSocket>, shared: Arc<Shared>) {
                 // Counted as it goes out, so whoever reads the frame finds it counted; a send that
                 // fails takes it back.
                 c.status.produced += 1;
+                c.status.first_produced_us.get_or_insert(shared.us(now));
             }
         }
         for (id, to, frame) in out {
@@ -1259,7 +1327,10 @@ fn consume(shared: &Shared, frame: &[u8], from: SocketAddr) {
         return;
     }
     c.last_sequence = Some(sequence);
-    c.deadline = Instant::now() + c.timeout;
+    let heard = Instant::now();
+    c.deadline = heard + c.timeout;
+    c.status.fed_us = shared.us(heard);
+    c.status.deadline_us = shared.us(c.deadline);
     c.status.consumed += 1;
     let count = le16(&payload, 0);
     if c.last_count == Some(count) {

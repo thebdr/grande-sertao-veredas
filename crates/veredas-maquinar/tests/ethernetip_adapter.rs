@@ -516,8 +516,15 @@ fn a_class_1_connection_produces_at_its_rpi_and_consumes_what_its_originator_run
     while started.elapsed() < Duration::from_millis(1000) {
         frames.push(o.next_input(false));
     }
-    let n = frames.len();
-    assert!((45..=56).contains(&n), "{n} frames in a second at a 20 ms RPI");
+    // At its RPI on the adapter's own clock (re-based 2026-12-10: 45 to 56 frames in a second of
+    // the test's clock failed by the machine): every slot since the open, the first at once,
+    // produced or skipped once by the last production pass; the wall clock a bound from below.
+    let c = adapter.status().connections[0].clone();
+    let slots = (c.served_us - c.opened_us) / u64::from(c.t_to_o_rpi_us) + 1;
+    assert_eq!(c.produced + c.produce_skipped, slots, "{c:?}");
+    assert!(c.first_produced_us.is_some_and(|f| f >= c.opened_us), "{c:?}");
+    let n = frames.len() as u128;
+    assert!(n <= started.elapsed().as_millis() / 20 + 2, "{n} frames: never two in one RPI");
     for w in frames.windows(2) {
         assert_eq!((w[1].sequence, w[1].cip_sequence), (w[0].sequence.wrapping_add(1), w[0].cip_sequence.wrapping_add(1)), "each frame counted on");
     }
@@ -565,6 +572,31 @@ fn a_class_1_connection_produces_at_its_rpi_and_consumes_what_its_originator_run
     assert_eq!((s.connections.len(), s.closed, s.timed_out), (0, 1, 0));
 }
 
+/// The last connection the adapter's watchdog closed: the silence it allowed, exactly, and a close
+/// no sooner, both on the adapter's own clock (re-based 2026-12-10: the test's own clock failed by
+/// the machine; how soon after its timeout the watchdog closes is `a_silent_connection_closes_promptly_on_a_quiet_host`'s).
+fn closed_by_silence(s: &EnipStatus, first_frame: bool, waited_us: u64) {
+    let last = s.silenced.back().unwrap_or_else(|| panic!("no connection closed by its silence: {s:?}"));
+    assert_eq!((last.first_frame, last.waited_us), (first_frame, waited_us), "the silence allowed: {last:?}");
+    assert!(last.silent_us >= last.waited_us, "closed before its timeout, on the adapter's clock: {last:?}");
+}
+
+#[test]
+fn a_silent_connection_closes_promptly_on_a_quiet_host() {
+    // Timed (the runner's `timed` group): how soon after its timeout the watchdog closes, which only
+    // a quiet host holds. Measured on the adapter's own clock: the silence it had when it closed,
+    // within 20 ms of the 40 ms it allowed (the watchdog wakes at the deadline, not on a tick).
+    let adapter = start(&config(&device(46))).unwrap();
+    let mut o = Originator::connect(&adapter);
+    let (reply, to) = o.open(&adapter, &Open { rpi_us: 10_000, multiplier: 0, ..open_for(4, 8) });
+    o.send_output(to, reply.o_to_t_connection_id, 1, 1, true, &[0; 4]);
+    assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1));
+    let s = adapter.status();
+    closed_by_silence(&s, false, 40_000);
+    let last = s.silenced.back().unwrap();
+    assert!(last.silent_us < last.waited_us + 20_000, "closed {} us after its timeout: {last:?}", last.silent_us - last.waited_us);
+}
+
 #[test]
 fn a_connection_whose_originator_falls_silent_is_closed_at_its_timeout() {
     let adapter = start(&config(&device(47))).unwrap();
@@ -576,10 +608,8 @@ fn a_connection_whose_originator_falls_silent_is_closed_at_its_timeout() {
         o.send_output(to, reply.o_to_t_connection_id, i, i as u16, true, &[0; 4]);
         std::thread::sleep(Duration::from_millis(10));
     }
-    let silent = Instant::now();
     assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1));
-    let after = silent.elapsed();
-    assert!(after >= Duration::from_millis(30), "closed {after:?} after the last frame, before its 40 ms");
+    closed_by_silence(&adapter.status(), false, 40_000);
     let s = adapter.status();
     assert_eq!((s.connections.len(), s.closed), (0, 1));
     // The output is free again: a new connection opens.
@@ -1069,32 +1099,24 @@ fn the_timeout_counts_the_consumed_rpi_and_the_multiplier_and_the_first_frame_wa
     assert_eq!(reply[2], 0);
     let to = env.find(0x8000).map(|i| SocketAddr::V4(ethernetip_core::cpf::decode_sockaddr_in_v4(&i.data).unwrap())).unwrap();
     let id = u32::from_le_bytes(reply[4..8].try_into().unwrap());
-    let mut last = Instant::now();
     for i in 0..10u32 {
         o.send_output(to, id, i, i as u16, true, &[0; 4]);
-        last = Instant::now();
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1));
-    // From the last frame sent, which the adapter took no sooner: 80 ms is a floor.
-    let after = last.elapsed();
-    assert!(after >= Duration::from_millis(80) && after < Duration::from_millis(200), "{after:?}");
-    // No frame at all: still open at 9 s, closed by 10 s and a little. One whose timeout passes
-    // 10 s (an O→T RPI of 2.75 s, multiplier 0: 11 s), on a second adapter, is given its timeout:
-    // open at 10.5 s and closed by 12.5 s (round 9: the clause said 10 s, the code gives the
-    // longer of the two, as CIP's first watchdog does).
+    closed_by_silence(&adapter.status(), false, 80_000);
+    // No frame at all: the first frame's wait of 10 s. One whose timeout passes 10 s (an O→T RPI
+    // of 2.75 s, multiplier 0: 11 s), on a second adapter, is given its timeout (round 9: the
+    // clause said 10 s, the code gives the longer of the two, as CIP's first watchdog does). On
+    // the adapter's clock, each closed no sooner (re-based 2026-12-10).
     let long = start(&config(&device(78))).unwrap();
     let mut p = Originator::connect(&adapter);
     let mut q = Originator::connect(&long);
-    let opened = Instant::now();
     p.open(&adapter, &Open { rpi_us: 10_000, multiplier: 0, serial: 0x0F0F, ..open_for(4, 8) });
     q.open(&long, &Open { rpi_us: 2_750_000, multiplier: 0, serial: 0x0F10, ..open_for(4, 8) });
-    std::thread::sleep(Duration::from_millis(9_000).saturating_sub(opened.elapsed()));
-    assert_eq!(adapter.status().connections.len(), 1, "closed before its 10 s");
-    assert!(wait(Duration::from_secs(3), || adapter.status().timed_out == 2));
-    std::thread::sleep(Duration::from_millis(10_500).saturating_sub(opened.elapsed()));
-    assert_eq!(long.status().connections.len(), 1, "closed at 10 s, before its 11 s timeout");
-    assert!(wait(Duration::from_millis(12_500).saturating_sub(opened.elapsed()), || long.status().timed_out == 1), "open past 12.5 s");
+    assert!(wait(Duration::from_secs(30), || adapter.status().timed_out == 2 && long.status().timed_out == 1), "never closed");
+    closed_by_silence(&adapter.status(), true, 10_000_000);
+    closed_by_silence(&long.status(), true, 11_000_000);
 }
 
 #[test]
@@ -1345,17 +1367,12 @@ mod round_2 {
         let mut o = Originator::connect(&adapter);
         // O→T 10 ms, multiplier 2: 10 ms × (4 << 2) = 160 ms; linear (4 × 3) would be 120 ms.
         let (reply, to) = o.open(&adapter, &Open { rpi_us: 10_000, multiplier: 2, ..open_for(4, 8) });
-        let mut last = Instant::now();
         for i in 0..10u32 {
             o.send_output(to, reply.o_to_t_connection_id, i, i as u16, true, &[0; 4]);
-            last = Instant::now();
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1));
-        // From the last frame sent: the adapter took it no sooner, so 160 ms is a floor; linear
-        // (4 × 3) would be 120.
-        let after = last.elapsed();
-        assert!(after >= Duration::from_millis(160) && after < Duration::from_millis(300), "{after:?}");
+        super::closed_by_silence(&adapter.status(), false, 160_000);
     }
 
     #[test]
@@ -1456,9 +1473,11 @@ mod round_2 {
                 break;
             }
         }
-        let timed_out = adapter.status().timed_out;
-        eprintln!("PROBE stale only: timed_out {timed_out} after {:?}, stale {}", fresh.elapsed(), adapter.status().stale_frames);
-        assert_eq!(timed_out, 1);
+        assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1), "{:?} after the fresh frame", fresh.elapsed());
+        // On the adapter's clock: 40 ms allowed from the fresh frame, the stale ones feeding nothing.
+        let s = adapter.status();
+        assert!(s.stale_frames >= 1, "{s:?}");
+        super::closed_by_silence(&s, false, 40_000);
     }
 
     #[test]
@@ -1641,15 +1660,12 @@ mod round_3 {
         let mut o = Originator::connect(&adapter);
         // O→T 10 ms, multiplier 3: 10 ms × (4 << 3) = 320 ms; held to 2 it would be 160.
         let (reply, to) = o.open(&adapter, &Open { rpi_us: 10_000, multiplier: 3, ..open_for(4, 8) });
-        let mut last = Instant::now();
         for i in 0..10u32 {
             o.send_output(to, reply.o_to_t_connection_id, i, i as u16, true, &[0; 4]);
-            last = Instant::now();
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1));
-        let after = last.elapsed();
-        assert!(after >= Duration::from_millis(320) && after < Duration::from_millis(500), "{after:?}");
+        super::closed_by_silence(&adapter.status(), false, 320_000);
     }
 
     #[test]
@@ -2584,33 +2600,54 @@ mod round_7 {
     fn a_multiplier_of_0_closes_four_rpis_after_the_last_frame() {
         let adapter = start(&config(&device(231))).unwrap();
         let (_c, udp, id, to) = opened(&adapter, 50_000, 0);
-        let mut last = Instant::now();
         for i in 1..=5u32 {
             udp.send_to(&class1(id, i, i as u16, Some(true), &[0; 4]), to).unwrap();
-            last = Instant::now();
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(wait(Duration::from_secs(3), || adapter.status().timed_out == 1));
-        let after = last.elapsed();
-        assert!(after >= Duration::from_millis(200) && after < Duration::from_millis(350), "{after:?}");
+        super::closed_by_silence(&adapter.status(), false, 200_000);
     }
 
     /// Idle frames are an originator's own frames: a connection fed idle frames at its RPI is not
     /// "silent" and stays open.
     #[test]
     fn idle_frames_keep_the_connection_open() {
+        // Each idle frame feeds the watchdog, on the adapter's clock (re-based 2026-12-10: 600 ms of
+        // frames on the test's clock): it moves when the watchdog was fed, and the deadline with it.
+        // A timeout of 10.24 s (multiplier 7) that no stall of the test reaches.
         let adapter = start(&config(&device(232))).unwrap();
-        let (_c, udp, id, to) = opened(&adapter, 20_000, 0);
+        let (_c, udp, id, to) = opened(&adapter, 20_000, 7);
         udp.send_to(&class1(id, 1, 1, Some(true), &[1, 0, 0, 0]), to).unwrap();
-        let t = Instant::now();
-        let mut i = 2u32;
-        while t.elapsed() < Duration::from_millis(600) {
-            std::thread::sleep(Duration::from_millis(20));
-            udp.send_to(&class1(id, i, i as u16, Some(false), &[0; 4]), to).unwrap();
-            i += 1;
+        fed_by(&adapter, &udp, to, 1, (2..=6).map(|i| class1(id, i, i as u16, Some(false), &[0; 4])));
+    }
+
+    /// Each frame fed in turn: taken (the consumed count), the time the watchdog was fed moving on
+    /// with it and the deadline its timeout after that.
+    fn fed_by(adapter: &EnipHandle, udp: &UdpSocket, to: SocketAddr, mut consumed: u64, frames: impl Iterator<Item = Vec<u8>>) {
+        assert!(wait(Duration::from_secs(5), || adapter.status().connections.first().is_some_and(|c| c.consumed == consumed)));
+        let mut fed = adapter.status().connections[0].fed_us;
+        for f in frames {
+            udp.send_to(&f, to).unwrap();
+            consumed += 1;
+            assert!(wait(Duration::from_secs(5), || adapter.status().connections.first().is_some_and(|c| c.consumed == consumed)), "frame {consumed} taken");
+            let c = adapter.status().connections[0].clone();
+            assert!(c.fed_us > fed && c.deadline_us == c.fed_us + c.timeout_us, "the watchdog fed: {c:?}");
+            fed = c.fed_us;
         }
-        let s = adapter.status();
-        assert_eq!((s.timed_out, s.connections.len()), (0, 1));
+        assert_eq!(adapter.status().timed_out, 0);
+    }
+
+    /// Frames that do not feed the watchdog, sent after one that did: the time it was fed and its
+    /// deadline stay where that one put them.
+    fn not_fed_by(adapter: &EnipHandle, udp: &UdpSocket, to: SocketAddr, frames: impl Iterator<Item = Vec<u8>>) {
+        assert!(wait(Duration::from_secs(5), || adapter.status().connections.first().is_some_and(|c| c.consumed == 1)));
+        let before = adapter.status().connections[0].clone();
+        for (strays, f) in (adapter.status().stray_frames + 1..).zip(frames) {
+            udp.send_to(&f, to).unwrap();
+            assert!(wait(Duration::from_secs(5), || adapter.status().stray_frames == strays), "the frame seen as stray");
+        }
+        let c = adapter.status().connections[0].clone();
+        assert_eq!((c.consumed, c.fed_us, c.deadline_us), (1, before.fed_us, before.deadline_us), "the watchdog not fed: {c:?}");
     }
 
     /// Frames whose 16-bit count repeats (no new data, a newer 32-bit sequence) come from a live
@@ -2618,51 +2655,28 @@ mod round_7 {
     #[test]
     fn repeated_counts_keep_the_connection_open() {
         let adapter = start(&config(&device(233))).unwrap();
-        let (_c, udp, id, to) = opened(&adapter, 20_000, 0);
-        let t = Instant::now();
-        let mut i = 1u32;
-        while t.elapsed() < Duration::from_millis(600) {
-            udp.send_to(&class1(id, i, 7, Some(true), &[1, 0, 0, 0]), to).unwrap();
-            i += 1;
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let s = adapter.status();
-        assert_eq!((s.timed_out, s.connections.len()), (0, 1));
+        let (_c, udp, id, to) = opened(&adapter, 20_000, 7);
+        udp.send_to(&class1(id, 1, 7, Some(true), &[1, 0, 0, 0]), to).unwrap();
+        fed_by(&adapter, &udp, to, 1, (2..=6).map(|i| class1(id, i, 7, Some(true), &[1, 0, 0, 0])));
     }
 
     /// A frame from another host is stray: it does not keep the originator's connection alive.
     #[test]
     fn another_host_s_frames_do_not_keep_it_open() {
         let adapter = start(&config(&device(234))).unwrap();
-        let (_c, udp, id, to) = opened(&adapter, 20_000, 0);
+        let (_c, udp, id, to) = opened(&adapter, 20_000, 7);
         udp.send_to(&class1(id, 1, 1, Some(true), &[1, 0, 0, 0]), to).unwrap();
         let other = UdpSocket::bind("127.0.0.2:0").unwrap();
-        let t = Instant::now();
-        let mut i = 2u32;
-        while t.elapsed() < Duration::from_millis(600) {
-            std::thread::sleep(Duration::from_millis(20));
-            other.send_to(&class1(id, i, i as u16, Some(true), &[0; 4]), to).unwrap();
-            i += 1;
-        }
-        let s = adapter.status();
-        assert_eq!((s.timed_out, s.connections.len()), (1, 0));
+        not_fed_by(&adapter, &other, to, (2..=6).map(|i| class1(id, i, i as u16, Some(true), &[0; 4])));
     }
 
     /// A frame of another size is stray: it does not keep the connection alive.
     #[test]
     fn frames_of_another_size_do_not_keep_it_open() {
         let adapter = start(&config(&device(235))).unwrap();
-        let (_c, udp, id, to) = opened(&adapter, 20_000, 0);
+        let (_c, udp, id, to) = opened(&adapter, 20_000, 7);
         udp.send_to(&class1(id, 1, 1, Some(true), &[1, 0, 0, 0]), to).unwrap();
-        let t = Instant::now();
-        let mut i = 2u32;
-        while t.elapsed() < Duration::from_millis(600) {
-            std::thread::sleep(Duration::from_millis(20));
-            udp.send_to(&class1(id, i, i as u16, Some(true), &[0; 5]), to).unwrap();
-            i += 1;
-        }
-        let s = adapter.status();
-        assert_eq!((s.timed_out, s.connections.len()), (1, 0));
+        not_fed_by(&adapter, &udp, to, (2..=6).map(|i| class1(id, i, i as u16, Some(true), &[0; 5])));
     }
 
     /// The consumed count is the frames taken: not a stale one, not a stray one.
@@ -2797,10 +2811,8 @@ mod round_7 {
         let adapter = start(&config(&device(240))).unwrap();
         let (_c, udp, id, to) = opened(&adapter, 2_000, 8);
         udp.send_to(&class1(id, 1, 1, Some(true), &[0; 4]), to).unwrap();
-        let last = Instant::now();
         assert!(wait(Duration::from_secs(5), || adapter.status().timed_out == 1));
-        let after = last.elapsed();
-        assert!(after >= Duration::from_millis(1024) && after < Duration::from_millis(1400), "{after:?}");
+        super::closed_by_silence(&adapter.status(), false, 1_024_000);
     }
 
     /// A Logix-style connection path, its configuration data last (after the connection points), and
