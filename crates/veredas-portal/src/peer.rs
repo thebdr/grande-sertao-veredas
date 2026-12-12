@@ -8,7 +8,8 @@
 //! token (C-101): beside the reads, the read-only SQL route (C-100), a tag's write and a message's
 //! send through the instance's one switch, the instance's own state, a member's arming hold, and
 //! the membership itself ([`PeerClient::join_as`]), a streamed answer held open for as long as the
-//! member stays.
+//! member stays. A host serving a page passes the page's requests through to the instance with
+//! [`PeerClient::forward`] (C-105), each answer handed back as it came, a stream as a stream.
 //!
 //! Every call opens a connection of its own and speaks HTTP/1.1 itself over a tokio socket (a GET
 //! closing its connection; an answer framed by its length, by chunks or by the connection's end),
@@ -65,6 +66,10 @@ pub enum PeerError {
     Closed,
     #[error("the portal's event stream was silent for {ms} ms")]
     Silent { ms: u128 },
+    /// A request this client will not write as given (a pass-through's method, path or header
+    /// that would break its request line or its head); nothing was sent.
+    #[error("the request cannot be sent: {0}")]
+    Request(String),
 }
 
 /// A source of the peer's session, as its snapshot lists it.
@@ -575,14 +580,64 @@ impl PeerClient {
     /// A request on a connection of its own, a JSON body with it when given, the token when the
     /// client has one; its answer's head read and its body left on the socket.
     async fn request(&self, method: &str, path: &str, accept: &str, body: Option<&[u8]>) -> Result<Answer, PeerError> {
+        let mut headers = vec![("Accept".to_string(), accept.to_string())];
+        if body.is_some() {
+            headers.push(("Content-Type".to_string(), "application/json".to_string()));
+        }
+        self.send_request(method, path, &headers, body).await
+    }
+
+    /// Pass one request through to the peer as it came (C-105): `method`, `path_and_query` (from
+    /// its `/`, its query as it was encoded), the caller's `headers` and `body`, the token of
+    /// [`PeerClient::with_token`] added. The headers this client writes itself (the host, the
+    /// token, the body's length, the connection's framing) are its own, the caller's of those names
+    /// dropped; every other is written as given, an `Origin` among them, which a shared instance
+    /// refuses (C-101). The answer comes back as it came ([`PeerForward`]), a refusal of the peer's
+    /// as an answer like any other, its head within the client's time and its body piece by piece.
+    /// Refused before anything is sent: a method that is no token, a path that does not start at
+    /// `/` or holds a space or a control character, a header whose name is no token or whose value
+    /// holds a line break or a NUL.
+    pub async fn forward(&self, method: &str, path_and_query: &str, headers: &[(String, String)], body: &[u8]) -> Result<PeerForward, PeerError> {
+        if !is_token(method) {
+            return Err(PeerError::Request(format!("the method `{}` is no token", method.escape_debug())));
+        }
+        if !path_and_query.starts_with('/') || !path_and_query.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+            return Err(PeerError::Request(format!("the path `{}` does not start at `/` or holds a space or a control character", path_and_query.escape_debug())));
+        }
+        let mut given = Vec::new();
+        for (name, value) in headers {
+            if !is_token(name) {
+                return Err(PeerError::Request(format!("the header name `{}` is no token", name.escape_debug())));
+            }
+            if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
+                return Err(PeerError::Request(format!("the header `{name}` holds a line break or a NUL")));
+            }
+            if !OWN_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+                given.push((name.clone(), value.clone()));
+            }
+        }
+        // A body's length is written whenever there is a body, or a method that carries one.
+        let body = (!body.is_empty() || !matches!(method, "GET" | "HEAD")).then_some(body);
+        let answer = self.bounded(self.send_request(method, path_and_query, &given, body)).await?;
+        let headers = answer.headers.into_iter().filter(|(n, _)| !FRAMING_HEADERS.contains(&n.to_ascii_lowercase().as_str())).collect();
+        Ok(PeerForward { status: answer.status, headers, body: answer.body, silence: STREAM_SILENCE })
+    }
+
+    /// A request on a connection of its own: the host, the connection's close, the token when the
+    /// client has one, `headers`, and with a body its length; its answer's head read and its body
+    /// left on the socket.
+    async fn send_request(&self, method: &str, path: &str, headers: &[(String, String)], body: Option<&[u8]>) -> Result<Answer, PeerError> {
         let mut stream = TcpStream::connect(&self.addr).await.map_err(|source| PeerError::Connect { addr: self.addr.clone(), source })?;
         let _ = stream.set_nodelay(true);
-        let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nAccept: {accept}\r\nConnection: close\r\n", self.addr);
+        let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n", self.addr);
         if let Some(token) = &self.token {
             request.push_str(&format!("Authorization: Bearer {token}\r\n"));
         }
+        for (name, value) in headers {
+            request.push_str(&format!("{name}: {value}\r\n"));
+        }
         if let Some(b) = body {
-            request.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
+            request.push_str(&format!("Content-Length: {}\r\n", b.len()));
         }
         request.push_str("\r\n");
         let mut bytes = request.into_bytes();
@@ -597,6 +652,7 @@ impl PeerClient {
             return Err(PeerError::Shape(format!("the status line `{status_line}`")));
         };
         let (mut content_type, mut length, mut chunked, mut head) = (None, None, false, status_line.len());
+        let mut all_headers = Vec::new();
         loop {
             let line = body.line().await?;
             head += line.len() + 2;
@@ -610,6 +666,7 @@ impl PeerClient {
                 return Err(PeerError::Shape(format!("a header line `{line}`")));
             };
             let value = value.trim();
+            all_headers.push((name.trim().to_string(), value.to_string()));
             match name.trim().to_ascii_lowercase().as_str() {
                 "content-type" => content_type = Some(value.to_string()),
                 "content-length" => length = Some(value.parse::<u64>().map_err(|_| PeerError::Shape(format!("a content length `{value}`")))?),
@@ -627,7 +684,7 @@ impl PeerClient {
             }
             (false, None) => body.framing = Framing::ToEnd,
         }
-        Ok(Answer { status, content_type, body })
+        Ok(Answer { status, content_type, headers: all_headers, body })
     }
 }
 
@@ -678,7 +735,69 @@ impl std::fmt::Debug for Membership {
 struct Answer {
     status: u16,
     content_type: Option<String>,
+    /// Every header line of the head, as the peer wrote it (its name's case kept, its value trimmed).
+    headers: Vec<(String, String)>,
     body: Body,
+}
+
+/// A request's headers this client writes itself, never a caller's: the host it names, its token,
+/// the body's length and the connection's framing.
+const OWN_HEADERS: &[&str] = &["host", "authorization", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade", "expect"];
+
+/// An answer's headers that frame its body on this one connection: not handed back, the body
+/// handed over without its framing.
+const FRAMING_HEADERS: &[&str] = &["transfer-encoding", "connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade"];
+
+/// A header's name or a method: one token of HTTP's.
+fn is_token(t: &str) -> bool {
+    !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+/// An answer the peer gave to a request passed through (C-105), handed back as it came: its status,
+/// its headers but those that framed the body on the connection, and its body as the peer sends it,
+/// piece by piece, so a stream stays a stream.
+pub struct PeerForward {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    body: Body,
+    silence: Duration,
+}
+
+impl PeerForward {
+    /// The body's next piece as it arrives, none at its end. Cancel-safe: a call dropped while it
+    /// waits loses no byte. A body silent past the silence ([`STREAM_SILENCE`] unless set) is
+    /// `Silent`; an event stream comments every five seconds.
+    pub async fn next_piece(&mut self) -> Result<Option<Vec<u8>>, PeerError> {
+        let silence = self.silence;
+        match tokio::time::timeout(silence, self.body.piece()).await {
+            Ok(piece) => piece,
+            Err(_) => Err(PeerError::Silent { ms: silence.as_millis() }),
+        }
+    }
+
+    /// The whole body, for an answer that ends, refused past [`ANSWER_LIMIT`].
+    pub async fn whole(&mut self) -> Result<Vec<u8>, PeerError> {
+        let mut out = Vec::new();
+        while let Some(piece) = self.next_piece().await? {
+            if out.len() + piece.len() > ANSWER_LIMIT {
+                return Err(PeerError::TooLarge { limit: ANSWER_LIMIT });
+            }
+            out.extend_from_slice(&piece);
+        }
+        Ok(out)
+    }
+
+    /// The silence after which the body is taken for dead.
+    pub fn with_silence(mut self, silence: Duration) -> Self {
+        self.silence = silence;
+        self
+    }
+}
+
+impl std::fmt::Debug for PeerForward {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PeerForward").field("status", &self.status).field("headers", &self.headers).finish()
+    }
 }
 
 /// How an answer's body is framed.

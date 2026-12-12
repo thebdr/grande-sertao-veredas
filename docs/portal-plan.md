@@ -408,6 +408,20 @@ a crate of its own or a feature cutting the reader, the tail and the telegram la
 is cheap, and the cost Oficina measures is build time, not the engine (C-250 holds that). Left as is
 unless Oficina's build time asks for it.
 
+## A request passed through (C-105)
+
+Built 2026-12-12, first of the items held for portal while its session waited (the orchestrator's
+file of 2026-12-09): supervisão's host joins the shared instance as its only path, and portal's
+surface under `/s/<name>/portal/` has to reach the instance as the page asked it, through portal's
+client, since supervisão's sources dial no socket and a client of hyper's would move the engine's
+build. `PeerClient::forward` sends a request as it came with the token added, and hands the answer
+back as it came: its status, its headers but the connection's framing, its body piece by piece, so
+an event stream is passed on as it comes. The headers the client writes itself (the host, the
+token, the length, the framing) are its own; every other is the caller's to choose, and a page's
+`Origin`, passed, is refused by the instance (C-101), so the host strips it. A method, a path or a
+header that would break the request's line or head is refused before anything is sent. Which routes
+a host passes (never the instance's SQL, about, members' and arming routes) is the host's.
+
 ## Log trailing (C-102)
 
 Built 2026-12-09, the architect's priority that day, for Oficina's trail of a log (C-255). A line

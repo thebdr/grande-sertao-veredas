@@ -167,3 +167,7 @@ required-features = ["serve"]
 [[test]]
 name = "engine"
 required-features = ["store"]
+
+[[test]]
+name = "forward"
+required-features = ["serve"]
