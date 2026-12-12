@@ -420,7 +420,10 @@ back as it came: its status, its headers but the connection's framing, its body 
 an event stream is passed on as it comes. The headers the client writes itself (the host, the
 token, the length, the framing) are its own; every other is the caller's to choose, and a page's
 `Origin`, passed, is refused by the instance (C-101), so the host strips it. A method, a path or a
-header that would break the request's line or head is refused before anything is sent. Which routes
+header that would break the request's line or head is refused before anything is sent. The body
+is written while the answer is watched for (RFC 9112, 9.5): an instance refuses a token or a size
+on the head alone and stops reading, and its refusal is what the page is handed, not a broken
+link. Which routes
 a host passes (never the instance's SQL, about, members' and arming routes) is the host's.
 
 ## Log trailing (C-102)

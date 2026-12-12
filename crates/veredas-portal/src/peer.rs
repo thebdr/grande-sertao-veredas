@@ -637,8 +637,9 @@ impl PeerClient {
     /// client has one, `headers`, and with a body its length; its answer's head read and its body
     /// left on the socket.
     async fn send_request(&self, method: &str, path: &str, headers: &[(String, String)], body: Option<&[u8]>) -> Result<Answer, PeerError> {
-        let mut stream = TcpStream::connect(&self.addr).await.map_err(|source| PeerError::Connect { addr: self.addr.clone(), source })?;
+        let stream = TcpStream::connect(&self.addr).await.map_err(|source| PeerError::Connect { addr: self.addr.clone(), source })?;
         let _ = stream.set_nodelay(true);
+        let (read_half, mut write_half) = stream.into_split();
         let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n", self.addr);
         if let Some(token) = &self.token {
             request.push_str(&format!("Authorization: Bearer {token}\r\n"));
@@ -650,14 +651,28 @@ impl PeerClient {
             request.push_str(&format!("Content-Length: {}\r\n", b.len()));
         }
         request.push_str("\r\n");
-        let mut bytes = request.into_bytes();
-        bytes.extend_from_slice(body.unwrap_or_default());
-        stream.write_all(&bytes).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
-        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(stream), framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
+        write_half.write_all(request.as_bytes()).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
+        let payload = body.unwrap_or_default();
+        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(read_half), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
+        // The body written while the answer is watched for (RFC 9112, 9.5): a peer that answers
+        // before it has read the body (a refusal of a token, of a size) is heard, the rest of the
+        // body left unsent; a write the peer cut short still leaves its answer to read.
+        let mut early = None;
+        if !payload.is_empty() {
+            early = tokio::select! {
+                biased;
+                line = body.line() => Some(line),
+                _written = write_half.write_all(payload) => None,
+            };
+        }
+        body._writer = Some(write_half);
         // An interim answer (a 1xx but a 101's switch) comes before the answer: its head is read
         // past, and the next is the answer's (RFC 9110, 15.2).
         let (status, content_type, length, chunked, all_headers) = loop {
-            let status_line = body.line().await?;
+            let status_line = match early.take() {
+                Some(line) => line?,
+                None => body.line().await?,
+            };
             let mut parts = status_line.splitn(3, ' ');
             let version = parts.next().unwrap_or_default();
             let status = parts.next().and_then(|c| c.parse::<u16>().ok()).filter(|c| (100..600).contains(c));
@@ -682,7 +697,8 @@ impl PeerClient {
         }
         // An answer that has no body whatever its head says (RFC 9112, 6.3): to a HEAD, a 101's
         // switch (the only 1xx handed back), a 204 and a 304 end at their blank line.
-        if method.eq_ignore_ascii_case("HEAD") || (100..200).contains(&status) || status == 204 || status == 304 {
+        // The method as written: HTTP's methods are case-sensitive, and a `head` is not a HEAD.
+        if method == "HEAD" || (100..200).contains(&status) || status == 204 || status == 304 {
             body.framing = Framing::Length;
             body.left = 0;
         }
@@ -871,7 +887,10 @@ enum Framing {
 /// waited for, so the next call goes on where the dropped one stopped.
 struct Body {
     addr: String,
-    reader: BufReader<TcpStream>,
+    reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
+    /// The request's half of the connection, held while the answer is read, so the connection is
+    /// never half closed under the peer.
+    _writer: Option<tokio::net::tcp::OwnedWriteHalf>,
     framing: Framing,
     left: u64,
     finished: bool,
