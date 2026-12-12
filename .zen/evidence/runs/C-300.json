@@ -12,10 +12,10 @@
     "gate_names"
   ],
   "exitCode": 0,
-  "outputSha": "a12e0670b167645dd414902d9cb70669efa05e8b143601e9ab4436888f3c7092",
-  "outputTail": "test a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_never_taken_as_held ... ok\ntest a_target_the_manifest_switches_off_or_gives_a_harness_of_its_own_has_no_test_the_runner_lists ... ok\ntest a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longer_found ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest an_executable_cargo_is_told_not_to_find_is_no_binary_and_a_file_not_read_as_rust_is_named ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest every_rust_file_under_a_member_s_tests_is_in_one_of_its_test_binaries ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\ntest every_folder_of_inputs_is_there_and_holds_a_rust_file_no_test_binary_compiles ... ok\n\ntest result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.94s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s\n     Running tests/gate.rs (target/debug/build/leis/e580bf2c1893acf2/out/gate-e580bf2c1893acf2)\n     Running tests/gate_names.rs (target/debug/build/leis/fa8c15d7efd9b793/out/gate_names-fa8c15d7efd9b793)",
-  "ranAt": "2026-12-12T20:19:44.290Z",
-  "headCommit": "3379b2185bbe6973d26d8b435b732280ab2de7ad",
+  "outputSha": "ccfc0b6f28739b805bcba99e0fac5aa22a7dff18649fb87f56a473b02ee0cf04",
+  "outputTail": "test where_cargo_finds_the_tests_itself_every_file_at_the_top_is_a_binary_and_only_a_stray_one_below_is_named ... ok\ntest a_target_the_manifest_switches_off_or_gives_a_harness_of_its_own_has_no_test_the_runner_lists ... ok\ntest an_executable_cargo_is_told_not_to_find_is_no_binary_and_a_file_not_read_as_rust_is_named ... ok\ntest a_filter_the_check_cannot_read_is_refused_by_name ... ok\ntest a_name_an_override_gives_that_the_tree_does_not_hold_is_named ... ok\ntest a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longer_found ... ok\ntest every_package_binary_and_test_an_override_names_is_in_the_tree ... ok\ntest every_rust_file_under_a_member_s_tests_is_in_one_of_its_test_binaries ... ok\ntest every_folder_of_inputs_is_there_and_holds_a_rust_file_no_test_binary_compiles ... ok\n\ntest result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.02s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s\n     Running tests/gate.rs (target/debug/build/leis/e580bf2c1893acf2/out/gate-e580bf2c1893acf2)\n     Running tests/gate_names.rs (target/debug/build/leis/fa8c15d7efd9b793/out/gate_names-fa8c15d7efd9b793)",
+  "ranAt": "2026-12-12T20:22:45.126Z",
+  "headCommit": "fc48fc6f9b8a15a73d58dce9c08b098ab85df914",
   "tests": [
     {
       "name": "tools/leis/tests/gate.rs",
@@ -25,7 +25,7 @@
     {
       "name": "tools/leis/tests/gate_names.rs",
       "file": "tools/leis/tests/gate_names.rs",
-      "fileSha": "4eefea661d7c919f0f46dec3b2e40c5c2f480d9b5b221bdb6c36814025a768ba"
+      "fileSha": "5a0c4a757f6aca22c38ddc05da0844a0fe09990b91270c681437704167d3a0c1"
     }
   ]
 }
