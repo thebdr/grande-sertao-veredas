@@ -408,13 +408,21 @@ fn placed(module: &syn::ItemMod, base: &Path) -> Option<PathBuf> {
 /// Whether a module carries a `cfg_attr` that gives it a `path`: which file rustc reads then turns
 /// on the condition, which this check does not judge.
 fn path_by_condition(module: &syn::ItemMod) -> bool {
-    // The word `path` among the `cfg_attr`'s arguments, outside any string: `path = "…"` at any
-    // depth, and not a feature or a lint that only holds the letters.
-    let names_path = |written: String| {
-        let outside: String = written.split('"').step_by(2).collect::<Vec<_>>().join(" ");
-        outside.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == "path")
-    };
-    module.attrs.iter().any(|a| a.path().is_ident("cfg_attr") && matches!(&a.meta, syn::Meta::List(list) if names_path(list.tokens.to_string())))
+    // A `cfg_attr` is its condition, then the attributes it gives: one of them `path = …`, or a
+    // `cfg_attr` that gives one in turn. The arguments are read as attributes are written, so a
+    // string is one piece whatever it holds; arguments that do not read so are taken as giving
+    // a path, which says the module and never passes it.
+    fn gives_path(list: &syn::MetaList) -> bool {
+        let Ok(parts) = list.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated) else {
+            return true;
+        };
+        parts.iter().skip(1).any(|given| match given {
+            syn::Meta::NameValue(pair) => pair.path.is_ident("path"),
+            syn::Meta::List(inner) => inner.path.is_ident("cfg_attr") && gives_path(inner),
+            syn::Meta::Path(_) => false,
+        })
+    }
+    module.attrs.iter().any(|a| a.path().is_ident("cfg_attr") && matches!(&a.meta, syn::Meta::List(list) if gives_path(list)))
 }
 
 fn unplaced_by_condition(file: &Path, module: &syn::ItemMod) -> String {
@@ -655,8 +663,9 @@ fn planted_program(name: &str, manifest: &str) -> PathBuf {
              struct S;\nimpl S {\n    fn in_a_method() {\n        #[path = \"inimpl.rs\"]\n        mod inimpl;\n    }\n}\n\
              const C: u8 = {\n    #[path = \"inconst.rs\"]\n    mod inconst;\n    0\n};\nmod plainly;\n\
              macro_rules! k {\n    ($($t:tt)*) => { $($t)* };\n}\nfn after_a_macro() {\n    k! {\n        fn written() {}\n    }\n    #[path = \"aftermacro.rs\"]\n    mod aftermacro;\n}\n\
-             #[doc(alias = \"path\")]\nmod documented;\n#[cfg_attr(all(), allow(pathological))]\nmod allowed;\n#[cfg_attr(feature = \"path\", allow(dead_code))]\nmod featured;\n",
+             #[doc(alias = \"path\")]\nmod documented;\n#[cfg_attr(all(), allow(pathological))]\nmod allowed;\n#[cfg_attr(feature = \"path\", allow(dead_code))]\nmod featured;\n#[custom(first, path = \"nowhere.rs\")]\nmod custom;\n",
         ),
+        ("crates/veredas-tres/tests/custom.rs", "#[test]\nfn in_custom() {}\n"),
         ("crates/veredas-tres/tests/documented.rs", "#[test]\nfn in_documented() {}\n"),
         ("crates/veredas-tres/tests/allowed.rs", "#[test]\nfn in_allowed() {}\n"),
         ("crates/veredas-tres/tests/featured.rs", "#[test]\nfn in_featured() {}\n"),
@@ -729,8 +738,9 @@ fn a_test_file_the_one_program_does_not_name_is_named_and_its_tests_are_no_longe
     assert_eq!(named(&root, "package(veredas-tres) & test(a::beside::two)"), none);
     assert_eq!(named(&root, "package(veredas-tres) & binary(suite) & test(m::y::in_m_y)"), none);
     // An attribute that only holds the letters of `path` gives no path: an alias, a lint's name,
-    // a feature's name in a string. Each module is followed as any other.
-    for held in ["documented::in_documented", "allowed::in_allowed", "featured::in_featured"] {
+    // a feature's name in a `cfg_attr`'s condition; nor does an attribute that is no `cfg_attr`,
+    // whatever it holds. Each module is followed as any other.
+    for held in ["documented::in_documented", "allowed::in_allowed", "featured::in_featured", "custom::in_custom"] {
         assert_eq!(named(&root, &format!("package(veredas-tres) & binary(suite) & test({held})")), none, "{held}");
     }
     assert_eq!(named(&root, "package(veredas-tres) & binary(tool) & test(in_tool)"), none);
@@ -821,8 +831,14 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
          #[cfg_attr(all(), path = \"shared/cond.rs\")]\nmod cond;\n\
          fn conditioned() {\n    #[cfg_attr(unix, path = \"shared/inbody.rs\")]\n    mod inbody;\n}\n",
     );
+    // A `cfg_attr` that gives a `path` after a string holding a quote, escaped and raw: the
+    // string is one piece, and the path after it is still a path.
+    text.push_str(r##"#[cfg_attr(all(), doc = "a\"b", path = "shared/quoted.rs")]"##);
+    text.push_str("\nmod quoted;\n");
+    text.push_str(r###"#[cfg_attr(all(), doc = r#"a"b"#, path = "shared/raw.rs")]"###);
+    text.push_str("\nmod raw;\n");
     fs::write(&suite, text).unwrap();
-    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs", "cond.rs", "shared/cond.rs", "shared/inbody.rs"] {
+    for file in ["inmacro.rs", "plainmacro.rs", "other/p.rs", "inl/p.rs", "elsewhere/q.rs", "cond.rs", "shared/cond.rs", "shared/inbody.rs", "quoted.rs", "raw.rs", "shared/quoted.rs", "shared/raw.rs"] {
         let path = root.join("crates/veredas-tres/tests").join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "#[test]\nfn unplaced() {}\n").unwrap();
@@ -846,8 +862,12 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
             lost("inmacro.rs"),
             lost("other/p.rs"),
             lost("plainmacro.rs"),
+            lost("quoted.rs"),
+            lost("raw.rs"),
             lost("shared/cond.rs"),
             lost("shared/inbody.rs"),
+            lost("shared/quoted.rs"),
+            lost("shared/raw.rs"),
             lost("y.rs"),
             lost("z.rs"),
             in_macro("inmacro"),
@@ -856,6 +876,8 @@ fn a_module_declared_in_a_form_the_check_does_not_place_is_said_by_name_and_neve
             in_place("inb"),
             by_condition("cond"),
             by_condition("inbody"),
+            by_condition("quoted"),
+            by_condition("raw"),
         ]
     );
     assert_eq!(named(&root, "package(veredas-tres) & test(unplaced)"), ["override 0 of `default`: `test(unplaced)` names no test of `veredas-tres`"]);
