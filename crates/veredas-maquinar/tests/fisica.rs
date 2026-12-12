@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use veredas_maquinar::fisica::{self, Body, BodyState, FisicaError, Kind, Placement, Scene, SensorEvent, World};
+use veredas_maquinar::fisica::{self, Body, BodyState, FisicaError, FisicaHandle, FisicaStatus, Kind, Placement, Scene, SensorEvent, World};
 
 const G: f64 = 9.81;
 
@@ -44,15 +44,66 @@ fn step_starts(h: &fisica::FisicaHandle) -> std::sync::Arc<std::sync::Mutex<Vec<
     starts
 }
 
-/// Of the steps from the `from`-th on, how many began more than one step after their time: surely
-/// (their lateness read against the earliest start, at most the real one) and perhaps (within a
-/// tenth of a step of it: the earliest start is late by a twentieth of a millisecond or so). The
-/// machine's load decides how many; the runner must count them, and no more.
-fn begun_late(starts: &[(u64, Instant)], step: Duration, from: u64) -> (usize, usize) {
-    let base = starts.iter().map(|(n, t)| *t - step * (*n as u32 + 1)).min().unwrap();
-    let lateness = |(n, t): &(u64, Instant)| t.saturating_duration_since(base + step * (*n as u32 + 1));
-    let window: Vec<Duration> = starts.iter().filter(|(n, _)| *n >= from).map(lateness).collect();
-    (window.iter().filter(|l| **l > step).count(), window.iter().filter(|l| **l > step - step / 10).count())
+/// A status held to the runner's own clock: the step taken last began no sooner than it was due,
+/// and every step due was taken (the scene's world stepped by its runner alone, from none).
+fn on_its_clock(s: &FisicaStatus, step: Duration) {
+    assert!(s.began_us >= s.due_us, "a step began before its time: {s:?}");
+    assert_eq!(s.due_us, s.steps * step.as_micros() as u64, "every step due taken, none skipped: {s:?}");
+}
+
+/// On time on the runner's own clock: its last step began within one step of its time (the
+/// runner's own test of a step late, turned round).
+fn on_time(s: &FisicaStatus, step: Duration) -> bool {
+    s.began_us - s.due_us <= step.as_micros() as u64
+}
+
+/// Reads the runner's status every 2 ms for `span` of the test's clock, each read held to the
+/// runner's own clock; the reads made.
+fn read_for(h: &FisicaHandle, step: Duration, span: Duration) -> usize {
+    let begun = Instant::now();
+    let mut reads = 0;
+    while begun.elapsed() < span {
+        on_its_clock(&h.status(), step);
+        reads += 1;
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    reads
+}
+
+/// Reads the runner's status every 2 ms, each held to the runner's own clock, until one meets
+/// `done`; that one. A deadline that only bounds the wait.
+fn read_until(h: &FisicaHandle, step: Duration, mut done: impl FnMut(&FisicaStatus) -> bool) -> FisicaStatus {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let s = h.status();
+        on_its_clock(&s, step);
+        if done(&s) {
+            return s;
+        }
+        assert!(Instant::now() < deadline, "not met within 10 s: {s:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Of the steps the runner took between two of its statuses, how many began more than one step
+/// after their time as its hook saw them, judged against the runner's own start
+/// (`FisicaHandle::begun`), the step taken after `n` steps being due `n + 1` steps after it.
+fn begun_late(starts: &[(u64, Instant)], begun: Instant, step: Duration, from: &FisicaStatus, to: &FisicaStatus) -> usize {
+    starts.iter().filter(|(n, _)| (from.steps..to.steps).contains(n)).filter(|(n, t)| t.saturating_duration_since(begun + step * (*n as u32 + 1)) > step).count()
+}
+
+/// The steps the runner counted late between two of its statuses, held to what its hook saw (re-
+/// based 2026-12-12 on the runner's own start, where the earliest start the hook saw stood for it
+/// and a loaded host late on every step moved it): never fewer, the hook reading its clock after
+/// the runner reads its own (a runner counting a step late short of one step behind, at half a
+/// step or a tenth, counts more), and more only by a step the hook saw past one step late and the
+/// runner short of it, a moment before. The machine's load decides how many; the runner must count
+/// them, and no more. The count.
+fn counts_late(starts: &[(u64, Instant)], h: &FisicaHandle, step: Duration, from: &FisicaStatus, to: &FisicaStatus) -> u64 {
+    let begun = h.begun().expect("the runner has begun");
+    let (late, seen) = (to.late - from.late, begun_late(starts, begun, step, from, to));
+    assert!(late as usize <= seen && seen <= late as usize + 3, "{late} of {} steps counted late, {seen} began late as the hook saw them", to.steps - from.steps);
+    late
 }
 
 fn run_until(w: &mut World, name: &str, max: u64, mut done: impl FnMut(&mut World, &[SensorEvent]) -> bool) -> (Vec<[f64; 3]>, Vec<SensorEvent>) {
@@ -432,14 +483,20 @@ fn the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene() {
     let scene = fisica::load(&reference()).unwrap();
     let mut h = fisica::start(&scene).unwrap();
     let starts = step_starts(&h);
-    // One step per 4 ms of real time, a late step taken at once, never skipped: measured between
-    // two readings while it runs, so the world's making and the thread's start count for nothing.
+    let step = Duration::from_millis(4);
+    // One step per 4 ms, a late step taken at once, never skipped, judged on the runner's own
+    // clock (re-based 2026-12-12: a second of the test's own clock counted the steps against it,
+    // and a loaded host fell behind it): on every read through a second, the last step began no
+    // sooner than it was due and every step due was taken; then a step on time. The wall clock
+    // keeps a bound from below alone, which no load breaks: no more steps than it allowed. How
+    // close the runner keeps to real time is `the_runner_keeps_real_time_on_a_quiet_host`'s.
     std::thread::sleep(Duration::from_millis(100));
-    let (first, begun, late0) = (h.steps(), Instant::now(), h.status().late);
-    std::thread::sleep(Duration::from_millis(1000));
-    let (steps, elapsed, late) = (h.steps() - first, begun.elapsed(), h.status().late - late0);
+    let (s0, begun) = (h.status(), Instant::now());
+    let reads = read_for(&h, step, Duration::from_millis(1000));
+    let s1 = read_until(&h, step, |s| on_time(s, step));
+    let (steps, elapsed) = (s1.steps - s0.steps, begun.elapsed());
     let due = (elapsed.as_millis() / 4) as u64;
-    assert!(steps + 3 >= due && steps <= due + 2, "{steps} steps in {elapsed:?}");
+    assert!(reads >= 100 && steps > 0 && steps <= due + 2, "{steps} steps in {elapsed:?}, {reads} reads");
     // Read under one lock: a step between two reads would part them.
     let (time, taken) = h.with(|w| (w.time(), w.steps()));
     assert_eq!(time, Duration::from_millis(4 * taken));
@@ -448,8 +505,7 @@ fn the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene() {
     // A step counted late only past one step behind its time (refute round 2: every step counted
     // late passed before), judged against the steps that began so in this second, whatever the
     // machine's load made of it (the orchestrator's whole-suite run: 6 counted, a bound of 5).
-    let (surely, perhaps) = begun_late(&starts.lock().unwrap(), Duration::from_millis(4), first);
-    assert!(late as usize + 3 >= surely && late as usize <= perhaps + 3, "{late} of {steps} steps counted late, {surely} to {perhaps} began late");
+    counts_late(&starts.lock().unwrap(), &h, step, &s0, &s1);
     // The handle reads and moves the scene as the world does.
     let c = h.body("carton-1").unwrap();
     assert!((c.velocity[0] - 0.5).abs() < 0.01, "{c:?}");
@@ -457,7 +513,9 @@ fn the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene() {
     assert_eq!(h.speed("infeed"), Some(0.0));
     h.place("pusher", Placement::at([3.5, 0.25, 0.95])).unwrap();
     h.add_body(&Body::new("dropped", [0.1; 3], [-2.0, 0.0, 0.5])).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
+    // Two steps taken since, whatever the time they took.
+    let moved = h.steps();
+    read_until(&h, step, |s| s.steps >= moved + 2);
     assert!((h.body("pusher").unwrap().at[1] - 0.25).abs() < 1e-5);
     assert!(h.sensor("S1").unwrap().inside.contains(&"pusher".to_string()));
     assert!(h.take_events().iter().any(|e| e.sensor == "S1" && e.body == "pusher" && e.entered));
@@ -479,6 +537,30 @@ fn the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene() {
     drop(h);
     // A scene refused does not start.
     assert!(fisica::start(&Scene { gravity: -1.0, ..Scene::default() }).is_err());
+}
+
+#[test]
+fn the_runner_keeps_real_time_on_a_quiet_host() {
+    // Timed (the runner's `timed` group): the one claim of the runner a quiet host alone can hold.
+    // Over a second of the test's own clock, at a 4, a 10 and a 20 ms step, the steps taken within
+    // three of the steps due and no more than two past them: a late step taken at once keeps the
+    // runner on real time when the host lets it run. Measured between two readings while it runs,
+    // so the world's making and the thread's start count for nothing.
+    let mut off = Vec::new();
+    for step_ms in [4u64, 10, 20] {
+        let s = scene(&format!("step_ms = {step_ms}\n[[body]]\nname = \"b\"\nsize = [0.1, 0.1, 0.1]\nat = [0.0, 0.0, 1000.0]\n"));
+        let h = fisica::start(&s).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let (first, begun) = (h.steps(), Instant::now());
+        std::thread::sleep(Duration::from_millis(1000));
+        let (n, elapsed) = (h.steps() - first, begun.elapsed());
+        drop(h);
+        let due = (elapsed.as_millis() / u128::from(step_ms)) as u64;
+        if !(n + 3 >= due && n <= due + 2) {
+            off.push((step_ms, n, due));
+        }
+    }
+    assert!(off.is_empty(), "(step_ms, steps, due) {off:?}");
 }
 
 #[test]
@@ -533,7 +615,7 @@ mod round_1 {
 
     use veredas_maquinar::fisica::{self, Placement, World};
 
-    use super::{begun_late, step_starts};
+    use super::step_starts;
 
     fn scene(body: &str) -> fisica::Scene {
         fisica::load(&format!("format = \"veredas-cena\"\nversion = 1\n{body}")).unwrap()
@@ -578,8 +660,9 @@ mod round_1 {
         let s = scene("[[body]]\nname = \"b\"\nsize = [0.1, 0.1, 0.1]\nat = [0.0, 0.0, 1000.0]\n");
         let h = fisica::start(&s).unwrap();
         let starts = step_starts(&h);
+        let step = Duration::from_millis(4);
         std::thread::sleep(Duration::from_millis(100));
-        let (first, begun, late0) = (h.steps(), Instant::now(), h.status().late);
+        let (s0, begun) = (h.status(), Instant::now());
         let mut once = false;
         h.add_hook(Box::new(move |_w| {
             if !once {
@@ -587,19 +670,20 @@ mod round_1 {
                 std::thread::sleep(Duration::from_millis(200));
             }
         }));
-        std::thread::sleep(Duration::from_millis(1000));
-        let (n, elapsed) = (h.steps() - first, begun.elapsed());
+        // Caught up on the runner's own clock (re-based 2026-12-12, a loaded host having kept the
+        // runner behind the test's clock): the steps the stall put behind counted late, then a
+        // step on time, every read holding the clock (none skipped, none early).
+        let caught = super::read_until(&h, step, |s| s.late - s0.late >= 46 && super::on_time(s, step));
+        let (n, elapsed) = (caught.steps - s0.steps, begun.elapsed());
         let due = (elapsed.as_millis() / 4) as u64;
-        let late = h.status().late - late0;
-        println!("P2 steps {n} due {due} late {late} in {elapsed:?}");
-        assert!(n + 3 >= due && n <= due + 2, "caught up: {n} steps against {due}");
+        println!("P2 steps {n} due {due} late {} in {elapsed:?}", caught.late - s0.late);
+        assert!(n >= 50 && n <= due + 2, "caught up: {n} steps against {due}");
         // The 50 steps the stall put behind, counted late, and no more than began late (refute
         // round 2: a count of only steps nine behind, or of every step, passed a floor alone); the
         // steps the machine's load put behind besides are judged as the runner test judges them
         // (a fixed 46 to 55 failed once beside a build, 2026-11-25).
-        let (surely, perhaps) = begun_late(&starts.lock().unwrap(), Duration::from_millis(4), first);
+        let late = super::counts_late(&starts.lock().unwrap(), &h, step, &s0, &caught);
         assert!(late >= 46, "the steps the stall put behind counted late: {late}");
-        assert!(late as usize + 3 >= surely && late as usize <= perhaps + 3, "{late} of {n} steps counted late, {surely} to {perhaps} began late");
     }
 
     /// P3: dropped while running, its thread ends: the hooks it ran stop being called and are dropped.
@@ -1380,37 +1464,23 @@ mod round_3 {
             st.lock().unwrap().push((w.steps(), Instant::now()));
         }));
         std::thread::sleep(Duration::from_millis(200));
-        let late0 = h.status().late;
+        // Judged against the runner's own start and between two of its statuses (re-based
+        // 2026-12-12: the earliest start the hook saw stood for it, and a window of the test's
+        // clock for the runner's), so whatever the load: never fewer than the hook saw past one
+        // step late, a step counted late short of it (at half a step or a tenth, round 5) counting
+        // more.
+        let step = Duration::from_millis(4);
+        let s0 = h.status();
         let holds = 40;
         for _ in 0..holds {
             h.with(|_| std::thread::sleep(Duration::from_millis(9)));
             std::thread::sleep(Duration::from_millis(100));
         }
-        let late = h.status().late - late0;
+        let s1 = h.status();
+        let late = super::counts_late(&starts.lock().unwrap(), &h, step, &s0, &s1);
         drop(h);
-        let starts = starts.lock().unwrap().clone();
-        // The step taken after `n` steps is due at begun + (n + 1) step; begun is at most the least
-        // of (start - (n + 1) step), so each lateness read against it is at most the real one.
-        let step = Duration::from_millis(4);
-        let base = starts.iter().map(|(n, t)| *t - step * (*n as u32 + 1)).min().unwrap();
-        let window_from = starts.iter().find(|(_, t)| *t >= starts[0].1 + Duration::from_millis(200)).unwrap().0;
-        let begun_late = starts
-            .iter()
-            .filter(|(n, _)| *n >= window_from)
-            .filter(|(n, t)| t.saturating_duration_since(base + step * (*n as u32 + 1)) > step)
-            .count();
-        let worst: Vec<f64> = {
-            let mut v: Vec<f64> = starts.iter().filter(|(n, _)| *n >= window_from).map(|(n, t)| t.saturating_duration_since(base + step * (*n as u32 + 1)).as_secs_f64() * 1000.0).collect();
-            v.sort_by(|a, b| b.partial_cmp(a).unwrap());
-            v.truncate(12);
-            v
-        };
-        println!("F1 {holds} holds of 9 ms: steps begun more than one step late (a lower bound) {begun_late}, counted late {late}; the latest (ms) {worst:?}");
-        assert!(late as usize + 3 >= begun_late, "{begun_late} steps began more than one step after their time, {late} counted late");
-        // And no more: a runner counting a step late past half a step, or past a tenth, passed the
-        // floor alone (round 5).
-        let (_, perhaps) = super::begun_late(&starts, step, window_from);
-        assert!(late as usize <= perhaps + 3, "{late} counted late, at most {perhaps} began late");
+        println!("F1 {holds} holds of 9 ms: counted late {late}");
+        assert!(late >= holds, "each hold of 9 ms puts the step it holds more than a step behind: {late}");
     }
 
     /// F2: the same with holds of 6 ms (a step and a half): the step that waits begins up to 6 ms
@@ -1425,25 +1495,18 @@ mod round_3 {
             st.lock().unwrap().push((w.steps(), Instant::now()));
         }));
         std::thread::sleep(Duration::from_millis(200));
-        let late0 = h.status().late;
+        // As F1, between two statuses against the runner's own start.
+        let step = Duration::from_millis(4);
+        let s0 = h.status();
         let holds = 40;
         for _ in 0..holds {
             h.with(|_| std::thread::sleep(Duration::from_millis(6)));
             std::thread::sleep(Duration::from_millis(100));
         }
-        let late = h.status().late - late0;
+        let s1 = h.status();
+        let late = super::counts_late(&starts.lock().unwrap(), &h, step, &s0, &s1);
         drop(h);
-        let starts = starts.lock().unwrap().clone();
-        let step = Duration::from_millis(4);
-        let base = starts.iter().map(|(n, t)| *t - step * (*n as u32 + 1)).min().unwrap();
-        let window_from = starts.iter().find(|(_, t)| *t >= starts[0].1 + Duration::from_millis(200)).unwrap().0;
-        let begun_late = starts.iter().filter(|(n, _)| *n >= window_from).filter(|(n, t)| t.saturating_duration_since(base + step * (*n as u32 + 1)) > step).count();
-        println!("F2 {holds} holds of 6 ms: steps begun more than one step late (a lower bound) {begun_late}, counted late {late}");
-        assert!(late as usize + 3 >= begun_late, "{begun_late} steps began more than one step after their time, {late} counted late");
-        // And no more: a runner counting a step late past half a step, or past a tenth, passed the
-        // floor alone (round 5).
-        let (_, perhaps) = super::begun_late(&starts, step, window_from);
-        assert!(late as usize <= perhaps + 3, "{late} counted late, at most {perhaps} began late");
+        println!("F2 {holds} holds of 6 ms: counted late {late}");
     }
 
     #[test]
@@ -1647,21 +1710,27 @@ mod round_4 {
     /// On the machine's lock: a 10 ms and a 20 ms scene keep their own step.
     #[test]
     fn the_runner_keeps_its_scene_s_own_step() {
+        // On the runner's own clock (re-based 2026-12-12): a 10 and a 20 ms scene, every read
+        // through a second holding the step due at the scene's own step (a runner on 4 ms runs
+        // ahead of it at once) and every step due taken, then a step on time after that second (a
+        // runner on a longer step falls further behind with every step and never is). How close to
+        // real time it keeps is the quiet host's test.
         let mut off = Vec::new();
         for step_ms in [10u64, 20] {
+            let step = Duration::from_millis(step_ms);
             let s = scene(&format!("step_ms = {step_ms}\n[[body]]\nname = \"b\"\nsize = [0.1, 0.1, 0.1]\nat = [0.0, 0.0, 1000.0]\n"));
             let h = fisica::start(&s).unwrap();
             let starts = super::step_starts(&h);
             std::thread::sleep(Duration::from_millis(100));
-            let (first, begun, late0) = (h.steps(), Instant::now(), h.status().late);
-            std::thread::sleep(Duration::from_millis(1000));
-            let (n, elapsed) = (h.steps() - first, begun.elapsed());
-            let late = h.status().late - late0;
+            let (s0, begun) = (h.status(), Instant::now());
+            let reads = super::read_for(&h, step, Duration::from_millis(1000));
+            let last = super::read_until(&h, step, |s| super::on_time(s, step));
+            let (n, elapsed) = (last.steps - s0.steps, begun.elapsed());
+            // The steps counted late are those that began more than one step after their time.
+            let late = super::counts_late(&starts.lock().unwrap(), &h, step, &s0, &last);
             drop(h);
             let due = (elapsed.as_millis() / u128::from(step_ms)) as u64;
-            // The steps counted late are those that began more than one step after their time.
-            let (surely, perhaps) = super::begun_late(&starts.lock().unwrap(), Duration::from_millis(step_ms), first);
-            if !(n + 3 >= due && n <= due + 2) || (late as usize) + 3 < surely || late as usize > perhaps + 3 {
+            if reads < 100 || n == 0 || n > due + 2 {
                 off.push((step_ms, n, due, late));
             }
         }
@@ -1952,6 +2021,7 @@ mod round_6 {
     fn a_2_s_stall_is_caught_up_and_never_skipped() {
         let s = fisica::load("format = \"veredas-cena\"\nversion = 1\n[[body]]\nname = \"b\"\nsize = [0.1, 0.1, 0.1]\nat = [0.0, 0.0, 1000.0]\n").unwrap();
         let h = fisica::start(&s).unwrap();
+        let step = Duration::from_millis(4);
         std::thread::sleep(Duration::from_millis(100));
         let (first, begun, late0) = (h.steps(), Instant::now(), h.status().late);
         let mut once = false;
@@ -1961,11 +2031,13 @@ mod round_6 {
                 std::thread::sleep(Duration::from_millis(2000));
             }
         }));
-        std::thread::sleep(Duration::from_millis(3000));
-        let (n, elapsed) = (h.steps() - first, begun.elapsed());
+        // On the runner's own clock (re-based 2026-12-12): the 500 steps the stall put behind
+        // counted late, then a step on time, every read holding every step due taken.
+        let caught = super::read_until(&h, step, |s| s.late - late0 >= 490 && super::on_time(s, step));
+        let (n, elapsed) = (caught.steps - first, begun.elapsed());
         let due = (elapsed.as_millis() / 4) as u64;
-        let late = h.status().late - late0;
-        assert!(n + 3 >= due && n <= due + 2, "{n} steps against {due} due");
+        let late = caught.late - late0;
+        assert!(n >= 500 && n <= due + 2, "{n} steps against {due} due");
         assert!(late >= 490, "{late} counted late");
     }
 
@@ -1983,17 +2055,19 @@ mod round_6 {
         // The recording hook first, then the one that stalls.
         h.add_hook(Box::new(move |w: &mut World| st.lock().unwrap().push((w.steps(), Instant::now()))));
         std::thread::sleep(Duration::from_millis(100));
-        let (late0, from) = (h.status().late, h.steps());
+        let s0 = h.status();
         h.add_hook(Box::new(move |w: &mut World| {
             if w.steps().is_multiple_of(25) {
                 std::thread::sleep(Duration::from_millis(9));
             }
         }));
         std::thread::sleep(Duration::from_millis(4000));
-        let late = h.status().late - late0;
+        let s1 = h.status();
+        // Against the runner's own start and between two of its statuses (re-based 2026-12-12).
+        let late = super::counts_late(&starts.lock().unwrap(), &h, Duration::from_millis(4), &s0, &s1);
         drop(h);
-        let (surely, perhaps) = super::begun_late(&starts.lock().unwrap(), Duration::from_millis(4), from);
-        assert!(late as usize + 3 >= surely && late as usize <= perhaps, "{late} counted late, {surely} to {perhaps} began late");
+        // Each stall puts the step after it 5 ms behind: one counted for each 25 steps taken.
+        assert!(late + 1 >= (s1.steps - s0.steps) / 25, "a stall of 9 ms every 25 steps puts the step after it behind: {late} in {} steps", s1.steps - s0.steps);
     }
 }
 

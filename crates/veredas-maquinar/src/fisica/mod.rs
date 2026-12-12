@@ -12,7 +12,7 @@ pub mod scene;
 mod world;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -46,6 +46,12 @@ pub struct FisicaStatus {
     pub steps: u64,
     /// The steps begun more than one step after their time, the machine being busy.
     pub late: u64,
+    /// When the step taken last began, on the runner's own clock: microseconds since the runner
+    /// began ([`FisicaHandle::begun`]); 0 before its first step.
+    pub began_us: u64,
+    /// When that step was due on the same clock, as many steps after the runner began as it is the
+    /// runner's step: never after `began_us`, and late past one step before it; 0 before its first.
+    pub due_us: u64,
     pub bodies: usize,
     pub sensors: usize,
 }
@@ -58,6 +64,10 @@ struct Shared {
     hooks: Mutex<Vec<Hook>>,
     stop: AtomicBool,
     late: AtomicU64,
+    /// The runner's own clock: the instant it began, and its last step's start and due time on it.
+    begun: OnceLock<Instant>,
+    began_us: AtomicU64,
+    due_us: AtomicU64,
 }
 
 impl Shared {
@@ -86,7 +96,15 @@ pub fn start(scene: &Scene) -> Result<FisicaHandle, FisicaError> {
 /// speed) is there before its first step, and [`FisicaHandle::run`] starts it.
 pub fn paused(scene: &Scene) -> Result<FisicaHandle, FisicaError> {
     let world = World::new(scene)?;
-    let shared = Arc::new(Shared { world: Mutex::new(world), hooks: Mutex::new(Vec::new()), stop: AtomicBool::new(false), late: AtomicU64::new(0) });
+    let shared = Arc::new(Shared {
+        world: Mutex::new(world),
+        hooks: Mutex::new(Vec::new()),
+        stop: AtomicBool::new(false),
+        late: AtomicU64::new(0),
+        begun: OnceLock::new(),
+        began_us: AtomicU64::new(0),
+        due_us: AtomicU64::new(0),
+    });
     Ok(FisicaHandle { shared, thread: None, ran: false })
 }
 
@@ -109,9 +127,14 @@ impl FisicaHandle {
     }
 }
 
+fn micros(d: Duration) -> u64 {
+    u64::try_from(d.as_micros()).unwrap_or(u64::MAX)
+}
+
 fn run_scene(run: &Shared, step: Duration) {
     let _timer = crate::timer::FineTimer::hold();
     let begun = Instant::now();
+    let _ = run.begun.set(begun);
     let mut k: u64 = 0;
     while !run.stop.load(Ordering::SeqCst) {
         k += 1;
@@ -126,9 +149,13 @@ fn run_scene(run: &Shared, step: Duration) {
         let mut world = run.world();
         // Late when it begins more than one step after its time, whatever held it: an oversleep,
         // the handle holding the world, the step before running long.
-        if Instant::now().saturating_duration_since(due) > step {
+        let at = Instant::now();
+        if at.saturating_duration_since(due) > step {
             run.late.fetch_add(1, Ordering::Relaxed);
         }
+        // On the runner's own clock, under the world's lock so a status reads them with its steps.
+        run.began_us.store(micros(at.saturating_duration_since(begun)), Ordering::Relaxed);
+        run.due_us.store(micros(due.saturating_duration_since(begun)), Ordering::Relaxed);
         for hook in run.hooks.lock().unwrap_or_else(|e| e.into_inner()).iter_mut() {
             hook(&mut world);
         }
@@ -194,7 +221,20 @@ impl FisicaHandle {
     pub fn status(&self) -> FisicaStatus {
         let w = self.shared.world();
         let bodies = w.bodies().iter().filter(|b| b.kind == Kind::Body).count();
-        FisicaStatus { steps: w.steps(), late: self.shared.late.load(Ordering::Relaxed), bodies, sensors: w.sensors().len() }
+        FisicaStatus {
+            steps: w.steps(),
+            late: self.shared.late.load(Ordering::Relaxed),
+            began_us: self.shared.began_us.load(Ordering::Relaxed),
+            due_us: self.shared.due_us.load(Ordering::Relaxed),
+            bodies,
+            sensors: w.sensors().len(),
+        }
+    }
+
+    /// The instant the runner began, its own clock's zero: the step taken after `n` steps is due
+    /// `n + 1` steps after it. None before [`FisicaHandle::run`].
+    pub fn begun(&self) -> Option<Instant> {
+        self.shared.begun.get().copied()
     }
 
     /// Runs `hook` on the scene's thread before every step from the next on (a paused scene's

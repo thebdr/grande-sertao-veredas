@@ -311,7 +311,10 @@ its clauses recorded, refuted and verified. Push at the end of each phase.
   a proximity switch's field). A `World` is pure and stepped by its caller, so the tests pin the
   physics without sleeping; `fisica::start` runs one on its own thread in real time, with a handle
   that reads every pose and sensor, sets belts' speeds and movers' poses, adds and removes bodies.
-  The same scene and the same inputs give the same run, bit for bit (Rapier's
+  Its status says, on the runner's own clock (zero the instant it began), when its last step began
+  and when that step was due, so the tests judge a late step, a catch-up and a step never skipped on
+  that clock; only how close the runner keeps to real time needs a quiet host (re-based
+  2026-12-12). The same scene and the same inputs give the same run, bit for bit (Rapier's
   `enhanced-determinism`). Checked first with Rapier 0.36.1 (spike, 2026-11-22): a 0.3 m carton on
   a belt at 0.5 m/s reached the belt's speed within 0.05 s and broke a 1 cm beam at 2.0 m from
   x = 1.849 to x = 2.157 (its edges, to the step), and two runs agreed bit for bit; the tangent
@@ -906,12 +909,10 @@ Recorded as the port meets them.
   | test(the_machine_and_the_unit_converse_over_a_real_socket_and_the_knobs_turn_live)
   | binary(pressure) | test(the_knobs_delay_silence_and_drop_every_connection)
   | test(a_connection_s_first_frame_comes_at_once_whatever_the_others_wait_for)
-  | test(a_silent_connection_closes_promptly_on_a_quiet_host)
-  | test(the_runner_steps_in_real_time_and_its_handle_reads_and_moves_the_scene)
+  | test(a_silent_connection_closes_promptly_on_a_quiet_host) | test(the_runner_keeps_real_time_on_a_quiet_host)
   | test(an_identify_is_answered_within_its_response_delay)
   | test(lldp_names_the_station_and_the_port_and_says_when_it_leaves)
-  | test(round_1::the_delay_follows_the_factor) | test(round_1::lldp_comes_on_its_interval) | test(round_2::the_first_frame_comes_at_once_at_a_long_rpi)
-  | test(round_1::a_stalled_runner_catches_up_and_counts_its_late_steps) | binary(reflexo)
+  | test(round_1::the_delay_follows_the_factor) | test(round_1::lldp_comes_on_its_interval) | test(round_2::the_first_frame_comes_at_once_at_a_long_rpi) | binary(reflexo)
   | test(round_4::an_answer_to_a_client_that_closed_during_its_delay_is_counted_as_none)
   | test(round_4::the_same_client_closing_with_a_reset_counts_none_either)
   | test(round_5::a_client_that_closes_or_resets_during_the_delay_is_gone_at_once_whatever_it_pipelined)
@@ -921,13 +922,10 @@ Recorded as the port meets them.
   | test(round_6::two_connections_wait_out_their_delays_together)
   | test(round_6::a_close_behind_many_pipelined_requests_is_seen_at_once)
   | test(round_3::no_dcp_frame_is_handed_to_the_interface_after_the_mute_returns)
-  | test(round_3::a_step_the_handle_held_past_its_time_is_counted_late)
-  | test(round_3::a_step_a_step_and_a_half_late_is_counted_late)
   | test(round_3::the_same_neighbour_heard_again_is_kept_to_its_last_frame_s_ttl)
   | test(round_7::the_read_ahead_stops_at_64_kib_and_a_request_past_it_is_judged_when_it_is_read)
   | test(round_7::a_connection_past_the_limit_is_closed_within_300_ms)
   | test(round_4::an_identify_read_before_a_mute_is_not_taken_after_it)
-  | test(round_4::the_runner_keeps_its_scene_s_own_step)
   | test(round_4::a_shorter_ttl_heard_again_is_the_one_kept)
   | test(round_4::the_last_heard_neighbour_ages_at_its_own_ttl)
   | test(round_5::a_stdout_nobody_reads_holds_neither_a_stop_nor_the_end)
@@ -941,7 +939,6 @@ Recorded as the port meets them.
   | test(round_6::a_bench_whose_start_s_lines_pass_the_pipe_still_stops)
   | test(round_6::a_status_line_the_writer_is_far_behind_on_is_dropped)
   | (binary(modbus_server) & test(round_9::))
-  | (binary(fisica) & test(round_6::) & test(stall))
   | (binary(bench_file) & test(round_7::the_end_gives_the_last_lines_their_two_seconds))
   | (binary(modbus_server) & test(round_10::))
   | (binary(profinet_device) & (test(round_7::a_request_waiting_when_a_mute_is_lifted_is_answered)
@@ -956,9 +953,9 @@ Recorded as the port meets them.
   executable's status lines a second apart, a person's and a program's (C-119), the frames' end
   given two seconds at most behind a stuck reader (C-120), and its stop with a stdout nobody reads (by `stop` and by SIGTERM once its writer is far behind, its start's lines past the pipe, the status lines it dropped, and the two seconds its last lines are given); the Modbus server's delays side by side and a close
   behind many requests seen at once; the PROFINET device's strict mute, whose bursts meet the mute
-  as the load lets them, and an Identify read before a mute not taken after it, and LLDP going on while muted, a request waiting when a mute is lifted answered, and the device's pace (LLDP at 10 ms, factor 1 at once); `fisica`'s late count against the steps' own starts, and its runner at a 10 and a 20 ms step, a 2 s stall and a hook's stall).
+  as the load lets them, and an Identify read before a mute not taken after it, and LLDP going on while muted, a request waiting when a mute is lifted answered, and the device's pace (LLDP at 10 ms, factor 1 at once); `fisica`'s runner kept to real time at a 4, a 10 and a 20 ms step on a quiet host, its late steps, catch-ups and own step judged on its own clock since 2026-12-12).
   Free, by that rule: the bench file, the channels, the controller's rules, the component, the
-  EtherCAT segment (ethercrab's own timeouts are deadlines), `fisica` but its runner, and every
+  EtherCAT segment (ethercrab's own timeouts are deadlines), `fisica` but its runner's real time, and every
   other test of the files above. A new test that measures time joins this list in its commit, and
   `.config/nextest.toml`'s exclusive block with it. A run record of a file that holds one goes
   through `cargo nextest run`, which honours that block; `cargo test` runs a file's tests as threads
