@@ -133,8 +133,14 @@ fn an_earlier_run_s_record_is_opened_and_signed_by_a_witness_later() {
     let signatures = shell.property(&item("recordSignatures"), "text");
     assert!(signatures.starts_with("tester: Ana Lima, "), "{signatures}");
     shell.expect(&item("runVerdict"), "text", &"", "the run shown before cleared");
-    shell.invoke(PANE, "describe", &[]);
-    shell.expect(PANE, "rowsJson", &"[]", "its rows cleared");
+    shell.expect_value(
+        || {
+            shell.invoke(PANE, "describe", &[]);
+            shell.property(PANE, "rowsJson")
+        },
+        "[]",
+        "its rows cleared",
+    );
     shell.expect(&item("runStatus"), "text", &"opened the record kept in runs/n/0001", "");
     // Signed by the witness, noted refused (signed), drawn as a record kept.
     signed_as(&shell, 1, "Rui Costa");

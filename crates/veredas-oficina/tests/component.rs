@@ -844,30 +844,42 @@ fn a_box_moved_out_of_its_pane_fails_by_name() {
 /// The harness's methods that read the window, its log or a page once. `errors` is not among them:
 /// Spix keeps an error as it carries an action out, and every action of the harness waits until it
 /// has reached the window, so a read after the last holds them all.
-const READING: [&str; 9] = ["property", "visible", "rows", "invoke", "call", "try_call", "eval", "eval_with", "log_text"];
+const READING: [&str; 10] = ["property", "visible", "rows", "invoke", "call", "try_call", "eval", "eval_with", "log_text", "screenshot"];
 
-/// The window tests assert no value read once: an assertion macro (`assert!`, `assert_eq!`,
-/// `assert_ne!`, `debug_assert…` among them) in a test of the window judges nothing read of the
-/// window (in its condition, or the values it compares; its message may read for diagnosis).
-/// Refused there: a reading method of the harness (`READING`; a query is asserted through
-/// `expect_answer`, a function that acts through `act`) named as a method or by a path
-/// (`shell.property(…)`, `Shell::property(…)`, `<Shell>::…`, an alias's `S::…`, a turbofish's
-/// `::<…>`) or taken as a value by a path (`.map(Shell::visible)`), blanks allowed around the `.` or
-/// `::` and before the bracket; and any mention of a function or a closure of the same file (a free
-/// function, a method, an associated function, a closure bound with or without a type or a `mut`)
-/// whose body reads, itself or through another, whether called, named as a method or by a path, or
-/// passed as a value. The driver answers an action before its effect has landed, so a single read
-/// straight after can see the value before it (C-250's evidence, "Read once, the class swept"); the
-/// tests wait instead (`Shell::expect`, `expect_shown`, `expect_together`, `expect_answer`,
-/// `expect_value`, `eventually`, `wait_until`). A reading of the sources, comments, strings and
-/// character literals blanked; a generic's commas held inside its brackets; a local value named as
-/// a reading function is taken for it (a refusal to rename, never a read let through). What it
-/// cannot see: a read kept in a variable and asserted after; a reading function of another file; a
-/// macro of the tests' own; `if … { panic!(…) }`; a value read once and captured by a closure that a
-/// wait asks again (`expect_value`, `eventually`); a reading method a trait of another file gives.
+/// The window tests assert no value read once. The driver answers an action before its effect has
+/// landed, so a single read straight after can see the value before it (C-250's evidence, "Read
+/// once, the class swept"); the tests wait instead (`Shell::expect`, `expect_shown`,
+/// `expect_together`, `expect_answer`, `expect_value`, `eventually`, `wait_until`). Refused, in what
+/// an assertion macro (`assert!`, `assert_eq!`, `assert_ne!`, `debug_assert…` among them) judges
+/// (its condition, or the values it compares; its message may read for diagnosis):
+/// - a reading method of the harness (`READING`; a query is asserted through `expect_answer`, a
+///   function that acts through `act`) named as a method or by a path (`shell.property(…)`,
+///   `Shell::property(…)`, `<Shell>::…`, an alias's `S::…`, a turbofish's `::<…>`), or taken as a
+///   value by a path (`.map(Shell::visible)`), blanks allowed around the `.` or `::` and before the
+///   bracket;
+/// - a helper of the same file whose body reads, itself or through another (to a fixed point): a
+///   free function, or a closure bound by `let` (with or without a type or a `mut`, its value a
+///   closure, a `&` one, or one inside `Box::new`, `Rc::new` or `Arc::new`), named bare, called, or
+///   as a value where the file binds no variable of its name anywhere (by `let`, a parameter, a
+///   closure's parameter or `for`; where it does, its calls alone are seen), or by a path from
+///   `crate`, `self` or `super`; a method or an associated function of an `impl` or a `trait` block
+///   of the file (its line may begin with attributes, `pub` or `unsafe`), named as a method of any
+///   receiver or by its own type's or trait's path, or `Self`'s.
+/// And refused anywhere: a wait (`wait_for`, `expect`, `wait_until`, `expect_together`) naming a
+/// property that one of the window's QML queries fills (a `function describe…` of `qml/` whose body
+/// assigns it): a snapshot, read once at the query, which a wait on the property alone reads again
+/// unchanged; the query is asked inside the wait (`expect_value`, its closure asking and reading).
+/// A reading of the sources, comments, strings and character literals blanked; a generic's commas
+/// held inside its brackets. What it cannot see: a read kept in a variable and asserted after; a
+/// function of another file, or of an inline module named by its module's path; a macro of the
+/// tests' own; `if … { panic!(…) }`; a value read once and captured by a closure that a wait asks
+/// again (`expect_value`, `eventually`); a wait whose condition holds for anything (`|_| true`); a
+/// query called through `act`; a snapshot filled by a QML function not named `describe…`; a
+/// reading method a trait of another file gives.
 #[test]
 fn the_window_tests_assert_no_value_read_once() {
     let reads = |text: &str| READING.iter().any(|m| !named_at(text, m).is_empty());
+    let snapshots = snapshots();
     let mut found = Vec::new();
     let mut files = 0;
     for (path, text) in window_tests() {
@@ -900,7 +912,25 @@ fn the_window_tests_assert_no_value_read_once() {
             }
             at = open + 1;
         }
+        // Waits on a snapshot a query fills.
+        let named = blanked(&text, false);
+        for wait in ["wait_for", "expect", "wait_until", "expect_together"] {
+            for (at, called, _) in named_at(&code, wait) {
+                if !called {
+                    continue;
+                }
+                let open = at + code[at..].find('(').expect("its bracket");
+                // Its end found where strings are blanked (a string may hold a bracket), its
+                // arguments read with them kept.
+                let args = &named[open..open + balanced(&code, open).len()];
+                if let Some((property, query)) = snapshots.iter().find(|(p, _)| args.contains(&format!("\"{p}\""))) {
+                    let line = code[..at].matches('\n').count() + 1;
+                    found.push(format!("{}:{line}: a wait on `{property}`, which `{query}` fills once (ask it inside the wait)", path.file_name().and_then(|n| n.to_str()).unwrap_or("?")));
+                }
+            }
+        }
     }
+    assert!(snapshots.len() >= 6, "the window's snapshots read: {snapshots:?}");
     assert!(files >= 10, "the window tests read: {files}");
     assert!(found.is_empty(), "assertions on a value read once from the window (wait for it instead):\n{}", found.join("\n"));
 }
@@ -963,6 +993,30 @@ fn the_window_tests_act_through_the_harness_alone() {
     }
     assert!(files >= 10, "the window tests read: {files}");
     assert!(found.is_empty(), "actions sent around the harness (use Shell::click, click_with, key, type_text):\n{}", found.join("\n"));
+}
+
+/// The properties the window's QML queries fill for a test to read, each with its query: in every
+/// `function describe…` of `qml/`, a property its body assigns (`name = …`).
+fn snapshots() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(crate_dir().join("qml")).expect("qml/") {
+        let path = entry.expect("an entry").path();
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let code = blanked(&text, false);
+        for (i, _) in code.match_indices("function describe") {
+            let query: String = code[i + "function ".len()..].chars().take_while(|c| word(*c)).collect();
+            let Some(open) = code[i..].find('{').map(|o| i + o) else { continue };
+            for line in balanced(&code, open).lines() {
+                if let Some((left, _)) = line.trim().split_once(" = ")
+                    && !left.is_empty()
+                    && left.chars().all(word)
+                {
+                    out.push((left.to_string(), query.clone()));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Every test file of the window (those that declare the driver's module), with its text.
@@ -1129,9 +1183,15 @@ fn helpers_of(code: &str) -> Vec<Helper> {
     let ident = |s: &str| s.chars().take_while(|c| word(*c)).collect::<String>();
     // The `impl` blocks, each its span and its type: one begins a line.
     let mut impls = Vec::new();
+    for (i, _) in code.match_indices("trait ") {
+        if !item_line(code, i) {
+            continue;
+        }
+        let Some(open) = code[i..].find('{').map(|o| i + o) else { continue };
+        impls.push((open..open + balanced(code, open).len(), ident(code[i + 6..].trim_start())));
+    }
     for (i, _) in code.match_indices("impl") {
-        let line_start = code[..i].rfind('\n').map_or(0, |n| n + 1);
-        if !code[line_start..i].trim().is_empty() || code[i + 4..].chars().next().is_some_and(word) {
+        if !item_line(code, i) || code[i + 4..].chars().next().is_some_and(word) {
             continue;
         }
         let Some(open) = code[i..].find('{').map(|o| i + o) else { continue };
@@ -1164,7 +1224,19 @@ fn helpers_of(code: &str) -> Vec<Helper> {
         }
         let name = ident(&code[i + 3..]);
         let owner = impls.iter().filter(|(span, _)| span.contains(&i)).max_by_key(|(span, _)| span.start).map(|(_, ty)| ty.clone());
-        if let Some(open) = code[i..].find('{').map(|o| i + o) {
+        // Its body, or none for a declaration (`fn f(…) -> T;`, a trait's method without one).
+        let mut depth = 0i32;
+        let body = code[i..].char_indices().find_map(|(k, c)| {
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                '{' if depth == 0 => return Some(Some(i + k)),
+                ';' if depth == 0 => return Some(None),
+                _ => {}
+            }
+            None
+        });
+        if let Some(Some(open)) = body {
             out.push(Helper { name, body: balanced(code, open), owner, at: i });
         }
     }
@@ -1203,6 +1275,7 @@ fn helpers_of(code: &str) -> Vec<Helper> {
         }
         let Some(value) = rest.strip_prefix('=').map(str::trim_start) else { continue };
         let value = value.strip_prefix('&').map_or(value, str::trim_start);
+        let value = ["Box::new(", "Rc::new(", "Arc::new("].iter().find_map(|w| value.strip_prefix(w)).map_or(value, str::trim_start);
         let value = value.strip_prefix("move").filter(|v| v.starts_with(|c: char| c.is_whitespace() || c == '|')).map_or(value, str::trim_start);
         if value.starts_with('|') {
             let start = code.len() - value.len();
@@ -1211,6 +1284,25 @@ fn helpers_of(code: &str) -> Vec<Helper> {
         }
     }
     out
+}
+
+/// Whether the item at `at` begins its line, after attributes (`#[…]`), `pub` (`pub(…)` too) or
+/// `unsafe`.
+fn item_line(code: &str, at: usize) -> bool {
+    let start = code[..at].rfind('\n').map_or(0, |n| n + 1);
+    let mut rest = code[start..at].trim();
+    loop {
+        if rest.starts_with("#[") {
+            let attribute = balanced(rest, 1).len();
+            rest = rest[1 + attribute..].trim_start();
+        } else if let Some(r) = rest.strip_prefix("pub(") {
+            rest = r.split_once(')').map_or("", |(_, r)| r).trim_start();
+        } else if let Some(r) = ["pub ", "unsafe "].iter().find_map(|k| rest.strip_prefix(k)) {
+            rest = r.trim_start();
+        } else {
+            return rest.is_empty();
+        }
+    }
 }
 
 /// Where the function `name` of `code` lies, from `fn` to its closing brace.
@@ -1356,6 +1448,13 @@ impl Shot {
     }
 }
 
+/// The docks as they stand: the window's description of them asked again at each read (it is a
+/// snapshot, filled once by `describeDocks`).
+fn docks(shell: &Shell) -> String {
+    shell.invoke("oficina/area", "describeDocks", &[]);
+    shell.property("oficina/area", "docks")
+}
+
 fn shot(shell: &Shell, name: &str) -> Shot {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shots");
     std::fs::create_dir_all(&dir).expect("a folder for the screenshots");
@@ -1407,8 +1506,7 @@ fn the_window_opens_as_oficina_with_the_project_pane_docked() {
     // Docked: its dock open and not floating, the pane inside the docking area (its parents reach
     // it) and drawn in the main window.
     shell.expect("oficina/area", "uniqueName", &"workbench", "");
-    shell.invoke("oficina/area", "describeDocks", &[]);
-    shell.wait_for("oficina/area", "docks", r#"[["project",true,false,true,true]]"#);
+    shell.expect_value(|| docks(&shell), r#"[["project",true,false,true,true]]"#, "the project's dock open, docked, its pane inside the area and drawn in the window");
     // In its dock: closed, the dock takes the pane with it; opened again, the pane is back.
     let shown_within = |shown: bool, what: &str| {
         let until = std::time::Instant::now() + Duration::from_secs(10);
@@ -1435,8 +1533,7 @@ fn the_window_opens_as_oficina_with_the_project_pane_docked() {
     shown_within(true, "the pane not shown again with its dock opened");
     let reopened = shot(&shell, "reopened");
     assert!(open.rgb == reopened.rgb, "the window draws otherwise with the project's dock opened again");
-    shell.invoke("oficina/area", "describeDocks", &[]);
-    shell.wait_for("oficina/area", "docks", r#"[["project",true,false,true,true]]"#);
+    shell.expect_value(|| docks(&shell), r#"[["project",true,false,true,true]]"#, "the project's dock open, docked, its pane inside the area and drawn in the window");
     // No folder named: the tree is empty and says nothing went wrong.
     shell.expect("oficina/projectError", "text", &"", "");
     shell.expect_value(|| shell.rows(), &Vec::<String>::new(), "no row");

@@ -871,3 +871,11 @@ sections). Left:
 - An integer parameter sent as a double, and a `dateTime.iso8601` parameter, are refused where
   AnyRPC converted them; no caller sends one. An idle client holds the one-at-a-time server up to
   30 s.
+- The delivery check (round 20): a click that ended the window would leave `pressesSeen`'s read
+  waiting on the window's thread, a red by the socket's timeout; no test ends the window by a
+  click (`close_window` invokes). The landing is checked by name: two items of one name, one where
+  the other was, are not told apart.
+- The read-once guard (round 21) does not see: a read kept in a variable; a function of another
+  file or of an inline module named by its path; a value mention where the file binds a variable of
+  that name; a query through `act`; a wait whose condition holds for anything; a snapshot filled by
+  a QML function not named `describe…`. None is in the suite today.
