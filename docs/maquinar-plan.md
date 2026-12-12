@@ -875,18 +875,16 @@ Recorded as the port meets them.
   `docs/questions.md` Q13, decided 2026-11-09): 20 ms on both platforms, where Windows ticked
   about every 31 ms before. The request alone still ticked every 30 ms on Windows 11, which
   ignores it from a process without a foreground window; the opt-out is what makes it count.
-- **A timing test measures the host, so it runs alone.** With the timer held fine, the 20 ms
-  tag still drew 65 times in 2 s under the whole suite's sixteen parallel processes (a 31 ms
-  tick, the scheduler's doing, not the timer's), and 95 alone or beside the bench's own tests.
-  `.config/nextest.toml` gives `draws_come_at_their_interval` the machine to itself
-  (`threads-required = 'num-cpus'`); law L7 leaves that file unstamped, as a tool's own. CI on
-  Linux ran `cargo test --workspace` then, which that file does not reach, and a shared runner drew
-  81 in 2 s (the run for c9f39cc; CI runs nextest since 2026-11-09, but a shared runner's load is
-  not the suite's alone, so the bound stays): the tick's `MissedTickBehavior::Delay` turns every late
-  wake-up into a longer period, so the 20 ms tag's count is a bound against the quantum, not a
-  pace: at least 70, where a 31 ms tick (64) cannot reach, at most 102, where two draws a tick
-  would; the 100 ms tag's 19 to 21 stays exact, a draw being due from its due time, not from
-  the tick that serves it.
+- **A rate is judged on the server's own clock; only the tick's length needs a quiet host.** With
+  the timer held fine, the 20 ms tag still drew 65 times in 2 s under the whole suite's sixteen
+  parallel processes (a 31 ms tick, the scheduler's doing, not the timer's), and 95 alone; a count
+  over the test's own clock judged the host, and failed by it (69 against a floor of 70 at
+  df836638). The server's status says its ticks, its clock at its last tick, and the draws and
+  steps a stall skipped, so the rate tests hold the schedule on its own clock: every due slot
+  drawn, stepped or skipped once, on every read through a second (C-026, re-based 2026-12-10, its
+  refute round on the re-base). Only how long a tick is measures the host:
+  `the_tick_is_20_ms_on_a_quiet_host` holds its mean on the server's clock between 19 and 25 ms,
+  in the runner's `timed` group.
 - **Which of the bench's tests go behind the machine's lock** (the architect's rule as the
   orchestrator relayed it, 2026-11-22: the lock is for a test that measures time or drives a
   browser). Behind `flock /tmp/veredas-suite.lock`, built first: a test that measures the host's

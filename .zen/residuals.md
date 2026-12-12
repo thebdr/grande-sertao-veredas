@@ -510,6 +510,17 @@ and mutants in `~/.cache/veredas/maquinar/critic-c119-work/`):
   leaves (an LLDP frame with a TTL of 0) only when stopped, so a private-network test reading that
   frame on the 74 path would show it.
 
+## C-026, the OPC UA server's rates on its own clock: refute rounds from 2026-12-12
+
+Left so far (the re-base's round, at 92e1b5ee; the account is in `.zen/evidence/C-026.md`, the
+critic's probes and mutants in `~/.cache/veredas/maquinar/critic-c026-work/`):
+
+- **The tick test's margin is thin.** Behind the lock, at a load of 51 from other sessions' builds,
+  its mean was 21.6 to 23.3 ms against a ceiling of 25: it measures the host, as it is meant to, and
+  can still go red when the machine is not quiet. Its floor of 19 cannot fail on Linux.
+- **`stopping_frees_the_port_for_the_next_start`** starts again on the port its server just let
+  go; another test's bind of port 0 landing on that port in that moment would turn it red.
+
 ## C-024, the bench: the vendor check's walk under a changing build folder: verified 2026-12-10 by the stopping rule
 
 Verified 2026-12-10 by the stopping rule: rounds 7 (at 6fa655ea) and 8 (at 60f83209) found the
