@@ -14,15 +14,15 @@
     "binary(tail_family) | test(tail::watch::)"
   ],
   "exitCode": 0,
-  "outputSha": "f42889be141856a9028af73e1f3ec797a640d8fc65b2c7adbbf16f91a9a8ef32",
-  "outputTail": "        PASS [   2.281s] (45/57) veredas-portal::tail_family with_no_watcher_a_held_replacement_is_awaited_no_longer_than_the_rescan\n        PASS [   2.640s] (46/57) veredas-portal::tail_family the_bench_emitter_rotating_on_a_line_count_is_followed_whole_in_utf16\n        PASS [   3.804s] (47/57) veredas-portal::tail_family a_recursive_family_beside_a_busy_folder_costs_almost_nothing\n        PASS [   4.517s] (48/57) veredas-portal::tail_family fixed_name_generation_bursts_lose_nothing\n        PASS [   4.723s] (49/57) veredas-portal::tail_family fixed_name_straggler_into_the_renamed_file_loses_nothing\n        PASS [   4.814s] (50/57) veredas-portal::tail_family with_no_watcher_a_newest_family_waits_no_longer_than_its_rescan\n        PASS [   5.019s] (51/57) veredas-portal::tail_family a_replacement_and_a_newer_member_in_one_burst_are_read_in_order\n        PASS [   6.140s] (52/57) veredas-portal::tail_family folders_born_nested_at_once_in_a_tree_are_each_watched\n        PASS [   6.657s] (53/57) veredas-portal::tail_family a_recursive_family_is_woken_in_every_folder_of_its_tree\n        PASS [   6.700s] (54/57) veredas-portal::tail_family a_second_rotation_inside_the_pre_read_sweep_keeps_the_order\n        PASS [   6.747s] (55/57) veredas-portal::tail_family indexed_generation_bursts_faster_than_the_rescan_lose_nothing\n        PASS [   7.224s] (56/57) veredas-portal::tail_family indexed_straggler_and_split_writes_lose_nothing\n        PASS [  18.351s] (57/57) veredas-portal::tail_family following_a_quiet_family_costs_almost_no_processor_time\n────────────\n     Summary [  93.182s] 57 tests run: 57 passed, 53 skipped",
-  "ranAt": "2026-11-27T18:11:58.872Z",
-  "headCommit": "bb8c1a0bbffdd148dfafca5b14fe9af737d3583a",
+  "outputSha": "b850226c22fa414ab49d7e7e0eca503c3a5d169b160256f5b27bfe0577f0c305",
+  "outputTail": "        PASS [   2.726s] (45/57) veredas-portal::tail_family the_bench_emitter_rotating_on_a_line_count_is_followed_whole_in_utf8\n        PASS [   3.257s] (46/57) veredas-portal::tail_family the_bench_emitter_rotating_on_a_line_count_is_followed_whole_in_utf16\n        PASS [   3.612s] (47/57) veredas-portal::tail_family a_recursive_family_beside_a_busy_folder_costs_almost_nothing\n        PASS [   4.334s] (48/57) veredas-portal::tail_family fixed_name_generation_bursts_lose_nothing\n        PASS [   4.642s] (49/57) veredas-portal::tail_family fixed_name_straggler_into_the_renamed_file_loses_nothing\n        PASS [   4.770s] (50/57) veredas-portal::tail_family with_no_watcher_a_newest_family_waits_no_longer_than_its_rescan\n        PASS [   5.109s] (51/57) veredas-portal::tail_family a_replacement_and_a_newer_member_in_one_burst_are_read_in_order\n        PASS [   6.061s] (52/57) veredas-portal::tail_family folders_born_nested_at_once_in_a_tree_are_each_watched\n        PASS [   6.545s] (53/57) veredas-portal::tail_family indexed_generation_bursts_faster_than_the_rescan_lose_nothing\n        PASS [   6.592s] (54/57) veredas-portal::tail_family a_recursive_family_is_woken_in_every_folder_of_its_tree\n        PASS [   6.660s] (55/57) veredas-portal::tail_family a_second_rotation_inside_the_pre_read_sweep_keeps_the_order\n        PASS [   7.108s] (56/57) veredas-portal::tail_family indexed_straggler_and_split_writes_lose_nothing\n        PASS [  17.781s] (57/57) veredas-portal::tail_family following_a_quiet_family_costs_almost_no_processor_time\n────────────\n     Summary [  90.144s] 57 tests run: 57 passed, 57 skipped",
+  "ranAt": "2026-12-12T22:18:38.316Z",
+  "headCommit": "0b6cc625a62c91f6f3bc687328c1e80d7df308be",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/tail_family.rs",
       "file": "crates/veredas-portal/tests/tail_family.rs",
-      "fileSha": "5683f2fa5acf910c00de0369eb37f1631b54a26b983ffe57758ed0754639e4de"
+      "fileSha": "99603280d3d63066f74998b036ea207f7619556c82bb832bbe254215d5bf0e40"
     },
     {
       "name": "crates/veredas-portal/src/tail/watch.rs",
