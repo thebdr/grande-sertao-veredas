@@ -194,12 +194,14 @@ fn users_of_a_project_share_one_instance_which_stops_when_the_last_leaves() {
     assert!(log.contains("stopped: LastLeft"), "{log}");
     assert!(!log.contains(&r.token), "the token is in no log");
 
-    // The next user starts the next instance.
+    // The next user starts the next instance, which goes when that user leaves. Its grace's 5 s
+    // to 8 s is held above, on the machine to itself; here the end is all that is asked, with
+    // room for a machine at full width (two whole gates saw it past 12 s, quiet runs at 5.1 s).
     let c = rt.block_on(shared::open(&project, exe(), &options("oficina", &instances))).unwrap();
     assert!(c.started_here && c.instance.pid != pid);
     let next = c.instance.pid;
     drop(c);
-    assert!(ended(next, &place.rendezvous_file(), Duration::from_secs(12)));
+    assert!(ended(next, &place.rendezvous_file(), Duration::from_secs(20)), "the next instance still ran 20 s after its one member left");
 }
 
 #[test]
