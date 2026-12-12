@@ -358,6 +358,14 @@ run's own reads on purpose a stated limit); round 14 held against it. Left:
   (so a run that holds may join an edited instance where they agree); `SharedError::Edited` saying
   whether that open started the instance; `read_project` digesting the bytes it loads.
 
+- **An instance's stop late twice under load, its cause not seen** (2026-12-12). In the gate and
+  alone, at a machine load near 55,
+  `instance::files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold` waited 20 s
+  for the instance the run started and left to go, and it had not; measured fifteen times at a load
+  of 27 to 40 it went 5.0 s after the run, its grace. The three such waits now allow 45 s, past the
+  first member's wait, and a miss names what is still there (each rendezvous, its process alive or
+  gone, the log's last lines), so the next one tells a late stop from one that never comes.
+
 ## C-206, the tester's conveyor: verified again 2026-12-09 after five rounds, the shared instance's among them
 
 Rounds 4 and 5 found the code right (round 4 a sentence of the page, round 5 two of the page,

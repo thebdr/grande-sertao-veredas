@@ -129,6 +129,36 @@ fn no_instance(home: &Path) -> bool {
     std::fs::read_dir(instances(home)).map(|d| d.filter_map(Result::ok).all(|e| e.path().extension().is_none_or(|x| x != "toml"))).unwrap_or(true)
 }
 
+/// The instance a run started, left by it, stopped: its rendezvous gone within `within`. Measured
+/// 5.0 s after the run's leave, its grace, in fifteen runs at a load of 27 to 40 (2026-12-12); a
+/// wait of 20 s missed twice at a load near 55, its cause not seen. So the bound guards a hang
+/// with room past the first member's wait (30 s), the grace held by its own test, and a miss says
+/// what is still there: each rendezvous, its process alive or gone, and the instance's log's last
+/// lines, a late stop told from one that never comes.
+fn stopped_within(home: &Path, within: Duration) -> Result<(), String> {
+    if wait(within, || no_instance(home)) {
+        return Ok(());
+    }
+    let mut seen = Vec::new();
+    for e in std::fs::read_dir(instances(home)).into_iter().flatten().flatten() {
+        let p = e.path();
+        let text = std::fs::read_to_string(&p).unwrap_or_default();
+        match p.extension().and_then(|x| x.to_str()) {
+            Some("toml") => {
+                let pid = text.lines().find_map(|l| l.strip_prefix("pid = ")).unwrap_or("?").to_string();
+                let alive = Path::new("/proc").join(&pid).exists();
+                seen.push(format!("{}: pid {pid} {}", p.display(), if alive { "alive" } else { "gone" }));
+            }
+            Some("log") => {
+                let lines: Vec<&str> = text.lines().collect();
+                seen.push(format!("{}: {}", p.display(), lines[lines.len().saturating_sub(10)..].join(" / ")));
+            }
+            _ => {}
+        }
+    }
+    Err(seen.join("\n"))
+}
+
 /// The members of `i` by name, and the names holding its switch.
 fn members(i: &PeerInstance) -> (Vec<String>, Vec<String>) {
     let mut names: Vec<String> = i.members.iter().map(|m| m.name.clone()).collect();
@@ -549,7 +579,9 @@ fn files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold() {
     assert_eq!(std::fs::read_to_string(dir.path().join("project.toml")).unwrap(), started, "the instance was started on the edited files");
     assert!(!dir.path().join("runs/t").exists(), "nothing kept");
     assert_eq!(tag(&bench, "run"), "Int32(0)", "nothing reached the plant");
-    assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
+    if let Err(left) = stopped_within(&home, Duration::from_secs(45)) {
+        panic!("the instance the run started stops after its grace; still there:\n{left}");
+    }
     // Round 10: a run that holds nothing, given `--join-edited`, joins the instance it started on
     // the newer files, and says it runs other files than the run read, not older ones.
     std::fs::write(dir.path().join("project.toml"), &read).unwrap();
@@ -562,7 +594,9 @@ fn files_edited_while_the_run_starts_its_instance_are_an_edit_for_its_hold() {
         "{stdout:?}"
     );
     assert_eq!(std::fs::read_to_string(dir.path().join("project.toml")).unwrap(), started, "the instance was started on the newer files");
-    assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
+    if let Err(left) = stopped_within(&home, Duration::from_secs(45)) {
+        panic!("the instance the run started stops after its grace; still there:\n{left}");
+    }
 }
 
 /// A project file that is a pipe, each reader that opens it served the next text queued, or
@@ -746,7 +780,9 @@ fn a_project_file_that_is_a_link_is_read_from_its_target_s_folder() {
     let (code, stdout, stderr) = out(&command(&a, &home, &["run", "read.test", "--project", "project.toml"]).output().unwrap());
     assert_eq!(code, 0, "{stdout:?} {stderr:?}");
     assert!(stdout[0].starts_with("portal instance ") && stdout[0].ends_with(" (started by this run), joined as `comissionador`"), "{stdout:?}");
-    assert!(wait(Duration::from_secs(20), || no_instance(&home)), "the instance the run started stops after its grace");
+    if let Err(left) = stopped_within(&home, Duration::from_secs(45)) {
+        panic!("the instance the run started stops after its grace; still there:\n{left}");
+    }
 }
 
 #[test]
