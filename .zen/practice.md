@@ -99,7 +99,10 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
     test reads supervisão's `tests/component.rs` and core's `tests/foundation.rs`) and named by
     every clause's test link, by docs and by relative `include_str!` in the file; moving the
     files, as the pilot did, changes all of them for nothing. A module a test file declares
-    beside itself (`mod helper;`) is still looked for beside it. A file's `mod common;` left as
+    for itself (`mod helper;` inside `tests/x.rs`) is looked for under `tests/x/` when the root
+    declares the file by plain `mod x;`, and beside it, in `tests/`, when the root declares it
+    by `#[path = "x.rs"]`: a file that has such a module is declared by `#[path]`, or the build
+    says which file it misses. A file's `mod common;` left as
     it is would still compile, as a copy of the shared module of that file's own: one copy,
     declared in `suite.rs`, is what cuts the bytes, and two copies of a module with a static in
     it are two statics.
