@@ -59,7 +59,9 @@ fn supervisao_is_one_library_and_one_executable_named_for_it() {
         .collect();
     entries.sort();
     assert_eq!(declared, entries, "each entry of tests/ a module of the one program, declared once by its root");
-    assert_eq!(declared, ["common", "component", "dashboards", "description", "feed", "files", "host", "layout", "long_run", "ready", "tables", "writes"], "one module a clause, beside the helpers");
+    // Each module one clause's, C-054's two (`reading`, its sources' half, read with no browser so
+    // every member's gate runs it, and `writes`, the wire and the page), beside the helpers.
+    assert_eq!(declared, ["common", "component", "dashboards", "description", "feed", "files", "host", "layout", "long_run", "reading", "ready", "tables", "writes"], "one clause's a module, beside the helpers");
     for file in declared.iter().filter(|m| dir.join(format!("{m}.rs")).is_file()) {
         let text = std::fs::read_to_string(dir.join(format!("{file}.rs"))).unwrap();
         let again: Vec<&str> = text.lines().filter(|l| {

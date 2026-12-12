@@ -14,6 +14,7 @@ mod files;
 mod host;
 mod layout;
 mod long_run;
+mod reading;
 mod ready;
 mod tables;
 mod writes;
