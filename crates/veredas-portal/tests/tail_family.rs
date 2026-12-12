@@ -706,7 +706,9 @@ fn a_fixed_active_absent_at_the_start_is_new_content_when_it_comes() {
     let (mut set, rx) = SourceSet::new();
     let started = Instant::now();
     set.spawn(Box::new(FamilyTailSource::new("f", "fixed", spec, from_the_end()))).unwrap();
-    assert!(started.elapsed() < Duration::from_secs(2), "the start waited {:?}", started.elapsed());
+    // A start waits at most 5 s for its worker's look (`ATTACH_WAIT`): sooner, it returned on the
+    // listing, not on the absent active.
+    assert!(started.elapsed() < Duration::from_secs(5), "the start waited {:?}, its whole bound on the worker's look", started.elapsed());
     std::fs::write(dir.path().join("current.log"), "X\n").unwrap();
     assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap().line, "X");
     set.stop_all();

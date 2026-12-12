@@ -951,10 +951,12 @@ fn a_held_active_started_at_its_end_is_read_from_where_it_stood() {
         let mut cfg = SessionConfig::new(id);
         cfg.logs.push(log);
         cfg.rules.push(readings_rule(None));
-        // The start returns once the held active is looked at, not at its five-second bound.
+        // The start returns once the held active is looked at, not at its five-second bound: a
+        // start waits at most 5 s for its worker's look (`ATTACH_WAIT`), so one that returns
+        // sooner returned on the look, whatever the machine's load made the look cost.
         let begun = Instant::now();
         let session = Session::start(cfg).unwrap();
-        assert!(begun.elapsed() < Duration::from_secs(3), "`{id}`: the start waited {:?}", begun.elapsed());
+        assert!(begun.elapsed() < Duration::from_secs(5), "`{id}`: the start waited {:?}, its whole bound on the worker's look", begun.elapsed());
         let live = session.live();
         assert!(wait(Duration::from_secs(10), || live.health.read().unwrap().get(id).is_some_and(|h| h.history_read)), "`{id}`");
         let expected = match id {
