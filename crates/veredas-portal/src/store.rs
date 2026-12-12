@@ -1271,15 +1271,26 @@ fn is_numeric_type(t: &str) -> bool {
 /// where it can: a time of day in nanoseconds, on which the driver panics, as one in microseconds,
 /// its last three digits dropped (docs/questions.md Q130, (c)); the types it reads wrong (an
 /// unsigned 128-bit integer, wrapped; a bit string and a big number, as their inner bytes; a time
-/// with its zone, without the zone) and a nested type holding a nanosecond time as the engine's
-/// own text.
+/// with its zone, without the zone) and a nested type holding one of these or a nanosecond time
+/// as the engine's own text, so no part of a nested value is sent read wrong.
 pub fn read_as(data_type: &str) -> Option<&'static str> {
     match data_type {
         "TIME_NS" => Some("TIME"),
         "UHUGEINT" | "BIT" | "BIGNUM" | "VARINT" | "TIME WITH TIME ZONE" => Some("VARCHAR"),
         t if t.contains("TIME_NS") => Some("VARCHAR"),
+        t if MISREAD.iter().any(|inner| names_type(t, inner)) => Some("VARCHAR"),
         _ => None,
     }
+}
+
+/// The types the driver reads wrong, which a nested type may hold.
+const MISREAD: [&str; 5] = ["UHUGEINT", "BIT", "BIGNUM", "VARINT", "TIME WITH TIME ZONE"];
+
+/// Whether the type `t` names `inner` as a word of its own: a part of a nested type, never a
+/// piece of a longer name (`BIT` in `BITSTRING`).
+fn names_type(t: &str, inner: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    t.match_indices(inner).any(|(i, _)| !word(t[..i].chars().next_back()) && !word(t[i + inner.len()..].chars().next()))
 }
 
 /// A page of the rows a query someone wrote yields (C-100).
@@ -1821,9 +1832,15 @@ fn duck_to_json(v: &DuckValue) -> serde_json::Value {
         }
         DuckValue::Blob(b) => J::String(b.iter().map(|x| format!("{x:02X}")).collect()),
         DuckValue::Enum(s) => J::String(s.clone()),
-        // A nested value (a list, a struct, a map, a union) as the engine's debug text: no JSON
-        // scalar fits it, and the suite's tables never make one.
-        other => J::String(format!("{other:?}")),
+        // A nested value as the JSON of its parts, each part by this same rule (C-044, C-100): a
+        // list or an array as a JSON array; a struct as an object, its members in name order (JSON
+        // gives an object's members no order and the suite's JSON keeps none; the column's type
+        // names the declared one); a map as `[key, value]` pairs in its order, since its key may
+        // be of any type and an object's is text alone; a union as its member's value.
+        DuckValue::List(items) | DuckValue::Array(items) => J::Array(items.iter().map(duck_to_json).collect()),
+        DuckValue::Struct(members) => J::Object(members.iter().map(|(name, v)| (name.clone(), duck_to_json(v))).collect()),
+        DuckValue::Map(entries) => J::Array(entries.iter().map(|(k, v)| J::Array(vec![duck_to_json(k), duck_to_json(v)])).collect()),
+        DuckValue::Union(member) => duck_to_json(member),
     }
 }
 

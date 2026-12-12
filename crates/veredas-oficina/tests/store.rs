@@ -216,11 +216,11 @@ fn a_query_runs_through_the_read_only_route_and_a_statement_is_refused() {
     // A null apart from an empty text.
     query(&shell, "SELECT NULL AS nothing, '' AS empty, -1.5 AS neg, true AS yes");
     shell.expect_value(|| grid(&shell), &[(vec!["null".to_string(), String::new(), "-1.5".to_string(), "true".to_string()], vec![true, false, false, false])], "");
-    // A list and a record as portal sends them: today its engine's text of each (asked of portal as
-    // JSON, C-262's evidence).
+    // A list and a record as portal sends them: the JSON of their parts (portal's C-041, C-100),
+    // drawn as its text.
     query(&shell, "SELECT [1, 2] AS l, {'a': 1} AS r");
     shell.expect_value(|| columns(&shell), &["l: INTEGER[]", "r: STRUCT(a INTEGER)"], "");
-    shell.expect_value(|| grid(&shell), &[(vec!["List([Int(1), Int(2)])".to_string(), "Struct(OrderedMap([(\"a\", Int(1))]))".to_string()], vec![false, false])], "as portal sends them");
+    shell.expect_value(|| grid(&shell), &[(vec!["[1,2]".to_string(), "{\"a\":1}".to_string()], vec![false, false])], "as portal sends them");
     // Next disabled on a last page that is full, by portal's word that nothing follows.
     query(&shell, "SELECT n FROM notes WHERE n <= 400 ORDER BY n");
     shell.expect(&item("pageSaid"), "text", "the query: rows 1 to 200, more follow", "");

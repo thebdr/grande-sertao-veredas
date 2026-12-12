@@ -748,6 +748,38 @@ fn a_page_types_dates_decimals_and_intervals_never_as_debug_text() {
     }
 }
 
+/// A nested value on a table's page is the JSON of its parts, each typed as a cell is (C-044):
+/// a list, a struct in name order, a map as pairs in its order, a union as its member, a date
+/// deep in a struct as milliseconds; never the engine's debug text.
+#[test]
+fn a_nested_value_on_a_page_is_the_json_of_its_parts() {
+    let store = DuckStore::open(
+        &Residency::Ram,
+        &[capture_spec()],
+        &[TableDef {
+            name: "nest".into(),
+            sql: "SELECT CAST(1 AS BIGINT) AS index_ms, [1, 2] AS l, {'b': 1, 'a': 'x'} AS s, MAP {2: 'two', 1: 'one'} AS m, \
+                  union_value(t := 'five')::UNION(n INTEGER, t VARCHAR) AS u, {'x': [{'y': DATE '2026-01-02'}]} AS deep, \
+                  [NULL, 'NaN'::DOUBLE] AS f"
+                .into(),
+        }],
+    )
+    .unwrap();
+    let page = store.query_rows("nest", &RowsQuery { limit: 10, ..Default::default() }).unwrap();
+    assert_eq!(
+        page.rows,
+        vec![vec![
+            serde_json::json!(1),
+            serde_json::json!([1, 2]),
+            serde_json::json!({"a": "x", "b": 1}),
+            serde_json::json!([[2, "two"], [1, "one"]]),
+            serde_json::json!("five"),
+            serde_json::json!({"x": [{"y": 1_767_312_000_000i64}]}),
+            serde_json::json!([null, null]),
+        ]]
+    );
+}
+
 /// A column two tables of one source share is one series on the narrow surface: counted
 /// together, the last value the later one, as the window already merged their points.
 #[test]

@@ -103,6 +103,60 @@ fn a_select_s_rows_are_paged_typed_and_read_where_the_driver_cannot() {
     assert_eq!(odd.rows[0][..5], [json!(45_296_123), json!("340282366920938463463374607431768211455"), json!("0101"), json!("123456789012345678901234567890"), json!("12:00:00+02")]);
     assert!(odd.rows[0][5].as_str().is_some_and(|l| l.contains("01:02:03.5")), "{:?}", odd.rows[0][5]);
     assert_eq!(odd.rows[0][6], json!(7));
+    // A nested value as the JSON of its parts, each typed as a cell is: a list, a list of lists,
+    // an array, a struct in name order, a map as pairs in its order, a union as its member, a
+    // double that is no number as null, times as milliseconds, an interval deep in a struct, an
+    // empty list, a null list; a nested type holding one the driver reads wrong as the engine's text.
+    let nested = count(
+        "SELECT [1, 2] AS l, [[1], []]::INTEGER[][] AS ll, array_value(1, 2, 3) AS a, {'b': 1, 'a': 'x'} AS s, \
+         MAP {2: 'two', 1: 'one'} AS m, union_value(n := 5)::UNION(n INTEGER, t VARCHAR) AS u, \
+         [1.5, 'NaN'::DOUBLE, NULL] AS f, [TIMESTAMP '2024-01-01 00:00:01', DATE '2024-01-02'] AS ts, []::INTEGER[] AS e, \
+         {'x': [{'y': INTERVAL 1 SECOND}]} AS deep, NULL::INTEGER[] AS none, \
+         [340282366920938463463374607431768211455::UHUGEINT] AS lu, {'z': TIMETZ '12:00:00+02'} AS sz, ['0101'::BIT] AS lb, \
+         [123456789012345678901234567890::BIGNUM] AS lg, {'BITS': 1} AS word",
+    );
+    assert_eq!(
+        names(&nested),
+        vec![
+            ("l", "INTEGER[]"),
+            ("ll", "INTEGER[][]"),
+            ("a", "INTEGER[3]"),
+            ("s", "STRUCT(b INTEGER, a VARCHAR)"),
+            ("m", "MAP(INTEGER, VARCHAR)"),
+            ("u", "UNION(n INTEGER, t VARCHAR)"),
+            ("f", "DOUBLE[]"),
+            ("ts", "TIMESTAMP[]"),
+            ("e", "INTEGER[]"),
+            ("deep", "STRUCT(x STRUCT(y INTERVAL)[])"),
+            ("none", "INTEGER[]"),
+            ("lu", "VARCHAR"),
+            ("sz", "VARCHAR"),
+            ("lb", "VARCHAR"),
+            ("lg", "VARCHAR"),
+            ("word", "STRUCT(BITS INTEGER)"),
+        ]
+    );
+    assert_eq!(
+        nested.rows,
+        vec![vec![
+            json!([1, 2]),
+            json!([[1], []]),
+            json!([1, 2, 3]),
+            json!({"a": "x", "b": 1}),
+            json!([[2, "two"], [1, "one"]]),
+            json!(5),
+            json!([1.5, null, null]),
+            json!([1_704_067_201_000i64, 1_704_153_600_000i64]),
+            json!([]),
+            json!({"x": [{"y": "P0M0DT1.000000000S"}]}),
+            Value::Null,
+            json!("[340282366920938463463374607431768211455]"),
+            json!("{'z': '12:00:00+02'}"),
+            json!("[0101]"),
+            json!("[123456789012345678901234567890]"),
+            json!({"BITS": 1}),
+        ]]
+    );
     // A null of the type, and a query yielding no row.
     assert_eq!(count("SELECT NULL::TIME_NS AS t").rows, vec![vec![Value::Null]]);
     let none = count("SELECT temp FROM readings WHERE temp < 0");
