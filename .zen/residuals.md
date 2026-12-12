@@ -906,3 +906,11 @@ sections). Left:
   file or of an inline module named by its path; a value mention where the file binds a variable of
   that name; a query through `act`; a wait whose condition holds for anything; a snapshot filled by
   a QML function not named `describe…`. None is in the suite today.
+- Round 22 ended the rounds (two in a row with gaps in the tests alone, `holds` recorded). The
+  read-once guard still does not see: a snapshot property named through a constant, read through a
+  helper of the file inside a wait, or handed to a helper that waits on it (the critic's U03 to
+  U05); a trait's method named through the type that implements it (`Shell::m(&shell)`,
+  `<Shell as T>::m(&shell)`, Q06 and Q07); a closure inside a constructor named by its full path
+  (`std::rc::Rc::new`, U06). The guard has no test of its own: its reach rests on the critics'
+  planted files (`~/.cache/veredas/oficina/c250-refute22/`), and removing a rule of it leaves the
+  suite green. None of these forms is in the suite today.

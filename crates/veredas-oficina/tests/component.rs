@@ -867,7 +867,8 @@ const READING: [&str; 10] = ["property", "visible", "rows", "invoke", "call", "t
 ///   receiver or by its own type's or trait's path, or `Self`'s.
 /// And refused anywhere: a wait (`wait_for`, `expect`, `wait_until`, `expect_together`) naming a
 /// property that one of the window's QML queries fills (a `function describe…` of `qml/` whose body
-/// assigns it): a snapshot, read once at the query, which a wait on the property alone reads again
+/// assigns it), or an `expect_value` or `eventually` naming one and asking none of the queries that
+/// fill it: a snapshot, read once at the query, which a wait on the property alone reads again
 /// unchanged; the query is asked inside the wait (`expect_value`, its closure asking and reading).
 /// A reading of the sources, comments, strings and character literals blanked; a generic's commas
 /// held inside its brackets. What it cannot see: a read kept in a variable and asserted after; a
@@ -875,7 +876,10 @@ const READING: [&str; 10] = ["property", "visible", "rows", "invoke", "call", "t
 /// tests' own; `if … { panic!(…) }`; a value read once and captured by a closure that a wait asks
 /// again (`expect_value`, `eventually`); a wait whose condition holds for anything (`|_| true`); a
 /// query called through `act`; a snapshot filled by a QML function not named `describe…`; a
-/// reading method a trait of another file gives.
+/// snapshot property named through a constant, read through a helper of the file inside a wait, or
+/// handed to a helper that waits on it; a trait's method named through the type that implements it
+/// (`Shell::m(&shell)`, `<Shell as T>::m(&shell)`); a closure inside a constructor named by its
+/// full path (`std::rc::Rc::new`); a reading method a trait of another file gives.
 #[test]
 fn the_window_tests_assert_no_value_read_once() {
     let reads = |text: &str| READING.iter().any(|m| !named_at(text, m).is_empty());
@@ -912,9 +916,11 @@ fn the_window_tests_assert_no_value_read_once() {
             }
             at = open + 1;
         }
-        // Waits on a snapshot a query fills.
+        // Waits on a snapshot a query fills: one that cannot ask the query, or one whose closure
+        // reads the property and asks none of the queries that fill it.
         let named = blanked(&text, false);
-        for wait in ["wait_for", "expect", "wait_until", "expect_together"] {
+        for wait in ["wait_for", "expect", "wait_until", "expect_together", "expect_value", "eventually"] {
+            let asks = matches!(wait, "expect_value" | "eventually");
             for (at, called, _) in named_at(&code, wait) {
                 if !called {
                     continue;
@@ -923,9 +929,16 @@ fn the_window_tests_assert_no_value_read_once() {
                 // Its end found where strings are blanked (a string may hold a bracket), its
                 // arguments read with them kept.
                 let args = &named[open..open + balanced(&code, open).len()];
-                if let Some((property, query)) = snapshots.iter().find(|(p, _)| args.contains(&format!("\"{p}\""))) {
-                    let line = code[..at].matches('\n').count() + 1;
-                    found.push(format!("{}:{line}: a wait on `{property}`, which `{query}` fills once (ask it inside the wait)", path.file_name().and_then(|n| n.to_str()).unwrap_or("?")));
+                let mut properties: Vec<&String> = snapshots.iter().map(|(p, _)| p).collect();
+                properties.sort();
+                properties.dedup();
+                for property in properties {
+                    let queries: Vec<&String> = snapshots.iter().filter(|(p, _)| p == property).map(|(_, q)| q).collect();
+                    if args.contains(&format!("\"{property}\"")) && !(asks && queries.iter().any(|q| args.contains(&format!("\"{q}\"")))) {
+                        let line = code[..at].matches('\n').count() + 1;
+                        let query = queries.first().map_or("", |q| q.as_str());
+                        found.push(format!("{}:{line}: a wait on `{property}`, which `{query}` fills once (ask it inside the wait)", path.file_name().and_then(|n| n.to_str()).unwrap_or("?")));
+                    }
                 }
             }
         }
@@ -1297,7 +1310,7 @@ fn item_line(code: &str, at: usize) -> bool {
             rest = rest[1 + attribute..].trim_start();
         } else if let Some(r) = rest.strip_prefix("pub(") {
             rest = r.split_once(')').map_or("", |(_, r)| r).trim_start();
-        } else if let Some(r) = ["pub ", "unsafe "].iter().find_map(|k| rest.strip_prefix(k)) {
+        } else if let Some(r) = ["pub", "unsafe"].iter().find_map(|k| rest.strip_prefix(k).filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))) {
             rest = r.trim_start();
         } else {
             return rest.is_empty();
