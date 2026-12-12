@@ -1,6 +1,6 @@
 {
   "clause": "C-253",
-  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver --test document --test document_model",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver -E test(/^document::/) | test(/^document_model::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -11,21 +11,19 @@
     "veredas-oficina",
     "--features",
     "veredas-oficina/driver",
-    "--test",
-    "document",
-    "--test",
-    "document_model"
+    "-E",
+    "test(/^document::/) | test(/^document_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "d8e36f0fca9512e7e16520ddf9899a8c8ab1f40365a8ffb61babe1d1fad33b54",
-  "outputTail": "        PASS [   2.271s] (44/56) veredas-oficina::document a_file_is_kept_as_written_through_both_views_edits_and_saved_so\n        PASS [   2.287s] (45/56) veredas-oficina::document edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save\n        PASS [   2.393s] (46/56) veredas-oficina::document an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_the_form\n        PASS [   2.399s] (47/56) veredas-oficina::document a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_commits_too\n        PASS [   2.478s] (48/56) veredas-oficina::document a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_window\n        PASS [   2.550s] (49/56) veredas-oficina::document an_input_method_s_change_is_the_one_its_event_makes\n        PASS [   2.715s] (50/56) veredas-oficina::document a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_state\n        PASS [   2.849s] (51/56) veredas-oficina::document a_click_into_the_text_changes_nothing\n        PASS [   3.031s] (52/56) veredas-oficina::document an_undo_gives_back_what_qt_holds_and_a_text_set_anew_leaves_no_step_to_undo\n        PASS [   4.020s] (53/56) veredas-oficina::document a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_keeps_its_line_s_end\n        PASS [   4.672s] (54/56) veredas-oficina::document an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own\n        PASS [   6.100s] (55/56) veredas-oficina::document_model every_value_of_every_toml_text_of_the_suite_edits_alone\n        PASS [  11.560s] (56/56) veredas-oficina::document a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_them\n────────────\n     Summary [  11.564s] 56 tests run: 56 passed, 0 skipped",
-  "ranAt": "2026-12-10T18:16:03.111Z",
-  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
+  "outputSha": "43a6731eaf4ec34a26161d0612fba78fe37fa8fbfb094a1fd7bb5b7bb27b3e08",
+  "outputTail": "        PASS [   1.642s] (44/56) veredas-oficina::window document::a_text_that_does_not_parse_is_marked_where_it_fails_and_the_form_keeps_its_state\n        PASS [   1.651s] (45/56) veredas-oficina::window document::a_file_is_kept_as_written_through_both_views_edits_and_saved_so\n        PASS [   1.789s] (46/56) veredas-oficina::window document::edits_undone_beside_line_ends_of_every_kind_leave_nothing_to_save\n        PASS [   1.828s] (47/56) veredas-oficina::window document::a_file_opens_once_and_nothing_unsaved_is_lost_by_closing_its_dock_or_the_window\n        PASS [   1.809s] (48/56) veredas-oficina::window document::an_input_method_s_change_is_the_one_its_event_makes\n        PASS [   1.938s] (49/56) veredas-oficina::window document::a_line_break_typed_over_whole_lines_is_the_one_typed_and_one_an_input_method_commits_too\n        PASS [   1.919s] (50/56) veredas-oficina::window document::an_edit_in_the_form_shows_in_the_text_and_a_typed_edit_in_the_text_shows_in_the_form\n        PASS [   2.149s] (51/56) veredas-oficina::window document::an_undo_gives_back_what_qt_holds_and_a_text_set_anew_leaves_no_step_to_undo\n        PASS [   2.236s] (52/56) veredas-oficina::window document::a_click_into_the_text_changes_nothing\n        PASS [   3.036s] (53/56) veredas-oficina::window document::a_text_set_anew_holds_the_document_s_own_characters_and_a_committed_letter_keeps_its_line_s_end\n        PASS [   3.880s] (54/56) veredas-oficina::model document_model::every_value_of_every_toml_text_of_the_suite_edits_alone\n        PASS [   4.537s] (55/56) veredas-oficina::window document::an_input_method_s_replacement_and_its_committed_cr_lf_are_the_event_s_own\n        PASS [  10.888s] (56/56) veredas-oficina::window document::a_word_typed_over_line_breaks_undone_and_a_line_end_retyped_are_as_qt_steps_them\n────────────\n     Summary [  10.938s] 56 tests run: 56 passed, 180 skipped",
+  "ranAt": "2026-12-12T22:19:43.819Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/document.rs",
       "file": "crates/veredas-oficina/tests/document.rs",
-      "fileSha": "1ab04928594114882c863502ed35940f077272cfb7c323b5ad77f857937f69b1"
+      "fileSha": "1aa2699df03b62719b0c9e01c47211510d3f60659665c034e390b015b11db472"
     },
     {
       "name": "crates/veredas-oficina/tests/document_model.rs",

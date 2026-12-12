@@ -1,29 +1,29 @@
 {
   "clause": "C-259",
-  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test record --test record_model",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver -E test(/^record::/) | test(/^record_model::/)",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
+    "--profile",
+    "no-browser",
     "-p",
     "veredas-oficina",
     "--features",
     "veredas-oficina/driver",
-    "--test",
-    "record",
-    "--test",
-    "record_model"
+    "-E",
+    "test(/^record::/) | test(/^record_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "8cfc6103ec03f8987f4a27cd00e41a6e7d814761335dc56e005b87f5b5752de7",
-  "outputTail": "        PASS [   0.108s] ( 3/14) veredas-oficina::record_model the_reference_s_report_is_read_whole\n        PASS [   0.132s] ( 4/14) veredas-oficina::record_model a_record_is_read_whole_and_its_document_says_it_block_by_block\n        PASS [   0.135s] ( 5/14) veredas-oficina::record_model a_document_s_name_is_the_test_s_id_and_the_run_s_number\n        PASS [   0.144s] ( 6/14) veredas-oficina::record_model what_a_report_lacks_or_names_otherwise_is_said_in_the_document\n        PASS [   0.144s] ( 7/14) veredas-oficina::record_model a_page_s_head_names_an_id_whole_to_64_characters_and_cut_past_them\n        PASS [   0.206s] ( 8/14) veredas-oficina::record_model what_the_reference_says_the_engine_refuses_is_refused\n        PASS [   0.209s] ( 9/14) veredas-oficina::record_model long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size\n        PASS [   0.221s] (10/14) veredas-oficina::record_model a_pipe_in_a_record_s_place_is_refused_without_waiting_for_a_writer\n        PASS [   0.285s] (11/14) veredas-oficina::record_model a_record_not_whole_is_refused_with_what_is_missing_or_differs\n        PASS [   1.403s] (12/14) veredas-oficina::record the_record_s_reader_refuses_what_comissionador_s_own_refuses_in_its_words\n        PASS [   9.468s] (13/14) veredas-oficina::record a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says\n        SLOW [>120.000s] (─────) veredas-oficina::record a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole\n        PASS [ 186.422s] (14/14) veredas-oficina::record a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole\n────────────\n     Summary [ 186.424s] 14 tests run: 14 passed (1 slow), 0 skipped",
-  "ranAt": "2026-12-10T18:22:04.867Z",
-  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
+  "outputSha": "c808407bba023e7b9d55a39f5322a6b57185eb6486dd60efe26d24344c968ee2",
+  "outputTail": "        PASS [   0.014s] ( 2/14) veredas-oficina::model record_model::a_document_s_name_is_the_test_s_id_and_the_run_s_number\n        PASS [   0.017s] ( 3/14) veredas-oficina::model record_model::a_moment_is_the_reference_s_form_on_the_calendar\n        PASS [   0.022s] ( 4/14) veredas-oficina::model record_model::a_page_s_head_names_an_id_whole_to_64_characters_and_cut_past_them\n        PASS [   0.024s] ( 5/14) veredas-oficina::model record_model::what_a_report_lacks_or_names_otherwise_is_said_in_the_document\n        PASS [   0.024s] ( 6/14) veredas-oficina::model record_model::the_reference_s_report_is_read_whole\n        PASS [   0.026s] ( 7/14) veredas-oficina::model record_model::a_record_is_read_whole_and_its_document_says_it_block_by_block\n        PASS [   0.028s] ( 8/14) veredas-oficina::model record_model::a_pipe_in_a_record_s_place_is_refused_without_waiting_for_a_writer\n        PASS [   0.034s] ( 9/14) veredas-oficina::model record_model::a_record_not_whole_is_refused_with_what_is_missing_or_differs\n        PASS [   0.034s] (10/14) veredas-oficina::model record_model::what_the_reference_says_the_engine_refuses_is_refused\n        PASS [   0.036s] (11/14) veredas-oficina::model record_model::long_evidence_is_drawn_to_its_first_rows_and_a_long_text_is_named_by_its_size\n        PASS [   0.354s] (12/14) veredas-oficina::window record::the_record_s_reader_refuses_what_comissionador_s_own_refuses_in_its_words\n        PASS [   4.278s] (13/14) veredas-oficina::window record::a_kept_run_s_record_is_drawn_as_pdf_where_the_person_says\n        PASS [  83.528s] (14/14) veredas-oficina::window record::a_record_s_pages_hold_each_text_once_within_their_band_its_head_and_foot_whole\n────────────\n     Summary [  83.543s] 14 tests run: 14 passed, 222 skipped",
+  "ranAt": "2026-12-12T22:22:40.242Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/record.rs",
       "file": "crates/veredas-oficina/tests/record.rs",
-      "fileSha": "100b78d55d17a512e5f0cb6ac8039f46b9e5ff318890c864d05612d0624584ab"
+      "fileSha": "487995735b03d2e63bf466da02f81e8130869444c81bb680b2f3cca81b12b4c9"
     },
     {
       "name": "crates/veredas-oficina/tests/record_model.rs",

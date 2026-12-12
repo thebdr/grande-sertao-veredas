@@ -1,29 +1,29 @@
 {
   "clause": "C-261",
-  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test search --test search_model",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver -E test(/^search::/) | test(/^search_model::/)",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
+    "--profile",
+    "no-browser",
     "-p",
     "veredas-oficina",
     "--features",
     "veredas-oficina/driver",
-    "--test",
-    "search",
-    "--test",
-    "search_model"
+    "-E",
+    "test(/^search::/) | test(/^search_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "60a6f821f536966e701988321ecc991367d9d9b71e85b99458649342b2b0cb78",
-  "outputTail": "        PASS [   0.024s] ( 4/16) veredas-oficina::search_model rows_come_as_found_a_file_s_head_before_its_first_line_and_its_count_once_done\n        PASS [   0.024s] ( 5/16) veredas-oficina::search_model a_file_that_comes_again_after_it_was_done_is_headed_again_and_each_head_says_its_own_count\n        PASS [   0.025s] ( 6/16) veredas-oficina::search_model a_long_line_is_drawn_to_its_first_characters_and_the_rest_counted\n        PASS [   0.025s] ( 7/16) veredas-oficina::search_model a_line_s_rich_text_escapes_every_character_and_marks_its_matches\n        PASS [   0.027s] ( 8/16) veredas-oficina::search_model a_copy_is_the_lines_exactly_or_as_grep_prints_them\n        PASS [   1.785s] ( 9/16) veredas-oficina::search the_project_is_read_again_at_each_search_and_each_file_searched_once\n        PASS [   1.821s] (10/16) veredas-oficina::search the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found\n        PASS [   2.325s] (11/16) veredas-oficina::search refusals_and_what_cannot_be_read_are_said\n        PASS [   2.457s] (12/16) veredas-oficina::search a_new_search_stops_the_one_running_and_none_of_its_rows_land_after\n        PASS [   2.525s] (13/16) veredas-oficina::search a_search_is_stopped_by_the_person\n        PASS [   2.622s] (14/16) veredas-oficina::search the_cut_at_64_mib_stops_a_search_that_would_not_end\n        PASS [   3.513s] (15/16) veredas-oficina::search the_query_is_shaped_by_the_form\n        PASS [  22.795s] (16/16) veredas-oficina::search a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters\n────────────\n     Summary [  22.796s] 16 tests run: 16 passed, 0 skipped",
-  "ranAt": "2026-12-10T18:22:52.428Z",
-  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
+  "outputSha": "c2eaa7be2827ba5de1b3f8d1260733104a642530ee19d0ef05bb3bdc12f38a5e",
+  "outputTail": "        PASS [   0.013s] ( 4/16) veredas-oficina::model search_model::a_file_that_comes_again_after_it_was_done_is_headed_again_and_each_head_says_its_own_count\n        PASS [   0.013s] ( 5/16) veredas-oficina::model search_model::the_totals_and_the_end_are_said_in_words\n        PASS [   0.016s] ( 6/16) veredas-oficina::model search_model::a_file_is_shown_from_the_project_s_folder_when_inside_it\n        PASS [   0.019s] ( 7/16) veredas-oficina::model search_model::a_line_is_drawn_in_pieces_its_matches_marked_its_escapes_as_pictures\n        PASS [   0.025s] ( 8/16) veredas-oficina::model search_model::rows_come_as_found_a_file_s_head_before_its_first_line_and_its_count_once_done\n        PASS [   1.782s] ( 9/16) veredas-oficina::window search::the_project_is_read_again_at_each_search_and_each_file_searched_once\n        PASS [   1.784s] (10/16) veredas-oficina::window search::the_project_s_logs_are_searched_where_they_lie_and_the_hits_drawn_as_found\n        PASS [   2.223s] (11/16) veredas-oficina::window search::refusals_and_what_cannot_be_read_are_said\n        PASS [   2.370s] (12/16) veredas-oficina::window search::the_cut_at_64_mib_stops_a_search_that_would_not_end\n        PASS [   2.383s] (13/16) veredas-oficina::window search::a_new_search_stops_the_one_running_and_none_of_its_rows_land_after\n        PASS [   2.512s] (14/16) veredas-oficina::window search::a_search_is_stopped_by_the_person\n        PASS [   3.471s] (15/16) veredas-oficina::window search::the_query_is_shaped_by_the_form\n        PASS [  22.371s] (16/16) veredas-oficina::window search::a_search_stops_at_its_caps_and_a_long_line_is_drawn_to_its_first_characters\n────────────\n     Summary [  22.377s] 16 tests run: 16 passed, 220 skipped",
+  "ranAt": "2026-12-12T22:23:24.121Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/search.rs",
       "file": "crates/veredas-oficina/tests/search.rs",
-      "fileSha": "0bdf3123ae84801f324068ec1f6503eb643bef1baf9e1413c4f7a345258d0e8a"
+      "fileSha": "e7a2ad598dd3e4001cf09a82ade88d229d62f5d06ef85eb0f92af9a6772432bf"
     },
     {
       "name": "crates/veredas-oficina/tests/search_model.rs",

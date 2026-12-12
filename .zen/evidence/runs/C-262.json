@@ -1,34 +1,34 @@
 {
   "clause": "C-262",
-  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test store --test store_model",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver -E test(/^store::/) | test(/^store_model::/)",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
+    "--profile",
+    "no-browser",
     "-p",
     "veredas-oficina",
     "--features",
     "veredas-oficina/driver",
-    "--test",
-    "store",
-    "--test",
-    "store_model"
+    "-E",
+    "test(/^store::/) | test(/^store_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "ab42b91a2ffe6cc2e467ded741cfca7777bb8d66b01ef1df289acb2a15ca610d",
-  "outputTail": "warning: veredas-oficina@2.0.0-alpha.1: Neither mold, lld, nor gold linkers were found. Linking with GNU ld.bfd will likely fail.\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s\n────────────\n Nextest run ID a3844ff0-1949-4178-8cd3-cf5d0d7820e3 with nextest profile: default\n    Starting 7 tests across 2 binaries\n        PASS [   0.016s] (1/7) veredas-oficina::store_model a_table_and_a_page_are_said_in_words\n        PASS [   0.018s] (2/7) veredas-oficina::store_model a_cell_is_what_portal_sent_drawn_as_plain_text\n        PASS [   0.020s] (3/7) veredas-oficina::store_model a_text_a_spreadsheet_would_read_as_a_formula_is_written_as_text\n        PASS [   0.022s] (4/7) veredas-oficina::store_model a_field_is_quoted_when_it_must_be\n        PASS [   1.205s] (5/7) veredas-oficina::store the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text\n        PASS [   1.609s] (6/7) veredas-oficina::store what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised\n        PASS [   2.759s] (7/7) veredas-oficina::store a_query_runs_through_the_read_only_route_and_a_statement_is_refused\n────────────\n     Summary [   2.760s] 7 tests run: 7 passed, 0 skipped",
-  "ranAt": "2026-12-10T18:22:55.823Z",
-  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
+  "outputSha": "3bc65a79b17ffe43d91fe2b7ac8dda5a15d8ff56581d1f6c3dcec2a26c764c40",
+  "outputTail": "        PASS [   0.013s] ( 2/14) veredas-oficina::model store_model::a_table_s_time_is_its_index_else_its_stamp_as_portal_sends_it\n        PASS [   0.018s] ( 3/14) veredas-oficina::model store_model::a_cell_is_what_portal_sent_drawn_as_plain_text\n        PASS [   0.018s] ( 4/14) veredas-oficina::model store_model::a_field_is_quoted_when_it_must_be\n        PASS [   0.018s] ( 5/14) veredas-oficina::model store_model::an_export_asks_each_page_from_the_time_of_the_last_row_read\n        PASS [   0.019s] ( 6/14) veredas-oficina::model store_model::a_text_a_spreadsheet_would_read_as_a_formula_is_written_as_text\n        PASS [   0.434s] ( 7/14) veredas-oficina::window store::a_failure_to_join_is_said_in_portal_s_words\n        PASS [   0.765s] ( 8/14) veredas-oficina::window store::a_table_stamped_ahead_of_the_clock_is_exported_whole\n        PASS [   1.125s] ( 9/14) veredas-oficina::window store::the_store_is_listed_a_table_paged_and_its_cells_drawn_as_plain_text\n        PASS [   1.933s] (10/14) veredas-oficina::window store::what_the_grid_shows_is_exported_as_csv_its_formula_cells_neutralised\n        PASS [   2.085s] (11/14) veredas-oficina::window store::notes_stamped_behind_the_clock_arriving_while_a_table_is_exported_shift_no_page\n        PASS [   2.263s] (12/14) veredas-oficina::window store::notes_arriving_while_a_table_is_exported_shift_no_page\n        PASS [   3.982s] (13/14) veredas-oficina::window store::a_query_runs_through_the_read_only_route_and_a_statement_is_refused\n        PASS [   5.747s] (14/14) veredas-oficina::window store::an_answer_to_an_earlier_ask_come_late_is_dropped\n────────────\n     Summary [   5.752s] 14 tests run: 14 passed, 222 skipped",
+  "ranAt": "2026-12-12T22:23:30.446Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/store.rs",
       "file": "crates/veredas-oficina/tests/store.rs",
-      "fileSha": "7a416823ec4c8f1b22e3fd19ef8b80c930796e4ae003ab4e91e25816cb685dfb"
+      "fileSha": "6d1e950efbc912a5ab9c9dddf42bd2d5368e44fef43b4149d5d5a4c4d4168807"
     },
     {
       "name": "crates/veredas-oficina/tests/store_model.rs",
       "file": "crates/veredas-oficina/tests/store_model.rs",
-      "fileSha": "5114bdb14b3847c7f7a01ee8230230d9e951bb4f596b08a387d42b4707445466"
+      "fileSha": "4445ede751224d5fbda26fcdeffb1a276677ace0cb7f1a574f624ab707e4d67a"
     }
   ]
 }

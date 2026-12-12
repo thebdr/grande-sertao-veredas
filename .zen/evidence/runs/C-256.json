@@ -1,29 +1,29 @@
 {
   "clause": "C-256",
-  "command": "cargo nextest run -p veredas-oficina --features veredas-oficina/driver --test pages --test pages_model",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver -E test(/^pages::/) | test(/^pages_model::/)",
   "commandArgv": [
     "cargo",
     "nextest",
     "run",
+    "--profile",
+    "no-browser",
     "-p",
     "veredas-oficina",
     "--features",
     "veredas-oficina/driver",
-    "--test",
-    "pages",
-    "--test",
-    "pages_model"
+    "-E",
+    "test(/^pages::/) | test(/^pages_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "cf2ed751030eaf82c130f685d8ed9696d68ecd2b698189c7e61461756a068d50",
-  "outputTail": "        PASS [   0.067s] ( 5/17) veredas-oficina::pages_model the_reference_s_line_is_read_whole\n        PASS [   0.069s] ( 6/17) veredas-oficina::pages_model the_project_s_supervisao_files_are_listed_by_their_stamp\n        PASS [   0.060s] ( 7/17) veredas-oficina::pages_model no_link_is_followed_as_the_tree_follows_none\n        PASS [   0.059s] ( 8/17) veredas-oficina::pages_model an_ipv6_address_a_title_escaped_no_session_and_keys_unnamed_are_read\n        PASS [   0.070s] ( 9/17) veredas-oficina::pages_model a_host_already_serving_is_asked_for_its_sessions_and_any_other_answer_refused\n        PASS [   0.060s] (10/17) veredas-oficina::pages_model a_line_out_of_the_reference_s_shape_is_refused_with_its_reason\n        PASS [   0.060s] (11/17) veredas-oficina::pages_model another_format_or_version_is_refused_by_name\n        PASS [   2.070s] (12/17) veredas-oficina::pages_model a_host_answering_slowly_is_given_two_seconds_for_its_whole_answer\n        PASS [   2.366s] (13/17) veredas-oficina::pages the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_with_it\n        PASS [   2.745s] (14/17) veredas-oficina::pages a_host_already_serving_the_file_s_address_is_offered_and_left_alone\n        PASS [   5.998s] (15/17) veredas-oficina::pages a_found_host_s_sessions_are_left_when_another_start_begins\n        PASS [   7.048s] (16/17) veredas-oficina::pages a_host_that_does_not_start_a_line_of_another_version_and_a_host_ending_are_said\n        PASS [  35.569s] (17/17) veredas-oficina::pages a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped\n────────────\n     Summary [  35.571s] 17 tests run: 17 passed, 0 skipped",
-  "ranAt": "2026-12-10T18:18:07.711Z",
-  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
+  "outputSha": "52c65a66c4e46bff21c3372d0d8c4ff056638537648ceadb7fc6271ed495355a",
+  "outputTail": "        PASS [   0.013s] ( 5/17) veredas-oficina::model pages_model::another_format_or_version_is_refused_by_name\n        PASS [   0.013s] ( 6/17) veredas-oficina::model pages_model::a_host_already_serving_is_asked_for_its_sessions_and_any_other_answer_refused\n        PASS [   0.014s] ( 7/17) veredas-oficina::model pages_model::the_project_s_supervisao_files_are_listed_by_their_stamp\n        PASS [   0.018s] ( 8/17) veredas-oficina::model pages_model::an_ipv6_address_a_title_escaped_no_session_and_keys_unnamed_are_read\n        PASS [   0.018s] ( 9/17) veredas-oficina::model pages_model::a_page_s_address_is_the_host_s_the_session_s_path_and_a_view\n        PASS [   0.025s] (10/17) veredas-oficina::model pages_model::no_link_is_followed_as_the_tree_follows_none\n        PASS [   0.025s] (11/17) veredas-oficina::model pages_model::the_reference_s_line_is_read_whole\n        PASS [   1.767s] (12/17) veredas-oficina::window pages::the_host_started_from_the_pane_serves_its_session_s_page_as_a_tab_and_stops_with_it\n        PASS [   2.022s] (13/17) veredas-oficina::model pages_model::a_host_answering_slowly_is_given_two_seconds_for_its_whole_answer\n        PASS [   2.096s] (14/17) veredas-oficina::window pages::a_host_already_serving_the_file_s_address_is_offered_and_left_alone\n        PASS [   5.541s] (15/17) veredas-oficina::window pages::a_found_host_s_sessions_are_left_when_another_start_begins\n        PASS [   6.530s] (16/17) veredas-oficina::window pages::a_host_that_does_not_start_a_line_of_another_version_and_a_host_ending_are_said\n        PASS [  35.039s] (17/17) veredas-oficina::window pages::a_host_stopped_as_it_starts_hung_or_writing_no_text_is_said_and_stopped\n────────────\n     Summary [  35.044s] 17 tests run: 17 passed, 219 skipped",
+  "ranAt": "2026-12-12T22:20:38.268Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/pages.rs",
       "file": "crates/veredas-oficina/tests/pages.rs",
-      "fileSha": "02fcd1e92b665d5bd9df338e9785a2fc4b83a0624fb9efabb9d3f8dd7a55e963"
+      "fileSha": "781f30f1afb629ecde950fcb23c65e7d0a6235dd7c69bfe19a8852e08751e977"
     },
     {
       "name": "crates/veredas-oficina/tests/pages_model.rs",

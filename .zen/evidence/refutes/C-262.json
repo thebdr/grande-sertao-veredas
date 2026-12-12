@@ -1,0 +1,18 @@
+{
+  "clause": "C-262",
+  "verdict": "refuted",
+  "ranAt": "2026-12-12T22:27:19.768Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
+  "tests": [
+    {
+      "name": "crates/veredas-oficina/tests/store.rs",
+      "file": "crates/veredas-oficina/tests/store.rs",
+      "symbolSha": "6d1e950efbc912a5ab9c9dddf42bd2d5368e44fef43b4149d5d5a4c4d4168807"
+    },
+    {
+      "name": "crates/veredas-oficina/tests/store_model.rs",
+      "file": "crates/veredas-oficina/tests/store_model.rs",
+      "symbolSha": "4445ede751224d5fbda26fcdeffb1a276677ace0cb7f1a574f624ab707e4d67a"
+    }
+  ]
+}

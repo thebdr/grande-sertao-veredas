@@ -1,6 +1,6 @@
 {
   "clause": "C-254",
-  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver --test session --test session_model",
+  "command": "cargo nextest run --profile no-browser -p veredas-oficina --features veredas-oficina/driver -E test(/^session::/) | test(/^session_model::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -11,21 +11,19 @@
     "veredas-oficina",
     "--features",
     "veredas-oficina/driver",
-    "--test",
-    "session",
-    "--test",
-    "session_model"
+    "-E",
+    "test(/^session::/) | test(/^session_model::/)"
   ],
   "exitCode": 0,
-  "outputSha": "6fc7da7eba583ac0e3603eb5c5fb7ded531a23be1ed7bba6f1563bc5fb4e5cd0",
-  "outputTail": "        PASS [   1.397s] ( 6/18) veredas-oficina::session an_instance_of_another_release_is_said_so_and_offers_no_join\n        PASS [   1.421s] ( 7/18) veredas-oficina::session an_instance_of_another_release_whose_answer_does_not_read_refuses_the_start_with_portal_s_reason\n        PASS [   1.420s] ( 8/18) veredas-oficina::session a_folder_with_no_project_file_says_so_and_offers_nothing_to_start\n        PASS [  16.999s] ( 9/18) veredas-oficina::session a_wait_stopped_while_its_join_is_under_way_joins_nothing\n        PASS [  17.184s] (10/18) veredas-oficina::session a_source_s_state_carries_portal_s_detail_after_a_colon\n        PASS [  17.289s] (11/18) veredas-oficina::session a_log_s_history_shows_reading_then_read_as_portal_says_it\n        PASS [  17.503s] (12/18) veredas-oficina::session an_instance_already_running_is_shown_and_joined_beside_its_other_member\n        PASS [  17.549s] (13/18) veredas-oficina::session a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs\n        PASS [  17.700s] (14/18) veredas-oficina::session an_instance_that_goes_under_a_joined_window_is_said_to_have_ended\n        PASS [  22.968s] (15/18) veredas-oficina::session a_session_is_started_watched_and_left_and_the_logs_pane_reads_through_the_same_membership\n        PASS [  23.429s] (16/18) veredas-oficina::session an_instance_of_an_earlier_version_is_joined_by_choice_and_restarted_from_the_saved_files_when_alone\n        PASS [  23.461s] (17/18) veredas-oficina::session an_instance_of_an_earlier_version_is_waited_out_and_one_started_from_the_files\n        PASS [  28.134s] (18/18) veredas-oficina::session a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_saved_files\n────────────\n     Summary [  28.139s] 18 tests run: 18 passed, 0 skipped",
-  "ranAt": "2026-12-10T18:16:32.218Z",
-  "headCommit": "2c297e4647f7560eeea21679369f3e4aaf2647b4",
+  "outputSha": "4992df92b99e468f60a86dcfcdfa99b7273a5473295dd0d34b284c26ac64b2d2",
+  "outputTail": "        PASS [   0.461s] ( 6/18) veredas-oficina::window session::of_two_project_files_the_first_by_name_is_watched\n        PASS [   0.497s] ( 7/18) veredas-oficina::window session::an_instance_of_another_release_is_said_so_and_offers_no_join\n        PASS [   0.532s] ( 8/18) veredas-oficina::window session::an_instance_of_another_release_whose_answer_does_not_read_refuses_the_start_with_portal_s_reason\n        PASS [   8.812s] ( 9/18) veredas-oficina::window session::an_instance_already_running_is_shown_and_joined_beside_its_other_member\n        PASS [   9.865s] (10/18) veredas-oficina::window session::a_source_s_state_carries_portal_s_detail_after_a_colon\n        PASS [  10.544s] (11/18) veredas-oficina::window session::a_project_file_that_does_not_load_is_said_beside_the_instance_that_runs\n        PASS [  11.585s] (12/18) veredas-oficina::window session::a_wait_stopped_while_its_join_is_under_way_joins_nothing\n        PASS [  11.951s] (13/18) veredas-oficina::window session::a_log_s_history_shows_reading_then_read_as_portal_says_it\n        PASS [  13.031s] (14/18) veredas-oficina::window session::an_instance_that_goes_under_a_joined_window_is_said_to_have_ended\n        PASS [  13.143s] (15/18) veredas-oficina::window session::an_instance_of_an_earlier_version_is_joined_by_choice_and_restarted_from_the_saved_files_when_alone\n        PASS [  14.104s] (16/18) veredas-oficina::window session::an_instance_of_an_earlier_version_is_waited_out_and_one_started_from_the_files\n        PASS [  16.550s] (17/18) veredas-oficina::window session::a_session_is_started_watched_and_left_and_the_logs_pane_reads_through_the_same_membership\n        PASS [  18.173s] (18/18) veredas-oficina::window session::a_file_saved_while_joined_alone_makes_an_earlier_version_restarted_from_the_saved_files\n────────────\n     Summary [  18.177s] 18 tests run: 18 passed, 218 skipped",
+  "ranAt": "2026-12-12T22:20:02.701Z",
+  "headCommit": "51834f4b3f30d657d38619172df3d1a2c6d3b7eb",
   "tests": [
     {
       "name": "crates/veredas-oficina/tests/session.rs",
       "file": "crates/veredas-oficina/tests/session.rs",
-      "fileSha": "bdb0ddc6f611b3a44f4ef47c16eecb7728f7863af918504853672a90a845acd0"
+      "fileSha": "a7f09852f4dd30b425bc1c167b4bd8027184f17b443ee97544fdb90e22fdfe52"
     },
     {
       "name": "crates/veredas-oficina/tests/session_model.rs",
