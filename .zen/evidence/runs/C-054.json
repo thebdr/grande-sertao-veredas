@@ -1,33 +1,32 @@
 {
   "clause": "C-054",
-  "command": "cargo test -p veredas-supervisao --test suite -- writes:: component:: reading::",
+  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^writes::/) | test(/^writes_reading::/) | test(/^component::/)",
   "commandArgv": [
     "cargo",
-    "test",
+    "nextest",
+    "run",
     "-p",
     "veredas-supervisao",
     "--test",
     "suite",
-    "--",
-    "writes::",
-    "component::",
-    "reading::"
+    "-E",
+    "test(/^writes::/) | test(/^writes_reading::/) | test(/^component::/)"
   ],
   "exitCode": 0,
-  "outputSha": "11f5e2434ccf98a53424f49cc063bed042a6bbc6d98edc0ae13226f5af93060f",
-  "outputTail": "test component::every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters ... ok\ntest component::the_crate_compiles_in_no_file_from_outside_itself ... ok\ntest reading::supervisao_s_sources_name_no_write_path_and_reach_portal_by_reviewed_names_alone ... ok\ntest component::the_page_compiled_in_is_built_from_the_sources_in_the_tree ... ok\ntest component::the_plant_s_stack_reaches_supervisao_through_portal_alone ... ok\ntest writes::before_any_status_every_action_is_off_and_posts_nothing ... ok\ntest component::no_file_of_supervisao_names_a_vendor_a_product_or_a_customer ... ok\ntest writes::every_answer_portal_gives_a_write_is_said_as_it_means ... ok\ntest writes::a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are ... ok\ntest writes::a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_armed ... ok\n\ntest result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 75 filtered out; finished in 55.01s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n     Running tests/suite.rs (target/debug/build/veredas-supervisao/cc88a92a532cf536/out/suite-cc88a92a532cf536)",
-  "ranAt": "2026-12-12T23:28:25.785Z",
-  "headCommit": "1e128b1560db23d226984c0767e0f261a887f0b1",
+  "outputSha": "2ef0d3031f836d5f73fd2ad1b7bc75988d6c067da77d0f82d0b1cab9247ed98f",
+  "outputTail": "        PASS [   0.025s] ( 6/18) veredas-supervisao::suite component::its_own_dependencies_are_core_portal_and_the_servers_crates\n        PASS [   0.049s] ( 7/18) veredas-supervisao::suite component::supervisao_is_one_library_and_one_executable_named_for_it\n        PASS [   0.133s] ( 8/18) veredas-supervisao::suite component::every_file_the_crate_compiles_is_one_read_here\n        PASS [   0.201s] ( 9/18) veredas-supervisao::suite component::the_crate_compiles_in_no_file_from_outside_itself\n        PASS [   0.272s] (10/18) veredas-supervisao::suite component::every_latin_letter_and_every_html_name_of_one_reads_as_plain_letters\n        PASS [   0.313s] (11/18) veredas-supervisao::suite writes_reading::supervisao_s_sources_name_no_write_path_and_reach_portal_by_reviewed_names_alone\n        PASS [   1.251s] (12/18) veredas-supervisao::suite component::the_page_compiled_in_is_built_from_the_sources_in_the_tree\n        PASS [   3.151s] (13/18) veredas-supervisao::suite component::the_plant_s_stack_reaches_supervisao_through_portal_alone\n        PASS [   3.914s] (14/18) veredas-supervisao::suite component::no_file_of_supervisao_names_a_vendor_a_product_or_a_customer\n        PASS [  27.298s] (15/18) veredas-supervisao::suite writes::a_press_with_no_answer_and_a_page_with_no_status_are_said_as_they_are\n        PASS [   4.246s] (16/18) veredas-supervisao::suite writes::before_any_status_every_action_is_off_and_posts_nothing\n        PASS [  15.648s] (17/18) veredas-supervisao::suite writes::every_answer_portal_gives_a_write_is_said_as_it_means\n        PASS [  55.138s] (18/18) veredas-supervisao::suite writes::a_write_is_refused_on_the_wire_while_the_switch_is_off_and_lands_once_it_is_armed\n────────────\n     Summary [  55.141s] 18 tests run: 18 passed, 78 skipped",
+  "ranAt": "2026-12-13T00:48:04.288Z",
+  "headCommit": "a07d8f60cafd27ad4a6bb6a415e1edc3d99a4aee",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/writes.rs",
       "file": "crates/veredas-supervisao/tests/writes.rs",
-      "fileSha": "3d439fa73fabcc05e044221aafc6c2b3ce8fafebb9ceaaf78da68206fe690fa3"
+      "fileSha": "60a0c86160431aa91c72305c559fbac9e9de91c0686796359c60e81c0c03534b"
     },
     {
-      "name": "crates/veredas-supervisao/tests/reading.rs",
-      "file": "crates/veredas-supervisao/tests/reading.rs",
-      "fileSha": "9357646553063531ee9f69ee2803b900711026aa72663ecc4a82382b1f4b817b"
+      "name": "crates/veredas-supervisao/tests/writes_reading.rs",
+      "file": "crates/veredas-supervisao/tests/writes_reading.rs",
+      "fileSha": "45aed9f1adef757ec0abb8e33ee2ce5ff14d2685302d897f973a185c15c98a86"
     }
   ]
 }

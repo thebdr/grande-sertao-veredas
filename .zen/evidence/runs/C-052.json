@@ -1,26 +1,32 @@
 {
   "clause": "C-052",
-  "command": "cargo test -p veredas-supervisao --test suite -- dashboards::",
+  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^dashboards::/) | test(/^dashboards_reading::/)",
   "commandArgv": [
     "cargo",
-    "test",
+    "nextest",
+    "run",
     "-p",
     "veredas-supervisao",
     "--test",
     "suite",
-    "--",
-    "dashboards::"
+    "-E",
+    "test(/^dashboards::/) | test(/^dashboards_reading::/)"
   ],
   "exitCode": 0,
-  "outputSha": "f3094f5ae93c00462d497d0ccebf82fe61aeffb4dba676cbb3c38388ea7968fc",
-  "outputTail": "\nrunning 6 tests\ntest dashboards::a_table_sorts_numbers_as_numbers_with_nulls_last ... ok\ntest dashboards::buckets_align_on_the_clock_and_mark_the_running_one ... ok\ntest dashboards::medians_sigmas_and_distributions_are_exact ... ok\ntest dashboards::every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says ... ok\ntest dashboards::the_cells_read_each_row_once_while_rows_arrive ... ok\ntest dashboards::every_panel_kind_is_computed_exactly_from_the_store ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 84 filtered out; finished in 51.34s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n     Running tests/suite.rs (target/debug/build/veredas-supervisao/cc88a92a532cf536/out/suite-cc88a92a532cf536)",
-  "ranAt": "2026-12-12T22:22:18.802Z",
-  "headCommit": "0d6803a6861d06197dca4a1bb22970f762433076",
+  "outputSha": "d92324b1572b8278749591233c03be3587c43b483411bd1f657206b1fa54126b",
+  "outputTail": "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s\n────────────\n Nextest run ID 43b4a556-01e4-4562-a719-7fe00e3ef25a with nextest profile: default\n    Starting 7 tests across 1 binary (89 tests skipped)\n        PASS [   0.008s] (1/7) veredas-supervisao::suite dashboards_reading::portal_s_refusal_of_a_query_is_read_from_its_source\n        PASS [   0.008s] (2/7) veredas-supervisao::suite dashboards::a_table_sorts_numbers_as_numbers_with_nulls_last\n        PASS [   0.008s] (3/7) veredas-supervisao::suite dashboards::buckets_align_on_the_clock_and_mark_the_running_one\n        PASS [   6.029s] (4/7) veredas-supervisao::suite dashboards::every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says\n        PASS [   0.006s] (5/7) veredas-supervisao::suite dashboards::medians_sigmas_and_distributions_are_exact\n        PASS [  13.820s] (6/7) veredas-supervisao::suite dashboards::the_cells_read_each_row_once_while_rows_arrive\n        PASS [  52.955s] (7/7) veredas-supervisao::suite dashboards::every_panel_kind_is_computed_exactly_from_the_store\n────────────\n     Summary [  52.965s] 7 tests run: 7 passed, 89 skipped",
+  "ranAt": "2026-12-13T00:36:10.436Z",
+  "headCommit": "a07d8f60cafd27ad4a6bb6a415e1edc3d99a4aee",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/dashboards.rs",
       "file": "crates/veredas-supervisao/tests/dashboards.rs",
-      "fileSha": "d05c0a0b07b9191b41f34bc8445bfaf8777f50d02f254a337c0e2cf8ca935575"
+      "fileSha": "5836d8acf88cd400023adf69b194cb63b0ff9152a1f569678b2fc30a22fe5e17"
+    },
+    {
+      "name": "crates/veredas-supervisao/tests/dashboards_reading.rs",
+      "file": "crates/veredas-supervisao/tests/dashboards_reading.rs",
+      "fileSha": "e63c562ad6e96d3ebc7870edbc57e58f98be4845ad96d98573e0104f01609cd8"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "clause": "C-049",
-  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^host::/)",
+  "command": "cargo nextest run -p veredas-supervisao --test suite -E test(/^host::/) | test(/^host_reading::/)",
   "commandArgv": [
     "cargo",
     "nextest",
@@ -10,18 +10,23 @@
     "--test",
     "suite",
     "-E",
-    "test(/^host::/)"
+    "test(/^host::/) | test(/^host_reading::/)"
   ],
   "exitCode": 0,
-  "outputSha": "047c0fcc77e79803e91270b22f7d576d4f39dd079fe28d1b5f45f38016a8e74c",
-  "outputTail": "    Starting 11 tests across 1 binary (81 tests skipped)\n        PASS [   5.444s] ( 1/11) veredas-supervisao::suite host::a_session_that_does_not_start_is_named_and_a_bind_taken_is_refused_first\n        PASS [  10.742s] ( 2/11) veredas-supervisao::suite host::a_stop_returns_at_once_while_a_dashboard_is_computed\n        PASS [   0.008s] ( 3/11) veredas-supervisao::suite host::a_stream_sends_a_snapshot_on_connect_and_again_once_it_falls_behind\n        PASS [   0.432s] ( 4/11) veredas-supervisao::suite host::every_answer_is_marked_nosniff_whatever_its_status\n        PASS [   6.396s] ( 5/11) veredas-supervisao::suite host::every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with\n        PASS [   0.223s] ( 6/11) veredas-supervisao::suite host::nothing_starts_before_the_address_is_held_nor_under_check\n        PASS [   1.456s] ( 7/11) veredas-supervisao::suite host::one_session_at_the_root_hands_over_to_its_page_refusing_nothing\n        PASS [   6.898s] ( 8/11) veredas-supervisao::suite host::the_executable_serves_a_file_until_stdin_closes\n        PASS [  37.292s] ( 9/11) veredas-supervisao::suite host::an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_does_not_wait_on_it\n        PASS [  19.331s] (10/11) veredas-supervisao::suite host::two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal\n        SLOW [>120.000s] (─────) veredas-supervisao::suite host::the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n        PASS [ 202.235s] (11/11) veredas-supervisao::suite host::the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n────────────\n     Summary [ 233.836s] 11 tests run: 11 passed (1 slow), 81 skipped",
-  "ranAt": "2026-12-12T23:27:22.620Z",
-  "headCommit": "1e128b1560db23d226984c0767e0f261a887f0b1",
+  "outputSha": "682f08c6076f3e8f7f37eea410185bc194ff5c8100e5bd044cb60e9810c86ab1",
+  "outputTail": "        PASS [   5.442s] ( 1/12) veredas-supervisao::suite host::a_session_that_does_not_start_is_named_and_a_bind_taken_is_refused_first\n        PASS [  10.643s] ( 2/12) veredas-supervisao::suite host::a_stop_returns_at_once_while_a_dashboard_is_computed\n        PASS [   0.008s] ( 3/12) veredas-supervisao::suite host::a_stream_sends_a_snapshot_on_connect_and_again_once_it_falls_behind\n        PASS [   0.016s] ( 4/12) veredas-supervisao::suite host_reading::portal_s_router_is_the_pass_through_s_list_and_every_status_written_is_known\n        PASS [   0.428s] ( 5/12) veredas-supervisao::suite host::every_answer_is_marked_nosniff_whatever_its_status\n        PASS [   6.368s] ( 6/12) veredas-supervisao::suite host::every_kind_of_store_a_project_keeps_is_the_one_its_session_runs_with\n        PASS [   0.215s] ( 7/12) veredas-supervisao::suite host::nothing_starts_before_the_address_is_held_nor_under_check\n        PASS [   1.504s] ( 8/12) veredas-supervisao::suite host::one_session_at_the_root_hands_over_to_its_page_refusing_nothing\n        PASS [   6.828s] ( 9/12) veredas-supervisao::suite host::the_executable_serves_a_file_until_stdin_closes\n        PASS [  44.482s] (10/12) veredas-supervisao::suite host::an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_does_not_wait_on_it\n        PASS [  19.233s] (11/12) veredas-supervisao::suite host::two_sessions_are_served_side_by_side_each_under_its_name_with_its_portal\n        SLOW [>120.000s] (─────) veredas-supervisao::suite host::the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n        PASS [ 201.967s] (12/12) veredas-supervisao::suite host::the_page_loads_and_runs_its_own_files_alone_whatever_its_drawing_points_to\n────────────\n     Summary [ 233.406s] 12 tests run: 12 passed (1 slow), 84 skipped",
+  "ranAt": "2026-12-13T00:31:03.409Z",
+  "headCommit": "a07d8f60cafd27ad4a6bb6a415e1edc3d99a4aee",
   "tests": [
     {
       "name": "crates/veredas-supervisao/tests/host.rs",
       "file": "crates/veredas-supervisao/tests/host.rs",
-      "fileSha": "3af4c2248568c263f37bfeaf62ce2a4aec67f25c96c5f50ffb28c794580418e3"
+      "fileSha": "7a1385bbf321d0fc4be9a8a23991fc943c33cb023d8fb7b9081e854a4988d37e"
+    },
+    {
+      "name": "crates/veredas-supervisao/tests/host_reading.rs",
+      "file": "crates/veredas-supervisao/tests/host_reading.rs",
+      "fileSha": "b2d4b391b64ac31a5ebe03698b113d7798222ff6c5d8bffd9cffba88e37a8854"
     }
   ]
 }
