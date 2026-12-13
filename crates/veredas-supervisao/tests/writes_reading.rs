@@ -1,4 +1,4 @@
-//! C-054, the sources' half: supervisão has no write path of its own, read from its sources with
+//! C-054, the sources' half (`writes_reading`): supervisão has no write path of its own, read from its sources with
 //! no host and no browser, so the gate of every member whose change can move it (a portal member
 //! named like one of supervisão's, a path the sources name) runs it. Its library's and
 //! executable's sources name of core and portal only what supervisão reads and joins with (an
@@ -627,4 +627,21 @@ fn supervisao_s_sources_name_no_write_path_and_reach_portal_by_reviewed_names_al
     assert_eq!(bundle.matches("/api/opc/write").count(), 1, "the page posts to one route");
     assert!(bundle.contains("/portal/api/opc/write") && !bundle.contains("/api/channels/send"), "the route is portal's own");
     assert_eq!(bundle.matches("method:\"POST\"").count() + bundle.matches("method: \"POST\"").count(), 1, "one POST in the page");
+}
+
+/// The code portal answers a write's refusal with, by the refusal's name (`Disarmed`,
+/// `NotWritable`, `NotSent`, `Unconfirmed`), read off its own mapping (`refused_code` in its
+/// `serve.rs`, which the instance runs: another process, its function out of reach of a test).
+pub(crate) fn refused_code(name: &str) -> u16 {
+    let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/serve.rs")).unwrap();
+    let f = text.find("pub fn refused_code").expect("portal's mapping of a write's refusals");
+    let body = &text[f..f + text[f..].find("\n}\n").unwrap()];
+    let line = body.lines().find(|l| l.contains(&format!("WriteError::{name}"))).unwrap_or_else(|| panic!("{name} in portal's mapping: {body}"));
+    line[line.find("=> ").unwrap() + 3..].trim_end_matches(',').trim().parse().unwrap()
+}
+
+#[test]
+fn portal_s_codes_for_a_write_s_refusals_are_read_from_its_source() {
+    let codes: Vec<u16> = ["Disarmed", "NotWritable", "NotSent", "Unconfirmed"].iter().map(|n| refused_code(n)).collect();
+    assert!(codes.iter().all(|c| (400..600).contains(c)), "{codes:?}");
 }

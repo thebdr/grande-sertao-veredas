@@ -7,6 +7,7 @@
 //! request it made, WebSockets among them, in both sessions.
 
 use crate::common;
+use crate::tables_reading::{query_fields, refusal_statuses};
 
 use std::time::Duration;
 
@@ -226,24 +227,6 @@ fn reads_made() -> std::collections::BTreeSet<String> {
             let route = line.split_once("/portal/api/").map(|(_, r)| r).unwrap_or_else(|| panic!("a read of no route of portal's: {line}"));
             let name: String = route.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '/' || *c == '_').collect();
             assert!(out.insert(format!("{view} {name}")), "the {view} view reading {name} by more than one call");
-        }
-    }
-    out
-}
-
-/// Every status a read of a view is refused with, by the source of what answers it: portal's
-/// store's refusals (`store_err` and `query_failed` in its `serve.rs`: an unknown table, every other)
-/// and the host's own fallback (`not_found` in `host.rs`), each its `StatusCode` read.
-fn refusal_statuses() -> std::collections::BTreeSet<u16> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let serve = std::fs::read_to_string(root.join("../veredas-portal/src/serve.rs")).unwrap();
-    let host = std::fs::read_to_string(root.join("src/host.rs")).unwrap();
-    let body = |src: &str, f: &str| src.split_once(&format!("fn {f}(")).and_then(|(_, r)| r.split_once("\n}\n")).map(|(b, _)| b.to_string()).unwrap_or_else(|| panic!("no fn {f}"));
-    let mut out = std::collections::BTreeSet::new();
-    for b in [body(&serve, "store_err"), body(&serve, "query_failed"), body(&host, "not_found")] {
-        for (at, _) in b.match_indices("StatusCode::") {
-            let name: String = b[at + "StatusCode::".len()..].chars().take_while(|c| c.is_ascii_uppercase() || *c == '_').collect();
-            out.insert(match name.as_str() { "NOT_FOUND" => 404, "INTERNAL_SERVER_ERROR" => 500, other => panic!("a refusal of a status this test has no code for: {other}") });
         }
     }
     out
@@ -1464,16 +1447,9 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
     // table, fifty, an offset and the window's end; a window: the series whole, the hour to the
     // session's now, 600 points), each among the parameters portal's own route reads (its query's
     // struct, read from its source).
-    let serve = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/serve.rs")).unwrap();
-    let fields = |name: &str| -> std::collections::BTreeSet<String> {
-        let at = serve.find(&format!("pub struct {name} {{")).unwrap_or_else(|| panic!("{name}"));
-        let body = &serve[at..at + serve[at..].find('}').unwrap()];
-        body.lines().filter_map(|l| l.trim().strip_prefix("pub ")?.split_once(':').map(|(f, _)| f.trim().to_string())).filter(|f| !f.starts_with("struct")).collect()
-    };
     let keys = |u: &str| -> std::collections::BTreeSet<String> { u.split_once('?').map(|(_, q)| q.split('&').map(|kv| kv.split('=').next().unwrap().to_string()).collect()).unwrap_or_default() };
     let set = |ks: &[&str]| ks.iter().map(|k| k.to_string()).collect::<std::collections::BTreeSet<String>>();
-    let (rows_asked, windows_asked) = (fields("TableDataParams"), fields("SeriesDataParams"));
-    assert!(rows_asked.contains("to") && windows_asked.contains("points"), "{rows_asked:?} {windows_asked:?}");
+    let (rows_asked, windows_asked) = (query_fields("TableDataParams"), query_fields("SeriesDataParams"));
     let mut seen = (0, 0);
     for (u, _) in &requests {
         if u.contains("/portal/api/table/data?") {
@@ -1678,7 +1654,6 @@ fn a_sessions_tables_rows_series_and_windows_read_through_its_portal() {
     let mut every: std::collections::BTreeSet<String> = reads_made().iter().flat_map(|r| refusal_kinds().into_iter().map(move |(k, _)| format!("{r} {k}"))).collect();
     assert_eq!(read_ways().iter().map(|w| w.split(" by ").next().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>(), reads_made(), "every read the views make, by its ways");
     every.extend(read_ways());
-    assert_eq!(refusal_statuses(), [404, 500].into_iter().collect(), "the statuses a read is refused with");
     assert_eq!(READ_REFUSED.with(|r| r.borrow().clone()), every, "each read a view makes, refused with every status and said in its own words");
 
     // The other session's page reads the other session's router alone: its catalog (no sort

@@ -21,7 +21,7 @@ use veredas_maquinar::bench::Bench;
 use veredas_maquinar::opc::render_value;
 use veredas_supervisao::{Host, config};
 
-use crate::reading::{Kind, lex, public_members, rust_files};
+use crate::writes_reading::{Kind, lex, public_members, refused_code, rust_files};
 
 /// The answers said under the selected object, one line per action answered, as [action, words].
 const LINES: &str = r#"[...document.querySelectorAll(".side .write-note > [data-action]")].map((s) => [s.dataset.action, s.textContent])"#;
@@ -901,11 +901,7 @@ fn every_answer_portal_gives_a_write_is_said_as_it_means() {
             WriteError::NotSent(_) => "NotSent",
             WriteError::Unconfirmed(_) => "Unconfirmed",
         };
-        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/serve.rs")).unwrap();
-        let f = text.find("pub fn refused_code").expect("portal's mapping of a write's refusals");
-        let body = &text[f..f + text[f..].find("\n}\n").unwrap()];
-        let line = body.lines().find(|l| l.contains(&format!("WriteError::{name}"))).unwrap_or_else(|| panic!("{name} in portal's mapping: {body}"));
-        line[line.find("=> ").unwrap() + 3..].trim_end_matches(',').trim().parse().unwrap()
+        refused_code(name)
     };
     let dir = tempfile::tempdir().unwrap();
     let bench = plant_with(&dir.path().join("bench"), FAR);

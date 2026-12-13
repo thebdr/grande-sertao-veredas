@@ -8,6 +8,7 @@
 //! rows arrive.
 
 use crate::common;
+use crate::dashboards_reading::query_failed;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -2810,9 +2811,7 @@ fn every_rule_type_row_and_key_a_panel_meets_reads_as_the_reference_says() {
     // in its place, word for word as portal writes it (`query_failed` in its `serve.rs`); after it,
     // the panel reads each time of day as the store's clock reads a TIME. Either is taken for the
     // push between. DECISION PENDING: the error's branch goes once portal's cast is on main.
-    let portal_serve = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../veredas-portal/src/serve.rs")).unwrap();
-    let failed = &portal_serve[portal_serve.find("fn query_failed()").expect("portal's refusal of a query that did not complete")..];
-    let failed = failed[failed.find('"').unwrap() + 1..].split('"').next().unwrap().to_string();
+    let failed = query_failed();
     match d["panels"][22]["error"].as_str() {
         Some(refused) => assert_eq!(refused, failed, "the instance's refusal, in the panel's place"),
         None => {

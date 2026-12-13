@@ -8,13 +8,16 @@
 mod common;
 mod component;
 mod dashboards;
+mod dashboards_reading;
 mod description;
 mod feed;
 mod files;
 mod host;
+mod host_reading;
 mod layout;
 mod long_run;
-mod reading;
 mod ready;
 mod tables;
+mod tables_reading;
 mod writes;
+mod writes_reading;
