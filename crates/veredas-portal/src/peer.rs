@@ -690,7 +690,7 @@ impl PeerClient {
         request.push_str("\r\n");
         write_half.write_all(request.as_bytes()).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
         let payload = body.unwrap_or_default();
-        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(Heard { inner: read_half, last: tokio::time::Instant::now() }), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
+        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(Heard { inner: read_half, last: tokio::time::Instant::now() }), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false, trailer_len: 0 };
         // The body written while the answer is watched for (RFC 9112, 9.5), piece by piece, each
         // write cancel-safe so no byte is lost to a line that comes meanwhile: an interim answer
         // (a 1xx but a 101) is read past and the write goes on, its peer waiting for the body
@@ -730,6 +730,9 @@ impl PeerClient {
             interim = interim_line(interim, &body.line().await?)?;
         }
         body._writer = Some(write_half);
+        // The silence starts at the request's end at the earliest: while the client wrote, its
+        // peer was reading, not silent (a success answered on the head, its body read after).
+        body.reader.get_mut().last = tokio::time::Instant::now();
         // An interim answer (a 1xx but a 101's switch) comes before the answer: its head is read
         // past, and the next is the answer's (RFC 9110, 15.2).
         let (status, content_type, length, chunked, all_headers) = loop {
@@ -936,6 +939,15 @@ impl std::fmt::Debug for PeerForward {
     }
 }
 
+/// The instant a silence from `since` ends, none past the clock's reach: tokio rounds a deadline up
+/// to its next millisecond, so one within a millisecond of the clock's end is none too, never a
+/// panic in its timer.
+fn silence_end(since: tokio::time::Instant, silence: Duration) -> Option<tokio::time::Instant> {
+    let end = since.checked_add(silence)?;
+    end.checked_add(Duration::from_millis(1))?;
+    Some(end)
+}
+
 /// The answer's half of a connection, noting when the peer last gave a byte: the silence runs
 /// from there whatever the byte, stamped as the socket gives it, not when a call reading it ends.
 struct Heard<R> {
@@ -981,6 +993,8 @@ struct Body {
     line_buf: Vec<u8>,
     crlf_due: bool,
     trailers: bool,
+    /// The trailers' bytes read so far, bounded together as a head is.
+    trailer_len: usize,
 }
 
 impl Body {
@@ -1035,8 +1049,18 @@ impl Body {
             }
         }
         if self.trailers {
-            // The trailers, then the blank line that ends the message.
-            while !self.line().await?.is_empty() {}
+            // The trailers, then the blank line that ends the message: bounded together as a head
+            // is (RFC 9112, 7.1.2), so trailers that never end are refused, not read forever.
+            loop {
+                let line = self.line().await?;
+                if line.is_empty() {
+                    break;
+                }
+                self.trailer_len += line.len() + 2;
+                if self.trailer_len > HEAD_LIMIT {
+                    return Err(PeerError::TooLarge { limit: HEAD_LIMIT });
+                }
+            }
             self.trailers = false;
             self.finished = true;
             return Ok(None);
@@ -1077,7 +1101,7 @@ impl Body {
     async fn piece_heard(&mut self, silence: Duration) -> Result<Option<Vec<u8>>, PeerError> {
         loop {
             let since = self.reader.get_ref().last;
-            let Some(deadline) = since.checked_add(silence) else { return self.piece().await };
+            let Some(deadline) = silence_end(since, silence) else { return self.piece().await };
             match tokio::time::timeout_at(deadline, self.piece()).await {
                 Ok(read) => return read,
                 // A byte came while the piece was awaited: the silence runs again from it.
@@ -1427,6 +1451,32 @@ mod tests {
             let mut events = PeerClient::new(addr.to_string()).event_stream().await.unwrap().with_silence(Duration::MAX);
             assert!(matches!(events.next_event().await, Ok(PeerEvent::Data(s)) if s[0].index_ms == 1));
             assert!(matches!(events.next_event().await, Err(PeerError::Closed)));
+        });
+    }
+
+    /// A silence ending within a millisecond of the clock's end is none, so the timer is never
+    /// handed a deadline it cannot round up; one a millisecond further from it ends where it says,
+    /// and a timer set on it waits without a panic.
+    #[test]
+    fn a_silence_ending_at_the_clock_s_edge_is_none() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let since = tokio::time::Instant::now();
+            // The longest silence the clock can add to `since`, to the nanosecond.
+            let (mut fits, mut over) = (Duration::ZERO, Duration::MAX);
+            while over - fits > Duration::from_nanos(1) {
+                let mid = fits + (over - fits) / 2;
+                if since.checked_add(mid).is_some() { fits = mid } else { over = mid }
+            }
+            for edge in [fits, fits - Duration::from_nanos(999_999), fits - Duration::from_nanos(1)] {
+                assert_eq!(silence_end(since, edge), None, "{edge:?}");
+            }
+            assert_eq!(silence_end(since, Duration::MAX), None);
+            let near = fits - Duration::from_millis(1);
+            assert_eq!(silence_end(since, near), Some(since + near));
+            let waited = tokio::time::timeout(Duration::from_millis(50), tokio::time::timeout_at(since + near, std::future::pending::<()>())).await;
+            assert!(waited.is_err(), "the far deadline still pending after 50 ms");
+            assert_eq!(silence_end(since, Duration::from_millis(800)), Some(since + Duration::from_millis(800)));
         });
     }
 

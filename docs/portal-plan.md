@@ -754,7 +754,10 @@ Recorded as the port meets them.
   shows "26", and the test had pinned both; read a value typed and display it in Rust.
 - **A silence counts bytes, not pieces.** A read that hands nothing over (a chunk's line end, a
   size line, a trailer) is the peer talking all the same: a silence stamped when a piece is handed
-  over took a body whose framing trickled for dead (C-105, round 5). The stamp is the socket's.
+  over took a body whose framing trickled for dead (C-105, round 5). The stamp is the socket's,
+  and the silence starts at the request's end at the earliest: a head read during the write
+  stamped before the client had written the rest (round 6). A bound on every line is no bound on
+  their section: once each trailer byte was heard, trailers that never ended were read forever.
 - **Ties need a tiebreaker, and an attach needs its detach.** Newest-first pages over equal
   stamps repeated and skipped rows until the sequence broke the tie, and the engine's place of a
   row is no tiebreaker to hand a reader (a checkpoint renumbers it once a row group is dropped); a failed `COPY FROM

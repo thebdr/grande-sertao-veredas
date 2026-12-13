@@ -320,14 +320,20 @@ fn the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold() {
         (b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\n", b""),
         (b"HTTP/1.1 103 Early Hints\r\n", b"Link: </a.css>; rel=preload\r\n\r\n"),
     ] {
-        let addr = reading_peer(interim, rest, false);
+        let addr = reading_peer(interim, rest, false, Duration::ZERO, Duration::ZERO);
         let mut f = rt.block_on(PeerClient::new(addr).with_timeout(Duration::from_secs(5)).forward("POST", "/p", &[], &big)).unwrap();
         assert_eq!((f.status, rt.block_on(f.whole()).unwrap()), (200, format!("{:010}", big.len()).into_bytes()), "{}", String::from_utf8_lossy(interim));
     }
     // A peer that answers 200 on the head, then reads the whole body and gives its count as the
     // answer's body: the body is written to its end, every byte read.
-    let addr = reading_peer(b"", b"", true);
+    let addr = reading_peer(b"", b"", true, Duration::ZERO, Duration::ZERO);
     let mut f = rt.block_on(PeerClient::new(addr).with_timeout(Duration::from_secs(5)).forward("POST", "/p", &[], &big)).unwrap();
+    assert_eq!((f.status, rt.block_on(f.whole()).unwrap()), (200, format!("{:010}", big.len()).into_bytes()));
+    // So too when it reads the body 1.5 s after its head and gives the count 300 ms after the
+    // body, at a silence of 800 ms: the client's own write is no silence of the peer's, which runs
+    // from the request's end at the earliest.
+    let addr = reading_peer(b"", b"", true, Duration::from_millis(1500), Duration::from_millis(300));
+    let mut f = rt.block_on(PeerClient::new(addr).with_timeout(Duration::from_secs(10)).forward("POST", "/p", &[], &big)).unwrap().with_silence(Duration::from_millis(800));
     assert_eq!((f.status, rt.block_on(f.whole()).unwrap()), (200, format!("{:010}", big.len()).into_bytes()));
     // A 204, with a length announced or without, on a held connection: ends at its head.
     for answer in [&b"HTTP/1.1 204 No Content\r\nContent-Length: 10\r\n\r\n"[..], b"HTTP/1.1 204 No Content\r\n\r\n"] {
@@ -530,13 +536,82 @@ fn a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte() {
         assert_eq!(String::from_utf8(got).unwrap(), want);
         assert!(started.elapsed() >= Duration::from_millis(1500) && started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
+    // And a body whose last byte is framing, then nothing (a chunk's line end, the last chunk's
+    // size line, a trailer, each 200 ms after its data), is silent a silence after that byte: read
+    // whole in one call and through calls dropped every 300 ms, `Silent` 0.75 s to 1.2 s after the
+    // peer wrote it.
+    for (first, late) in [(&b"3\r\nabc"[..], &b"\r\n"[..]), (b"3\r\nabc\r\n", b"0\r\n"), (b"3\r\nabc\r\n0\r\n", b"X-A: 1\r\n")] {
+        for dropped in [false, true] {
+            let (addr, wrote) = late_peer([head, first].concat(), late.to_vec(), Duration::from_millis(200));
+            let mut f = rt.block_on(PeerClient::new(addr).forward("GET", "/p", &[], b"")).unwrap().with_silence(Duration::from_millis(800));
+            let end = if dropped {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    assert!(Instant::now() < deadline, "never silent through dropped calls");
+                    match rt.block_on(async { tokio::time::timeout(Duration::from_millis(300), f.next_piece()).await }) {
+                        Err(_) => {}
+                        Ok(Ok(Some(piece))) => assert_eq!(piece, b"abc"),
+                        Ok(other) => break other.map(|_| ()),
+                    }
+                }
+            } else {
+                rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), f.whole()).await }).expect("an end within 5 s").map(|_| ())
+            };
+            let at = Instant::now();
+            let late_at = wrote.recv_timeout(Duration::from_secs(1)).expect("the late byte written");
+            assert!(matches!(end, Err(PeerError::Silent { ms: 800 })), "{end:?}");
+            let after = at - late_at;
+            assert!(after >= Duration::from_millis(750) && after < Duration::from_millis(1200), "silent {after:?} after {:?} (dropped calls: {dropped})", String::from_utf8_lossy(late));
+        }
+    }
+    // Trailers that never end, flooded: refused past 64 KiB together, as a head is, not read on.
+    let mut flood = vec![(Duration::ZERO, head), (Duration::ZERO, &b"3\r\nabc\r\n0\r\n"[..])];
+    let line: &'static [u8] = Box::leak(format!("X-Flood: {}\r\n", "f".repeat(40 * 1024)).into_bytes().into_boxed_slice());
+    flood.extend(std::iter::repeat_n((Duration::ZERO, line), 100));
+    let addr = scripted_peer(flood, Duration::from_secs(5));
+    let mut f = rt.block_on(PeerClient::new(addr).forward("GET", "/p", &[], b"")).unwrap().with_silence(Duration::from_millis(800));
+    let started = Instant::now();
+    let end = rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), f.whole()).await }).expect("an end within 5 s");
+    assert!(matches!(end, Err(PeerError::TooLarge { limit }) if limit == veredas_portal::peer::HEAD_LIMIT), "{end:?}");
+    assert!(started.elapsed() < Duration::from_millis(700), "refused before any silence: {:?}", started.elapsed());
+}
+
+/// A peer that answers `first` once it has read a request's head, then `late` after `after`, then
+/// nothing while it holds the connection 5 s; the instant `late` was written is sent back.
+fn late_peer(first: Vec<u8>, late: Vec<u8>, after: Duration) -> (String, std::sync::mpsc::Receiver<Instant>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok((mut s, _)) = listener.accept() else { return };
+        let _ = s.set_nodelay(true);
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+        while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            match s.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+            }
+        }
+        if s.write_all(&first).is_err() {
+            return;
+        }
+        std::thread::sleep(after);
+        if s.write_all(&late).is_err() {
+            return;
+        }
+        let _ = tx.send(Instant::now());
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    (addr, rx)
 }
 
 /// A peer that reads a request's head, writes `prelude` (an interim answer, or none), then, when
-/// `success_first`, a 200's head; reads the whole body its length names; writes `rest` (the rest
-/// of a cut interim answer, or none); and answers its count, ten digits, under a 200's head when
-/// it has not written one.
-fn reading_peer(prelude: &'static [u8], rest: &'static [u8], success_first: bool) -> String {
+/// `success_first`, a 200's head; reads the whole body its length names, `read_after` later;
+/// writes `rest` (the rest of a cut interim answer, or none); and answers its count, ten digits,
+/// `answer_after` later, under a 200's head when it has not written one.
+fn reading_peer(prelude: &'static [u8], rest: &'static [u8], success_first: bool, read_after: Duration, answer_after: Duration) -> String {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
@@ -557,6 +632,7 @@ fn reading_peer(prelude: &'static [u8], rest: &'static [u8], success_first: bool
         if s.write_all(prelude).is_err() || (success_first && s.write_all(ok).is_err()) {
             return;
         }
+        std::thread::sleep(read_after);
         let (mut read, mut buf) = (0, vec![0u8; 1 << 16]);
         while read < length {
             match s.read(&mut buf) {
@@ -567,6 +643,7 @@ fn reading_peer(prelude: &'static [u8], rest: &'static [u8], success_first: bool
         if s.write_all(rest).is_err() {
             return;
         }
+        std::thread::sleep(answer_after);
         let count = format!("{read:010}");
         let _ = if success_first { s.write_all(count.as_bytes()) } else { s.write_all(&[&ok[..], count.as_bytes()].concat()) };
         std::thread::sleep(Duration::from_secs(5));

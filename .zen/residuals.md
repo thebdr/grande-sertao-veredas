@@ -946,3 +946,9 @@ sections). Left:
   walk: a walk whose cursor is one of them leaves the other out. It takes a source's worker
   started again within the millisecond of its last start (its sequence from 0 again) and two rows
   of one key; the page by offset still gives both, the place breaking the tie.
+
+## C-105, a request passed through: refute round 6 (2026-12-13)
+
+- The silence counts from a byte as the client takes it from the socket, not as it reached the
+  kernel: a caller away past the silence, the peer's last bytes waiting for it, gets them, then
+  `Silent` up to one silence later, never early. The client cannot see a byte's arrival unread.
