@@ -582,7 +582,7 @@ impl PeerClient {
         if !answer.content_type.as_deref().is_some_and(|t| t.starts_with("text/event-stream")) {
             return Err(PeerError::Shape("the event stream is not `text/event-stream`".into()));
         }
-        Ok(RawEvents { body: answer.body, parser: SseParser::default(), ready: VecDeque::new(), silence: STREAM_SILENCE, done: false, heard: tokio::time::Instant::now() })
+        Ok(RawEvents { body: answer.body, parser: SseParser::default(), ready: VecDeque::new(), silence: STREAM_SILENCE, done: false })
     }
 
     pub(crate) async fn get_json(&self, path: &str) -> Result<Value, PeerError> {
@@ -667,7 +667,7 @@ impl PeerClient {
                 !FRAMING_HEADERS.contains(&n.as_str()) && !(chunked && n == "content-length")
             })
             .collect();
-        Ok(PeerForward { status: answer.status, headers, body: answer.body, silence: STREAM_SILENCE, heard: tokio::time::Instant::now() })
+        Ok(PeerForward { status: answer.status, headers, body: answer.body, silence: STREAM_SILENCE })
     }
 
     /// A request on a connection of its own: the host, the connection's close, the token when the
@@ -690,7 +690,7 @@ impl PeerClient {
         request.push_str("\r\n");
         write_half.write_all(request.as_bytes()).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
         let payload = body.unwrap_or_default();
-        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(read_half), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
+        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(Heard { inner: read_half, last: tokio::time::Instant::now() }), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false };
         // The body written while the answer is watched for (RFC 9112, 9.5), piece by piece, each
         // write cancel-safe so no byte is lost to a line that comes meanwhile: an interim answer
         // (a 1xx but a 101) is read past and the write goes on, its peer waiting for the body
@@ -895,9 +895,6 @@ pub struct PeerForward {
     pub headers: Vec<(String, String)>,
     body: Body,
     silence: Duration,
-    /// When the body last gave a byte (or its head came): the silence runs from here across
-    /// every call, so a caller dropping its calls more often than the silence still hears it.
-    heard: tokio::time::Instant,
 }
 
 impl PeerForward {
@@ -906,21 +903,7 @@ impl PeerForward {
     /// counted from its last byte across every call, is `Silent`; an event stream comments every
     /// five seconds.
     pub async fn next_piece(&mut self) -> Result<Option<Vec<u8>>, PeerError> {
-        let silence = self.silence;
-        let piece = self.body.piece();
-        let read = match self.heard.checked_add(silence) {
-            Some(deadline) => tokio::time::timeout_at(deadline, piece).await,
-            // A silence too long to add to the clock is none.
-            None => Ok(piece.await),
-        };
-        match read {
-            Ok(Ok(Some(piece))) => {
-                self.heard = tokio::time::Instant::now();
-                Ok(Some(piece))
-            }
-            Ok(other) => other,
-            Err(_) => Err(PeerError::Silent { ms: silence.as_millis() }),
-        }
+        self.body.piece_heard(self.silence).await
     }
 
     /// The whole body, for an answer that ends, refused past [`ANSWER_LIMIT`].
@@ -953,6 +936,24 @@ impl std::fmt::Debug for PeerForward {
     }
 }
 
+/// The answer's half of a connection, noting when the peer last gave a byte: the silence runs
+/// from there whatever the byte, stamped as the socket gives it, not when a call reading it ends.
+struct Heard<R> {
+    inner: R,
+    last: tokio::time::Instant,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Heard<R> {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let polled = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if matches!(polled, std::task::Poll::Ready(Ok(()))) && buf.filled().len() > before {
+            self.last = tokio::time::Instant::now();
+        }
+        polled
+    }
+}
+
 /// How an answer's body is framed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Framing {
@@ -970,7 +971,7 @@ enum Framing {
 /// waited for, so the next call goes on where the dropped one stopped.
 struct Body {
     addr: String,
-    reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
+    reader: BufReader<Heard<tokio::net::tcp::OwnedReadHalf>>,
     /// The request's half of the connection, held while the answer is read, so the connection is
     /// never half closed under the peer.
     _writer: Option<tokio::net::tcp::OwnedWriteHalf>,
@@ -1065,6 +1066,25 @@ impl Body {
             self.crlf_due = self.framing == Framing::Chunked && self.left == 0;
         }
         Ok(Some(buf))
+    }
+
+    /// The body's next piece, or `Silent` once the peer has sent no byte for `silence`: counted
+    /// from its last byte of any kind (a chunk's data, its size line, its line end, a trailer, the
+    /// head), whether or not the call that read it finished, so a body whose framing trickles is
+    /// heard and a caller dropping its calls more often than the silence still learns the link
+    /// is gone. A silence too long to add to the clock is none: the body waits for its peer.
+    /// Cancel-safe, as `piece` is.
+    async fn piece_heard(&mut self, silence: Duration) -> Result<Option<Vec<u8>>, PeerError> {
+        loop {
+            let since = self.reader.get_ref().last;
+            let Some(deadline) = since.checked_add(silence) else { return self.piece().await };
+            match tokio::time::timeout_at(deadline, self.piece()).await {
+                Ok(read) => return read,
+                // A byte came while the piece was awaited: the silence runs again from it.
+                Err(_) if self.reader.get_ref().last > since => continue,
+                Err(_) => return Err(PeerError::Silent { ms: silence.as_millis() }),
+            }
+        }
     }
 
     /// The whole body, refused past [`ANSWER_LIMIT`] (a length past it before a byte is read).
@@ -1212,9 +1232,6 @@ struct RawEvents {
     ready: VecDeque<(String, String)>,
     silence: Duration,
     done: bool,
-    /// When the stream last gave a byte: the silence runs from here, across every call, so a
-    /// caller dropping its calls more often than the silence still learns the link is gone.
-    heard: tokio::time::Instant,
 }
 
 impl RawEvents {
@@ -1231,21 +1248,10 @@ impl RawEvents {
                     Err(e) => return self.end(e),
                 }
             }
-            // A silence too long to add to the clock is none: the stream waits for its peer.
-            let deadline = self.heard.checked_add(self.silence);
-            let piece = self.body.piece();
-            let read = match deadline {
-                Some(deadline) => tokio::time::timeout_at(deadline, piece).await,
-                None => Ok(piece.await),
-            };
-            let data = match read {
-                Err(_) => return self.end(PeerError::Silent { ms: self.silence.as_millis() }),
-                Ok(Ok(None)) => return self.end(PeerError::Closed),
-                Ok(Err(e)) => return self.end(e),
-                Ok(Ok(Some(data))) => {
-                    self.heard = tokio::time::Instant::now();
-                    data
-                }
+            let data = match self.body.piece_heard(self.silence).await {
+                Ok(None) => return self.end(PeerError::Closed),
+                Err(e) => return self.end(e),
+                Ok(Some(data)) => data,
             };
             if let Err(e) = self.parser.push(&data, &mut self.ready) {
                 return self.end(e);

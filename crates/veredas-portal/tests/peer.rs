@@ -691,6 +691,23 @@ fn a_silence_and_the_trailers_hold_across_dropped_calls() {
     assert_eq!(got, vec![1]);
     assert!(dropped >= 1, "a call dropped while the trailers were read");
     assert!(matches!(end, Err(PeerError::Closed)), "{end:?}");
+    // The silence runs from the last byte of any kind: the event's line end, the last chunk and
+    // three trailers trickling 500 ms apart at a silence of 800 ms are heard, the stream ending
+    // clean after its event (2.5 s, longer than the silence, with no data byte after the event).
+    let (trickling, _) = fake_peer(move |s| {
+        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{event}", event.len());
+        for piece in [&b"\r\n"[..], b"0\r\n", b"X-A: 1\r\n", b"X-B: 2\r\n", b"\r\n"] {
+            let _ = s.flush();
+            std::thread::sleep(Duration::from_millis(500));
+            let _ = s.write_all(piece);
+        }
+    });
+    let mut events = rt.block_on(PeerClient::new(trickling.to_string()).event_stream()).unwrap().with_silence(Duration::from_millis(800));
+    let started = Instant::now();
+    let (got, end, _) = read_through(&mut events);
+    assert_eq!(got, vec![1]);
+    assert!(matches!(end, Err(PeerError::Closed)), "{end:?} after {:?}", started.elapsed());
+    assert!(started.elapsed() >= Duration::from_millis(2_000), "{:?}", started.elapsed());
     // A snapshot without `start_ms`, a key the interface always writes: refused by its name.
     let (addr, _) = fake_peer(|s| {
         let body = r#"{"session_name":"x","running":true,"started_ms":1,"window_ms":null,"now_ms":2,"arrival_now_ms":3,"writes_armed":false,"sources":[]}"#;
