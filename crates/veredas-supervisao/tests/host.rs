@@ -1929,6 +1929,20 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
         assert!(head.contains("content-type: application/json"), "{head}");
         assert_eq!(error(marked((status, head, body), 413, "a body over the host's limit")), over_host, "{len}");
     }
+    // A body that does not come whole (a length promised, fewer bytes sent, the writing side
+    // closed): the host's own 400 naming the session, nothing passed (the instance, handed what
+    // came, would refuse it in words of its own).
+    let mut cut = TcpStream::connect(addr).unwrap();
+    cut.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    cut.write_all(format!("POST {write_at} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{}", &body_of(1000)[..150]).as_bytes()).unwrap();
+    cut.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut cut, &mut raw).unwrap();
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = raw.split_once("\r\n\r\n").expect("a header block");
+    let head = head.to_ascii_lowercase();
+    assert!(head.starts_with("http/1.1 400") && head.contains("content-type: application/json") && head.contains("x-content-type-options: nosniff"), "{head}");
+    assert!(body.contains("\"error\":\"session `loop`: the request's body was not read: "), "{body}");
     // The plant read, then gone: a read failing, a write never sent.
     let read = format!("/s/loop/portal/api/opc/read?source=plc&tag={}", enc(&tag));
     assert!(wait(Duration::from_secs(20), || http(addr, "GET", &read, None).0 == 200), "the plant read");
@@ -1944,7 +1958,8 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
 /// host, a passed route of hall's waits the host's whole wait (`PASS_WAIT`, 30 s) and is then the
 /// host's own 502 naming hall, while loop's answers at once; the stop asks both instances their
 /// state at once, each within two seconds, and returns past hall's silence, saying loop's failed
-/// source all the same; hall's instance, let go on again, stops after its grace.
+/// source all the same; hall's instance, let go on again, stops after its grace. And a host whose
+/// instances are both silent stops within its one wait of two seconds, the reads made at once.
 #[cfg(unix)]
 #[test]
 fn an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_does_not_wait_on_it() {
@@ -2005,6 +2020,30 @@ fn an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_doe
     // Hall's instance, let go on, finds its member gone and stops after its grace.
     drop(stopped);
     assert!(wait(Duration::from_secs(30), || hall.wait(hall.client.instance()).is_err()), "hall's instance, let go on, never stopped");
+
+    // Both instances silent: the stop asks them at once, so it returns within its one wait of two
+    // seconds (in turn, two waits: four), saying nothing of either.
+    let host = Host::start(joined(&path)).unwrap();
+    let addr = host.addr();
+    assert!(wait(Duration::from_secs(20), || get(addr, "/s/hall/portal/api/session").0 == 200 && get(addr, "/s/loop/portal/api/session").0 == 200));
+    let insts = [Inst::of(&host, "loop"), Inst::of(&host, "hall")];
+    let pids: Vec<u32> = insts.iter().map(|i| i.wait(i.client.instance()).unwrap().pid).collect();
+    let both: Vec<Stopped> = pids
+        .iter()
+        .map(|pid| {
+            assert!(std::process::Command::new("kill").args(["-STOP", &pid.to_string()]).status().unwrap().success());
+            Stopped(*pid)
+        })
+        .collect();
+    let stopping = std::time::Instant::now();
+    let said = host.stop();
+    let took = stopping.elapsed();
+    assert!(took >= Duration::from_secs(2) && took < Duration::from_secs(3), "the stop took {took:?} over two silent instances");
+    assert_eq!(said, [("loop".to_string(), vec![]), ("hall".to_string(), vec![])]);
+    drop(both);
+    for i in &insts {
+        assert!(wait(Duration::from_secs(30), || i.wait(i.client.instance()).is_err()), "an instance, let go on, never stopped");
+    }
 }
 
 /// A file of one session, the common deployment: `/` hands the browser over to the session's page

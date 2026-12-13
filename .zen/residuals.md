@@ -136,7 +136,7 @@ Rounds 1 and 2 found gaps in the test only, the code right, each answered. Left 
   4000 bytes, about three times what this kernel takes for a deaf peer, and assert that some are
   left.
 
-## C-049, the host: refuted 2026-12-13 (round 24, the joined host), answered, its next round due
+## C-049, the host: refuted 2026-12-13 (rounds 24 and 25, the joined host), answered, its next round due
 
 Round 23's residual (a `.fallback(` on portal's router) is moot since the join: the host passes
 from its own list (`host::PASSED`) and nests no router of portal's. Round 24's account is the last
