@@ -216,6 +216,16 @@ process (reaped children included), the disk's are field 7 x 512 of `/sys/block/
   before it writes its output (in aranha, a scan's `taken_ns`), and by the process's exit from
   below only: a process's whole run includes the sync of its output files, which other sessions'
   builds stretch by seconds.
+- **A test that reads another member's sources or names runs in every gate.** A check that
+  holds a list against another member's code (the portal names a crate reaches, the statuses a
+  route of portal's can answer) is red only when that member changes its code, so that member's
+  gate has to run it. It lives in a module the `no-browser` profile keeps and in a program that
+  builds with no feature, never beside the browser or window tests it serves. Three pushes of
+  portal's turned such a check red on `main` in one night (2026-12-12: 7e8b6cf8 on supervisão's
+  `writes::`, de6a2965 on Oficina's `session`, 3a2d3c33 on supervisão's `tables::`), each seen
+  only by the whole-suite run. A member's test that cannot leave such a module (it drives the
+  window) is named to the orchestrator, and the member whose code it reads runs it before the
+  push that touches that code.
 - **Every wait has a deadline** and a message naming what it waited for: a read, a child's exit,
   a file or a state to appear (`try_wait` in a loop, never `wait()` on a process that may not
   end). A child test process speaks through files in the test's temporary folder, not through
