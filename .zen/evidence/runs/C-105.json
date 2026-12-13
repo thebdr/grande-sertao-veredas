@@ -10,15 +10,15 @@
     "forward"
   ],
   "exitCode": 0,
-  "outputSha": "222bd49529d7819416d5bb95ab4fdcf40a08323b9b5050a9113688c43c1f07a5",
-  "outputTail": "\nrunning 5 tests\ntest a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came ... ok\ntest a_stream_passes_through_as_a_stream ... ok\ntest the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold ... ok\ntest a_body_read_through_dropped_calls_loses_no_byte_and_its_silence_runs_from_its_last_byte ... ok\ntest a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.21s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s\n     Running tests/forward.rs (target/debug/build/veredas-portal/fd0e9b6d231514b7/out/forward-fd0e9b6d231514b7)",
-  "ranAt": "2026-12-13T00:21:39.284Z",
-  "headCommit": "f97ed7367e1b41c07500a297c2da06454e4dbf04",
+  "outputSha": "ab308da54cbaad941d46c7ca7f42ad09e4a1ee68245abc37231885d898392a08",
+  "outputTail": "\nrunning 5 tests\ntest a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came ... ok\ntest a_stream_passes_through_as_a_stream ... ok\ntest a_body_read_through_dropped_calls_loses_no_byte_and_its_silence_runs_from_its_last_byte ... ok\ntest the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold ... ok\ntest a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.22s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/forward.rs (target/debug/build/veredas-portal/fd0e9b6d231514b7/out/forward-fd0e9b6d231514b7)",
+  "ranAt": "2026-12-13T00:49:27.302Z",
+  "headCommit": "c471fe9cdc3e7d69da352e24a17e366fe4553ab7",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/forward.rs",
       "file": "crates/veredas-portal/tests/forward.rs",
-      "fileSha": "564c3c44c8a95a07dd2e64af5b8fb0f876c107a69d34f6fbab57084004a2df3c"
+      "fileSha": "c049dd52f843ea5ecf4423672f95f4ac3249deea4be3b98a08c18ae67b6cc20d"
     }
   ]
 }
