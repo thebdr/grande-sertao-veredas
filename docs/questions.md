@@ -4147,6 +4147,13 @@ ASCII heads; supervisão's host is the one caller, and passes them to a page.
 
 **Reversible?** Yes: (b) widens a field's type, supervisão's host and portal's tests the only readers.
 
+**Decided** 2026-12-13, by the orchestrator, with the boundary the question stands on (the plan's
+decisions log, 2026-12-13, "who the peer of a passed request is"): (c). The peer of a passed
+request is a portal instance of this suite, which writes heads of ASCII or UTF-8; a head with a
+value that is no UTF-8 is a shape no such instance writes and is refused by name, within the
+bounds, like every other such shape. (b) is reopened by the decision that first names a peer
+that is not portal's. The `// DECISION PENDING` mark in `peer.rs` goes with portal's push.
+
 ---
 
 ## Q319 - How a replay knows that what a session's start reads into the store has been read

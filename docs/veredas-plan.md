@@ -586,6 +586,26 @@ Two levers the trial named are not decided: what the compile cache's server writ
 at its cap, so each miss writes an entry and evicts another), and a test program's symbol names
 and line tables, about half of its bytes.
 
+2026-12-13, who the peer of a passed request is (the orchestrator; Q132). `PeerClient::forward`
+(C-105) hands an answer back "as it came", and nothing said who answers. Seven refute rounds
+found one to three faults of the code each, without falling: more and more of them in the reading
+of answers no portal instance writes (two lengths that differ, a folded header line, a value that
+is no UTF-8, trailers without end), and two of round 6's were regressions of round 5's answer.
+Each answer no instance writes that the client learned to read was the next round's ground.
+1. The peer of a passed request is a portal instance of this suite. "As it came" is claimed for
+   what such an instance writes, which C-105 lists from portal's own server.
+2. Every other shape of an answer is refused by name: a typed error saying which shape, within
+   the same bounds, never passed on, never repaired, never guessed. An interim answer, trailers,
+   a folded line, a value that is no UTF-8 and lengths that differ are such shapes, unless
+   portal shows that its own instance writes one.
+3. Against any peer, portal's or not, two things hold and stay under test: every read is
+   bounded in bytes and in time, and the client neither waits without end nor panics.
+4. A peer that is not portal's is a decision of its own, and reopens Q132's option (b).
+What changes: portal restates C-105 and turns what the client reads beyond point 1 into refusals;
+a critic of C-105 is told this boundary; supervisão's host hands a refusal on as it does any
+failure of the instance (C-049). Checked by C-105's tests: each refused shape by its name and the
+two bounds of point 3 against a stand-in that is not portal, exactness against portal's server.
+
 ## Next steps
 1. Record each decision above where it applies (component plans, `docs/questions.md`).
 2. Reshape the workspace: move and rename crates per the table; drop the shared version.
