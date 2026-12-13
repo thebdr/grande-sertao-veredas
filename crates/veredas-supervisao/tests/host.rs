@@ -1956,10 +1956,11 @@ fn every_answer_is_marked_nosniff_whatever_its_status() {
 
 /// An instance stopped (SIGSTOP), its process alive and answering nothing: hall's. Through the
 /// host, a passed route of hall's waits the host's whole wait (`PASS_WAIT`, 30 s) and is then the
-/// host's own 502 naming hall, while loop's answers at once; the stop asks both instances their
-/// state at once, each within two seconds, and returns past hall's silence, saying loop's failed
-/// source all the same; hall's instance, let go on again, stops after its grace. And a host whose
-/// instances are both silent stops within its one wait of two seconds, the reads made at once.
+/// host's own 502 naming hall, while loop's, asked during hall's wait, answers at once; the stop
+/// asks both instances their state at once, each within two seconds, and returns past hall's
+/// silence, saying loop's failed source all the same; hall's instance, let go on again, stops after
+/// its grace. And a host whose instances are both silent stops within its one wait of two seconds,
+/// the reads made at once.
 #[cfg(unix)]
 #[test]
 fn an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_does_not_wait_on_it() {
@@ -1997,14 +1998,21 @@ fn an_instance_that_does_not_answer_is_a_502_naming_its_session_and_the_stop_doe
     // Hall's route: the host's whole wait, then its own 502 naming hall, in portal's error form.
     assert_eq!(veredas_supervisao::host::PASS_WAIT, Duration::from_secs(30));
     let asked = std::time::Instant::now();
-    let (status, head, body) = http(addr, "GET", "/s/hall/portal/api/session", None);
+    let waiting = std::thread::spawn(move || http(addr, "GET", "/s/hall/portal/api/session", None));
+    // Loop's, while hall's waits: at once.
+    std::thread::sleep(Duration::from_secs(3));
+    let loop_asked = std::time::Instant::now();
+    assert_eq!(get(addr, "/s/loop/portal/api/session").0, 200);
+    assert!(loop_asked.elapsed() < Duration::from_secs(2), "loop's route waited on hall's instance: {:?}", loop_asked.elapsed());
+    assert!(!waiting.is_finished(), "hall's request answered before the wait was out: {:?}", asked.elapsed());
+    let (status, head, body) = waiting.join().unwrap();
     let took = asked.elapsed();
     let error: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {head} {body}"));
     let said = error["error"].as_str().unwrap_or_default();
     assert!(status == 502 && head.contains("content-type: application/json") && head.contains("x-content-type-options: nosniff"), "{status} {head} {body}");
     assert!(said.starts_with("session `hall`: its instance did not answer"), "{body}");
     assert!(took >= Duration::from_secs(30) && took < Duration::from_secs(40), "the host waited {took:?} on hall's instance");
-    // Loop's, meanwhile, at once.
+    // And loop's once it is out, at once too.
     let asked = std::time::Instant::now();
     assert_eq!(get(addr, "/s/loop/portal/api/session").0, 200);
     assert!(asked.elapsed() < Duration::from_secs(2), "loop's route waited on hall's instance: {:?}", asked.elapsed());

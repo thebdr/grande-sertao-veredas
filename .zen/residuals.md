@@ -136,11 +136,14 @@ Rounds 1 and 2 found gaps in the test only, the code right, each answered. Left 
   4000 bytes, about three times what this kernel takes for a deaf peer, and assert that some are
   left.
 
-## C-049, the host: refuted 2026-12-13 (rounds 24 and 25, the joined host), answered, its next round due
+## C-049, the host: verified 2026-12-13 by the stopping rule (rounds 25 and 26, the joined host)
 
-Round 23's residual (a `.fallback(` on portal's router) is moot since the join: the host passes
-from its own list (`host::PASSED`) and nests no router of portal's. Round 24's account is the last
-section of `.zen/evidence/C-049.md`.
+Rounds 25 and 26 found gaps in the tests only, the code right, each answered by a test (a07d8f60
+and the round-26 commit). Left, not a defect (round 25): a HEAD on a passed route is the host's 405,
+`PASSED` listing GET alone where portal's router answers HEAD on a `get` route; the clause's "by
+method and path, another method a 405" says so, and the 405 test asks no HEAD. Round 23's residual
+(a `.fallback(` on portal's router) is moot since the join. The rounds' account is the last
+sections of `.zen/evidence/C-049.md`.
 
 ## C-052, the dashboards: verified 2026-12-09 by the stopping rule
 
