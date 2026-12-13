@@ -690,7 +690,7 @@ impl PeerClient {
         request.push_str("\r\n");
         write_half.write_all(request.as_bytes()).await.map_err(|e| PeerError::Link { addr: self.addr.clone(), text: e.to_string() })?;
         let payload = body.unwrap_or_default();
-        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(Heard { inner: read_half, last: tokio::time::Instant::now() }), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false, trailer_len: 0 };
+        let mut body = Body { addr: self.addr.clone(), reader: BufReader::new(Heard { inner: read_half, last: tokio::time::Instant::now() }), _writer: None, framing: Framing::ToEnd, left: 0, finished: false, line_buf: Vec::new(), crlf_due: false, trailers: false, trailer_len: 0, last_raw: 0 };
         // The body written while the answer is watched for (RFC 9112, 9.5), piece by piece, each
         // write cancel-safe so no byte is lost to a line that comes meanwhile: an interim answer
         // (a 1xx but a 101) is read past and the write goes on, its peer waiting for the body
@@ -709,8 +709,8 @@ impl PeerClient {
                         break;
                     }
                     // Inside an interim head, its lines to its blank line, bounded as a head is.
-                    Ok(line) if interim.is_some() => interim = interim_line(interim, &line)?,
-                    Ok(line) if status_of(&line).is_some_and(is_interim) => interim = Some(line.len()),
+                    Ok(line) if interim.is_some() => interim = interim_line(interim, &line, body.last_raw)?,
+                    Ok(line) if status_of(&line).is_some_and(is_interim) => interim = Some(body.last_raw),
                     Ok(line) => {
                         if status_of(&line).is_some_and(|s| s < 400) {
                             let _ = write_half.write_all(&payload[sent..]).await;
@@ -727,7 +727,8 @@ impl PeerClient {
         }
         // An interim head the write's end came inside of: read to its blank line.
         while early.is_none() && interim.is_some() {
-            interim = interim_line(interim, &body.line().await?)?;
+            let line = body.line().await?;
+            interim = interim_line(interim, &line, body.last_raw)?;
         }
         body._writer = Some(write_half);
         // The silence starts at the request's end at the earliest: while the client wrote, its
@@ -740,10 +741,12 @@ impl PeerClient {
                 Some(line) => line?,
                 None => body.line().await?,
             };
+            // The status line was the last read, whether during the write or here.
+            let status_raw = body.last_raw;
             let Some(status) = status_of(&status_line) else {
                 return Err(PeerError::Shape(format!("the status line `{status_line}`")));
             };
-            let head = self.read_head(&mut body, status_line.len()).await?;
+            let head = self.read_head(&mut body, status_raw).await?;
             if is_interim(status) {
                 continue;
             }
@@ -784,8 +787,8 @@ fn is_interim(status: u16) -> bool {
 
 /// An interim head's next line read while the body is written: the head's bytes so far, none
 /// once its blank line ends it, refused past the head's limit.
-fn interim_line(so_far: Option<usize>, line: &str) -> Result<Option<usize>, PeerError> {
-    let total = so_far.unwrap_or(0) + line.len() + 2;
+fn interim_line(so_far: Option<usize>, line: &str, raw: usize) -> Result<Option<usize>, PeerError> {
+    let total = so_far.unwrap_or(0) + raw;
     if total > HEAD_LIMIT {
         return Err(PeerError::TooLarge { limit: HEAD_LIMIT });
     }
@@ -793,31 +796,51 @@ fn interim_line(so_far: Option<usize>, line: &str) -> Result<Option<usize>, Peer
 }
 
 impl PeerClient {
-    /// One head's header lines after its status line (`head` bytes so far), to its blank line:
-    /// its type, its length, whether its body comes in chunks, and every line as written.
+    /// One head's header lines after its status line (`head` bytes so far, as the peer wrote
+    /// them), to its blank line, bounded by their bytes: its type, its length, whether its body
+    /// comes in chunks, and every field as written, a line folded onto the next (obs-fold, RFC
+    /// 9112, 5.2) joined to it by a space. Two lengths that differ frame no body (RFC 9112, 6.3)
+    /// and are refused; equal ones are one length.
     #[allow(clippy::type_complexity)]
     async fn read_head(&self, body: &mut Body, mut head: usize) -> Result<(Option<String>, Option<u64>, bool, Vec<(String, String)>), PeerError> {
-        let (mut content_type, mut length, mut chunked, mut all_headers) = (None, None, false, Vec::new());
+        let mut fields: Vec<(String, String)> = Vec::new();
         loop {
             let line = body.line().await?;
-            head += line.len() + 2;
+            head += body.last_raw;
             if head > HEAD_LIMIT {
                 return Err(PeerError::TooLarge { limit: HEAD_LIMIT });
             }
             if line.is_empty() {
                 break;
             }
+            if line.starts_with([' ', '\t']) {
+                let Some((_, value)) = fields.last_mut() else {
+                    return Err(PeerError::Shape(format!("a folded line `{line}` before any field")));
+                };
+                *value = format!("{value} {}", line.trim()).trim().to_string();
+                continue;
+            }
             let Some((name, value)) = line.split_once(':') else {
                 return Err(PeerError::Shape(format!("a header line `{line}`")));
             };
-            let value = value.trim();
-            all_headers.push((name.trim().to_string(), value.to_string()));
-            match name.trim().to_ascii_lowercase().as_str() {
-                "content-type" => content_type = Some(value.to_string()),
-                "content-length" => length = Some(value.parse::<u64>().map_err(|_| PeerError::Shape(format!("a content length `{value}`")))?),
+            fields.push((name.trim().to_string(), value.trim().to_string()));
+        }
+        let (mut content_type, mut length, mut chunked, mut all_headers) = (None, None, false, Vec::new());
+        for (name, value) in fields {
+            match name.to_ascii_lowercase().as_str() {
+                "content-type" => content_type = Some(value.clone()),
+                "content-length" => {
+                    let n = value.parse::<u64>().map_err(|_| PeerError::Shape(format!("a content length `{value}`")))?;
+                    match length {
+                        Some(m) if m != n => return Err(PeerError::Shape(format!("two content lengths, {m} and {n}"))),
+                        Some(_) => continue,
+                        None => length = Some(n),
+                    }
+                }
                 "transfer-encoding" => chunked = value.to_ascii_lowercase().split(',').any(|t| t.trim() == "chunked"),
                 _ => {}
             }
+            all_headers.push((name, value));
         }
         Ok((content_type, length, chunked, all_headers))
     }
@@ -995,6 +1018,9 @@ struct Body {
     trailers: bool,
     /// The trailers' bytes read so far, bounded together as a head is.
     trailer_len: usize,
+    /// The bytes the last line took off the socket, its line end with them: a head's and the
+    /// trailers' bounds count what the peer wrote, not the line's text.
+    last_raw: usize,
 }
 
 impl Body {
@@ -1019,10 +1045,14 @@ impl Body {
             });
         }
         let mut raw = std::mem::take(&mut self.line_buf);
+        self.last_raw = raw.len();
         raw.pop();
         if raw.ends_with(b"\r") {
             raw.pop();
         }
+        // A byte that is no UTF-8 (obs-text, RFC 9110, 5.5) is U+FFFD in the text handed back: a
+        // header's value is text in `PeerForward::headers`. DECISION PENDING (docs/questions.md
+        // Q132): the values as the bytes the peer wrote.
         Ok(String::from_utf8_lossy(&raw).into_owned())
     }
 
@@ -1056,7 +1086,7 @@ impl Body {
                 if line.is_empty() {
                     break;
                 }
-                self.trailer_len += line.len() + 2;
+                self.trailer_len += self.last_raw;
                 if self.trailer_len > HEAD_LIMIT {
                     return Err(PeerError::TooLarge { limit: HEAD_LIMIT });
                 }

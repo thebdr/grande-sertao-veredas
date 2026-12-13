@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use common::plant::*;
 use serde_json::{Value, json};
-use veredas_portal::peer::{ANSWER_LIMIT, PeerClient, PeerError, PeerForward, STREAM_SILENCE};
+use veredas_portal::peer::{ANSWER_LIMIT, HEAD_LIMIT, PeerClient, PeerError, PeerForward, STREAM_SILENCE};
 use veredas_portal::shared::{self, Joined, OpenOptions, Place};
 
 const EXE: &str = env!("CARGO_BIN_EXE_veredas-portal");
@@ -572,8 +572,107 @@ fn a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte() {
     let mut f = rt.block_on(PeerClient::new(addr).forward("GET", "/p", &[], b"")).unwrap().with_silence(Duration::from_millis(800));
     let started = Instant::now();
     let end = rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), f.whole()).await }).expect("an end within 5 s");
-    assert!(matches!(end, Err(PeerError::TooLarge { limit }) if limit == veredas_portal::peer::HEAD_LIMIT), "{end:?}");
+    assert!(matches!(end, Err(PeerError::TooLarge { limit }) if limit == HEAD_LIMIT), "{end:?}");
     assert!(started.elapsed() < Duration::from_millis(700), "refused before any silence: {:?}", started.elapsed());
+    // So too trickled, 30 KiB lines 60 ms apart, read through calls dropped every 100 ms: the bound
+    // counts across the calls, refused within half a second.
+    let mut trickle = vec![(Duration::ZERO, head), (Duration::ZERO, &b"3\r\nabc\r\n0\r\n"[..])];
+    let line: &'static [u8] = Box::leak(format!("X-Slow: {}\r\n", "s".repeat(30 * 1024)).into_bytes().into_boxed_slice());
+    trickle.extend(std::iter::repeat_n((Duration::from_millis(60), line), 60));
+    let addr = scripted_peer(trickle, Duration::from_secs(5));
+    let mut f = rt.block_on(PeerClient::new(addr).forward("GET", "/p", &[], b"")).unwrap().with_silence(Duration::from_millis(800));
+    let started = Instant::now();
+    let end = loop {
+        assert!(started.elapsed() < Duration::from_secs(5), "never refused through dropped calls");
+        match rt.block_on(async { tokio::time::timeout(Duration::from_millis(100), f.next_piece()).await }) {
+            Err(_) => {}
+            Ok(Ok(Some(piece))) => assert_eq!(piece, b"abc"),
+            Ok(other) => break other,
+        }
+    };
+    assert!(matches!(end, Err(PeerError::TooLarge { limit }) if limit == HEAD_LIMIT), "{end:?}");
+    assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+}
+
+/// A head and trailers as the peer wrote them: their bounds count its bytes (a byte that is no
+/// UTF-8 one byte, read as U+FFFD), a head and trailers of exactly 64 KiB read and a byte more
+/// refused; a line folded onto the next joined to its field by a space, a fold before any field
+/// refused; two lengths that differ refused, equal ones one length.
+#[test]
+fn a_head_and_trailers_are_read_as_the_peer_wrote_them() {
+    let rt = rt();
+    let read = |answer: Vec<u8>| -> Result<(PeerForward, Result<Vec<u8>, PeerError>), PeerError> {
+        let (addr, _rx) = fake_peer(answer, Duration::from_secs(5));
+        let mut f = rt.block_on(PeerClient::new(addr).forward("GET", "/p", &[], b""))?;
+        let body = rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), f.whole()).await }).expect("an end within 5 s");
+        Ok((f, body))
+    };
+    // A head of exactly 64 KiB with a value of bytes that are no UTF-8, and one a byte longer.
+    for extra in [0, 1] {
+        let start = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nX-Latin: ".to_vec();
+        let mut answer = start.clone();
+        answer.extend(std::iter::repeat_n(0xE9u8, HEAD_LIMIT - start.len() - 4 + extra));
+        answer.extend_from_slice(b"\r\n\r\nabc");
+        match (extra, read(answer)) {
+            (0, Ok((f, body))) => {
+                assert_eq!((f.status, body.unwrap()), (200, b"abc".to_vec()));
+                let latin = &f.headers.iter().find(|(n, _)| n == "X-Latin").unwrap().1;
+                assert_eq!((latin.chars().count(), latin.chars().all(|c| c == '\u{FFFD}')), (HEAD_LIMIT - start.len() - 4, true));
+            }
+            (1, Err(PeerError::TooLarge { limit })) => assert_eq!(limit, HEAD_LIMIT),
+            (_, other) => panic!("a head of {} bytes: {:?}", HEAD_LIMIT + extra, other.map(|(f, b)| (f.status, b.map(|b| b.len())))),
+        }
+    }
+    // Trailers of exactly 64 KiB, one line of bytes that are no UTF-8, and a byte more.
+    for extra in [0, 1] {
+        let mut answer = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-T: ".to_vec();
+        answer.extend(std::iter::repeat_n(0xE9u8, HEAD_LIMIT - 5 - 2 + extra));
+        answer.extend_from_slice(b"\r\n\r\n");
+        let (f, body) = read(answer).unwrap();
+        match (extra, body) {
+            (0, Ok(body)) => assert_eq!((f.status, body), (200, b"abc".to_vec())),
+            (1, Err(PeerError::TooLarge { limit })) => assert_eq!(limit, HEAD_LIMIT),
+            (_, other) => panic!("trailers of {} bytes: {other:?}", HEAD_LIMIT + extra),
+        }
+    }
+    // A folded line joined to its field; a fold before any field refused.
+    let (f, body) = read(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Note: first part,\r\n Set-Cookie: s=1\r\n\t and more\r\n\r\nok".to_vec()).unwrap();
+    assert_eq!((f.headers.clone(), body.unwrap()), (vec![("Content-Length".to_string(), "2".to_string()), ("X-Note".to_string(), "first part, Set-Cookie: s=1 and more".to_string())], b"ok".to_vec()));
+    match read(b"HTTP/1.1 200 OK\r\n Folded: x\r\nContent-Length: 2\r\n\r\nok".to_vec()) {
+        Err(PeerError::Shape(text)) => assert_eq!(text, "a folded line ` Folded: x` before any field"),
+        other => panic!("{:?}", other.map(|(f, _)| f.headers)),
+    }
+    // Two lengths that differ, in both orders, refused; equal ones one length, handed back once.
+    for (first, second) in [(2, 10), (10, 2)] {
+        match read(format!("HTTP/1.1 200 OK\r\nContent-Length: {first}\r\nContent-Length: {second}\r\n\r\n0123456789").into_bytes()) {
+            Err(PeerError::Shape(text)) => assert_eq!(text, format!("two content lengths, {first} and {second}")),
+            other => panic!("{:?}", other.map(|(f, b)| (f.headers, b.map(|b| b.len())))),
+        }
+    }
+    let (f, body) = read(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nX-A: 1\r\ncontent-length: 4\r\n\r\n0123".to_vec()).unwrap();
+    assert_eq!((f.headers.clone(), body.unwrap()), (vec![("Content-Length".to_string(), "4".to_string()), ("X-A".to_string(), "1".to_string())], b"0123".to_vec()));
+}
+
+/// A silence ending at the clock's edge, or within a millisecond of it, set on a body being read:
+/// the body waits for its peer, never a panic in the timer (C-095's stream reads the same way).
+#[test]
+fn a_silence_at_the_clock_s_edge_set_on_a_body_waits() {
+    let rt = rt();
+    for back in [Duration::ZERO, Duration::from_nanos(1), Duration::from_micros(300), Duration::from_micros(999)] {
+        // A body whose head has just come, given the longest silence the clock can add now less
+        // `back`: its silence ends within a millisecond of the clock's end.
+        let (addr, _rx) = fake_peer(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec(), Duration::from_secs(5));
+        let mut f = rt.block_on(PeerClient::new(addr).forward("GET", "/p", &[], b"")).unwrap();
+        let now = tokio::time::Instant::now();
+        let (mut fits, mut over) = (Duration::ZERO, Duration::MAX);
+        while over - fits > Duration::from_nanos(1) {
+            let mid = fits + (over - fits) / 2;
+            if now.checked_add(mid).is_some() { fits = mid } else { over = mid }
+        }
+        f = f.with_silence(fits - back);
+        let waited = rt.block_on(async { tokio::time::timeout(Duration::from_millis(100), f.next_piece()).await });
+        assert!(waited.is_err(), "{back:?} from the edge: {waited:?}");
+    }
 }
 
 /// A peer that answers `first` once it has read a request's head, then `late` after `after`, then

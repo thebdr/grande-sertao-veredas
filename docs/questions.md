@@ -4126,6 +4126,29 @@ with its first rows, the link's page shows them and the pick is written into the
 
 ---
 
+## Q132 - A header's value that is no UTF-8: passed through as text, or as the peer's bytes?
+
+**Raised** 2026-12-13, by portal, from C-105's seventh refute round.
+
+`PeerClient::forward` hands an answer back as it came, its headers as `Vec<(String, String)>`. A
+field value may carry bytes past 0x7F that are no UTF-8 (obs-text, RFC 9110, 5.5: a Latin-1
+`filename="café.txt"` in a `Content-Disposition`); read as text, each such byte is U+FFFD, and a
+host serving the headers again sends `caf\u{FFFD}.txt` where the peer sent `caf\xe9.txt`. The
+bounds count the peer's bytes, so such a head is read, not refused. Portal's own peers write
+ASCII heads; supervisão's host is the one caller, and passes them to a page.
+- (a) Keep the headers as text, the limit stated in C-105.
+- (b) The values as bytes (`Vec<(String, Vec<u8>)>`, the names stay text, a token): exact, and a
+  change of a public type supervisão's host reads (each value written back as its bytes).
+- (c) Refuse a head whose values are no UTF-8 by shape: exact where it answers, and a legal answer
+  of a peer that is not portal refused.
+
+**Recommended**: (b) when the host first passes a peer that is not portal's; until then (a).
+**Taken meanwhile**: (a), marked `// DECISION PENDING` in `peer.rs`'s `Body::line`.
+
+**Reversible?** Yes: (b) widens a field's type, supervisão's host and portal's tests the only readers.
+
+---
+
 ## Q319 - How a replay knows that what a session's start reads into the store has been read
 
 **Raised** 2026-11-24, by the comissionador session, from C-205's second refute round.

@@ -758,6 +758,9 @@ Recorded as the port meets them.
   and the silence starts at the request's end at the earliest: a head read during the write
   stamped before the client had written the rest (round 6). A bound on every line is no bound on
   their section: once each trailer byte was heard, trailers that never ended were read forever.
+- **A head is the peer's bytes before it is text.** Counting a bound on the decoded line counted
+  a Latin-1 byte as three; reading a field before its head was whole took a folded line for a
+  field of its own (C-105, round 7). Count what the socket gave, unfold, then interpret.
 - **Ties need a tiebreaker, and an attach needs its detach.** Newest-first pages over equal
   stamps repeated and skipped rows until the sequence broke the tie, and the engine's place of a
   row is no tiebreaker to hand a reader (a checkpoint renumbers it once a row group is dropped); a failed `COPY FROM
