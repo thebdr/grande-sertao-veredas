@@ -10,15 +10,15 @@
     "forward"
   ],
   "exitCode": 0,
-  "outputSha": "ab308da54cbaad941d46c7ca7f42ad09e4a1ee68245abc37231885d898392a08",
-  "outputTail": "\nrunning 5 tests\ntest a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came ... ok\ntest a_stream_passes_through_as_a_stream ... ok\ntest a_body_read_through_dropped_calls_loses_no_byte_and_its_silence_runs_from_its_last_byte ... ok\ntest the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold ... ok\ntest a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.22s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/forward.rs (target/debug/build/veredas-portal/fd0e9b6d231514b7/out/forward-fd0e9b6d231514b7)",
-  "ranAt": "2026-12-13T00:49:27.302Z",
-  "headCommit": "c471fe9cdc3e7d69da352e24a17e366fe4553ab7",
+  "outputSha": "12f820b6236ac863916e26e1d944913c74e00d68a7941453425f721c985daee9",
+  "outputTail": "\nrunning 7 tests\ntest a_head_and_trailers_are_read_as_the_peer_wrote_them ... ok\ntest a_request_passes_through_as_it_came_and_its_answer_comes_back_as_it_came ... ok\ntest a_silence_at_the_clock_s_edge_set_on_a_body_waits ... ok\ntest a_stream_passes_through_as_a_stream ... ok\ntest a_body_read_through_dropped_calls_loses_no_byte_and_its_silence_runs_from_its_last_byte ... ok\ntest the_wire_carries_the_request_as_given_and_the_answer_s_edges_hold ... ok\ntest a_flowing_body_is_never_silent_and_its_silence_runs_from_its_last_byte ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.40s\n\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s\n     Running tests/forward.rs (target/debug/build/veredas-portal/fd0e9b6d231514b7/out/forward-fd0e9b6d231514b7)",
+  "ranAt": "2026-12-13T01:12:27.744Z",
+  "headCommit": "004d5976b01c50334cfe3cdca0d4d449493d73b5",
   "tests": [
     {
       "name": "crates/veredas-portal/tests/forward.rs",
       "file": "crates/veredas-portal/tests/forward.rs",
-      "fileSha": "c049dd52f843ea5ecf4423672f95f4ac3249deea4be3b98a08c18ae67b6cc20d"
+      "fileSha": "166e9178ffbad725383bff5ced035bbd905ca882d707c995aa2adb0f5eb5cee1"
     }
   ]
 }
